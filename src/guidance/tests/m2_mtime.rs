@@ -1,5 +1,5 @@
-//! Mtime-shortcut pins: granularity probe, completion touch, backdate,
-//! rename adoption, verify audit, and the regen-decision matrix.
+//! Mtime-shortcut pins: granularity probe, completion touch, stuck-flag
+//! marking, rename adoption, verify audit, and the regen-decision matrix.
 
 use std::time::Duration;
 
@@ -180,7 +180,7 @@ fn verify_detects_restored_source_bytes() {
         .open(&source)
         .expect("open")
         .set_modified(kept)
-        .expect("backdate");
+        .expect("simulate restored source with older mtime");
     assert!(!crate::sync::staleness::is_stale(&sidecar, &source));
     assert_eq!(
         crate::freshness::verify_sidecar(&sidecar, &source, Duration::from_secs(1)),
@@ -241,36 +241,53 @@ fn sweep_leaves_source_untouched() {
             .collect(),
     };
     let _ = saved;
-    let outcomes = sweep_sidecars(&sidecars, &sources, &evolved);
+    let outcomes = sweep_sidecars(&sidecars, &evolved);
     assert_eq!(
         outcomes[0].decision,
-        crate::components::SweepDecision::Backdated
+        crate::components::SweepDecision::Rotated
     );
     assert_eq!(std::fs::read(&source).expect("read"), before);
 }
 
 #[test]
-fn backdated_sidecar_reads_stale_despite_identical_bytes() {
-    // The stuck verdict must clear the ambiguity window: a backdated
-    // sidecar over unchanged content still forces regeneration, or
-    // escalations would show once and go silently stale.
+fn stuck_flag_reads_stale_without_moving_mtime() {
+    // The stuck verdict must survive identical bytes: a flagged sidecar
+    // over unchanged content still forces regeneration, or escalations
+    // would show once and go silently stale. The flag carries that
+    // verdict — timestamps are never moved backwards to fake it.
     let dir = tempdir();
-    let source = dir.path().join("a.rs");
+    let sources = dir.path().join("src");
+    std::fs::create_dir_all(&sources).expect("mkdir");
+    let guidance = dir.path().join(".guidance");
+    let source = sources.join("a.rs");
     std::fs::write(&source, "fn a() {}\n").expect("write");
-    let sidecars = dir.path().join("sidecars");
-    std::fs::create_dir_all(&sidecars).expect("mkdir");
-    let sidecar = sidecars.join("a.rs.json");
+    let sidecar = guidance.join("src").join("a.rs.json");
     let body = common_core::hash::sha256_hex(b"fn a() {}\n");
     json_store::save_guidance(&sidecar, &test_doc(), &receipt(&[], Some(&body))).expect("save");
-    assert!(crate::freshness::backdate_sidecar(&sidecar, &source));
-    let current = common_core::hash::sha256_hex(b"fn a() {}\n");
+    crate::freshness::completion_touch(&sidecar, &source, Duration::from_secs(1))
+        .expect("touch");
+    let engine = crate::sync_engine::SyncEngine::new(guidance.clone(), sources.clone());
+    assert_eq!(
+        engine.status().expect("status").stale_files,
+        0,
+        "fresh before flag"
+    );
+    assert!(crate::freshness::mark_stuck_sidecar(&sidecar));
+    // Flagging rewrites the header (forward touch at most) — it never
+    // moves the clock backwards past the source the way backdating did.
+    let source_mtime = std::fs::metadata(&source).expect("stat").modified().expect("mtime");
+    let mtime_after = std::fs::metadata(&sidecar).expect("stat").modified().expect("mtime");
     assert!(
-        crate::sync::staleness::should_generate_with_stored(
-            &sidecar,
-            &source,
-            Some(&current),
-            || Some(current.clone())
-        ),
-        "backdated sidecar must read stale"
+        mtime_after >= source_mtime,
+        "flagging never moves the clock backwards past the source"
+    );
+    assert!(
+        crate::freshness::sidecar_stuck(&sidecar),
+        "flag set"
+    );
+    assert_eq!(
+        engine.status().expect("status").stale_files,
+        1,
+        "flagged sidecar reads stale"
     );
 }

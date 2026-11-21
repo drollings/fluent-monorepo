@@ -1,7 +1,8 @@
 # fluent-wvr — Architecture
 
-> Pointer to `doc/skills/fluent-wvr/SKILL.md` (authoritative). Every type
-> named below exists in `src/fluent-wvr/src/`; the stale-name guard
+> Descriptive index over `src/fluent-wvr/src/`; the pattern reference is
+> `./USAGE.md` and the contract is in `VISION.md`. Every type named below exists in
+> `src/fluent-wvr/src/`; the stale-name guard
 > (`src/fluent-wvr/tests/doc_stubs.rs`) fails on invented names.
 
 ## Module table (from the SKILL, verified against source)

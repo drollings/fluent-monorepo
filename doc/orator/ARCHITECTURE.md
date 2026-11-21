@@ -1,9 +1,9 @@
 # Orator — Architecture
 
 A code assistant's quick guide to the Orator codebase: what each
-part does, which files and named items hold the behavior, and which
-design laws every change must obey. Companion to `VISION.md` (the
-"why"); for measured numbers see `CALIBRATION.md`, for the desktop
+part does and which files and named items hold the behavior. The design
+laws live in `VISION.md` (the "why") — this document maps where each law
+is implemented. For measured numbers see `CALIBRATION.md`, for the desktop
 rollout plan see `DESKTOP_WIRING.md`, for the last full state see
 `HANDOFF_Q.md`.
 

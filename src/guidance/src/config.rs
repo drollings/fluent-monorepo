@@ -65,7 +65,11 @@ pub struct ModelRole {
     pub base_url: String,
     #[serde(default)]
     pub model: String,
-    #[serde(default = "default_role_timeout", rename = "timeout_ms", with = "common_core::duration_ms")]
+    #[serde(
+        default = "default_role_timeout",
+        rename = "timeout_ms",
+        with = "common_core::duration_ms"
+    )]
     pub timeout: std::time::Duration,
     #[serde(default = "default_role_enabled")]
     pub enabled: bool,

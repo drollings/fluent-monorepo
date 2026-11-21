@@ -134,9 +134,7 @@ impl SqliteTtlCache {
         match entry {
             Some(entry) => {
                 let now = now_secs();
-                if entry.ttl.is_zero()
-                    || now > entry.timestamp + entry.ttl.as_secs()
-                {
+                if entry.ttl.is_zero() || now > entry.timestamp + entry.ttl.as_secs() {
                     self.store.execute(
                         "DELETE FROM query_cache WHERE key = ?1",
                         rusqlite::params![entry.key],

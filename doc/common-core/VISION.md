@@ -1,7 +1,8 @@
 # common-core — Vision
 
-> Status: Implemented. The authoritative contract lives in
-> `doc/skills/common-core/SKILL.md`; this file is a pointer. Status legend:
+> Status: Implemented. This file is the contract: mission, guarantees,
+> and non-goals. The pattern and API reference lives in
+> `./USAGE.md`. Status legend:
 > Implemented (shipped and composed), Partial (working core with filed
 > follow-ups), Design-only (aspirational).
 

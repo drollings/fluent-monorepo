@@ -43,7 +43,6 @@ pub mod opt {
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<Option<Duration>, D::Error> {
-        Option::<u64>::deserialize(deserializer)
-            .map(|opt| opt.map(Duration::from_millis))
+        Option::<u64>::deserialize(deserializer).map(|opt| opt.map(Duration::from_millis))
     }
 }

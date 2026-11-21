@@ -489,11 +489,11 @@ pub fn sidecar_stuck(sidecar: &std::path::Path) -> bool {
     fluent_types::sidecar::SidecarHeader::parse_line(&line).is_some_and(|header| header.stuck)
 }
 
-/// Mark a sidecar stuck without touching its body: the record explains
-/// why the file stays incomplete while the timestamp (set separately
-/// by `backdate_sidecar`) keeps the mtime verdict truthful. A later
-/// clean save rewrites the header and clears the flag. `false` when
-/// no parseable header exists to mark.
+/// Mark a sidecar stuck without touching its timestamps: the record
+/// explains why the file stays incomplete, and the staleness verdict
+/// reads the flag first — never the clock — so no mtime games are
+/// needed to re-surface it. A later clean save rewrites the header and
+/// clears the flag. `false` when no parseable header exists to mark.
 pub fn mark_stuck_sidecar(sidecar: &std::path::Path) -> bool {
     let Ok(raw) = common_core::io::read_to_string_err(sidecar) else {
         return false;
@@ -514,27 +514,6 @@ pub fn mark_stuck_sidecar(sidecar: &std::path::Path) -> bool {
         raw.split_once('\n').map_or("", |(_, rest)| rest)
     );
     common_core::io::write_atomic(sidecar, marked.as_bytes()).is_ok()
-}
-
-/// Backdate one sidecar below its source: the stuck/invalidate signal.
-/// Invalidation moves the sidecar timestamp, never the source. `false`
-/// when the source is missing or the stamp cannot move.
-#[must_use]
-pub fn backdate_sidecar(sidecar: &std::path::Path, source: &std::path::Path) -> bool {
-    let Some(source_mtime) = common_core::io::mtime(source) else {
-        return false;
-    };
-    // Two seconds, not one: the staleness gate treats skews within its
-    // 1-second window as ambiguous (strict `>`), so a 1-second backdate
-    // lands exactly on the edge and an unchanged file reads fresh.
-    let target = source_mtime
-        .checked_sub(std::time::Duration::from_secs(2))
-        .unwrap_or(SystemTime::UNIX_EPOCH);
-    std::fs::File::options()
-        .write(true)
-        .open(sidecar)
-        .and_then(|file| file.set_modified(target))
-        .is_ok()
 }
 
 /// Adopt an orphaned sidecar after a rename: when the expected sidecar

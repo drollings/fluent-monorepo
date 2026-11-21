@@ -113,7 +113,9 @@ pub fn bound_prompt(prompt: &str) -> String {
     let total_chars = prompt.chars().count();
     let budget_chars = estimate_chars_for_tokens(MAX_PROMPT_TOKENS, 4).max(1024);
     let marker = format!("\n(truncated middle, {total_chars} total chars; newest kept)\n");
-    let keep = budget_chars.saturating_sub(marker.chars().count() as u64).max(512);
+    let keep = budget_chars
+        .saturating_sub(marker.chars().count() as u64)
+        .max(512);
     let head_chars = (2048u64.min(keep / 4)) as usize;
     let tail_chars = (keep.saturating_sub(head_chars as u64)) as usize;
     truncate_middle(prompt, head_chars, tail_chars, &marker)

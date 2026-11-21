@@ -1,0 +1,37 @@
+GHDR1 src=bin/guidance-bench/analyze.py	body=866ef817d5610dd9f1bfca84d0d63bb8d806486e9df525d6d5a9f087830f7dc2	srchash=b002d49563f6bbbe1b1cd7711ac4a361de09e12644ee8784178fa5a82c030cd3	comp=parser=dd0d357a727fbcefd00167a1eaf4a59bdd464420df60daadcccf14f2d640339e,policy.mechanical=01f3f0758e27dd1f450184bbbbb0b060676c5c442cbb15866230c919dfc65807,policy.scope=d53d18c23212ea7b6300594bb89bce60218f6eff2b9d628b8cc42d3e79bbd5ab,schema=a4b6064b23dbaa408b171b0fed5628afa267ef40a4f5a806ae2405e85fa6f1c4
+{
+  "comment": "!/usr/bin/env python3",
+  "members": [
+    {
+      "is_pub": true,
+      "item_hash": "a9d7a88f5f70ed35f8947c7ee566929ecd12fe28938d99fcab2e1e80d0f6b498",
+      "match_hash": "a02b25699ad62b50fd3c9fcc3d683b509485ce735382d85faeb30f4f32ebeadb",
+      "name": "files_of",
+      "range_hash": "4edc84ac4d3672460bf2894946980b3cbdd184adfb2ee8058ae2a5aacc049d8b",
+      "signature": "def files_of()",
+      "span": [
+        533,
+        736
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "f385115a3fcc6adc69958177bca27df6eea04851c45f1615c6e64c92debdc4b9",
+      "match_hash": "ed80d4283c820bd3db8635bef4dd68346a030388902dd1e0fb6bc47fa4a15bff",
+      "name": "med",
+      "range_hash": "6e8e3572959d100e3409f1174337dc5e4ed0d5112b7dc14bc207b49c2fc059f1",
+      "signature": "def med()",
+      "span": [
+        1492,
+        1537
+      ],
+      "type": "fn_decl"
+    }
+  ],
+  "meta": {
+    "language": "python",
+    "module": ".opt.src.rust.monorepo...bin.guidance-bench.analyze",
+    "source": "bin/guidance-bench/analyze.py"
+  }
+}

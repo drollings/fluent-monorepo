@@ -255,7 +255,8 @@ impl LlmClient {
     ) -> Result<crate::decision::Decision, crate::decision::DecisionError> {
         use crate::decision::{DecideRequest, DecisionError, DecisionOption};
         let spec = question.spec;
-        spec.validate().map_err(|e| DecisionError::Rejected(e.to_string()))?;
+        spec.validate()
+            .map_err(|e| DecisionError::Rejected(e.to_string()))?;
         self.decide_request(DecideRequest {
             prompt: question.render(),
             state: question.state.to_string(),
@@ -268,7 +269,9 @@ impl LlmClient {
                     description: String::new(),
                 })
                 .collect(),
-            kind: spec.kind_enum().map_err(|e| DecisionError::Rejected(e.to_string()))?,
+            kind: spec
+                .kind_enum()
+                .map_err(|e| DecisionError::Rejected(e.to_string()))?,
             version: spec.version,
             timeout: std::time::Duration::from_millis(spec.timeout_ms),
             model: self.model.clone(),

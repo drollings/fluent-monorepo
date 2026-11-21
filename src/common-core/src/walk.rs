@@ -12,8 +12,10 @@ const DEFAULT_SKIP: &[&str] = &["target", "fixtures"];
 
 /// Recursively walk `root`, calling `callback` for each file whose extension
 /// matches one of `extensions`.  Hidden directories (starting with `.`),
-/// `target/`, and `fixtures/` are always skipped.  Additional directories can
-/// be skipped via [`should_skip_dir`].
+/// `target/`, and `fixtures/` are always skipped.  Symlinked directories
+/// are never descended into (lstat, no follow): a link cycle would
+/// otherwise multiply every file beneath into ELOOP-terminated phantom
+/// duplicates, each earning its own sidecar and index row downstream.
 pub fn walk_files<F>(root: &Path, extensions: &[&str], mut callback: F)
 where
     F: FnMut(&Path),
@@ -36,7 +38,10 @@ fn walk_recursive<F>(
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        // lstat, never follow: entry.file_type() does not resolve
+        // symlinks, while path.is_dir() would descend into them.
+        let real_dir = entry.file_type().is_ok_and(|file_type| file_type.is_dir());
+        if real_dir {
             if should_skip_dir(&path, skip) {
                 continue;
             }
@@ -74,7 +79,10 @@ fn collect_ext_recursive(dir: &Path, exts: &mut HashSet<String>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        // lstat, never follow: symlinked directories are not descended
+        // into (see walk_recursive).
+        let real_dir = entry.file_type().is_ok_and(|file_type| file_type.is_dir());
+        if real_dir {
             if should_skip_dir(&path, &HashSet::new()) {
                 continue;
             }
@@ -210,7 +218,10 @@ fn walk_filtered_recursive<F, S>(
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        // lstat, never follow: symlinked directories are not descended
+        // into (see walk_recursive).
+        let real_dir = entry.file_type().is_ok_and(|file_type| file_type.is_dir());
+        if real_dir {
             if should_skip_dir(&path, skip) {
                 continue;
             }

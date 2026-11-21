@@ -1,8 +1,8 @@
 # fluent-wvr — Vision
 
-> Status: Implemented. The authoritative contract lives in
-> `doc/skills/fluent-wvr/SKILL.md` (twelve composable control-plane
-> patterns); this file is a pointer.
+> Status: Implemented. This file is the contract: mission, guarantees,
+> and non-goals. The twelve composable control-plane patterns are
+> specified with examples in `./USAGE.md`.
 
 ## Mission
 

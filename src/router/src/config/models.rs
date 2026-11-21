@@ -45,9 +45,17 @@ pub struct ModelEntry {
     /// planning (the ladder orders by cost, never by speed).
     #[serde(default = "default_tok_s")]
     pub tok_s: f64,
-    #[serde(default = "default_total_timeout", rename = "total_timeout_ms", with = "common_core::duration_ms")]
+    #[serde(
+        default = "default_total_timeout",
+        rename = "total_timeout_ms",
+        with = "common_core::duration_ms"
+    )]
     pub total_timeout: std::time::Duration,
-    #[serde(default = "default_idle_timeout", rename = "idle_timeout_ms", with = "common_core::duration_ms")]
+    #[serde(
+        default = "default_idle_timeout",
+        rename = "idle_timeout_ms",
+        with = "common_core::duration_ms"
+    )]
     pub idle_timeout: std::time::Duration,
     #[serde(default = "default_true")]
     pub stream: bool,

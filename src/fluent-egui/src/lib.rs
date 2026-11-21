@@ -64,18 +64,18 @@ pub use images::{
 pub use modal::{paint_catalog_modal, CatalogAction, CatalogEntry, CatalogModal, TagFilter};
 pub use notice::{offsets, Notice, NoticeCenter};
 pub use paint::{
-    alpha_u8, area_vertex_color, candle_body_width, column_runs, disabled_content, disabled_outline,
-    eye_icon_geom, hex_bolt_icon_geom, needs_column_aggregation, opacity_from_transparency,
-    paint_area_fill, paint_candles, paint_candles_as, paint_candles_tinted, paint_crosshair,
-    paint_delta_bars, paint_delta_bars_styled, paint_delta_bars_tinted, paint_error_chip,
-    paint_eye_icon, paint_hex_bolt_icon, paint_oscillator, paint_oscillator_styled, paint_ribbon,
-    paint_ribbon_fill, paint_search_icon, parse_hex_color, resolve_color, ribbon_fill_style_key,
-    ribbon_style_key, sample_column_extremes, sample_column_last, search_icon_geom, state_layer,
-    translate_bands, translate_candles, translate_delta_bars, translate_points, translate_polygons,
-    CandleGeom, CrosshairLines, DeltaBarGeom, EyeIconGeom, HexBoltIconGeom, RibbonBand,
-    RibbonPolygon, SearchIconGeom, TintedCandle, TintedDeltaBar, ACTION_PILL_PX,
-    CANDLE_BODY_FRACTION, CANDLE_GAP_THRESHOLD_PX, CANDLE_MIN_BODY_PX, HOVER_FRAC, MODAL_CORNER_PX,
-    PRESS_FRAC,
+    alpha_u8, area_vertex_color, candle_body_width, column_runs, disabled_content,
+    disabled_outline, eye_icon_geom, hex_bolt_icon_geom, needs_column_aggregation,
+    opacity_from_transparency, paint_area_fill, paint_candles, paint_candles_as,
+    paint_candles_tinted, paint_crosshair, paint_delta_bars, paint_delta_bars_styled,
+    paint_delta_bars_tinted, paint_error_chip, paint_eye_icon, paint_hex_bolt_icon,
+    paint_oscillator, paint_oscillator_styled, paint_ribbon, paint_ribbon_fill, paint_search_icon,
+    parse_hex_color, resolve_color, ribbon_fill_style_key, ribbon_style_key,
+    sample_column_extremes, sample_column_last, search_icon_geom, state_layer, translate_bands,
+    translate_candles, translate_delta_bars, translate_points, translate_polygons, CandleGeom,
+    CrosshairLines, DeltaBarGeom, EyeIconGeom, HexBoltIconGeom, RibbonBand, RibbonPolygon,
+    SearchIconGeom, TintedCandle, TintedDeltaBar, ACTION_PILL_PX, CANDLE_BODY_FRACTION,
+    CANDLE_GAP_THRESHOLD_PX, CANDLE_MIN_BODY_PX, HOVER_FRAC, MODAL_CORNER_PX, PRESS_FRAC,
 };
 pub use plan::{cache_key, CachedSeries, PaneCache, PanePlan};
 pub use replay::{ReplayController, ReplayState};

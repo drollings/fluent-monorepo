@@ -93,10 +93,10 @@ fn rename_adopts_sidecar_by_hash() {
 }
 
 #[test]
-fn denied_lint_holds_stuck_with_truthful_stale() {
+fn denied_lint_holds_stuck_without_moving_mtime() {
     // A behavior-risky diagnostic (manual_* family) escalates instead
-    // of applying; the sidecar is backdated below the source so the
-    // stale verdict stays truthful while the report explains why.
+    // of applying: the sidecar keeps its stuck record so the stale
+    // verdict stays truthful, and no timestamp is ever moved to fake it.
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(
         dir.path().join("Cargo.toml"),
@@ -138,13 +138,28 @@ fn denied_lint_holds_stuck_with_truthful_stale() {
     };
     assert!(sidecar.is_file(), "sidecar exists");
     let source = src.join("main.rs");
-    let side_mtime = std::fs::metadata(&sidecar)
-        .expect("sidecar meta")
-        .modified()
-        .expect("mtime");
+    // The stuck record (not a moved timestamp) is what keeps the
+    // verdict stale: the sidecar must carry the flag while its mtime
+    // stays at or after the source it was generated from.
+    let header = std::fs::read_to_string(&sidecar)
+        .expect("read sidecar")
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    let parsed = fluent_types::sidecar::SidecarHeader::parse_line(&header)
+        .expect("parseable header");
+    assert!(parsed.stuck, "escalated sidecar carries the stuck record");
     let src_mtime = std::fs::metadata(&source)
         .expect("source meta")
         .modified()
         .expect("mtime");
-    assert!(side_mtime < src_mtime, "stuck sidecar reads stale");
+    let side_mtime = std::fs::metadata(&sidecar)
+        .expect("sidecar meta")
+        .modified()
+        .expect("mtime");
+    assert!(
+        side_mtime >= src_mtime,
+        "no timestamp was moved backwards to fake staleness"
+    );
 }

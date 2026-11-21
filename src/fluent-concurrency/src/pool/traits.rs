@@ -22,8 +22,8 @@ pub enum PoolError {
 // crate, no hidden `Box`. These are control-plane traits (not hot-loop per-item
 // dispatch) and are deliberately **not** object-safe; pools are used
 // monomorphized via generics so the submit path stays zero-cost/inlinable
-// per `fluent-wvr/SKILL.md:70` "dyn at request boundary, concrete in tight loop".
-// See `doc/skills/fluent-concurrency/SKILL.md:7.1`.
+// per `doc/fluent-wvr/USAGE.md` ("dyn at request boundary, concrete in tight loop").
+// See `doc/fluent-concurrency/USAGE.md` (no `async_trait` rule).
 // `async_fn_in_trait` is allowed here — Send bounds are explicit on the
 // associated types (`Job`/`Output`/`Error: Send`); the future's `Send` is
 // inferred per concrete pool at each spawn site, not implied by the receiver;
@@ -38,8 +38,8 @@ pub enum PoolError {
 /// crate, no hidden `Box`. These are control-plane traits (not hot-loop per-item
 /// dispatch) and are deliberately **not** object-safe; pools are used
 /// monomorphized via generics so the submit path stays zero-cost/inlinable
-/// per `fluent-wvr/SKILL.md:70` "dyn at request boundary, concrete in tight loop".
-/// See `doc/skills/fluent-concurrency/SKILL.md:7.1`.
+/// per `doc/fluent-wvr/USAGE.md` ("dyn at request boundary, concrete in tight loop").
+/// See `doc/fluent-concurrency/USAGE.md` (no `async_trait` rule).
 /// `async_fn_in_trait` is allowed here — Send bounds are explicit on the
 /// associated types (`Job`/`Output`/`Error: Send`); the future's `Send` is
 /// inferred per concrete pool at each spawn site, not implied by the receiver.

@@ -6,7 +6,7 @@
 //! wiring site.
 //!
 //! Intentionally **not** promoted to `common-core` per
-//! `doc/skills/common-core/SKILL.md:3-4` zero-domain rule: `RefinePolicy`
+//! `doc/common-core/USAGE.md` zero-domain rule: `RefinePolicy`
 //! knows about `PROPN`/ArcEager thresholds (domain logic). The canonical type
 //! remains `spacy_rs::RefinePolicy`; this DTO is the router-local serde mirror.
 

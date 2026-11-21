@@ -178,8 +178,8 @@ impl WorkUnit for ChartPromptStage {
             chart: self.chart_name.clone(),
         };
 
-        let system_prompt =
-            render(&self.template, &render_ctx).map_err(|e| WorkError::execution_display(e.to_string()))?;
+        let system_prompt = render(&self.template, &render_ctx)
+            .map_err(|e| WorkError::execution_display(e.to_string()))?;
 
         let messages = vec![
             ChatMessage {
@@ -204,7 +204,10 @@ impl WorkUnit for ChartPromptStage {
             .limiter
             .run_sync(|| async { self.client.chat_complete(&messages) })
             .map_err(|e| {
-                WorkError::execution_display(format!("chart target '{}' LLM call failed: {e}", self.name))
+                WorkError::execution_display(format!(
+                    "chart target '{}' LLM call failed: {e}",
+                    self.name
+                ))
             })?;
 
         let output = parse_output(&response);

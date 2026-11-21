@@ -121,10 +121,18 @@ pub struct RoutingTarget {
     #[serde(default = "default_true")]
     pub stream: bool,
     /// Maximum idle time between stream chunks.
-    #[serde(default = "default_idle_timeout", rename = "idle_timeout_ms", with = "common_core::duration_ms")]
+    #[serde(
+        default = "default_idle_timeout",
+        rename = "idle_timeout_ms",
+        with = "common_core::duration_ms"
+    )]
     pub idle_timeout: std::time::Duration,
     /// Maximum total time for the entire request.
-    #[serde(default = "default_total_timeout", rename = "total_timeout_ms", with = "common_core::duration_ms")]
+    #[serde(
+        default = "default_total_timeout",
+        rename = "total_timeout_ms",
+        with = "common_core::duration_ms"
+    )]
     pub total_timeout: std::time::Duration,
     /// Name of an environment variable holding the `Authorization: Bearer`
     /// token for an external OpenAI endpoint. Resolved to the actual token at

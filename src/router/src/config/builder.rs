@@ -178,7 +178,11 @@ pub struct PipelineParams {
     /// Per-self-assessment wall-clock budget for the target-matching ladder.
     /// Defaults to `DEFAULT_TOTAL_TIMEOUT` (the shared timeout constant).
     /// Wire format stays milliseconds under the `target_match_timeout_ms` key.
-    #[serde(default = "default_target_match_timeout", rename = "target_match_timeout_ms", with = "common_core::duration_ms")]
+    #[serde(
+        default = "default_target_match_timeout",
+        rename = "target_match_timeout_ms",
+        with = "common_core::duration_ms"
+    )]
     pub target_match_timeout: std::time::Duration,
     /// Role (or literal registry key) whose onnx `ZeroShotRouting` sessions
     /// back the overlay stage's disambiguation scoring. Each entry names a

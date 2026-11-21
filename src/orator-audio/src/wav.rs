@@ -92,7 +92,9 @@ fn decode_pcm16(data: &[u8], channels: u16) -> Result<Vec<f32>, SttError> {
     let frames = data.len() / 2 / channels as usize;
     let mut mono = Vec::with_capacity(frames);
     common_core::pcm::extend_mono_from_interleaved(
-        data.as_chunks::<2>().0.iter()
+        data.as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| i16::from_le_bytes(*pair)),
         channels as usize,
         |sample| {
@@ -110,7 +112,9 @@ fn decode_ieee_float(data: &[u8], channels: u16) -> Result<Vec<f32>, SttError> {
     let frames = data.len() / 4 / channels as usize;
     let mut mono = Vec::with_capacity(frames);
     common_core::pcm::extend_mono_from_interleaved(
-        data.as_chunks::<4>().0.iter()
+        data.as_chunks::<4>()
+            .0
+            .iter()
             .map(|quad| f32::from_le_bytes(*quad)),
         channels as usize,
         |sample| sample,

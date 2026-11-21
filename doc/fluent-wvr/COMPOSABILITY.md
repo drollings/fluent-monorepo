@@ -3,8 +3,8 @@
 > Day-to-day patterns for using the shared infrastructure in this workspace.
 > Covers `fluent-wvr` (control plane), `fluent-concurrency` (async runtime),
 > and the `common-core` helpers they compose. For the full design rationale
-> see `doc/skills/fluent-wvr/SKILL.md` and
-> `doc/skills/fluent-concurrency/SKILL.md`.
+> see `doc/fluent-wvr/USAGE.md` and
+> `doc/fluent-concurrency/USAGE.md`.
 
 ---
 

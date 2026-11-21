@@ -1,0 +1,63 @@
+GHDR1 src=bin/spacy/benchmark/bench_py.py	body=a374a7ed01aabeb561d6722a4a25259a26c180be0bb725c94775fc522ef4c7ef	srchash=21fb8dc5bd18be8e2fc1a7bb84c7635db98ba3918354d7e6fc178afab78eb89f	comp=parser=dd0d357a727fbcefd00167a1eaf4a59bdd464420df60daadcccf14f2d640339e,policy.mechanical=01f3f0758e27dd1f450184bbbbb0b060676c5c442cbb15866230c919dfc65807,policy.scope=d53d18c23212ea7b6300594bb89bce60218f6eff2b9d628b8cc42d3e79bbd5ab,schema=a4b6064b23dbaa408b171b0fed5628afa267ef40a4f5a806ae2405e85fa6f1c4
+{
+  "comment": "!/usr/bin/env python3",
+  "members": [
+    {
+      "is_pub": true,
+      "item_hash": "e0f587b1e15eef0e2ec1b6302fd29043a947b16562f171bff6edccd9f10cf8f9",
+      "match_hash": "87b8413fe4a2090a12ca6eb7159b10b93d0c7e6fe8aabea75f2516d46baf07c1",
+      "name": "peak_rss_kb",
+      "range_hash": "a3ec26dd9ed5146ec99bf09f2c636b2fe4ee0cc201c2a413f0bf25b765412bc3",
+      "signature": "def peak_rss_kb()",
+      "span": [
+        1408,
+        1503
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "64fdfb7adfddd9722e68d0b3baab6dfd78ce03a2f9cef637d0eed7e6d918af16",
+      "match_hash": "0f6fb49877d94e50039c8018fa7366d238f0a67959e6d3f42b9d709bfa3c4869",
+      "name": "fold_token_attrs",
+      "range_hash": "606a7d435f549778f0fa6331323375c9a83db7f3e9c399e4ee8c559ead1747bd",
+      "signature": "def fold_token_attrs()",
+      "span": [
+        1506,
+        2154
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "a7700e45c74b1474765c7dc27739c0e81366903eee23b4b81e3dcf49440dec3b",
+      "match_hash": "64913a168ed64afa1b2cbb36d4d56c98ff7b883f1cd22307d72a1b8715794914",
+      "name": "tokenize_pass",
+      "range_hash": "ca1332677e5b1bf1a5fcf1407c00711fd385badde9b98accdc44efe2d9a9a69b",
+      "signature": "def tokenize_pass()",
+      "span": [
+        2157,
+        2350
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "e8af9d8fe4c01d293c86f5355bd0c1dc5f15ec2065c54b8b3e902fdd972f5109",
+      "match_hash": "7dde9186946c23b48deea43f9034f20e74691c2d4a17e38671c21c50c30092dd",
+      "name": "main",
+      "range_hash": "1314825998bb4f7b1404bce53d310990807a939edd2782311cb85fd824331053",
+      "signature": "def main()",
+      "span": [
+        2353,
+        4618
+      ],
+      "type": "fn_decl"
+    }
+  ],
+  "meta": {
+    "language": "python",
+    "module": ".opt.src.rust.monorepo...bin.spacy.benchmark.bench_py",
+    "source": "bin/spacy/benchmark/bench_py.py"
+  }
+}

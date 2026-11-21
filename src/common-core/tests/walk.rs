@@ -70,6 +70,79 @@ fn binary_sniff_uses_control_char_ratio() {
     assert!(!sniff_is_binary(b"\t\n\r normal text with tabs"));
 }
 
+// Failure-mode probe: a symlinked directory must never be descended
+// into. `is_dir` follows links, so a loop (`sub/loop -> src`) used to
+// multiply every file beneath into ELOOP-terminated phantom duplicates
+// (82 visits for 2 real files), each earning its own sidecar and index
+// row downstream.
+#[test]
+fn walk_skips_symlinked_directories() {
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("src/sub")).expect("mkdir");
+    std::fs::write(root.join("src/lib.rs"), "fn lib() {}\n").expect("write");
+    std::fs::write(root.join("src/sub/a.rs"), "fn a() {}\n").expect("write");
+    std::os::unix::fs::symlink(root.join("src"), root.join("src/sub/loop")).expect("symlink");
+    let mut seen = Vec::new();
+    walk_files(root, &["rs"], |path| {
+        seen.push(path.to_path_buf());
+    });
+    assert_eq!(seen.len(), 2, "no phantom duplicates: {seen:?}");
+    assert!(seen.iter().any(|p| p.ends_with("src/lib.rs")));
+    assert!(seen.iter().any(|p| p.ends_with("src/sub/a.rs")));
+    assert!(
+        !seen.iter().any(|p| p.to_string_lossy().contains("loop")),
+        "{seen:?}"
+    );
+}
+
+#[test]
+fn walk_still_visits_symlinked_files() {
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("src")).expect("mkdir");
+    std::fs::write(root.join("real.rs"), "fn real() {}\n").expect("write");
+    std::os::unix::fs::symlink(root.join("real.rs"), root.join("src/link.rs")).expect("symlink");
+    let mut seen = Vec::new();
+    walk_files(root, &["rs"], |path| {
+        seen.push(path.to_path_buf());
+    });
+    // Bounded and content-preserving: the link resolves to real bytes,
+    // so it stays visible exactly once instead of being dropped.
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen.iter().any(|p| p.ends_with("src/link.rs")));
+}
+
+#[test]
+fn filtered_walk_skips_symlinked_directories() {
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("src/sub")).expect("mkdir");
+    std::fs::write(root.join("src/lib.rs"), "fn lib() {}\n").expect("write");
+    std::fs::write(root.join("src/sub/a.rs"), "fn a() {}\n").expect("write");
+    std::os::unix::fs::symlink(root.join("src"), root.join("src/sub/loop")).expect("symlink");
+    let filter = WalkFilter {
+        extensions: HashSet::from(["rs".to_string()]),
+        max_bytes: None,
+        skip_binary: false,
+        extra_skip_dirs: HashSet::new(),
+        honor_gitignore: false,
+    };
+    let mut seen = Vec::new();
+    let mut skipped = Vec::new();
+    walk_files_filtered(
+        root,
+        &filter,
+        &mut |entry| seen.push(entry),
+        &mut |path, reason| {
+            skipped.push((path.to_path_buf(), reason));
+        },
+    );
+    assert_eq!(seen.len(), 2, "no phantom duplicates: {seen:?}");
+    assert!(seen.iter().any(|p| p.path.ends_with("src/lib.rs")));
+    assert!(seen.iter().any(|p| p.path.ends_with("src/sub/a.rs")));
+}
+
 #[test]
 fn filtered_walk_honors_gitignore() {
     let dir = tree();

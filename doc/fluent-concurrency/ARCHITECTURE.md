@@ -1,9 +1,10 @@
 # fluent-concurrency — Architecture
 
-> Pointer to `doc/skills/fluent-concurrency/SKILL.md` (authoritative).
-> Every type named below exists in `src/fluent-concurrency/src/`; the
-> stale-name guard (`src/fluent-concurrency/tests/doc_stubs.rs`) fails on
-> invented names.
+> Descriptive index over `src/fluent-concurrency/src/`; the pattern
+> reference is `./USAGE.md` and the contract is
+> in `VISION.md`. Every type named below exists
+> in `src/fluent-concurrency/src/`; the stale-name guard
+> (`src/fluent-concurrency/tests/doc_stubs.rs`) fails on invented names.
 
 ## Module table (from the SKILL, verified against source)
 

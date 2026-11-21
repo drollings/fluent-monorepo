@@ -150,3 +150,41 @@ fn no_trading_or_headless_crate_depends_on_paint() {
         }
     }
 }
+
+#[test]
+fn no_reimplemented_egui_primitives() {
+    // Control-pane contract: UI primitives come from the `egui` crate,
+    // never from a local redefinition. A local `Ui`/`Painter`/`Layout`
+    // is how a control pane silently becomes a UI framework.
+    let banned = [
+        "pub struct Ui",
+        "pub struct Painter",
+        "pub struct Layout",
+        "pub struct Context",
+        "pub struct FontDefinitions",
+        "pub struct FontData",
+        "pub struct Slider",
+        "pub struct Window",
+        "pub struct Response",
+        "pub enum Layout",
+    ];
+    let src = manifest_dir().join("src");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&src)
+        .unwrap_or_else(|e| panic!("list {}: {e}", src.display()))
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "expected crate sources");
+    for path in &files {
+        let text = read_text(path);
+        for item in &banned {
+            assert!(
+                !text.contains(item),
+                "{} reimplements an egui primitive ({item})",
+                path.display()
+            );
+        }
+    }
+}

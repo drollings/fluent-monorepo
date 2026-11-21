@@ -479,7 +479,8 @@ pub async fn decide_aggregated(
     base_seed: u64,
     abort: Option<fluent_concurrency::stream::StreamAbort>,
 ) -> Result<Decision, DecisionError> {
-    spec.validate().map_err(|e| DecisionError::Rejected(e.to_string()))?;
+    spec.validate()
+        .map_err(|e| DecisionError::Rejected(e.to_string()))?;
     if rotations == 0 {
         return Err(DecisionError::Rejected(
             "rotations must be >= 1".to_string(),
@@ -577,7 +578,8 @@ pub async fn route_hierarchical(
             })
             .collect();
         for sub in &subs {
-            sub.validate().map_err(|e| DecisionError::Rejected(e.to_string()))?;
+            sub.validate()
+                .map_err(|e| DecisionError::Rejected(e.to_string()))?;
         }
         let questions: Vec<Question<'_>> = subs
             .iter()

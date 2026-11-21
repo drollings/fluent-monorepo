@@ -95,7 +95,7 @@ model, prompt, or question version returns the point to shadow.
 | `sync/json_store.rs`, `sync/json_writer.rs` | Sidecar load/save with merge preservation; manual JSON shapes |
 | `sync/comments.rs` | Certified prose write-back that never touches human text |
 | `sync/staleness.rs` | I/O shells over the freshness core |
-| `freshness.rs` | Single freshness home: skew tables, granularity probe, completion touch, backdating, rename adoption, verify audit |
+| `freshness.rs` | Single freshness home: skew tables, granularity probe, completion touch, stuck-flag marking, rename adoption, verify audit |
 | `diff.rs` | Five-bucket file diff with hash-tiebreak freshness authority |
 | `selection.rs` | File selection over the shared walker with kind/size caps |
 | `offload.rs` | Deterministic staged-file applier: the no-model tier with mechanical-class checks; enriched escalation packets (`AttemptRecord`, `normalize()` for legacy journals); test-path predicate shared by the graph |
@@ -114,7 +114,7 @@ model, prompt, or question version returns the point to shadow.
 | `orchestrator.rs` | Narrow inbound contract: validated posts, plan import, escalation ledger (file/claim/resolve), ledger tail, pack requests; never touches running scheduler state |
 | `plans.rs` | Durable work plans: human-authored intent the loop tracks and verifies but never executes; merge-by-ID preserves completed work |
 | `policy.rs` | Versioned policy plus per-section fingerprints for staleness |
-| `components.rs` | Named input-component vectors plus the header-only backdate sweep |
+| `components.rs` | Named input-component vectors plus the header-only rotation sweep (flags drifted receipts for regen) |
 | `triage.rs` | Static-first, grammar-direct triage and routing: closed verdicts, `ModelPolicy`-manifested context packets, budgets, suppression, hold-for-review, suspicion guard, calibration measurement over gold corpora plus harvested journal negatives |
 | `journal.rs` | Write-ahead intents with hash reconcile, content-id journal entries, `RevertRecord` negatives on every revert, review groups, three-way undo |
 | `model_lanes.rs` | Model-call priority lanes (interactive first, background defers); fallible `admit_checked` preserves ladder `Unavailable` intact instead of converting it to a timeout |

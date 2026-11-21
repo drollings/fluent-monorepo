@@ -1,9 +1,9 @@
 # fluent-db — Vision
 
-> Status: Implemented. The authoritative contract lives in
-> `doc/skills/db/SKILL.md` (the DB principle R12, import boundary D2); this
-> file is a pointer. Crate directory is `src/db/`; package name is
-> `fluent-db`.
+> Status: Implemented. This file is the contract: mission, guarantees,
+> and non-goals (including the DB principle R12 and the import boundary
+> D2, specified with examples in `./USAGE.md`). Crate directory is
+> `src/db/`; package name is `fluent-db`.
 
 ## Mission
 

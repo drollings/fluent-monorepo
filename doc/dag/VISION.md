@@ -1,7 +1,7 @@
 # Unified Dependency Resolver — Vision
 
 > API reference, concrete signatures, and benchmarks live in
-> `doc/skills/dag/SKILL.md`; this document describes what the
+> `./USAGE.md`; this document describes what the
 > resolver is for and what it guarantees.
 
 ## Mission

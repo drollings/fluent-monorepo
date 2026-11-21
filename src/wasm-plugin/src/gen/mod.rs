@@ -20,6 +20,9 @@ use flatbuffers::{FlatBufferBuilder, TableFinishedWIPOffset, WIPOffset};
 // Safe buffer primitives
 // ---------------------------------------------------------------------------
 
+/// ---------------------------------------------------------------------------
+/// Safe buffer primitives
+/// ---------------------------------------------------------------------------
 fn read_u16(buf: &[u8], pos: usize) -> Option<u16> {
     buf.get(pos..pos + 2)
         .and_then(|b| b.try_into().ok())
@@ -95,6 +98,9 @@ fn field_pos(buf: &[u8], loc: usize, vtable: usize, vtable_len: usize, slot: u16
 // Schema description (mirrors wasm_ipc.fbs field order)
 // ---------------------------------------------------------------------------
 
+/// ---------------------------------------------------------------------------
+/// Schema description (mirrors wasm_ipc.fbs field order)
+/// ---------------------------------------------------------------------------
 #[derive(Clone, Copy)]
 enum FieldKind {
     I8,

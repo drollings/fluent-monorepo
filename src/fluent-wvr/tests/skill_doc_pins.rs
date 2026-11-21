@@ -12,7 +12,7 @@
 //! closed-vocabulary error) when documentation names an argument that no
 //! longer exists.
 
-const SKILL: &str = include_str!("../../../doc/skills/fluent-wvr/SKILL.md");
+const SKILL: &str = include_str!("../../../doc/fluent-wvr/USAGE.md");
 
 /// Every argument `parse_field_attrs` accepts. Validation/emission first,
 /// then presentation-only `x-` hints.

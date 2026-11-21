@@ -1,4 +1,4 @@
-//! Component-vector sweep: changing one input backdates exactly the
+//! Component-vector sweep: changing one input flags exactly the
 //! receipts that consumed it. Prompt rotation never re-lints; lint
 //! config never re-embeds; toolchain moves format and lint but not
 //! embeddings. Work keys reuse stored receipts on match.
@@ -22,7 +22,7 @@ fn inputs_with(prompt: &str, lint: &str, toolchain: &str, embedder: &str) -> Com
 }
 
 #[test]
-fn prompt_change_backdates_only_model_cache_receipts() {
+fn prompt_change_flags_only_model_cache_receipts() {
     let policy = MaintenancePolicy::default();
     let before = ComponentVector::current_with(&policy, &inputs_with("p1", "lint", "tc", "emb"));
     let after = ComponentVector::current_with(&policy, &inputs_with("p2", "lint", "tc", "emb"));
@@ -48,7 +48,7 @@ fn prompt_change_backdates_only_model_cache_receipts() {
 }
 
 #[test]
-fn lint_change_backdates_only_lint_receipts() {
+fn lint_change_flags_only_lint_receipts() {
     let policy = MaintenancePolicy::default();
     let before = ComponentVector::current_with(&policy, &inputs_with("p", "lint-1", "tc", "emb"));
     let after = ComponentVector::current_with(&policy, &inputs_with("p", "lint-2", "tc", "emb"));
@@ -145,7 +145,7 @@ fn work_key_match_reuses_mismatch_reprocesses() {
 }
 
 #[test]
-fn sweep_end_to_end_backdates_only_consumers() {
+fn sweep_end_to_end_flags_only_consumers() {
     use crate::components::sweep_sidecars;
     use fluent_types::sidecar::SidecarHeader;
     use fluent_wvr_testutil::tempdir;
@@ -178,7 +178,7 @@ fn sweep_end_to_end_backdates_only_consumers() {
             .expect("touch");
     }
     let after = ComponentVector::current_with(&policy, &inputs_with("p2", "lint", "tc", "emb"));
-    let outcomes = sweep_sidecars(sidecars.path(), sources.path(), &after);
+    let outcomes = sweep_sidecars(sidecars.path(), &after);
     let prompt = outcomes
         .iter()
         .find(|o| o.path.ends_with("prompt.rs.json"))
@@ -189,13 +189,23 @@ fn sweep_end_to_end_backdates_only_consumers() {
         .expect("lint outcome");
     assert_eq!(
         prompt.decision,
-        crate::components::SweepDecision::Backdated,
-        "prompt consumer backdates on prompt rotation"
+        crate::components::SweepDecision::Rotated,
+        "prompt consumer flags on prompt rotation"
     );
     assert_eq!(
         lint.decision,
         crate::components::SweepDecision::Current,
         "lint receipt survives prompt rotation"
+    );
+    // Flagging, not backdating: the rotated receipt carries the stuck
+    // record while its mtime is untouched.
+    assert!(
+        crate::freshness::sidecar_stuck(&sidecars.path().join("prompt.rs.json")),
+        "rotated receipt is flagged"
+    );
+    assert!(
+        !crate::freshness::sidecar_stuck(&sidecars.path().join("lint.rs.json")),
+        "current receipt is untouched"
     );
     let _ = COMP_PROMPT_PREFIX;
     let _ = COMP_TOOLCHAIN;

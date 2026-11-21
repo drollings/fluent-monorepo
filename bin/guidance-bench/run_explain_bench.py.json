@@ -1,0 +1,63 @@
+GHDR1 src=bin/guidance-bench/run_explain_bench.py	body=6b5c6e35ad48659a8a67331796d4526fa1ea5fe30ebd760c0182a1380d2d5995	srchash=a2389a7d20bdf69adcaba9ecffc71538589df44fa5a10496d8ced02ee48ae4f6	comp=parser=dd0d357a727fbcefd00167a1eaf4a59bdd464420df60daadcccf14f2d640339e,policy.mechanical=01f3f0758e27dd1f450184bbbbb0b060676c5c442cbb15866230c919dfc65807,policy.scope=d53d18c23212ea7b6300594bb89bce60218f6eff2b9d628b8cc42d3e79bbd5ab,schema=a4b6064b23dbaa408b171b0fed5628afa267ef40a4f5a806ae2405e85fa6f1c4
+{
+  "comment": "!/usr/bin/env python3",
+  "members": [
+    {
+      "is_pub": true,
+      "item_hash": "4d8715a5ac2c803553654aa97a9f1f9b988665804bc77d823b42c66cd1071075",
+      "match_hash": "20d9ce3110b2315e33bcb3160eb94b2d930777c205f45868c1e1ce4c69a1fc27",
+      "name": "m",
+      "range_hash": "3b816e14903b488c4c66e6e45d1a91d53da4711fb5a7675dcdb63a731f943cef",
+      "signature": "def m()",
+      "span": [
+        852,
+        1143
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "beb879e401086d62bb5b3f9c550fd1cbe45edde104afd33d14bde069ae3eff57",
+      "match_hash": "72029446fd9c6490280d2e17054483a37deab969226d8f9c66b413ed5fc1e2cc",
+      "name": "wipe",
+      "range_hash": "26e0c43c7fdeb9435aa29678c14e238b709cea1cbab3f792c6019b728c9eb38c",
+      "signature": "def wipe()",
+      "span": [
+        1146,
+        1358
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "9a07d99ea0d9dcea41cc7344cc5652455fff09fb94b50526cdb1a32f15080cd5",
+      "match_hash": "ca474c350fc8bd4f5f91a995c16383877395b1d3f291b65dd41a21b321a51c98",
+      "name": "fresh_index",
+      "range_hash": "d4d11b57a893a3abe10455cbdcbb5a105eba1bfef7e1c49d53ae4371c03230a0",
+      "signature": "def fresh_index()",
+      "span": [
+        1361,
+        1710
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "b82280b4f0d6b773d44cf80aecb89db9848695c6757d7ecaccdc06dce69e5136",
+      "match_hash": "7dde9186946c23b48deea43f9034f20e74691c2d4a17e38671c21c50c30092dd",
+      "name": "main",
+      "range_hash": "ea686401437080ad901ea7c25a321be892081ee5861dcd72d2565c34d6be06f4",
+      "signature": "def main()",
+      "span": [
+        1713,
+        2568
+      ],
+      "type": "fn_decl"
+    }
+  ],
+  "meta": {
+    "language": "python",
+    "module": ".opt.src.rust.monorepo...bin.guidance-bench.run_explain_bench",
+    "source": "bin/guidance-bench/run_explain_bench.py"
+  }
+}

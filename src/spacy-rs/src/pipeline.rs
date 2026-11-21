@@ -184,8 +184,8 @@ impl WorkUnit for AnnotateStage {
         let json = ctx
             .structured::<String>(ANNOTATION_JSON_KEY)
             .map_err(|e| WorkError::execution_display(e.to_string()))?;
-        let set =
-            AnnotationSet::parse_json(&json).map_err(|e| WorkError::execution_display(e.to_string()))?;
+        let set = AnnotationSet::parse_json(&json)
+            .map_err(|e| WorkError::execution_display(e.to_string()))?;
         let mut state = common_core::sync::lock(&state);
         state.annotations = Some(set);
         Ok(WorkOutput::ok("annotations parsed"))

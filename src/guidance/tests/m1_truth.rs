@@ -119,13 +119,13 @@ fn sweep_reports_current_when_recorded_match() {
     std::fs::write(&source, "pub fn a() void {}\n").expect("write");
     let vector = test_receipt(&[("parser", "p1"), ("schema", "s1")]);
     json_store::save_guidance(&sidecars.join("a.zig.json"), &test_doc(), &vector).expect("save");
-    let outcomes = crate::components::sweep_sidecars(&sidecars, dir.path(), &vector.components);
+    let outcomes = crate::components::sweep_sidecars(&sidecars, &vector.components);
     assert_eq!(outcomes.len(), 1);
     assert_eq!(outcomes[0].decision, SweepDecision::Current);
 }
 
 #[test]
-fn sweep_backdates_only_on_recorded_change() {
+fn sweep_flags_only_on_recorded_change() {
     let dir = tempdir();
     let sidecars = dir.path().join("src");
     std::fs::create_dir_all(&sidecars).expect("mkdir");
@@ -134,31 +134,38 @@ fn sweep_backdates_only_on_recorded_change() {
     let saved = test_receipt(&[("parser", "p1"), ("schema", "s1")]);
     let sidecar = sidecars.join("a.zig.json");
     json_store::save_guidance(&sidecar, &test_doc(), &saved).expect("save");
-    // Unrecorded component change never backdates the receipt.
+    // Unrecorded component change never flags the receipt.
     let mut changed: BTreeMap<String, String> = saved.components.components.clone();
     changed.insert("prompt".to_string(), "p9".to_string());
     changed.insert("model".to_string(), "m9".to_string());
     let outcomes = crate::components::sweep_sidecars(
         &sidecars,
-        dir.path(),
         &ComponentVector {
             components: changed,
         },
     );
     assert_eq!(outcomes[0].decision, SweepDecision::Current);
-    // Recorded component change backdates exactly the affected receipt.
+    // Recorded component change flags exactly the affected receipt —
+    // via the stuck record, never by moving the clock backwards.
     let evolved = test_receipt(&[("parser", "p2"), ("schema", "s1")]);
-    let outcomes = crate::components::sweep_sidecars(&sidecars, dir.path(), &evolved.components);
-    assert_eq!(outcomes[0].decision, SweepDecision::Backdated);
+    let mtime_before = std::fs::metadata(&sidecar)
+        .expect("stat")
+        .modified()
+        .expect("mtime");
+    let outcomes = crate::components::sweep_sidecars(&sidecars, &evolved.components);
+    assert_eq!(outcomes[0].decision, SweepDecision::Rotated);
     let sidecar_mtime = std::fs::metadata(&sidecar)
         .expect("stat")
         .modified()
         .expect("mtime");
-    let source_mtime = std::fs::metadata(&source)
-        .expect("stat")
-        .modified()
-        .expect("mtime");
-    assert!(sidecar_mtime < source_mtime);
+    assert!(
+        sidecar_mtime >= mtime_before,
+        "flagging never moves the clock backwards"
+    );
+    assert!(
+        crate::freshness::sidecar_stuck(&sidecar),
+        "rotated receipt carries the stuck record"
+    );
 }
 
 #[test]
@@ -175,7 +182,6 @@ fn sweep_marks_headerless_sidecars_unknown() {
         .expect("mtime");
     let outcomes = crate::components::sweep_sidecars(
         &sidecars,
-        dir.path(),
         &test_receipt(&[("parser", "p1")]).components,
     );
     assert_eq!(outcomes[0].decision, SweepDecision::Unknown);

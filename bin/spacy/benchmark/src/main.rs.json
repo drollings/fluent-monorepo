@@ -1,0 +1,101 @@
+GHDR1 src=bin/spacy/benchmark/src/main.rs	body=612bab87499c5949b89d2db689bc79a7619639e5aef7902aff9fd19eaf7377b2	srchash=2b199bd901dd8501e53c3ca5c3463690fcd6e631b331ed8b3c1a78141b513b3c	comp=parser=dd0d357a727fbcefd00167a1eaf4a59bdd464420df60daadcccf14f2d640339e,policy.mechanical=01f3f0758e27dd1f450184bbbbb0b060676c5c442cbb15866230c919dfc65807,policy.scope=d53d18c23212ea7b6300594bb89bce60218f6eff2b9d628b8cc42d3e79bbd5ab,schema=a4b6064b23dbaa408b171b0fed5628afa267ef40a4f5a806ae2405e85fa6f1c4
+{
+  "comment": "Parity benchmark: spacy-rs English tokenizer + StringStore against the\nshared golden corpus (`src/spacy-rs/tests/data/en_tokenization.json`), the\nbyte-for-byte parity surface with pinned spaCy 3.8.15.\n\nWorkload A (tokenize): tokenize every corpus case and materialize exactly\nthe attribute surface the golden test asserts (orth/idx/spacy/norm/lower/\nshape/prefix/suffix + the 17 lexeme flags), folding everything into a\nprinted checksum so no work is optimized away.\n\nWorkload B (strings): intern every distinct orth, then serialize +\ndeserialize the store (the first-wins round-trip both suites assert).\n\nThe fixture is embedded at compile time via `CARGO_MANIFEST_DIR`, so the\nbinary is self-contained and rebuilds automatically when the corpus\nchanges. Usage: `spacy-bench [passes]`.",
+  "members": [
+    {
+      "is_pub": true,
+      "item_hash": "c00829e9c2b32708cbfbd7bd549d9766e69662cd73260f3801f652ba67b75d27",
+      "match_hash": "82ef406b145658d6868ef3223f0dc4789e09f3f7f2e6ca3facc3aac4a0ed9aa5",
+      "name": "GoldenCase",
+      "range_hash": "167f790f083379c26563529efff02377c787a692cdd11b008ee44a21711a2b12",
+      "signature": "struct GoldenCase { ... }",
+      "span": [
+        1247,
+        1316
+      ],
+      "type": "struct"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "17c1495dcf6e77702684b36e37e5af73e63c16ffa608dc976ba7dc693a1251a5",
+      "match_hash": "b034630c7ea7bf173bedf53387d0a6c8231b423485ed4c143c0b6a2693333772",
+      "name": "GoldenToken",
+      "range_hash": "1e651bc3163b8fca59bf912bffe2e1356cabb915084e2a0f0d39e0aa0f56cccf",
+      "signature": "struct GoldenToken { ... }",
+      "span": [
+        1348,
+        1388
+      ],
+      "type": "struct"
+    },
+    {
+      "item_hash": "5dca80269bea3a58d01c107a30562708823e89c499325823a1f510dd78efd69c",
+      "match_hash": "3b44a6ca93e1889f9f58f553ab4ec6ba219ee983c9f06f3d434246c062f07716",
+      "name": "peak_rss_kb",
+      "range_hash": "adec11e67219cfa13972c93dfc634f1317639e2c8ec814a12eeb02497d6b009b",
+      "returns": "u64",
+      "signature": "fn peak_rss_kb() -> u64",
+      "span": [
+        1390,
+        1866
+      ],
+      "type": "fn_private"
+    },
+    {
+      "item_hash": "2a3d5bab40639072e6431c5d5665a6067120edb4ee92607241029f0816271b27",
+      "match_hash": "c0c433fd0bcd5d15fdeff1560a3d0c588997d98738cddd02d6b040d60dbdb0a4",
+      "name": "norm_hash",
+      "range_hash": "5353be7255035e9516be815ac595dd44d8a59fdc909a13a7cfafe50cc5d0d0d8",
+      "returns": "u64",
+      "signature": "fn norm_hash() -> u64",
+      "span": [
+        1868,
+        2009
+      ],
+      "type": "fn_private"
+    },
+    {
+      "item_hash": "3399920de373631acc99fdf6639e8debd4be5367cf71b0bcbd323e4e4e9d2c3e",
+      "match_hash": "a5131143dc7c53cf7fba043033f6d048d697e35ccdb5ea806c8a827c8ece536e",
+      "name": "fold_flags",
+      "range_hash": "b0c2098f376888aad3aa9b5ab04fec6cc0fcb7fec731a55361ea77f4689cbdb7",
+      "returns": "u64",
+      "signature": "fn fold_flags() -> u64",
+      "span": [
+        2011,
+        2946
+      ],
+      "type": "fn_private"
+    },
+    {
+      "item_hash": "e380c7b673c1cfcf85619dd76d335657e35820e330b1311fe1a2da62c9b4868b",
+      "match_hash": "c5b06381bf1792e4c36107a8eb4b34d7dbe95b282c78ad1a8c336c66f6698ea9",
+      "name": "tokenize_pass",
+      "range_hash": "27e135cc8ad6ea4de86b23f4b1489e1a8852d309bcfad61a7a0e3b4c48e53f0b",
+      "returns": "u64",
+      "signature": "fn tokenize_pass() -> u64",
+      "span": [
+        2948,
+        3792
+      ],
+      "type": "fn_private"
+    },
+    {
+      "item_hash": "ebfea9ed34ac568dabeca294d7092ebf6cba633a957027576ed074b1dd31732d",
+      "match_hash": "b7fec39a686c4150d2745d8b5a90e048d0afcba84ec97e1514f76bc5beed3d91",
+      "name": "main",
+      "range_hash": "7a44066db3f84971d64df59a6c4cdd509cd51358b9d159bd64ecf69590b3349e",
+      "signature": "fn main()",
+      "span": [
+        3794,
+        7161
+      ],
+      "type": "fn_private"
+    }
+  ],
+  "meta": {
+    "language": "rust",
+    "module": ".opt.src.rust.monorepo...bin.spacy.benchmark.src.main",
+    "source": "bin/spacy/benchmark/src/main.rs"
+  }
+}

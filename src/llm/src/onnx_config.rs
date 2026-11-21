@@ -898,7 +898,11 @@ pub struct OnnxRoleConfig {
     pub sleep_idle_seconds: Option<i32>,
     /// Per-run timeout (parallel to `ModelEntry.total_timeout`).
     /// Wire format stays milliseconds under the `total_timeout_ms` key.
-    #[serde(default, rename = "total_timeout_ms", with = "common_core::duration_ms")]
+    #[serde(
+        default,
+        rename = "total_timeout_ms",
+        with = "common_core::duration_ms"
+    )]
     pub total_timeout: std::time::Duration,
     /// Idle timeout (parallel to `ModelEntry.idle_timeout`).
     /// Wire format stays milliseconds under the `idle_timeout_ms` key.

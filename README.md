@@ -12,13 +12,13 @@ that instead of calling a model.
 
 - **Fluent WVR** - component model (`Fluent, Wrapped, Verified, Reflected`):
   derive macros for field access, validation, and JSON Schema from struct
-  definitions. → `doc/skills/fluent-wvr/SKILL.md`
+  definitions. → `doc/fluent-wvr/USAGE.md`
 - **Fluent Concurrency** - thin layer over Tokio (plus a `reqwest`-backed,
   capability-gated HTTP client on the serving path): bounded worker pools,
   structured scopes, supervised batches, rate limiters, priority queues.
-  → `doc/skills/fluent-concurrency/SKILL.md`
+  → `doc/fluent-concurrency/USAGE.md`
 - **Fluent DAG** - dependency graphs, provider-narrowing workflow resolution,
-  and checkpointed step graphs. → `doc/skills/dag/SKILL.md`
+  and checkpointed step graphs. → `doc/dag/USAGE.md`
 - **Fluent Egui** (in development) - UI scaffolding beneath the trading
   terminal and chart shells; the chart-model/scale crates stay UI-free. →
   `src/fluent-egui/src/lib.rs`
@@ -115,8 +115,8 @@ Every unit of work presents the same `Arc<dyn Component>` interface -
 whether it is a native Rust struct, a WASM plugin, or a database-driven
 config - so callers iterate over uniform handles instead of branching on
 origin. Twelve composable patterns are documented in
-`doc/fluent-wvr/COMPOSABILITY.md` (day-to-day guide; authoritative contract in
-`doc/skills/fluent-wvr/SKILL.md`): Fluent Builder, Trait-Based Reflection,
+`doc/fluent-wvr/COMPOSABILITY.md` (day-to-day guide; patterns specified in
+`doc/fluent-wvr/USAGE.md`, contract in `doc/fluent-wvr/VISION.md`): Fluent Builder, Trait-Based Reflection,
 Trait Composition, Trait Objects, Binary IPC, Scoped Ownership, Newtype
 Handles, Unit of Work, Middleware Chain, Component Adapter, Structured
 Logging Context, Runtime Composition. These patterns are for the control
@@ -138,7 +138,7 @@ server-owned background/connection tasks are awaited when the server drains
 them at graceful shutdown. Capability tokens gate DB and knowledge access on
 the serving path - operator CLI tooling is capability-exempt by design.
 
-→ `doc/skills/fluent-concurrency/SKILL.md`
+→ `doc/fluent-concurrency/USAGE.md`
 
 ## DAG - the dependency fabric
 
@@ -146,7 +146,7 @@ the serving path - operator CLI tooling is capability-exempt by design.
 primitives that drive the chart executor, session orchestration, and workflow
 execution: dependency validation, ready-node selection, dependency-aware
 cancellation, and checkpoint/rewind - shared by every graph consumer in the
-workspace rather than re-implemented per crate. → `doc/skills/dag/SKILL.md`
+workspace rather than re-implemented per crate. → `doc/dag/USAGE.md`
 
 # Quick start
 

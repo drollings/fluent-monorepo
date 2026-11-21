@@ -1,9 +1,10 @@
 # fluent-dag — Architecture
 
-> Authoritative API reference: `doc/skills/dag/SKILL.md`. Every type
-> named below exists in `src/dag/src/`; capabilities are interned
-> through `common_core::interner::CapabilityInterner` (shared, not
-> reimplemented here).
+> Descriptive index over `src/dag/src/`; API details live in
+> `./USAGE.md` and the contract in `VISION.md`.
+> Every type named below exists in `src/dag/src/`; capabilities are
+> interned through `common_core::interner::CapabilityInterner` (shared,
+> not reimplemented here).
 
 ## Module table
 

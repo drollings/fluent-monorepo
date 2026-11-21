@@ -14,8 +14,8 @@ match the parser, lowering floors, adding dependencies to `spacy-rs`.
 
 Every iteration begins by re-reading, not by coding:
 
-- `doc/skills/common-core/SKILL.md`, `doc/skills/fluent-wvr/SKILL.md`,
-  `doc/skills/fluent-concurrency/SKILL.md` — zero-cost-idiom, FSM, and
+- `doc/common-core/USAGE.md`, `doc/fluent-wvr/USAGE.md`,
+  `doc/fluent-concurrency/USAGE.md` — zero-cost-idiom, FSM, and
   pass-shape rules. Oracle edits are hot-path code; the idioms are binding.
 - `doc/skills/interlingua/SKILL.md` — the ID scheme and stage-DAG contracts
   your rules must not disturb.

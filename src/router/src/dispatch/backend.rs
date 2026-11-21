@@ -527,15 +527,14 @@ impl DispatchBackend for OpenAiChatBackend {
             let result: Result<RouterResponse, DispatchError> = async {
                 let body =
                     build_chat_body(&request, &model, params.as_ref(), false, filter_thinking)?;
-                let response =
-                    with_total_timeout(total_timeout, "total timeout exceeded", async {
-                        apply_auth(client.post(&url), api_key_env.as_deref())
-                            .json(&body)
-                            .send()
-                            .await
-                            .map_err(|e| DispatchError::Http(e.to_string()))
-                    })
-                    .await?;
+                let response = with_total_timeout(total_timeout, "total timeout exceeded", async {
+                    apply_auth(client.post(&url), api_key_env.as_deref())
+                        .json(&body)
+                        .send()
+                        .await
+                        .map_err(|e| DispatchError::Http(e.to_string()))
+                })
+                .await?;
 
                 let status = response.status();
                 if !status.is_success() {

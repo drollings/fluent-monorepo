@@ -1,0 +1,3 @@
+{"corpus": "calib", "id": "CQ1", "kind": "broad", "query": "what modules does the hub use", "relevant": ["hub.rs", "spoke_00.rs", "spoke_01.rs", "spoke_02.rs", "spoke_03.rs", "spoke_04.rs", "spoke_05.rs", "spoke_06.rs", "spoke_07.rs", "spoke_08.rs", "spoke_09.rs", "spoke_10.rs", "spoke_11.rs"]}
+{"corpus": "calib", "id": "CQ2", "kind": "narrow", "query": "what calls spoke_05", "relevant": ["hub.rs", "spoke_05.rs"]}
+{"corpus": "calib", "id": "CQ3", "kind": "narrow", "query": "where is hub_config defined", "relevant": ["distract_a.rs"]}

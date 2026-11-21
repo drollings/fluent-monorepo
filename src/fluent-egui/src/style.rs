@@ -199,7 +199,8 @@ impl FieldAccess for IndicatorStyle {
             self.colors.remove(key);
             return Ok(());
         }
-        parse_hex_color(key, slot).map_err(|error| FieldError::constraint(key, format!("{error}")))?;
+        parse_hex_color(key, slot)
+            .map_err(|error| FieldError::constraint(key, format!("{error}")))?;
         self.colors.insert(key.to_owned(), slot.to_owned());
         Ok(())
     }

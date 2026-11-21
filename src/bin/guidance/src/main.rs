@@ -1494,7 +1494,12 @@ async fn cmd_sync(
                 ),
                 None => !guidance_core::sync::staleness::should_generate(&json_path, source_path),
             };
-            if !force && fresh {
+            // The stuck record counts as stale no matter what the clock
+            // says: an escalated file re-enters the fix loop (which
+            // re-reports the handoff) until a human or agent fixes it.
+            // This reads the record; it never moves a timestamp.
+            let stuck = guidance_core::freshness::sidecar_stuck(&json_path);
+            if !force && fresh && !stuck {
                 if verbose {
                     println!("  skip (up to date): {path}");
                 }
@@ -1580,7 +1585,7 @@ async fn cmd_sync(
                         stuck.push(path.to_string());
                     }
                     if !stuck.is_empty() {
-                        backdate_stuck(&guidance_dir, &src_dirs, &stuck);
+                        mark_stuck(&guidance_dir, &src_dirs, &stuck);
                         exits = exits.max(2);
                     }
                 }
@@ -1705,6 +1710,13 @@ async fn cmd_sync(
             policy.autonomy = autonomy.to_string();
             if !dry_run && !dirty.is_empty() && guidance_core::policy::autonomy_allows_fix(&policy)
             {
+                // Heartbeat before the long silent stretch: the wave loop
+                // shells out to cargo per package per wave, which reads as
+                // a freeze without this line.
+                println!(
+                    "sync: fixing {} stale files (up to {max_waves} waves)...",
+                    dirty.len()
+                );
                 let _phase = profile::Phase::new("sync.fix");
                 let fix = run_fix_scope(&dirty, &guidance_dir, &cfg, &policy, max_waves, verbose);
                 report = fix.waves;
@@ -1771,6 +1783,9 @@ async fn cmd_sync(
         }
 
         if !no_db && !dry_run {
+            // The ingest below walks every source root; on a first sync
+            // that is minutes of silence without this line.
+            println!("sync: refreshing search index...");
             generated += refresh_search_index(
                 &workspace_path,
                 &guidance_dir,
@@ -1840,7 +1855,7 @@ async fn cmd_sync(
         }
         // Escalation handoff (always printed): files the fix loop and
         // model drafts could not converge, with the complete error.
-        // Stuck sidecars keep a truthful stale verdict so the next sync
+        // Stuck sidecars keep their stuck record so the next sync
         // re-surfaces the same handoff until a human or agent fixes them.
         let mut stuck = sync_stuck_paths(&report);
         if report.stopped.is_some() {
@@ -1849,7 +1864,7 @@ async fn cmd_sync(
             stuck.dedup();
         }
         if !stuck.is_empty() {
-            backdate_stuck(&guidance_dir, &src_dirs, &stuck);
+            mark_stuck(&guidance_dir, &src_dirs, &stuck);
         }
         let stale_after = stale_file_count(&src_dirs, &guidance_dir);
         print_sync_summary(
@@ -2270,31 +2285,32 @@ pub(crate) fn src_dirs_from_config_with(
 }
 
 /// Component-rotation sweep: one header-only pass per source root
-/// backdates exactly the receipts that consumed a rotated component.
-/// Runs before dirty-set derivation so rotated files re-enter the set.
+/// flags exactly the receipts that consumed a rotated component.
+/// Runs before dirty-set derivation so rotated files re-enter the set
+/// through the stuck-flag verdict (never a timestamp move).
 fn sweep_for_rotation(guidance_dir: &Path, src_dirs: &[PathBuf], verbose: bool) -> usize {
     use guidance_core::components::ComponentVector;
     use guidance_core::policy::MaintenancePolicy;
     let current = ComponentVector::current(&MaintenancePolicy::default());
     let sidecar_dir = guidance_dir.join("src");
-    let mut backdated = 0usize;
+    let mut flagged = 0usize;
     for src_dir in src_dirs {
         if !src_dir.is_dir() {
             continue;
         }
-        for outcome in guidance_core::components::sweep_sidecars(&sidecar_dir, src_dir, &current) {
+        for outcome in guidance_core::components::sweep_sidecars(&sidecar_dir, &current) {
             if matches!(
                 outcome.decision,
-                guidance_core::components::SweepDecision::Backdated
+                guidance_core::components::SweepDecision::Rotated
             ) {
-                backdated += 1;
+                flagged += 1;
             }
         }
     }
-    if backdated > 0 && verbose {
-        println!("swept components: {backdated} receipts backdated");
+    if flagged > 0 && verbose {
+        println!("swept components: {flagged} receipts flagged for regen");
     }
-    backdated
+    flagged
 }
 
 /// Rename adoption: sources without a sidecar whose bytes match exactly
@@ -2341,12 +2357,12 @@ fn adopt_renames(guidance_dir: &Path, src_dirs: &[PathBuf], verbose: bool) -> us
     adopted
 }
 
-/// Stuck files keep a truthful stale verdict: mark escalated sidecars
-/// stuck and backdate them below their sources while the snapshot
-/// explains why. The flag carries the verdict past the content-hash
-/// shortcut; the backdated mtime carries it past the clock check.
-fn backdate_stuck(guidance_dir: &Path, src_dirs: &[PathBuf], files: &[String]) -> usize {
-    let mut backdated = 0usize;
+/// Stuck files keep re-surfacing through the stuck header record: mark
+/// escalated sidecars stuck so the staleness verdict (which reads the
+/// flag before any clock) stays stale until a clean regen clears it.
+/// Timestamps are never moved — the flag, the queue snapshot, and the
+/// handoff carry the record, not the mtime.
+fn mark_stuck(guidance_dir: &Path, src_dirs: &[PathBuf], files: &[String]) {
     for file in files {
         let source = PathBuf::from(file);
         // Absolutize for the match: recorded paths may be relative
@@ -2363,11 +2379,7 @@ fn backdate_stuck(guidance_dir: &Path, src_dirs: &[PathBuf], files: &[String]) -
             continue;
         }
         guidance_core::freshness::mark_stuck_sidecar(&sidecar);
-        if guidance_core::freshness::backdate_sidecar(&sidecar, &source) {
-            backdated += 1;
-        }
     }
-    backdated
 }
 
 fn src_dirs_from_config(workspace_path: &Path) -> Vec<PathBuf> {
@@ -4647,7 +4659,7 @@ fn stale_file_count(src_dirs: &[PathBuf], guidance_dir: &Path) -> usize {
     stale
 }
 
-/// Files whose sidecar must stay backdated: escalations plus every
+/// Files whose sidecar keeps the stuck record: escalations plus every
 /// residual diagnostic the final witness found.
 fn sync_stuck_paths(report: &guidance_core::waves::WaveReport) -> Vec<String> {
     let mut stuck: Vec<String> = report
@@ -5099,16 +5111,17 @@ mod tests {
     }
 
     #[test]
-    fn rotation_sweep_backdates_only_rotated_receipts() {
+    fn rotation_sweep_flags_only_rotated_receipts() {
         use std::time::SystemTime;
         // A sidecar whose recorded toolchain differs from the current
-        // vector is backdated; a current one is untouched.
+        // vector is flagged; a current one is untouched.
         let dir = tempfile::tempdir().expect("tempdir");
         let src = dir.path().join("src");
         std::fs::create_dir_all(&src).expect("mkdir");
         std::fs::write(src.join("a.rs"), "fn a() {}\n").expect("write");
         std::fs::write(src.join("b.rs"), "fn b() {}\n").expect("write");
-        // Sleep-free staleness: backdate via explicit timestamps.
+        // Sleep-free staleness: explicit timestamps stand in for
+        // wall-clock order in the fixture only.
         let now = SystemTime::now();
         let sidecar_dir = dir.path().join(".guidance").join("src");
         std::fs::create_dir_all(&sidecar_dir).expect("mkdir");
@@ -5131,18 +5144,27 @@ mod tests {
                 .expect("open");
             file.set_modified(now).expect("touch");
         }
-        let backdated = super::sweep_for_rotation(
+        let flagged = super::sweep_for_rotation(
             &dir.path().join(".guidance"),
             std::slice::from_ref(&src),
             false,
         );
-        assert_eq!(backdated, 2, "both receipts rotated");
+        assert_eq!(flagged, 2, "both receipts rotated");
         for name in ["a.rs.json", "b.rs.json"] {
+            let raw = std::fs::read_to_string(sidecar_dir.join(name)).expect("read");
+            assert!(
+                raw.lines()
+                    .next()
+                    .and_then(fluent_types::sidecar::SidecarHeader::parse_line)
+                    .is_some_and(|header| header.stuck),
+                "{name} carries the stuck record"
+            );
+            // Flagging records; it never moves the clock backwards.
             let mtime = std::fs::metadata(sidecar_dir.join(name))
                 .expect("meta")
                 .modified()
                 .expect("mtime");
-            assert!(mtime < now, "backdated below the read time");
+            assert!(mtime >= now, "{name} timestamp not falsified");
         }
     }
 

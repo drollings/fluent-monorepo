@@ -188,7 +188,10 @@ impl WorkUnit for StubComponent {
             panic!("StubComponent::panic: {}", self.name);
         }
         if self.fail {
-            return Err(WorkError::execution_display(format!("stub fail: {}", self.name)));
+            return Err(WorkError::execution_display(format!(
+                "stub fail: {}",
+                self.name
+            )));
         }
         Ok(WorkOutput::ok("stub ok"))
     }

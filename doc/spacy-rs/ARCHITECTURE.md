@@ -429,7 +429,7 @@ lexeme-flag + closed function-word/verb maps; PROPN fires on `is_upper()` only
   index over `interlingua_index` and owns the `ReviewWorker` and the HTTP
   endpoints (`POST`/`GET /v1/sessions/{id}/review-parse`).
 
-## Contracts that must not break
+## Behavioral invariants (contract: `VISION.md`)
 
 - **7-check validator:** count/text, closed vocab, head bounds + root, one ROOT,
   connectivity, acyclicity, BILUO. Projectivity is an **optional 8th check**

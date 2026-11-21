@@ -129,7 +129,13 @@ pub fn doc_tree_files_with(
             .collect();
         names.sort();
         for path in names {
-            if path.is_dir() {
+            // lstat, never follow: a symlinked doc dir would multiply the
+            // tree into ELOOP-terminated phantom duplicates (same rule as
+            // the source walker in common-core::walk).
+            let real_dir = path
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_dir());
+            if real_dir {
                 stack.push(path);
             } else if path.extension().and_then(|ext| ext.to_str()) == Some("md")
                 && std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= JUMP_MAX_FILE_BYTES)
@@ -154,7 +160,11 @@ pub fn doc_tree_files_with(
                 .collect();
             names.sort();
             for path in names {
-                if path.is_dir() {
+                // lstat, never follow (same rule as above).
+                let real_dir = path
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.file_type().is_dir());
+                if real_dir {
                     stack.push(path);
                 } else if path.extension().and_then(|ext| ext.to_str()) == Some("md")
                     && std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= JUMP_MAX_FILE_BYTES)

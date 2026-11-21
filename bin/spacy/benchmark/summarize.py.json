@@ -1,0 +1,76 @@
+GHDR1 src=bin/spacy/benchmark/summarize.py	body=a20b3c533efb673b769f22a6767e3ecf2a09329539d1719f23646f04e3cfae7b	srchash=c0e469db219f0fb80e0747d1be4dbf1a5539ce30f48c91054e5f47dc282f460f	comp=parser=dd0d357a727fbcefd00167a1eaf4a59bdd464420df60daadcccf14f2d640339e,policy.mechanical=01f3f0758e27dd1f450184bbbbb0b060676c5c442cbb15866230c919dfc65807,policy.scope=d53d18c23212ea7b6300594bb89bce60218f6eff2b9d628b8cc42d3e79bbd5ab,schema=a4b6064b23dbaa408b171b0fed5628afa267ef40a4f5a806ae2405e85fa6f1c4
+{
+  "comment": "!/usr/bin/env python3",
+  "members": [
+    {
+      "is_pub": true,
+      "item_hash": "a1e12cb121aa5c85dfb07f01bd85f22c5cd25405e1d2c807223148047d9755c2",
+      "match_hash": "7a846718ece3c80a5f1762074a9888f1de2a7319bb147fe0df9a49f70dec38d4",
+      "name": "parse",
+      "range_hash": "5649c175f585b637b19809bdeab77d9e882117e33ca83aced1623accbd38d102",
+      "signature": "def parse()",
+      "span": [
+        454,
+        862
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "df5ab20f8c7d936e4cdf474d6b1f8d0b4257cefc8c4d6c010bb96229d398b0bb",
+      "match_hash": "117475251b45ee4b05d7980c452fb5b67fc99c42b0d00da8b7bb24f150f9af5c",
+      "name": "med_int",
+      "range_hash": "aabcce45f3508e30abbc5b3e94ba3f74f9d5fb630a6f6d654084663231a89836",
+      "signature": "def med_int()",
+      "span": [
+        865,
+        1008
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "4200ac15b436bece07883d20d953506b94789a861166c88fc0778fbecd793d39",
+      "match_hash": "32f4fc18fa38b77511fca717ff18d66dcf9f7a2f2b08d3574073b93933f7ea2e",
+      "name": "med_float",
+      "range_hash": "eafc09dc26ad2653dabed6e9c6b56ceb1bc05abe417e1dfe5e8a5e766ca7fbb0",
+      "signature": "def med_float()",
+      "span": [
+        1011,
+        1153
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "dc81a9a03ddb9b0a75f5e93820f8f3371e7b4af3d0c09590b49dabec9cb74270",
+      "match_hash": "27fc98f1e1402ef5706f5e00eee85e81367a5f1e6960924cb597145a69995061",
+      "name": "hex_of",
+      "range_hash": "79fe09958c6591fc5c566c040498d24c0d789132e148e26172700aecd3fa2c24",
+      "signature": "def hex_of()",
+      "span": [
+        1156,
+        1260
+      ],
+      "type": "fn_decl"
+    },
+    {
+      "is_pub": true,
+      "item_hash": "2c14610eb03f075b88afb61fda5ac437242da66d1b8698edd464f5fe072d6f36",
+      "match_hash": "7dde9186946c23b48deea43f9034f20e74691c2d4a17e38671c21c50c30092dd",
+      "name": "main",
+      "range_hash": "e3c938afb8f9944952f62c01e8136f4faed09e7da13a8273cdac7d75dd82ee2b",
+      "signature": "def main()",
+      "span": [
+        1263,
+        5851
+      ],
+      "type": "fn_decl"
+    }
+  ],
+  "meta": {
+    "language": "python",
+    "module": ".opt.src.rust.monorepo...bin.spacy.benchmark.summarize",
+    "source": "bin/spacy/benchmark/summarize.py"
+  }
+}

@@ -97,7 +97,7 @@ fork or installed from AMD's prebuilt wheels. `make onnx-gpu-check` reports
 whether the currently-linked onnxruntime exposes MIGraphX — the single fact
 that decides whether `execution_provider: "gpu"` engages the GPU.
 
-## Contracts that must not break
+## Behavioral invariants (contract: `doc/router/VISION.md`; numbers: `make onnx-gpu-check`)
 
 - **Fail-open, but loud.** A mistyped or unsupported `execution_provider`
   degrades to CPU with a loud warning; a `"gpu"` request on a runtime without

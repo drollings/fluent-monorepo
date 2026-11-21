@@ -825,7 +825,7 @@ async fn handle_chat_completion(
             ledger.as_ref(),
             ledger_node_id,
             session_step.as_ref(),
-        std::time::Duration::ZERO,
+            std::time::Duration::ZERO,
             &runtime,
             status.is_success(),
         )

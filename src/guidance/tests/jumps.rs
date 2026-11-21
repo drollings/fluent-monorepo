@@ -94,3 +94,54 @@ fn stale_manifest_loads_nothing() {
     .expect("rewrite");
     assert!(load_jump_index(&workspace, &guidance).is_none());
 }
+
+#[test]
+fn doc_tree_skips_symlinked_directories() {
+    // A doc loop (`docs/loop -> docs`) must not multiply files: the same
+    // lstat rule as the source walker keeps the jump manifest to real
+    // files only.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    std::fs::create_dir_all(workspace.join("doc").join("sub")).expect("mkdir");
+    std::fs::write(workspace.join("doc").join("a.md"), "# A\n\nAlpha.\n").expect("write");
+    std::fs::write(
+        workspace.join("doc").join("sub").join("b.md"),
+        "# B\n\nBeta.\n",
+    )
+    .expect("write");
+    std::os::unix::fs::symlink(
+        workspace.join("doc"),
+        workspace.join("doc").join("sub").join("loop"),
+    )
+    .expect("symlink");
+    let files = doc_tree_files(&workspace);
+    assert_eq!(files.len(), 2, "no phantom duplicates: {files:?}");
+}
+
+#[test]
+fn doc_tree_skips_symlinked_src_directories() {
+    // Same rule for the source-root markdown half: a `src/loop -> src`
+    // cycle must not multiply files.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    std::fs::create_dir_all(workspace.join("doc")).expect("mkdir");
+    std::fs::create_dir_all(workspace.join("src").join("sub")).expect("mkdir");
+    std::fs::write(workspace.join("doc").join("a.md"), "# A\n\nAlpha.\n").expect("write");
+    std::fs::write(
+        workspace.join("src").join("sub").join("n.md"),
+        "# N\n\nEta.\n",
+    )
+    .expect("write");
+    std::os::unix::fs::symlink(
+        workspace.join("src"),
+        workspace.join("src").join("sub").join("loop"),
+    )
+    .expect("symlink");
+    let files = doc_tree_files_with(
+        &workspace,
+        std::path::Path::new("doc"),
+        false,
+        &[workspace.join("src")],
+    );
+    assert_eq!(files.len(), 2, "no phantom duplicates: {files:?}");
+}

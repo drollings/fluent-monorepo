@@ -1,5 +1,5 @@
 //! Named input components for sidecar receipts, plus the header-only
-//! sweep that backdates receipts whose consumed inputs changed.
+//! sweep that flags receipts whose consumed inputs changed.
 //!
 //! Each receipt records only the components it consumed; a change to an
 //! unrecorded component never invalidates it. Comparison is per key, so
@@ -168,8 +168,10 @@ impl SidecarReceipt {
 pub enum SweepDecision {
     /// All recorded components match; nothing to do.
     Current,
-    /// A recorded component changed; the sidecar was backdated.
-    Backdated,
+    /// A recorded component changed; the receipt is flagged for regen.
+    /// The flag (not a timestamp) carries the verdict: the staleness
+    /// gate reads it before any clock, and a clean regen save clears it.
+    Rotated,
     /// No header or no source to compare against; left untouched.
     Unknown,
 }
@@ -183,16 +185,11 @@ pub struct SweepOutcome {
     pub decision: SweepDecision,
 }
 
-/// Backdate every sidecar under `sidecar_dir` whose recorded components
-/// disagree with `current`, reading first lines only. Invalidation moves
-/// the sidecar timestamp, never the source. Sources resolve against
-/// `source_dir` by stripping one `.json` suffix off the sidecar path.
+/// Flag every sidecar under `sidecar_dir` whose recorded components
+/// disagree with `current`, reading first lines only. Invalidation is a
+/// header record, never a timestamp move.
 #[must_use]
-pub fn sweep_sidecars(
-    sidecar_dir: &Path,
-    source_dir: &Path,
-    current: &ComponentVector,
-) -> Vec<SweepOutcome> {
+pub fn sweep_sidecars(sidecar_dir: &Path, current: &ComponentVector) -> Vec<SweepOutcome> {
     let mut sidecars = Vec::new();
     crate::walk::walk_files(sidecar_dir, &["json"], |path| {
         sidecars.push(path.to_path_buf());
@@ -201,7 +198,7 @@ pub fn sweep_sidecars(
     sidecars
         .into_iter()
         .map(|path| {
-            let decision = sweep_one(&path, sidecar_dir, source_dir, current);
+            let decision = sweep_one(&path, current);
             SweepOutcome { path, decision }
         })
         .collect()
@@ -213,12 +210,7 @@ fn first_line(path: &Path) -> Option<String> {
     common_core::io::read_first_line(path)
 }
 
-fn sweep_one(
-    sidecar: &Path,
-    sidecar_dir: &Path,
-    source_dir: &Path,
-    current: &ComponentVector,
-) -> SweepDecision {
+fn sweep_one(sidecar: &Path, current: &ComponentVector) -> SweepDecision {
     let Some(line) = first_line(sidecar) else {
         return SweepDecision::Unknown;
     };
@@ -232,16 +224,10 @@ fn sweep_one(
     if !stale {
         return SweepDecision::Current;
     }
-    let rel = sidecar
-        .strip_prefix(sidecar_dir)
-        .unwrap_or(sidecar)
-        .to_string_lossy();
-    let rel = rel.strip_suffix(".json").unwrap_or(&rel);
-    let source = source_dir.join(rel);
-    if !crate::freshness::backdate_sidecar(sidecar, &source) {
+    if !crate::freshness::mark_stuck_sidecar(sidecar) {
         return SweepDecision::Unknown;
     }
-    SweepDecision::Backdated
+    SweepDecision::Rotated
 }
 
 /// Whether a recorded receipt stays valid under the current vector

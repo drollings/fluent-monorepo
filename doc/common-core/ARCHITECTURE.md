@@ -1,7 +1,8 @@
 # common-core — Architecture
 
-> Pointer to `doc/skills/common-core/SKILL.md` (authoritative). Every type
-> named below exists in `src/common-core/src/`; the stale-name guard
+> Descriptive index over `src/common-core/src/`; the pattern reference
+> is `./USAGE.md` and the contract is in `VISION.md`. Every type named below exists in
+> `src/common-core/src/`; the stale-name guard
 > (`src/common-core/tests/doc_stubs.rs`) fails on invented names.
 
 ## Module table (from the SKILL, verified against source)

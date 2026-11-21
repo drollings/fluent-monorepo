@@ -18,6 +18,7 @@
 .claude
 doc/Legacy
 .guidance.db
+.guidance
 
 # guidance test_passed marker (auto-generated)
 .guidance/.marks/

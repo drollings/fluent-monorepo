@@ -448,6 +448,15 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
         }
         let mut package_names: Vec<PathBuf> = packages.keys().cloned().collect();
         package_names.sort();
+        // Heartbeat: each wave shells out to cargo per package, which
+        // reads as a freeze without this line. One line per wave, not
+        // per package; stderr keeps machine-readable stdout parseable.
+        eprintln!(
+            "sync: fix wave {}/{} ({} files)...",
+            report.waves_run,
+            ctx.max_waves,
+            dirty.len()
+        );
         let mut reports: HashMap<PathBuf, ClippyReport> = HashMap::new();
         let mut diags: FileDiags = HashMap::new();
         for package in &package_names {

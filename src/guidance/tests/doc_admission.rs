@@ -24,7 +24,7 @@ fn corpus_parses_with_named_failure_modes() {
     assert!(controls >= 10, "{controls} controls");
     // The observed failure modes are pinned as controls.
     for section in [
-        "doc/skills/common-core/SKILL.md#consolidation-rule",
+        "doc/common-core/USAGE.md#consolidation-rule",
         "doc/guidance/VISION.md#fixpoint",
         "src/guidance/src/capability.rs#calibrate-capability-corpus",
     ] {

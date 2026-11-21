@@ -96,7 +96,7 @@ fallback children, emitting a per-node `StageDecision` into `metadata.tree_path`
 and a `kind = "tree_node"` audit record per visited node. Route-name guessing is
 gone; route selection is the tree's job.
 
-## Design Contract
+## Design invariants (contract: `VISION.md`)
 
 Every stage implements `Component` (the Fluent WVR supertrait); the orchestrator
 never branches on concrete type:

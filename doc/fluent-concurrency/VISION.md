@@ -1,7 +1,8 @@
 # fluent-concurrency — Vision
 
-> Status: Implemented. The authoritative contract lives in
-> `doc/skills/fluent-concurrency/SKILL.md`; this file is a pointer.
+> Status: Implemented. This file is the contract: mission, guarantees,
+> and non-goals. Usage patterns with examples live in
+> `./USAGE.md`.
 
 ## Mission
 
