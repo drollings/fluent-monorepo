@@ -1,4 +1,5 @@
 use super::*;
+use crate::client::transport::merge_extra_params;
 
 #[test]
 fn test_client_creation() {
@@ -400,22 +401,15 @@ async fn test_client_ctors_agree_on_base_and_model() {
         .think(true)
         .build();
     let a = LlmClient::new("http://localhost:11434/v1/", "llama3");
-    let b = LlmClient::with_queue(
-        "http://localhost:11434/v1/",
-        "llama3",
-        std::sync::Arc::clone(&queue),
-    );
     let c = LlmClient::with_config(config.clone());
     let d = LlmClient::with_queue_and_config(std::sync::Arc::clone(&queue), config.clone());
-    for client in [&a, &b, &c, &d] {
-        assert_eq!(client.api_base, "http://localhost:11434/v1");
+    for client in [&a, &c, &d] {
+        assert_eq!(client.chat.api_base, "http://localhost:11434/v1");
         assert_eq!(client.model(), "llama3");
     }
-    assert!(a.queue.is_none());
-    assert!(b.queue.is_some());
-    // `with_queue_and_config` preserves non-default fields that `with_queue`
-    // rebuilds away (the documented footgun).
-    assert_eq!(b.config.think, None);
-    assert_eq!(d.config.think, Some(true));
-    assert_eq!(c.config.think, Some(true));
+    assert!(a.chat.queue.is_none());
+    assert!(d.chat.queue.is_some());
+    // `with_queue_and_config` preserves non-default fields.
+    assert_eq!(d.chat.config.think, Some(true));
+    assert_eq!(c.chat.config.think, Some(true));
 }

@@ -20,11 +20,14 @@
 //! [`DependencyResolver::resolve_versioned`]: crate::resolver::DependencyResolver::resolve_versioned
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fmt;
+
+use common_core::interner::CapabilityInterner;
 
 use crate::error::ResolverError;
 
-use crate::target::Target;
+use crate::target::{Target, TargetRegistry};
 
 /// A parsed dotted-numeric version (`11`, `1.2`, `1.2.3`). Trailing zeros are
 /// trimmed at parse time, so `1.2 == 1.2.0` under `Eq`/`Ord`.
@@ -131,6 +134,72 @@ pub fn split_import(seed: &str) -> (&str, Option<&str>) {
         Some((name, req)) => (name.trim(), Some(req.trim())),
         None => (seed, None),
     }
+}
+
+/// Version-pin pre-selection: the caller half of
+/// [`DependencyResolver::resolve_versioned`](crate::resolver::DependencyResolver::resolve_versioned),
+/// moved out of `resolver.rs` so the resolver stays a thin wrapper.
+///
+/// Splits each seed into capability + optional constraint (`pkg/>=1.2`),
+/// match-or-refuses every constrained import to exactly one provider via
+/// [`select_provider`], and returns the rewritten seeds (pinned names) plus
+/// the excluded rival bit indices. Bare seeds pass through untouched. A bare
+/// seed naming an excluded rival contradicts the pin and refuses rather than
+/// silently dropping the caller's explicit seed.
+#[allow(clippy::implicit_hasher)]
+pub fn preselect_versioned_seeds(
+    registry: &TargetRegistry,
+    caps: Option<&CapabilityInterner>,
+    seeds: &[&str],
+    versions: &HashMap<String, Version>,
+) -> Result<(Vec<String>, HashSet<usize>), ResolverError> {
+    let mut rewritten: Vec<String> = Vec::with_capacity(seeds.len());
+    let mut excluded: HashSet<usize> = HashSet::new();
+    for seed in seeds {
+        let (name, req) = split_import(seed);
+        let Some(req_text) = req else {
+            rewritten.push((*seed).to_string());
+            continue;
+        };
+        let req = VersionReq::parse(req_text).map_err(ResolverError::MissingDependency)?;
+        let caps = caps.ok_or_else(|| {
+            ResolverError::MissingDependency(format!(
+                "versioned import '{seed}' requires a CapabilityInterner"
+            ))
+        })?;
+        let cap_idx = caps.get_index(name).ok_or_else(|| {
+            ResolverError::MissingDependency(format!(
+                "no provider for '{name}' at version '{req}' (unknown capability)"
+            ))
+        })?;
+        let candidates = registry.get_providers(cap_idx);
+        if candidates.is_empty() {
+            return Err(crate::narrowing::missing_provider_error(
+                Some(caps),
+                cap_idx,
+                name,
+            ));
+        }
+        let winner = select_provider(name, &req, candidates.clone(), versions)?;
+        for rival in candidates {
+            if rival.id != winner.id {
+                excluded.insert(rival.id as usize);
+            }
+        }
+        rewritten.push(winner.name.to_string());
+    }
+    // A bare seed naming an excluded rival contradicts the pin — refuse
+    // rather than silently dropping the caller's explicit seed.
+    for seed in &rewritten {
+        if let Some(target) = registry.get(seed.as_str()) {
+            if excluded.contains(&(target.id as usize)) {
+                return Err(ResolverError::MissingDependency(format!(
+                    "seed '{seed}' contradicts a version pin (its provider was excluded)"
+                )));
+            }
+        }
+    }
+    Ok((rewritten, excluded))
 }
 
 /// Pick the single provider of `capability` satisfying `req`.

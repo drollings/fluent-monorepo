@@ -97,7 +97,10 @@ fn section_budgets_cap_rendered_output() {
     assert!(capped[0].text.len() < full.iter().map(|f| f.text.len()).sum::<usize>());
     // Empty input and zero budget keep the contract: nothing to show,
     // but never a mid-fence cut.
-    assert!(cap_findings_by_budget(&[], 100).is_empty(), "expected empty");
+    assert!(
+        cap_findings_by_budget(&[], 100).is_empty(),
+        "expected empty"
+    );
     let zero = cap_findings_by_budget(&findings, 0);
     assert_eq!(zero.len(), 1, "the first finding always renders");
 }

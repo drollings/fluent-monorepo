@@ -46,12 +46,13 @@ pub use flow::{
     descend_tree, match_arm, rerank_items, semantic_if, DescentOutcome, FlowAsk, RerankItem,
     TreeLevel,
 };
-pub use ladder::decide_with_ladder;
+pub use ladder::{decide_with_ladder, decide_with_ladder_sanitized};
 pub use logic::{
-    dispatch, dispatch_component, filter_set, handler_fn, mask_and, mask_not, mask_or,
-    partition_set, semantic_all, semantic_any, semantic_any_with_stats, sort_positions,
-    sort_positions_with_prompt, switch, switch_ref, switch_stable, try_mask_and, try_mask_or,
-    FilterFallback, MaskLenError, Ranked, SetItem, SortItem, SwitchFn, VArm, VTable,
+    dispatch, dispatch_component, filter_set, handler_fn, mask_and, mask_and_truncating, mask_not,
+    mask_or, mask_or_truncating, partition_set, semantic_all, semantic_any,
+    semantic_any_with_stats, sort_positions, sort_positions_with_prompt, switch, switch_ref,
+    switch_stable, try_mask_and, try_mask_not, try_mask_or, FilterFallback, MaskLenError, Ranked,
+    SetItem, SortItem, SwitchFn, VArm, VTable, MAX_LOGIC_BATCH,
 };
 pub use registry::{
     authorize, authorize_advisory, authorize_pinned, gate_for_point_with, CalibrationRegistry,
@@ -62,7 +63,7 @@ pub use shadow::{instrumented_shadow, shadow_adapter, ShadowLog, ShadowOutcome};
 pub use systemone::{batch_body, decision_from_answer, SystemOneBackend, SystemOneSupport};
 pub use transport::{
     anonymize_hook, AuditSink, DecisionAudit, DecisionProbe, DecisionTransport, PreparedPrompt,
-    RedactHook,
+    RedactHook, SanitizeUnit,
 };
 
 pub use decode::{allowed_token_mass, decode_choice, decode_noul, decode_score, match_text_label};

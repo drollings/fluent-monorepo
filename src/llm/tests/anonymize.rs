@@ -250,7 +250,7 @@ fn model_review_restores_rejected_spans() {
     fn client(script: Vec<Result<Decision, DecisionError>>) -> LlmClient {
         let backend = Arc::new(ScriptedDecideBackend::new(script));
         let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-        client.decide_backend = Some(backend);
+        client.decider.decide_backend = Some(backend);
         client
     }
     let ask = FlowAsk::ask(0.5);
@@ -303,7 +303,7 @@ fn review_gate_denied_fails_closed_without_sending() {
 
     let backend = Arc::new(ScriptedDecideBackend::new(vec![]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     let ask = FlowAsk::ask(0.5);
     let text = "key abcdef1234567890abcdef1234567890 end";
     let spans = crate::find_redaction_spans(text);
@@ -434,7 +434,7 @@ fn review_minimizes_values_with_truncation_and_delimiters() {
     .expect("canned");
     let backend = Arc::new(ScriptedDecideBackend::new(vec![Ok(yes)]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     let out = block_on(anonymize_with_review(
         &client,
         &text,

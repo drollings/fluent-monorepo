@@ -101,10 +101,9 @@ fn engine() -> fluent_router::stages::tree::ClassificationEngine {
 
 /// The removed per-request path: compile every pattern on every evaluation.
 fn baseline_filter_match(patterns: &[String], text: &str) -> bool {
-    patterns.iter().any(|pattern| {
-        regex::Regex::new(pattern)
-            .is_ok_and(|re| re.is_match(text))
-    })
+    patterns
+        .iter()
+        .any(|pattern| regex::Regex::new(pattern).is_ok_and(|re| re.is_match(text)))
 }
 
 fn compiled_filter_tree() -> fluent_router::config::CompiledTree {

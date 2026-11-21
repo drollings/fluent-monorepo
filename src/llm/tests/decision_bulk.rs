@@ -471,7 +471,7 @@ async fn aggregated_choice_fans_rotations_and_merges() {
         Ok(mk(0.75)),
     ]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend.clone());
+    client.decider.decide_backend = Some(backend.clone());
     let mut rotated = spec("q0", "A,B,C");
     rotated.rotation = "rotate".to_string();
     let merged = decide_aggregated(&client, &rotated, "st", "qq?", 3, 7, None)
@@ -511,7 +511,7 @@ async fn hierarchical_route_tournaments_large_sets() {
         Ok(win("O11", &["O3"])),
     ]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend.clone());
+    client.decider.decide_backend = Some(backend.clone());
     let mut big = spec("big", "A,B");
     big.options_csv = (0..12)
         .map(|i| format!("O{i}"))
@@ -616,7 +616,7 @@ async fn one_call_helpers_cover_common_cases() {
         .expect("score")),
     ]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     let mut noul = spec("noul", "Yes,No");
     noul.kind = "noul".to_string();
     let kept = filter_noul(

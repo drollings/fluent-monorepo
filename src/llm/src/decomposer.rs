@@ -67,9 +67,15 @@ impl LocalDecomposer {
 /// become plans; bare prose-embedded arrays reject to `[task]` so
 /// attacker-controlled text cannot steer decomposition. Single home so the
 /// production path and tests cannot drift.
+///
+/// Always uses [`ParsePolicy::StrictFenced`]: the injection guard is the
+/// policy choice, not an accident of which parse helper happened to be
+/// called. Use [`parse_json_array_with_policy`] with
+/// [`ParsePolicy::Tolerant`] only for non-decomposition callers (rerankers
+/// etc.) where prose recovery is safe.
 fn coerce_plan(task: &str, raw: &str, limit: usize) -> Vec<String> {
     let stripped = strip_think_block(raw);
-    match parse_json_array_fenced(&stripped, limit) {
+    match parse_json_array_with_policy(&stripped, limit, ParsePolicy::StrictFenced) {
         Ok((tasks, JsonRecovery::Pristine)) => tasks,
         Ok((tasks, JsonRecovery::Recovered)) => {
             tracing::debug!(
@@ -118,6 +124,35 @@ fn parse_json_array(text: &str, limit: usize) -> Result<Vec<String>, String> {
 pub enum JsonRecovery {
     Pristine,
     Recovered,
+}
+
+/// Decomposition parse policy: which recovery pipeline may run.
+///
+/// - `StrictFenced`: direct arrays + markdown-fenced arrays only; bare
+///   prose-embedded arrays reject. The injection guard for task
+///   decomposition (`coerce_plan`).
+/// - `Tolerant`: full recovery (direct → fence-strip → first-value
+///   extract → repair) for non-decomposition callers where prose healing
+///   is safe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParsePolicy {
+    StrictFenced,
+    Tolerant,
+}
+
+/// Policy-dispatched array parse: `StrictFenced` delegates to
+/// [`parse_json_array_fenced`], `Tolerant` to
+/// [`parse_json_array_with_recovery`]. Single dispatch home so policy
+/// selection cannot drift per call site.
+pub fn parse_json_array_with_policy(
+    text: &str,
+    limit: usize,
+    policy: ParsePolicy,
+) -> Result<(Vec<String>, JsonRecovery), String> {
+    match policy {
+        ParsePolicy::StrictFenced => parse_json_array_fenced(text, limit),
+        ParsePolicy::Tolerant => parse_json_array_with_recovery(text, limit),
+    }
 }
 
 /// Generic tolerant array parse (direct → fence-strip → first-value → repair).

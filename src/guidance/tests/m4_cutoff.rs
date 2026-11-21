@@ -318,5 +318,14 @@ fn moved_symbol_pulls_dangling_dependent() {
         symbols("b.rs")
     );
     // d.rs rows stay retrievable under the new graph.
-    assert!(!db .search_fts( "deep", 10, &crate::query::search_db::FragmentFilter::default() ) .expect("search").is_empty(), "expected non-empty");
+    assert!(
+        !db.search_fts(
+            "deep",
+            10,
+            &crate::query::search_db::FragmentFilter::default()
+        )
+        .expect("search")
+        .is_empty(),
+        "expected non-empty"
+    );
 }

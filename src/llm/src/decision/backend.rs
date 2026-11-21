@@ -5,7 +5,10 @@
 //! boxed-future shape follows the `BackendLoader::load` precedent — no
 //! `async-trait` crate. The logprobs-over-chat path stays the default
 //! adapter inside `LlmClient`; a native multi-question endpoint overrides
-//! `decide_batch`, which otherwise fans out per-question calls in order.
+//! `decide_batch`, which otherwise fans out per-question calls in order
+//! (the trait carries no `Runtime`, so the default cannot spawn a
+//! `ResultPool`; see `decide_batch_concurrent` for the `join_all` helper
+//! and `bulk.rs` for the pool-backed `decide_all`).
 //! `ScriptedDecideBackend` is the hermetic double for consumer tests.
 
 use std::collections::VecDeque;
@@ -65,7 +68,7 @@ pub type BatchFuture<'a> =
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// ```
 pub trait DecideBackend: Send + Sync {
     /// Answer one request.
@@ -77,6 +80,13 @@ pub trait DecideBackend: Send + Sync {
     /// Answer many requests, outputs aligned with inputs. The default fans
     /// out sequential per-question calls; a native endpoint overrides this
     /// with one multi-question round trip.
+    ///
+    /// Sequential by default because the trait carries no `Runtime` and so
+    /// cannot spawn a `ResultPool` (the `decide_all`-style pool fan-out
+    /// lives in `bulk.rs` behind a caller-owned `DecidePool`). For
+    /// concurrent fan-out without a native endpoint see
+    /// [`DecideBackend::decide_batch_concurrent`]; for pool-backed bulk
+    /// judgments see `decide_all` / `DecidePool`.
     fn decide_batch(&self, requests: Vec<DecideRequest>) -> BatchFuture<'_> {
         Box::pin(async move {
             let mut outcomes = Vec::with_capacity(requests.len());
@@ -84,6 +94,24 @@ pub trait DecideBackend: Send + Sync {
                 outcomes.push(self.decide(request).await);
             }
             outcomes
+        })
+    }
+
+    /// Concurrent fan-out helper: `join_all` over [`DecideBackend::decide`],
+    /// outputs aligned with inputs. Order-preserving; requires the backend
+    /// to be safe under concurrent `decide` (both shipped backends are:
+    /// `ScriptedDecideBackend` records under a mutex, native endpoints are
+    /// stateless per request).
+    ///
+    /// This is the non-pool concurrent path: no `Runtime`, no `ResultPool`,
+    /// no backpressure tuning. When the caller owns a `Runtime` and needs
+    /// bounded concurrency, prefer the pool-based `decide_all` /
+    /// `DecidePool` in `bulk.rs`; when the endpoint supports it, override
+    /// [`DecideBackend::decide_batch`] with one multi-question round trip.
+    fn decide_batch_concurrent(&self, requests: Vec<DecideRequest>) -> BatchFuture<'_> {
+        Box::pin(async move {
+            let futures: Vec<_> = requests.into_iter().map(|r| self.decide(r)).collect();
+            futures_util::future::join_all(futures).await
         })
     }
 }

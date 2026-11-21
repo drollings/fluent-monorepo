@@ -50,7 +50,7 @@ fn score(expected_top: &str, top_p: f64) -> Decision {
 fn client(script: Vec<Result<Decision, DecisionError>>) -> LlmClient {
     let backend: Arc<dyn DecideBackend> = Arc::new(ScriptedDecideBackend::new(script));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     client
 }
 
@@ -154,7 +154,7 @@ fn below_gate_decisions_do_not_settle() {
 fn single_candidate_needs_no_model() {
     let backend = Arc::new(ScriptedDecideBackend::new(vec![]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend.clone() as Arc<dyn DecideBackend>);
+    client.decider.decide_backend = Some(backend.clone() as Arc<dyn DecideBackend>);
     let policy = SelectionPolicy::new(ask());
     let one = vec![tool("only", "the only tool", &["solo"])];
     let selection = block_on(policy.select(&client, "anything", &one)).expect("settles");

@@ -183,7 +183,7 @@ async fn text_model_validates_data_shapes() {
             "out of range",
         ),
         (json!({ "data": [{ "index": 0 }] }), "invalid embedding"),
-        (json!({ "data": [] }), "non-array vector"),
+        (json!({ "data": [] }), "missing vector"),
     ]
     .into_iter()
     .enumerate()

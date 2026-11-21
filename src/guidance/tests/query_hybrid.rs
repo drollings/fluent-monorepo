@@ -98,7 +98,10 @@ fn uncitable_code_hits_never_reach_render() {
         trace: None,
     };
     // File range → no line → Code stage dropped (G-1.ground).
-    assert!(stages_from_hits(std::slice::from_ref(&hit)).is_empty(), "expected empty");
+    assert!(
+        stages_from_hits(std::slice::from_ref(&hit)).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

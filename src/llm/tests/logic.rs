@@ -81,14 +81,14 @@ fn score(expected_top: &str, top_p: f64) -> Decision {
 fn client(script: Vec<Result<Decision, DecisionError>>) -> LlmClient {
     let backend = Arc::new(ScriptedDecideBackend::new(script));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     client
 }
 
 fn canned(decision: Decision) -> LlmClient {
     let backend = Arc::new(ScriptedDecideBackend::canned(decision));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     client
 }
 
@@ -236,7 +236,7 @@ fn switch_degenerate_ballot_never_sends() {
         DecisionError::Unavailable("must not send".into()),
     )]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     let (out, decision) = block_on(switch(
         &client,
         "st",
@@ -462,14 +462,19 @@ fn filter_set_batches_large_inputs_in_order() {
 
 #[test]
 fn mask_algebra_is_set_algebra() {
-    use fluent_llm::decision::{try_mask_and, try_mask_or};
+    use fluent_llm::decision::{
+        mask_and_truncating, mask_or_truncating, try_mask_and, try_mask_not, try_mask_or,
+    };
     let a = [true, true, false, false];
     let b = [true, false, true, false];
     assert_eq!(mask_and(&a, &b), vec![true, false, false, false]);
     assert_eq!(mask_or(&a, &b), vec![true, true, true, false]);
     assert_eq!(mask_not(&a), vec![false, false, true, true]);
-    // Truncating legacy: zips to the shorter input.
-    assert_eq!(mask_and(&[true], &[true, false]), vec![true]);
+    assert_eq!(try_mask_not(&a), vec![false, false, true, true]);
+    // Truncating legacy lives on the explicit aliases: `mask_and`/`mask_or`
+    // debug-assert equal lengths, so mismatched-length coverage uses these.
+    assert_eq!(mask_and_truncating(&[true], &[true, false]), vec![true]);
+    assert_eq!(mask_or_truncating(&[true], &[true, false]), vec![true]);
     // Checked variants fail instead of truncating.
     assert!(try_mask_and(&a, &b).is_ok());
     assert!(try_mask_and(&[true], &[true, false]).is_err());

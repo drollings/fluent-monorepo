@@ -37,9 +37,11 @@ use crate::client::chat_complete_http_async;
 ///
 /// The closure is `Send + Sync + 'static` so it satisfies the queue's
 /// `ResultPool` handler bound.
-pub fn default_handler(
-) -> impl Fn(LlmTask) -> futures_compat::BoxFuture<'static, Result<String, LlmError>>
-       + Send
+pub fn default_handler() -> impl Fn(
+    LlmTask,
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<String, LlmError>> + Send + 'static>,
+> + Send
        + Sync
        + 'static {
     |task: LlmTask| {
@@ -65,15 +67,6 @@ pub fn default_handler(
             .await
         })
     }
-}
-
-/// Returns a `Send + Sync` future wrapper. Hides the `Pin<Box<dyn Future>>`
-/// detail from the public surface.
-mod futures_compat {
-    use std::future::Future;
-    use std::pin::Pin;
-
-    pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 }
 
 /// Builds a ready-to-use [`LlmRequestQueue`] wired to the default HTTP

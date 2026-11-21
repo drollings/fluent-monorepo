@@ -616,9 +616,9 @@ impl FieldAccess for HindsightMemory {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "max_depth" => {
-                self.config.max_depth = value
-                    .parse()
-                    .map_err(|e| FieldError::parse("max_depth", format!("invalid max_depth: {e}")))?;
+                self.config.max_depth = value.parse().map_err(|e| {
+                    FieldError::parse("max_depth", format!("invalid max_depth: {e}"))
+                })?;
                 Ok(())
             }
             _ => Err(FieldError::NotFound(name.into())),

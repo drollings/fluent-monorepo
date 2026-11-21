@@ -1151,8 +1151,8 @@ fn cmd_explain(
     let client = if !evidence_only && !no_llm && cfg.generative.enabled {
         let role = &cfg.generative;
         let mut client = fluent_llm::client::LlmClient::new(&role.base_url, &role.model);
-        client.config.timeout = role.timeout;
-        client.config.show_prompts = show_prompts;
+        client.chat.config.timeout = role.timeout;
+        client.chat.config.show_prompts = show_prompts;
         Some(client)
     } else {
         None

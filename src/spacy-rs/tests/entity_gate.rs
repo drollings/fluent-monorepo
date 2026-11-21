@@ -214,7 +214,10 @@ fn content_mutation_invalidates_stamp_by_keying() {
         _ => panic!("must stamp"),
     };
     // Untouched text verifies clean.
-    assert!(verify_stamps(&mut doc, &[stamped]).is_empty(), "expected empty");
+    assert!(
+        verify_stamps(&mut doc, &[stamped]).is_empty(),
+        "expected empty"
+    );
     assert_eq!(doc.token(2).interlingua_entity_id, Some(ent(0x6)));
     // Mutating the token text invalidates: cleared and reported.
     doc.token_mut(2).lexeme = doc.token(0).lexeme.clone();

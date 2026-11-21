@@ -175,10 +175,7 @@ fn routing_target_serde_defaults_read_canonical_constants() {
         rt.total_timeout,
         fluent_llm::constants::DEFAULT_TOTAL_TIMEOUT
     );
-    assert_eq!(
-        rt.idle_timeout,
-        fluent_llm::constants::DEFAULT_IDLE_TIMEOUT
-    );
+    assert_eq!(rt.idle_timeout, fluent_llm::constants::DEFAULT_IDLE_TIMEOUT);
     assert_eq!(
         rt.retry_base_interval_s,
         fluent_llm::constants::DEFAULT_RETRY_INTERVAL_S

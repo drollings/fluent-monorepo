@@ -166,7 +166,7 @@ fn resolve_remote_config(
             trimmed.to_string()
         }
     };
-    validate_endpoint(&endpoint, spec)?;
+    validate_endpoint(&endpoint)?;
     Ok(ResolvedRemoteConfig {
         api_key,
         endpoint,
@@ -174,13 +174,8 @@ fn resolve_remote_config(
     })
 }
 
-fn validate_endpoint(endpoint: &str, spec: &RemoteTextSpec) -> Result<(), EmbeddingError> {
-    let reference = spec.reference;
-    crate::url::validate_https_or_local_http(endpoint).map_err(|_| {
-        EmbeddingError::RequestFailed(format!(
-            "remote text model requires an endpoint (model={reference})"
-        ))
-    })
+fn validate_endpoint(endpoint: &str) -> Result<(), EmbeddingError> {
+    crate::url::validate_https_or_local_http(endpoint).map_err(Into::into)
 }
 
 /// Shared HTTP core for remote text models (OpenAI-compatible wire protocol).
@@ -626,7 +621,7 @@ impl RemoteVlEmbedding {
                 trimmed.to_string()
             }
         };
-        validate_endpoint_vl(&endpoint, spec.reference)?;
+        validate_endpoint_vl(&endpoint)?;
         let (client, extra_headers) = remote_shared_parts(options);
         Ok(Self {
             reference: spec.reference,
@@ -834,12 +829,8 @@ fn validate_vl_contents(
     Ok(())
 }
 
-fn validate_endpoint_vl(endpoint: &str, reference: &str) -> Result<(), EmbeddingError> {
-    crate::url::validate_https_or_local_http(endpoint).map_err(|_| {
-        EmbeddingError::RequestFailed(format!(
-            "remote VL embedding model requires an endpoint (model={reference})"
-        ))
-    })
+fn validate_endpoint_vl(endpoint: &str) -> Result<(), EmbeddingError> {
+    crate::url::validate_https_or_local_http(endpoint).map_err(Into::into)
 }
 
 fn base64_encode(bytes: &[u8]) -> String {

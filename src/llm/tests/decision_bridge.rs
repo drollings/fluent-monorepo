@@ -115,7 +115,7 @@ async fn replay_never_logs_state() {
         .expect("canned"),
     ));
     let mut client = fluent_llm::client::LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decide_backend = Some(backend);
+    client.decider.decide_backend = Some(backend);
     let spec = fluent_llm::decision::QuestionSpec::new()
         .id("suff".to_string())
         .version(1)

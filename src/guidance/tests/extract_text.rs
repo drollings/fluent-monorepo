@@ -34,7 +34,10 @@ fn short_text_is_one_window() {
 
 #[test]
 fn blank_text_yields_no_chunks() {
-    assert!(chunk_text(" \n ", opts(100, 10)).is_empty(), "expected empty");
+    assert!(
+        chunk_text(" \n ", opts(100, 10)).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

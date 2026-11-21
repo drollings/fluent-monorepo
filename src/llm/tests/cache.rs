@@ -176,8 +176,9 @@ fn control_expired_cross_model_and_unknown_must_miss() {
     );
     // Expired entry must miss …
     assert!(cache.get("gpt-4", req).is_none());
-    // … but lazy eviction leaves the row in the backend (no eager delete).
-    assert!(store.lock().unwrap().contains_key(&stale_key));
+    // … and TTL expiry evicts-on-read: the stale row is deleted via
+    // `evict_key` on its first expired read, so it cannot linger.
+    assert!(!store.lock().unwrap().contains_key(&stale_key));
     // Cross-model same-text must miss even when fresh.
     cache.set("gpt-4", req, serde_json::json!({"result": "fresh"}));
     assert!(cache.get("claude-3", req).is_none());

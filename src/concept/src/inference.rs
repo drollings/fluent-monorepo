@@ -129,9 +129,10 @@ fn infer_subclass_transitivity(base: &[Triple], derived: &mut Vec<Triple>, predi
     // shared closure with early exit — no materialized ancestor-set map, no
     // pair loop. The diagonal reflexive check below is then O(1) per class.
     let on_cycle = |sub: i64| {
-        closure.ancestors_arc(sub).iter().any(|&other| {
-            other != sub && closure.ancestors_arc(other).contains(&sub)
-        })
+        closure
+            .ancestors_arc(sub)
+            .iter()
+            .any(|&other| other != sub && closure.ancestors_arc(other).contains(&sub))
     };
     // Emit implied edges per node straight from the shared closure (one walk
     // per class, not one probe per class pair). The shared walk excludes the

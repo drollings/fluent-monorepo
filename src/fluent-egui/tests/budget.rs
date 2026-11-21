@@ -175,15 +175,15 @@ fn bloat_ledger_pins_source_files() {
     assert_eq!(
         src_file_names(),
         vec![
-                "config.rs",
-                "dialog.rs",
+            "config.rs",
+            "dialog.rs",
             "error.rs",
             "feed.rs",
             "fields.rs",
             "fonts.rs",
-                "icons.rs",
+            "icons.rs",
             "images.rs",
-                "lib.rs",
+            "lib.rs",
             "modal.rs",
             "notice.rs",
             "paint.rs",
@@ -193,7 +193,7 @@ fn bloat_ledger_pins_source_files() {
             "style.rs",
             "table.rs",
             "tokens.rs",
-                    "wheel.rs",
+            "wheel.rs",
         ],
         "a new source file must justify itself by editing this ledger"
     );
@@ -276,7 +276,7 @@ fn bloat_ledger_pins_default_feature_deps() {
             "fluent-concurrency",
             "fluent-dag",
             "fluent-wvr",
-                        "serde",
+            "serde",
             "serde_json",
             "thiserror",
             "tokio",

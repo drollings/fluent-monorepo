@@ -44,7 +44,10 @@ const CAT_SAT_PARSE: &str = r#"[
 
 #[test]
 fn empty_doc_yields_no_triples() {
-    assert!(extract_triples(&Doc::new(vocab())).is_empty(), "expected empty");
+    assert!(
+        extract_triples(&Doc::new(vocab())).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

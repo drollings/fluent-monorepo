@@ -31,7 +31,7 @@ fn support_point_stores_only_on_passing_bars() {
         return;
     };
     let registry = seed_registry("support");
-    assert!(registry.lookup("support", "unprobed", 1).is_none());
+    assert!(registry.lookup_unpinned("support", "unprobed", 1).is_none());
 }
 
 #[test]
@@ -42,7 +42,9 @@ fn capability_point_stays_shadow_without_passing_entry() {
         return;
     };
     let registry = seed_registry("capability");
-    assert!(registry.lookup("dp.capability", "unprobed", 1).is_none());
+    assert!(registry
+        .lookup_unpinned("dp.capability", "unprobed", 1)
+        .is_none());
 }
 
 #[test]

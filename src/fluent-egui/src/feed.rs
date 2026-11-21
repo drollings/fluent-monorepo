@@ -32,7 +32,6 @@ use fluent_wvr::{Describable, FieldAccess};
 use crate::error::EguiError;
 use crate::plan::PanePlan;
 
-
 /// One pane's recompute wave as a supervised unit.
 ///
 /// `execute` recounts kept display points (finite `Some` legs) — the

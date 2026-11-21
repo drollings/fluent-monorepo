@@ -49,8 +49,14 @@ fn citations_extract_in_order() {
         extract_seg_citations("see [seg-2] and [seg-10] now"),
         vec!["seg-2".to_string(), "seg-10".to_string()]
     );
-    assert!(extract_seg_citations("no citations here").is_empty(), "expected empty");
-    assert!(extract_seg_citations("broken [seg-]").is_empty(), "expected empty");
+    assert!(
+        extract_seg_citations("no citations here").is_empty(),
+        "expected empty"
+    );
+    assert!(
+        extract_seg_citations("broken [seg-]").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

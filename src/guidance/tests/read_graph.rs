@@ -148,7 +148,10 @@ fn exact_lookup_lists_homonyms_and_empty_unknowns() {
     // narrowing — tiers on the rows/edges stay authoritative.
     let dotted = store.exact_symbols("a.dispatch");
     assert_eq!(dotted, sites, "{dotted:?}");
-    assert!(store.exact_symbols("no_such_symbol").is_empty(), "expected empty");
+    assert!(
+        store.exact_symbols("no_such_symbol").is_empty(),
+        "expected empty"
+    );
     assert!(store.exact_symbols("").is_empty(), "expected empty");
 }
 
@@ -286,9 +289,20 @@ fn scoped_planes_narrow_homonyms_to_the_named_crate() {
     // A scope naming no definition reads as empty: the engine falls
     // back to the unscoped planes, never to nothing.
     let nowhere = vec!["src/nope".to_string()];
-    assert!(plane .callers_in_scope("duet", CallerFilter::default(), &nowhere).is_empty(), "expected empty");
-    assert!(plane.callees_in_scope("duet", &nowhere).is_empty(), "expected empty");
-    assert!(plane.dependents_in_scope("duet", &nowhere).is_empty(), "expected empty");
+    assert!(
+        plane
+            .callers_in_scope("duet", CallerFilter::default(), &nowhere)
+            .is_empty(),
+        "expected empty"
+    );
+    assert!(
+        plane.callees_in_scope("duet", &nowhere).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        plane.dependents_in_scope("duet", &nowhere).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -324,7 +338,10 @@ fn dependents_cover_callers_and_definitions() {
         dependents.contains(&"/repo/src/b.rs".to_string()),
         "{dependents:?}"
     );
-    assert!(plane.dependents("no_such_symbol").is_empty(), "expected empty");
+    assert!(
+        plane.dependents("no_such_symbol").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

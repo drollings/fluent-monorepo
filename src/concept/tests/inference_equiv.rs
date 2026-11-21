@@ -153,7 +153,10 @@ fn equiv_matches_naive_fixpoint_on_random_graphs() {
         let mut sorted_raw = raw.clone();
         sorted_raw.sort();
         sorted_raw.dedup();
-        assert_eq!(raw, sorted_raw, "derived emission must be sorted and duplicate-free");
+        assert_eq!(
+            raw, sorted_raw,
+            "derived emission must be sorted and duplicate-free"
+        );
         let got = derived_set(&derived);
         assert_eq!(got, want);
     }

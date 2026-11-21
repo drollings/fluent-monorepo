@@ -9,10 +9,9 @@ use crate::config::filters::FilterOutcome;
 /// The pre-compilation evaluation semantics: first match wins, an invalid
 /// pattern is a non-match.
 fn old_on_the_fly(patterns: &[String], text: &str) -> bool {
-    patterns.iter().any(|p| {
-        regex::Regex::new(p)
-            .is_ok_and(|re| re.is_match(text))
-    })
+    patterns
+        .iter()
+        .any(|p| regex::Regex::new(p).is_ok_and(|re| re.is_match(text)))
 }
 
 fn filter_tree(patterns: &[&str]) -> ClassificationTree {

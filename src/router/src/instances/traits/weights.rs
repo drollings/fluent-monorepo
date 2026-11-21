@@ -163,7 +163,6 @@ impl ResidencyView for LlamaWeights {
             profile,
         )) as Arc<dyn LlmContext>)
     }
-
 }
 
 #[async_trait::async_trait]

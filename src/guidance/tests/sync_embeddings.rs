@@ -348,7 +348,12 @@ fn no_embedder_records_nothing() {
     assert!(report.backend_missing, "{report:?}");
     assert_eq!(report.embedded, 0, "{report:?}");
     assert_eq!(db.embedded_fragment_count().expect("count"), 0);
-    assert!(db .embedding_status_for_ids(&["fn".to_string()]) .expect("status").is_empty(), "expected empty");
+    assert!(
+        db.embedding_status_for_ids(&["fn".to_string()])
+            .expect("status")
+            .is_empty(),
+        "expected empty"
+    );
 }
 
 /// M1.4 characterization: `embed_input_for_row` collapses

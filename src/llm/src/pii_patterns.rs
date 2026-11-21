@@ -51,6 +51,7 @@ use crate::pii_label::PiiLabel;
 /// `anonymize`, which references its statics directly. Closing the gap
 /// (unifying the two consumers on one table) is a behavior-change proposal,
 /// filed separately — see `tests/pii_patterns.rs` for the lock.
+#[derive(Clone, Copy)]
 pub struct PiiPattern {
     pub name: PiiLabel,
     pub regex: &'static LazyLock<Regex>,
@@ -81,8 +82,9 @@ pub fn pii_patterns_for(set: PatternSet) -> &'static [PiiPattern] {
     }
 }
 
-pub fn pii_patterns() -> &'static [PiiPattern] {
-    static PATTERNS: &[PiiPattern] = &[
+/// Locked 5-pattern baseline table (never widened silently).
+fn locked_patterns() -> &'static [PiiPattern] {
+    static LOCKED: &[PiiPattern] = &[
         PiiPattern {
             name: PiiLabel::Ssn,
             regex: &SSN_US_RE,
@@ -109,43 +111,12 @@ pub fn pii_patterns() -> &'static [PiiPattern] {
             locked: true,
         },
     ];
-    PATTERNS
+    LOCKED
 }
 
-/// Full 12-pattern table (the 5 request-path patterns plus the 7
-/// anonymize-only statics), for detectors that opt into the wider net.
-///
-/// Additive only: [`pii_patterns`] keeps its historical 5-pattern behavior
-/// (widening it would change which spans the review pre-filter reports).
-/// New detectors choose explicitly: `pii_patterns()` for the locked
-/// baseline, `pii_patterns_all()` for the full set.
-pub fn pii_patterns_all() -> &'static [PiiPattern] {
-    static ALL: &[PiiPattern] = &[
-        PiiPattern {
-            name: PiiLabel::Ssn,
-            regex: &SSN_US_RE,
-            locked: true,
-        },
-        PiiPattern {
-            name: PiiLabel::CardNumber,
-            regex: &CREDIT_CARD_RE,
-            locked: true,
-        },
-        PiiPattern {
-            name: PiiLabel::Email,
-            regex: &EMAIL_RE,
-            locked: true,
-        },
-        PiiPattern {
-            name: PiiLabel::Phone,
-            regex: &PHONE_US_RE,
-            locked: true,
-        },
-        PiiPattern {
-            name: PiiLabel::ApiKey,
-            regex: &API_KEY_RE,
-            locked: true,
-        },
+/// Anonymize-only 7-pattern extension (wider net, explicit opt-in).
+fn extra_patterns() -> &'static [PiiPattern] {
+    static EXTRA: &[PiiPattern] = &[
         PiiPattern {
             name: PiiLabel::NinoUk,
             regex: &NINO_UK_RE,
@@ -182,7 +153,30 @@ pub fn pii_patterns_all() -> &'static [PiiPattern] {
             locked: false,
         },
     ];
-    ALL
+    EXTRA
+}
+
+static ALL_COMBINED: LazyLock<Vec<PiiPattern>> = LazyLock::new(|| {
+    locked_patterns()
+        .iter()
+        .chain(extra_patterns().iter())
+        .copied()
+        .collect()
+});
+
+pub fn pii_patterns() -> &'static [PiiPattern] {
+    locked_patterns()
+}
+
+/// Full 12-pattern table (the 5 request-path patterns plus the 7
+/// anonymize-only statics), for detectors that opt into the wider net.
+///
+/// Additive only: [`pii_patterns`] keeps its historical 5-pattern behavior
+/// (widening it would change which spans the review pre-filter reports).
+/// New detectors choose explicitly: `pii_patterns()` for the locked
+/// baseline, `pii_patterns_all()` for the full set.
+pub fn pii_patterns_all() -> &'static [PiiPattern] {
+    &ALL_COMBINED
 }
 
 /// A redaction span in the *original* text: byte range plus the table

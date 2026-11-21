@@ -1336,7 +1336,10 @@ fn refine_focus_unresolved_tokens_gated_by_task_value_flags() {
         direct_object_id: None,
         indirect_object_id: None,
         concept_ids: vec![],
-        token_ids: vec![resolved_id(1), fluent_types::InterlinguaId::from_stored_u64(0)],
+        token_ids: vec![
+            resolved_id(1),
+            fluent_types::InterlinguaId::from_stored_u64(0),
+        ],
         confidence: None,
     };
     let policy = RefinePolicy {
@@ -1401,7 +1404,11 @@ fn frame_coverage_is_monotonic() {
 fn frame_coverage_zero_sentinel_is_not_counted() {
     // InterlinguaId(0) is the RESERVED none-sentinel — must not count as resolved.
     let sentinel = InterlinguaId::from_stored_u64(0);
-    let signal = signal_with_ids(Some(sentinel), Some(InterlinguaId::from_stored_u64(2)), None);
+    let signal = signal_with_ids(
+        Some(sentinel),
+        Some(InterlinguaId::from_stored_u64(2)),
+        None,
+    );
     let cov = frame_coverage_signal(&signal);
     assert!(
         (cov - 1.0 / 3.0).abs() < f64::EPSILON,
@@ -1681,7 +1688,10 @@ fn refine_reason_task_value_unresolved_propn() {
         direct_object_id: Some(InterlinguaId::from_stored_u64(30)),
         indirect_object_id: None,
         concept_ids: vec![],
-        token_ids: vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(0)],
+        token_ids: vec![
+            InterlinguaId::from_stored_u64(10),
+            InterlinguaId::from_stored_u64(0),
+        ],
         confidence: None,
     };
     let routing = routing_with(None, None);
@@ -1730,7 +1740,10 @@ fn refine_reason_no_trigger_on_confident_and_resolved() {
         direct_object_id: Some(InterlinguaId::from_stored_u64(30)),
         indirect_object_id: None,
         concept_ids: vec![],
-        token_ids: vec![InterlinguaId::from_stored_u64(1), InterlinguaId::from_stored_u64(2)],
+        token_ids: vec![
+            InterlinguaId::from_stored_u64(1),
+            InterlinguaId::from_stored_u64(2),
+        ],
         confidence: None,
     };
     let routing = routing_with(Some("cat"), Some("mat"));
@@ -1852,7 +1865,10 @@ fn refine_reason_single_equals_aggregated_for_one_sentence() {
         direct_object_id: Some(InterlinguaId::from_stored_u64(30)),
         indirect_object_id: None,
         concept_ids: vec![],
-        token_ids: vec![InterlinguaId::from_stored_u64(1), InterlinguaId::from_stored_u64(2)],
+        token_ids: vec![
+            InterlinguaId::from_stored_u64(1),
+            InterlinguaId::from_stored_u64(2),
+        ],
         confidence: None,
     };
     let routing_some = routing_with(Some("cat"), Some("mat"));
@@ -1882,7 +1898,10 @@ fn refine_reason_single_equals_aggregated_for_one_sentence() {
         direct_object_id: Some(InterlinguaId::from_stored_u64(30)),
         indirect_object_id: None,
         concept_ids: vec![],
-        token_ids: vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(0)],
+        token_ids: vec![
+            InterlinguaId::from_stored_u64(10),
+            InterlinguaId::from_stored_u64(0),
+        ],
         confidence: None,
     };
     let r4 = refine_reason(&base_high, &sig_propn, &routing_none, policy);
@@ -2744,7 +2763,10 @@ fn async_sync_refine_agree() {
                 direct_object_id: Some(InterlinguaId::from_stored_u64(30)),
                 indirect_object_id: None,
                 concept_ids: vec![],
-                token_ids: vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(20)],
+                token_ids: vec![
+                    InterlinguaId::from_stored_u64(10),
+                    InterlinguaId::from_stored_u64(20),
+                ],
                 confidence: None,
             },
             RoutingSignal {
@@ -2868,7 +2890,10 @@ fn async_sync_refine_agree() {
                 direct_object_id: None,
                 indirect_object_id: None,
                 concept_ids: vec![],
-                token_ids: vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(20)],
+                token_ids: vec![
+                    InterlinguaId::from_stored_u64(10),
+                    InterlinguaId::from_stored_u64(20),
+                ],
                 confidence: None,
             },
             RoutingSignal {
@@ -2956,7 +2981,10 @@ fn async_sync_refine_agree() {
                 direct_object_id: Some(InterlinguaId::from_stored_u64(30)),
                 indirect_object_id: None,
                 concept_ids: vec![],
-                token_ids: vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(20)],
+                token_ids: vec![
+                    InterlinguaId::from_stored_u64(10),
+                    InterlinguaId::from_stored_u64(20),
+                ],
                 confidence: None,
             },
             RoutingSignal {
@@ -3145,7 +3173,10 @@ fn r2_aggregated_threshold_across_multi_sentence_document() {
         direct_object_id: None,
         indirect_object_id: None,
         concept_ids: vec![],
-        token_ids: vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(20)],
+        token_ids: vec![
+            InterlinguaId::from_stored_u64(10),
+            InterlinguaId::from_stored_u64(20),
+        ],
         confidence: None,
     };
     let s2_routing = routing_with(Some("cat"), Some("mat"));
@@ -3198,7 +3229,10 @@ fn r2_aggregated_no_false_positive_when_all_sentences_resolved() {
             direct_object_id: None,
             indirect_object_id: None,
             concept_ids: vec![],
-            token_ids: vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(20)],
+            token_ids: vec![
+                InterlinguaId::from_stored_u64(10),
+                InterlinguaId::from_stored_u64(20),
+            ],
             confidence: None,
         },
     );
@@ -3210,7 +3244,10 @@ fn r2_aggregated_no_false_positive_when_all_sentences_resolved() {
             direct_object_id: Some(InterlinguaId::from_stored_u64(50)),
             indirect_object_id: None,
             concept_ids: vec![],
-            token_ids: vec![InterlinguaId::from_stored_u64(30), InterlinguaId::from_stored_u64(40)],
+            token_ids: vec![
+                InterlinguaId::from_stored_u64(30),
+                InterlinguaId::from_stored_u64(40),
+            ],
             confidence: None,
         },
     );
@@ -3594,7 +3631,10 @@ fn unresolved_fraction_boundary_and_empty_signal() {
         Some(InterlinguaId::from_stored_u64(20)),
         Some(InterlinguaId::from_stored_u64(30)),
     );
-    signal.token_ids = vec![InterlinguaId::from_stored_u64(10), InterlinguaId::from_stored_u64(0)];
+    signal.token_ids = vec![
+        InterlinguaId::from_stored_u64(10),
+        InterlinguaId::from_stored_u64(0),
+    ];
     let base = m71_base(0.9, 1.0, vec![0.9]);
     assert_eq!(
         refine_reason(&base, &signal, &routing, policy),
@@ -3652,7 +3692,10 @@ fn poisoned_pipeline_state_returns_error_instead_of_panicking() {
 
 fn ids(resolved: usize, unresolved: usize) -> InterlinguaSignal {
     let mut token_ids = vec![InterlinguaId::from_stored_u64(0); unresolved];
-    token_ids.extend(std::iter::repeat_n(InterlinguaId::from_stored_u64(7), resolved));
+    token_ids.extend(std::iter::repeat_n(
+        InterlinguaId::from_stored_u64(7),
+        resolved,
+    ));
     InterlinguaSignal {
         predicate_id: Some(InterlinguaId::from_stored_u64(7)),
         subject_id: None,
@@ -3689,7 +3732,10 @@ fn unresolved_fraction_exactly_at_threshold_does_not_fire() {
         RefineReason::NoTrigger
     );
     assert!(!should_refine(&base, &signal, &quiet_routing(), policy));
-    assert!(refine_focus(&base, &signal, policy).is_empty(), "expected empty");
+    assert!(
+        refine_focus(&base, &signal, policy).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -3722,7 +3768,10 @@ fn unresolved_fraction_below_threshold_does_not_fire() {
         refine_reason(&base, &signal, &quiet_routing(), policy),
         RefineReason::NoTrigger
     );
-    assert!(refine_focus(&base, &signal, policy).is_empty(), "expected empty");
+    assert!(
+        refine_focus(&base, &signal, policy).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -3734,7 +3783,10 @@ fn unresolved_fraction_empty_token_ids_never_fire() {
         refine_reason(&base, &signal, &quiet_routing(), policy),
         RefineReason::NoTrigger
     );
-    assert!(refine_focus(&base, &signal, policy).is_empty(), "expected empty");
+    assert!(
+        refine_focus(&base, &signal, policy).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

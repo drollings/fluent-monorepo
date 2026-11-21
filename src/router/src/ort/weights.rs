@@ -269,7 +269,6 @@ impl ResidencyView for OnnxWeights {
         let ctx = pool.ensure_context(name, profile);
         Ok(ctx as Arc<dyn fluent_llm::runtime::LlmContext>)
     }
-
 }
 
 #[cfg(feature = "onnx")]

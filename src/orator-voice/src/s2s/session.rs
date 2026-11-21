@@ -771,9 +771,9 @@ impl FieldAccess for AudioSession {
                 Ok(())
             }
             "turn_window_ms" => {
-                self.config.turn_window_ms = value.parse().map_err(|_| {
-                    FieldError::parse("turn_window_ms", "must be a number")
-                })?;
+                self.config.turn_window_ms = value
+                    .parse()
+                    .map_err(|_| FieldError::parse("turn_window_ms", "must be a number"))?;
                 Ok(())
             }
             _ => Err(FieldError::NotFound(name.into())),

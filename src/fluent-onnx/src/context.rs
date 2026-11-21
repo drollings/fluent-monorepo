@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common_core::sync::lock;
-use fluent_llm::runtime::{ContextLifecycle, LlmContext, LlmKVCache, LlmRuntimeError, SnapshotMeta};
+use fluent_llm::runtime::{
+    ContextLifecycle, LlmContext, LlmKVCache, LlmRuntimeError, SnapshotMeta,
+};
 
 /// The default context window (tokens) for a named onnx context whose profile
 /// leaves `n_ctx` at 0 — mirrors the llama default (`default_num_ctx`).

@@ -287,9 +287,9 @@ impl FieldAccess for WhisperBackend {
                 Ok(())
             }
             "gpu" => {
-                self.gpu = value
-                    .parse()
-                    .map_err(|_| FieldError::parse("gpu", format!("invalid bool for 'gpu': {value}")))?;
+                self.gpu = value.parse().map_err(|_| {
+                    FieldError::parse("gpu", format!("invalid bool for 'gpu': {value}"))
+                })?;
                 self.drop_context();
                 Ok(())
             }

@@ -77,7 +77,10 @@ fn ownership_scopes_to_package_and_domain() {
     assert_eq!(cards.len(), 2, "{cards:?}");
     assert_eq!(cards[0].kind, "crate");
     assert_eq!(cards[1].kind, "domain");
-    assert!(plane.ownership_cards("no-such-crate").is_empty(), "expected empty");
+    assert!(
+        plane.ownership_cards("no-such-crate").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -86,7 +89,10 @@ fn absent_corpus_is_an_empty_plane_not_an_error() {
     let plane = OrientationPlane::load(&db).expect("load");
     assert!(plane.is_empty(), "expected empty");
     assert!(plane.orientation_cards().is_empty(), "expected empty");
-    assert!(plane.ownership_cards("guidance-core").is_empty(), "expected empty");
+    assert!(
+        plane.ownership_cards("guidance-core").is_empty(),
+        "expected empty"
+    );
 }
 
 /// M2.1 characterization: orientation order is kind-rank then id

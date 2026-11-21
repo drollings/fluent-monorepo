@@ -20,7 +20,10 @@ fn parses_messages_and_skips_noise() {
     );
     assert_eq!(report.diagnostics[0].file.as_deref(), Some("src/a.rs"));
     assert_eq!(report.diagnostics[1].level, "error");
-    assert!(report.diagnostics[1].suggestions.is_empty(), "expected empty");
+    assert!(
+        report.diagnostics[1].suggestions.is_empty(),
+        "expected empty"
+    );
     assert_eq!(report.diagnostics[0].suggestions.len(), 1);
 }
 

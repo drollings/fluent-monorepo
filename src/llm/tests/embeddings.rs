@@ -602,3 +602,49 @@ fn create_provider_llama_prefix_builds_offline() {
     let provider = result.expect("llama: scheme must build");
     assert_eq!(provider.dimensions(), 768);
 }
+
+#[test]
+fn embed_error_display() {
+    let err = EmbeddingError::NoApiKey;
+    assert_eq!(format!("{err}"), "no API key provided");
+}
+
+#[test]
+fn embed_error_unknown_provider() {
+    assert_eq!(
+        format!("{}", EmbeddingError::UnknownProvider("ollama".into())),
+        "unknown provider: ollama"
+    );
+}
+
+#[test]
+fn embed_error_request_failed() {
+    assert_eq!(
+        format!("{}", EmbeddingError::RequestFailed("timeout".into())),
+        "embedding request failed: timeout"
+    );
+}
+
+#[test]
+fn embed_error_unit_variants() {
+    assert_eq!(
+        format!("{}", EmbeddingError::InvalidApiUrl),
+        "invalid API URL"
+    );
+    assert_eq!(
+        format!("{}", EmbeddingError::InsecureApiUrl),
+        "insecure API URL"
+    );
+    assert_eq!(
+        format!("{}", EmbeddingError::SsrfBlockedUrl),
+        "SSRF blocked URL"
+    );
+}
+
+#[test]
+fn embed_error_parse() {
+    assert_eq!(
+        format!("{}", EmbeddingError::ParseError("bad json".into())),
+        "parse error: bad json"
+    );
+}

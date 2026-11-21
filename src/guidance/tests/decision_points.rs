@@ -274,7 +274,10 @@ fn summary_index_spec_pins_version() {
     assert_eq!(spec.id, SUMMARY_INDEX_POINT);
     assert_eq!(spec.version, SUMMARY_INDEX_VERSION);
     assert!(!spec.cacheable);
-    assert!(!summary_index_fingerprint("test-model").is_empty(), "expected non-empty");
+    assert!(
+        !summary_index_fingerprint("test-model").is_empty(),
+        "expected non-empty"
+    );
     assert_ne!(
         summary_index_fingerprint("model-a"),
         summary_index_fingerprint("model-b")

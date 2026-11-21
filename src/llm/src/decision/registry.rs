@@ -304,24 +304,8 @@ impl CalibrationRegistry {
         }
     }
 
-    /// Look up a passing entry by all three keys, ignoring dataset pins.
-    /// Deprecated: this is the legacy dataset-blind match, kept so
-    /// existing callers compile. New code must state its dataset
-    /// expectation with [`Self::lookup_unpinned`] (dataset-agnostic
-    /// points) or [`Self::lookup_pinned`] (dataset-pinned points).
-    #[deprecated(note = "use lookup_unpinned or lookup_pinned instead")]
-    #[must_use]
-    pub fn lookup(
-        &self,
-        point: &str,
-        model_fingerprint: &str,
-        question_version: u64,
-    ) -> Option<&RegistryEntry> {
-        self.find_passing(point, model_fingerprint, question_version)
-    }
-
-    /// Shared legacy match: passing entry on all three keys, dataset
-    /// ignored. `authorize`/`authorize_advisory` keep this exact
+    /// Shared triple-key match: passing entry on all three keys,
+    /// dataset ignored. `authorize`/`authorize_advisory` use this
     /// behavior; the dataset-explicit paths add their own pin check.
     fn find_passing(
         &self,

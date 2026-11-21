@@ -85,7 +85,10 @@ fn kill_at_any_point_never_loses_or_duplicates() {
     assert_eq!(first, second, "content-identical appends deduplicate");
     assert_eq!(read_journal(&journal).len(), 1);
     clear_intent(&dir.path().join("wal"), &record.id);
-    assert!(read_intents(&dir.path().join("wal")).is_empty(), "expected empty");
+    assert!(
+        read_intents(&dir.path().join("wal")).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

@@ -1260,4 +1260,3 @@ pub fn paint_slot_settings_modal(
         rect: frame.response.rect,
     })
 }
-

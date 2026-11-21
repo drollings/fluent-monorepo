@@ -554,7 +554,10 @@ fn pipeline_params_target_match_round_trips() {
         cfg.pipelines["default"].target_match,
         crate::config::builder::TargetMatchMode::Static
     );
-    assert_eq!(cfg.pipelines["default"].target_match_timeout, std::time::Duration::from_millis(12345));
+    assert_eq!(
+        cfg.pipelines["default"].target_match_timeout,
+        std::time::Duration::from_millis(12345)
+    );
 
     let serialized = serde_json::to_string(&cfg).unwrap();
     let back: RouterConfig = serde_json::from_str(&serialized).unwrap();
@@ -562,7 +565,10 @@ fn pipeline_params_target_match_round_trips() {
         back.pipelines["default"].target_match,
         crate::config::builder::TargetMatchMode::Static
     );
-    assert_eq!(back.pipelines["default"].target_match_timeout, std::time::Duration::from_millis(12345));
+    assert_eq!(
+        back.pipelines["default"].target_match_timeout,
+        std::time::Duration::from_millis(12345)
+    );
 }
 
 // -- Effective-pool synthesis ---------------------------------------

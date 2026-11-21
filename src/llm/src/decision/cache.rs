@@ -1,21 +1,25 @@
 //! Bounded in-process cache (no persistence).
 //!
-//! `DecisionCache` composes `LoadCache` (bounded LRU + eviction) with
+//! `DecisionCache` composes `AsyncLoadCache` (bounded LRU + eviction) with
 //! `blake3_hex` composite keys — no bespoke map, no second hash. The sync
 //! `get_or_load` seam cannot drive the async network load, so the async
 //! `get_or_decide` composes `get`/`insert` around the same eviction engine
-//! and inserts only `Ok` decisions: `Unavailable`/`Decode` errors never
-//! populate the cache (pinned by the must-not-cache controls).
+//! and inserts only `Ok` decisions admitted by the shared
+//! [`CacheAdmission`](crate::cache::CacheAdmission): `Unavailable`/`Decode`
+//! errors and degraded successes never populate the cache (pinned by the
+//! must-not-cache controls).
 
 use std::future::Future;
 
 use fluent_concurrency::cache::AsyncLoadCache;
 
+use crate::cache::CacheAdmission;
 use crate::decision::{Decision, DecisionError};
 
 /// One in-flight load is owned by `AsyncLoadCache` (singleflight
 /// election, cancel-safe retire); this module owns only the key framing
-/// (`CacheKeyInput`) and the admission policy (degraded never stored).
+/// (`CacheKeyInput`) and the admission policy (degraded never stored, via
+/// the shared [`CacheAdmission::AdmitNonDegraded`]).
 /// Composite cache-key input: every identity axis in one struct so the key
 /// can grow (fingerprint today) without another signature break. `key()`
 /// frames each part with its length; an absent fingerprint contributes
@@ -109,6 +113,7 @@ pub struct DecisionCache {
 
 impl DecisionCache {
     /// Create a cache holding up to `capacity` decisions.
+    #[must_use = "a constructed cache must be stored, or entries are lost"]
     pub fn try_new(capacity: usize) -> Result<Self, String> {
         Ok(Self {
             inner: AsyncLoadCache::try_new(capacity)?,
@@ -118,8 +123,10 @@ impl DecisionCache {
     /// Look up `key`, running `decide` on a miss and caching only success.
     ///
     /// Singleflight election lives in `AsyncLoadCache`; the policy here is
-    /// admission only: degraded successes are usable once, never stored
-    /// (caching them would cement an uncalibrated prior as a result).
+    /// admission only, through the shared [`CacheAdmission`]: degraded
+    /// successes are usable once, never stored (caching them would cement
+    /// an uncalibrated prior as a result).
+    #[must_use = "the returned future does no work until polled"]
     pub async fn get_or_decide<Fut>(
         &self,
         key: String,
@@ -129,7 +136,7 @@ impl DecisionCache {
         Fut: Future<Output = Result<Decision, DecisionError>> + Send,
     {
         if let Some(hit) = self.inner.get(&key) {
-            if !hit.degraded {
+            if CacheAdmission::AdmitNonDegraded.admits(hit.degraded) {
                 let mut decision = hit;
                 decision.cached = true;
                 return Ok(decision);
@@ -137,7 +144,9 @@ impl DecisionCache {
         }
         let mut outcome = self
             .inner
-            .get_or_compute_with(key, decide, |d| !d.degraded)
+            .get_or_compute_with(key, decide, |d| {
+                CacheAdmission::AdmitNonDegraded.admits(d.degraded)
+            })
             .await?;
         outcome.cached = false;
         Ok(outcome)

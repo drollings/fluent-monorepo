@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use fluent_wvr::WorkUnit;
+
 use crate::decision::DecisionError;
 
 /// `RedactHook`: scrubbed text out for raw text in.
@@ -259,3 +261,82 @@ impl DecisionTransport {
         }
     }
 }
+
+/// Sanitize rung as a `WorkUnit`: typed `prompt` String in, `redacted` String out.
+///
+/// Runs the transport gate (`prepare`) over the prompt: local-only without a
+/// hook is byte-identical passthrough, while a configured hook redacts before
+/// any send. A refusal (`Rejected`) surfaces as a `WorkError`, never a
+/// sanitized value and never a retryable signal.
+///
+/// ```rust
+/// use fluent_llm::decision::{DecisionTransport, SanitizeUnit};
+/// use fluent_wvr::{WorkContext, WorkUnit};
+///
+/// let unit = SanitizeUnit::new(
+///     DecisionTransport::local_only(),
+///     "http://127.0.0.1:8080".to_string(),
+///     "m".to_string(),
+/// );
+/// let mut ctx = WorkContext::default();
+/// ctx.set("prompt".to_string(), "hello".to_string());
+/// let out = unit.execute(&ctx).expect("sanitize");
+/// let text: String = out.data_ref().expect("redacted");
+/// assert_eq!(text, "hello");
+/// ```
+pub struct SanitizeUnit {
+    transport: DecisionTransport,
+    base_url: String,
+    model: String,
+}
+
+impl SanitizeUnit {
+    #[must_use]
+    pub fn new(transport: DecisionTransport, base_url: String, model: String) -> Self {
+        Self {
+            transport,
+            base_url,
+            model,
+        }
+    }
+}
+
+impl fluent_wvr::WorkUnit for SanitizeUnit {
+    fn name(&self) -> &str {
+        "decision.sanitize"
+    }
+    fn depends(&self) -> &[fluent_wvr::ArcIntern<str>] {
+        &[]
+    }
+    fn provides(&self) -> &[fluent_wvr::ArcIntern<str>] {
+        &[]
+    }
+    fn execute(
+        &self,
+        ctx: &fluent_wvr::WorkContext,
+    ) -> Result<fluent_wvr::WorkOutput, fluent_wvr::WorkError> {
+        let prompt = ctx.get::<String>("prompt");
+        let prompt = prompt.as_deref().ok_or_else(|| {
+            fluent_wvr::WorkError::execution_display(
+                "decision.sanitize: missing typed `prompt`".to_string(),
+            )
+        })?;
+        match self
+            .transport
+            .prepare(&self.base_url, &self.model, prompt.clone())
+        {
+            Ok(prepared) => fluent_wvr::WorkOutput::typed("redacted", &prepared.text),
+            Err(error) => Err(fluent_wvr::WorkError::execution_display(error.to_string())),
+        }
+    }
+}
+
+fluent_wvr::impl_fieldless!(SanitizeUnit);
+
+impl fluent_wvr::Describable for SanitizeUnit {
+    fn describe(&self) -> serde_json::Value {
+        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+    }
+}
+
+fluent_wvr::impl_component!(SanitizeUnit);

@@ -83,7 +83,10 @@ const VERBLESS_PARSE: &str = r#"[
 
 #[test]
 fn empty_doc_yields_no_sentence_roles() {
-    assert!(sentence_roles(&Doc::new(vocab())).is_empty(), "expected empty");
+    assert!(
+        sentence_roles(&Doc::new(vocab())).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

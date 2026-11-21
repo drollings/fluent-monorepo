@@ -710,7 +710,11 @@ pub struct TargetMatcher {
 }
 
 impl TargetMatcher {
-    pub fn new(backends: TargetBackends, limiter: Arc<Limiter>, timeout: std::time::Duration) -> Self {
+    pub fn new(
+        backends: TargetBackends,
+        limiter: Arc<Limiter>,
+        timeout: std::time::Duration,
+    ) -> Self {
         Self {
             backends,
             limiter,

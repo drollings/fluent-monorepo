@@ -208,14 +208,20 @@ impl FieldAccess for MaterialTokens {
                     self.mode = value.trim().to_ascii_lowercase();
                     Ok(())
                 }
-                _ => Err(FieldError::constraint("mode", "must be light, dark, or auto")),
+                _ => Err(FieldError::constraint(
+                    "mode",
+                    "must be light, dark, or auto",
+                )),
             },
             "contrast" => {
                 let parsed: f64 = value.parse().map_err(|_| {
                     FieldError::parse("contrast", format!("invalid f64 for 'contrast': {value}"))
                 })?;
                 if !(-1.0..=1.0).contains(&parsed) {
-                    return Err(FieldError::constraint("contrast", "must sit within [-1, 1]"));
+                    return Err(FieldError::constraint(
+                        "contrast",
+                        "must sit within [-1, 1]",
+                    ));
                 }
                 self.contrast = parsed;
                 Ok(())

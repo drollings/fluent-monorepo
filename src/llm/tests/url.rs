@@ -171,3 +171,103 @@ fn derive_embeddings_url_passthrough() {
         "http://host:port/v1"
     );
 }
+
+#[test]
+fn embeddings_url_single_home() {
+    // Bare hosts gain `/v1/embeddings`; a carried path gains
+    // `/embeddings`; a suffixed base passes through as-is.
+    assert_eq!(
+        embeddings_url("http://localhost:11434"),
+        "http://localhost:11434/v1/embeddings"
+    );
+    assert_eq!(
+        embeddings_url("http://localhost:11434/v1"),
+        "http://localhost:11434/v1/embeddings"
+    );
+    assert_eq!(
+        embeddings_url("https://api.openai.com/v1"),
+        "https://api.openai.com/v1/embeddings"
+    );
+    assert_eq!(
+        embeddings_url("http://h/v1/embeddings"),
+        "http://h/v1/embeddings"
+    );
+    assert_eq!(
+        embeddings_url("http://h/v1/embeddings/"),
+        "http://h/v1/embeddings"
+    );
+    // Short or scheme-less inputs never panic (no byte indexing).
+    assert_eq!(embeddings_url(""), "/v1/embeddings");
+    assert_eq!(embeddings_url("x"), "x/v1/embeddings");
+    assert_eq!(embeddings_url("http://"), "http:/v1/embeddings");
+}
+
+#[test]
+fn extract_host_and_port_shapes() {
+    assert_eq!(
+        extract_host_and_port("http://localhost:11434/v1"),
+        ("localhost", Some("11434"))
+    );
+    assert_eq!(
+        extract_host_and_port("https://api.example.com/v1"),
+        ("api.example.com", None)
+    );
+    assert_eq!(
+        extract_host_and_port("http://127.0.0.1:8079/x"),
+        ("127.0.0.1", Some("8079"))
+    );
+    assert_eq!(extract_host_and_port("bare-host"), ("bare-host", None));
+    assert_eq!(
+        extract_host_and_port("http://[::1]:8079/x"),
+        ("::1", Some("8079"))
+    );
+    assert_eq!(extract_host_and_port("http://[::1]/x"), ("::1", None));
+    assert_eq!(
+        extract_host_and_port("http://[2001:db8::1]:11434/v1"),
+        ("2001:db8::1", Some("11434"))
+    );
+    // The host-only helper delegates: it always agrees with the pair.
+    for url in [
+        "http://localhost:11434/v1",
+        "https://api.example.com/v1",
+        "http://127.0.0.1:8079/x",
+        "bare-host",
+        "http://[::1]:8079/x",
+        "http://[::1]/x",
+        "http://[2001:db8::1]:11434/v1",
+    ] {
+        assert_eq!(extract_host(url), extract_host_and_port(url).0);
+    }
+}
+
+#[test]
+fn loopback_spoof_is_not_local() {
+    // DNS-spoof regression: a public suffix under a 127-looking prefix
+    // must never canonicalize to loopback in either equivalence class.
+    assert!(!is_local_host("127.0.0.1.evil.example"));
+    assert!(!is_local_host("127.0.0.1.evil.example."));
+    assert!(!is_local_host("127.foo.0.1"));
+    assert!(!is_local_host("127.0.0.256"));
+    assert!(validate_https_or_local_http("http://127.0.0.1.evil.example/").is_err());
+    assert!(!hosts_equivalent_with(
+        "127.0.0.1.evil.example",
+        "127.0.0.1",
+        HostEquivalence::LOCAL_SSRF
+    ));
+    assert!(!hosts_equivalent_with(
+        "127.0.0.1.evil.example",
+        "127.0.0.1",
+        HostEquivalence::EXACT_LOOPBACK
+    ));
+    // The genuine 127/8 range still maps — LOCAL_SSRF only.
+    assert!(hosts_equivalent_with(
+        "127.0.0.2",
+        "127.0.0.1",
+        HostEquivalence::LOCAL_SSRF
+    ));
+    assert!(!hosts_equivalent_with(
+        "127.0.0.2",
+        "127.0.0.1",
+        HostEquivalence::EXACT_LOOPBACK
+    ));
+}

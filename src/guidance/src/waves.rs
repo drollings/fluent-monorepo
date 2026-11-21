@@ -157,7 +157,7 @@ pub fn run_model_draft_rung(
         return report;
     }
     let mut client = fluent_llm::client::LlmClient::new(&endpoint.base_url, &endpoint.model);
-    client.config.timeout = endpoint.timeout;
+    client.chat.config.timeout = endpoint.timeout;
     for (path, reason) in files {
         let Ok(source) = common_core::io::read_to_string_err(path) else {
             report.failed += 1;
@@ -262,7 +262,11 @@ pub fn run_model_draft_rung(
 /// complete error, but unbounded compiler spew drowns the verdict.
 fn capped_gate_output(output: &str) -> String {
     const MAX_HANDOFF_CHARS: usize = 2000;
-    common_core::string::truncate_bytes_with_suffix(output.trim(), MAX_HANDOFF_CHARS, "… [truncated]")
+    common_core::string::truncate_bytes_with_suffix(
+        output.trim(),
+        MAX_HANDOFF_CHARS,
+        "… [truncated]",
+    )
 }
 
 /// Build the live runner over one clippy context.

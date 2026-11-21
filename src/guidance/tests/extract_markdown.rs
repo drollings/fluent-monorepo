@@ -116,7 +116,12 @@ fn oversize_sections_emit_outline_major_plus_windows() {
 fn non_markdown_source_yields_nothing() {
     let mut src = source("# x");
     src.format = "text".to_string();
-    assert!(extract_markdown_fragments(&src, opts(100, 10)) .expect("extract").is_empty(), "expected empty");
+    assert!(
+        extract_markdown_fragments(&src, opts(100, 10))
+            .expect("extract")
+            .is_empty(),
+        "expected empty"
+    );
 }
 
 /// M1.1 characterization: `byte_offset_for_units` edge table.

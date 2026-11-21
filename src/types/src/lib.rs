@@ -27,9 +27,9 @@ pub use interlingua::{
     yago_entity_id_for_iri, ConceptMetadata, InterlinguaId, InterlinguaNamespace, LOCAL_BITS,
     LOCAL_MASK, NAMESPACE_BITS,
 };
-pub use knowledge::{KnowledgeError, KnowledgeStore};
 #[allow(deprecated)]
 pub use knowledge::KnowledgeCapability;
+pub use knowledge::{KnowledgeError, KnowledgeStore};
 pub use openai_wire::{
     ContentPart, FunctionCall, FunctionDef, ImageUrl, RouterChoice, RouterMessage,
     RouterMessageContent, RouterRequest, RouterResponse, RouterTool, ToolCall, Usage,

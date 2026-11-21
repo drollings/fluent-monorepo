@@ -123,7 +123,11 @@ impl<'a, L: CandidateLabel> CandidateJudge<'a, L> {
     /// Borrow a decision backend (usually the `decision` role over
     /// `/v1/systemone`).
     #[must_use]
-    pub fn new(backend: &'a dyn DecideBackend, model: String, timeout: std::time::Duration) -> Self {
+    pub fn new(
+        backend: &'a dyn DecideBackend,
+        model: String,
+        timeout: std::time::Duration,
+    ) -> Self {
         Self {
             backend,
             model,

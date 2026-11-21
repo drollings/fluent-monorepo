@@ -31,6 +31,19 @@ use crate::embeddings::{
 /// Compute device selection for local embedding.
 // Config vocabulary; `GpuSelection` below is the runtime counterpart.
 // Kept as distinct types so config parsing never aliases runtime state.
+//
+// The `(name, Device, GpuSelection)` rows below are the single match table
+// for both directions: `Device::parse` reads it name→variant and
+// `From<Device> for GpuSelection` reads it variant→variant, so adding a
+// backend touches exactly one row.
+const DEVICE_TABLE: &[(&str, Device, GpuSelection)] = &[
+    ("auto", Device::Auto, GpuSelection::Auto),
+    ("cpu", Device::Cpu, GpuSelection::Cpu),
+    ("metal", Device::Metal, GpuSelection::Metal),
+    ("vulkan", Device::Vulkan, GpuSelection::Vulkan),
+    ("cuda", Device::Cuda, GpuSelection::Cuda),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Device {
     Auto,
@@ -44,14 +57,11 @@ pub enum Device {
 impl Device {
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_lowercase().as_str() {
-            "auto" => Some(Self::Auto),
-            "cpu" => Some(Self::Cpu),
-            "metal" => Some(Self::Metal),
-            "vulkan" => Some(Self::Vulkan),
-            "cuda" => Some(Self::Cuda),
-            _ => None,
-        }
+        let needle = value.trim().to_lowercase();
+        DEVICE_TABLE
+            .iter()
+            .find(|(name, _, _)| *name == needle)
+            .map(|(_, device, _)| *device)
     }
 }
 
@@ -68,13 +78,11 @@ pub enum GpuSelection {
 
 impl From<Device> for GpuSelection {
     fn from(device: Device) -> Self {
-        match device {
-            Device::Auto => Self::Auto,
-            Device::Cpu => Self::Cpu,
-            Device::Metal => Self::Metal,
-            Device::Vulkan => Self::Vulkan,
-            Device::Cuda => Self::Cuda,
-        }
+        DEVICE_TABLE
+            .iter()
+            .find(|(_, known, _)| *known == device)
+            .map(|(_, _, gpu)| *gpu)
+            .expect("DEVICE_TABLE covers every Device variant")
     }
 }
 
@@ -329,7 +337,6 @@ pub struct GgufEmbedResult {
     pub truncated: Vec<usize>,
 }
 
-const DEFAULT_PARALLELISM_CAP: usize = 8;
 const MODEL_CACHE_ENVIRONMENT_VARIABLE: &str = "GUIDANCE_MODEL_CACHE";
 const GGUF_MAGIC: [u8; 4] = *b"GGUF";
 
@@ -345,6 +352,18 @@ struct LoadedState {
     disposed: bool,
 }
 
+/// Shared loaded-model handle installed into the singleflight once by the
+/// winner; losers clone this `Arc` without taking the transition lock.
+/// Snapshot of the install-time `LoadedState`: the live `state` remains the
+/// source of truth for dispose/fallback exclusion, the cache holds the
+/// guard-free clone losers await. Vectors stay bit-identical: only handle
+/// reuse changes, never shaping/truncation/order.
+struct GgufModelHandle {
+    model: Arc<dyn GgufModel>,
+    contexts: Vec<Arc<dyn GgufEmbeddingContext>>,
+    model_path: PathBuf,
+}
+
 /// Local GGUF embedding model. One instance owns one loaded model shared by
 /// all of its embed calls (model-pool sharing at instance granularity).
 pub struct GgufEmbedding {
@@ -354,14 +373,30 @@ pub struct GgufEmbedding {
     parallelism_override: Option<usize>,
     max_parallel_embeds: Option<usize>,
     dependencies: GgufDependencies,
-    /// Transition lock: resolve/load/dispose/fallback only. Embedding fan-out
-    /// snapshots `Arc` handles and releases this before running
-    /// `embedding_for` concurrently; the lock is never the singleflight.
+    /// Transition lock: resolve/load/dispose/fallback + install step ONLY.
+    /// Embedding fan-out snapshots `Arc` handles and releases this before
+    /// running `embedding_for` concurrently; the lock is never the
+    /// singleflight. Scope contract: the guard IS held across artifact
+    /// resolve (`resolve_model_path`), `load_model`, and
+    /// `create_embedding_context` — all three take `&mut LoadedState`, so
+    /// they only run under this guard. The hold is load-bearing, not
+    /// incidental: the singleflight admits exactly one winner, and the
+    /// winner needs exclusion with `dispose` (which flips `disposed` under
+    /// this same guard) for the whole resolve→load→install sequence. Only
+    /// `embedding_for` runs outside the guard (over the snapshotted `Arc`
+    /// handles). Lock narrowing: `ensure_model_cached` fast-path and
+    /// singleflight losers never take this lock; only the winner takes it
+    /// once for resolve→load→install, `embed_texts` takes it once for
+    /// fallback exclusion + context snapshot/publish, and `dispose` takes it
+    /// once for teardown.
     state: tokio::sync::Mutex<LoadedState>,
     /// Singleflight for `ensure_model`: concurrent misses on one key run one
-    /// load while the rest await the winner's handle. Replaces the old
-    /// mutex-as-singleflight discipline.
-    load_cache: fluent_concurrency::cache::AsyncLoadCache<String, bool, EmbeddingError>,
+    /// load while the rest await the winner's `Arc<GgufModelHandle>`.
+    /// Replaces the old mutex-as-singleflight discipline. The cached value is
+    /// an owned `Arc` clone, so the progress-hook borrow never escapes into
+    /// the entry and losers snapshot handles guard-free.
+    load_cache:
+        fluent_concurrency::cache::AsyncLoadCache<String, Arc<GgufModelHandle>, EmbeddingError>,
 }
 
 impl GgufEmbedding {
@@ -421,15 +456,16 @@ impl GgufEmbedding {
         &self,
         on_progress: Option<&(dyn Fn(EmbeddingProgress) + Send + Sync)>,
     ) -> Result<(), EmbeddingError> {
-        ensure_model_cached(self, on_progress).await
+        ensure_model_cached(self, on_progress).await.map(|_| ())
     }
 
     /// Embed one batch with purpose shaping and truncation accounting.
     ///
     /// Singleflight `ensure_model` runs once for concurrent callers; the
     /// transition lock is held only for resolve/load/dispose/fallback and
-    /// context creation. `embedding_for` fans out concurrently over Arthur
-    /// handles after the lock releases, preserving input order.
+    /// context creation. `embedding_for` fans out concurrently over snapshotted
+    /// `Arc` handles after the lock releases, preserving input order.
+    /// Bit-identical vectors to the sequential path; only throughput changes.
     pub async fn embed_texts(
         &self,
         texts: &[String],
@@ -442,12 +478,14 @@ impl GgufEmbedding {
                 "Embedding requires at least one content item".to_string(),
             ));
         }
-        ensure_model_cached(self, on_progress)
+        let cached = ensure_model_cached(self, on_progress)
             .await
             .map_err(|error| {
                 EmbeddingError::RequestFailed(format!("llama.cpp embedding failed: {error}"))
             })?;
         // Transition phase: fan-out width, context creation, handle snapshot.
+        // Context creation awaits the runtime while holding the guard (see
+        // the `state` field docs); the fan-out below runs guard-free.
         let (model, contexts) = {
             let mut state = self.state.lock().await;
             if state.disposed {
@@ -456,6 +494,14 @@ impl GgufEmbedding {
                     self.spec.reference
                 )));
             }
+            debug_assert!(
+                state.model.is_some(),
+                "model present after singleflight winner install"
+            );
+            debug_assert!(
+                state.model_path.is_some(),
+                "snapshot path present after singleflight winner install"
+            );
             let target = fanout_parallelism(self, &state, texts.len());
             ensure_contexts(self, &mut state, target)
                 .await
@@ -467,6 +513,33 @@ impl GgufEmbedding {
                 return Err(EmbeddingError::RequestFailed("gguf model missing".into()));
             };
             let contexts = state.contexts.clone();
+            // Re-publish a fuller snapshot so the singleflight stays
+            // authoritative across context growth and context-fallback
+            // reloads (new model allocation => new handle). Runs under this
+            // same transition guard, so `dispose` cannot interleave the
+            // install. Losers that awaited the winner skip resolve/load and
+            // reuse this `Arc`; only reuse changes, never vectors.
+            if let Some(model_path) = state.model_path.clone() {
+                debug_assert!(
+                    Arc::ptr_eq(&cached.model, &model) || cached.model_path == model_path,
+                    "loser handle shares winner model or snapshot path"
+                );
+                // Read the cached context depth so the `contexts` snapshot
+                // stays live: republish only when the live set outgrew the
+                // winner's install-time snapshot or the model reloaded.
+                let needs_publish = !Arc::ptr_eq(&cached.model, &model)
+                    || cached.contexts.len() != contexts.len()
+                    || cached.model_path != model_path;
+                if needs_publish {
+                    let fresh = Arc::new(GgufModelHandle {
+                        model: Arc::clone(&model),
+                        contexts: contexts.clone(),
+                        model_path,
+                    });
+                    self.load_cache
+                        .insert(self.spec.reference.to_string(), Arc::clone(&fresh));
+                }
+            }
             (model, contexts)
         };
         let result = embed_concurrent(self, &model, &contexts, texts, purpose)
@@ -500,59 +573,105 @@ impl GgufEmbedding {
 }
 
 // ---------------------------------------------------------------------------
-// Load pipeline: the transition lock covers resolve/load/dispose/fallback
-// only; `embedding_for` runs concurrently after the snapshot releases it.
-// The `AsyncLoadCache` is the singleflight — the mutex never is.
+// Load pipeline: the transition lock covers resolve/load/dispose/fallback +
+// install only; `embedding_for` runs concurrently after the snapshot
+// releases it. The `AsyncLoadCache<String, Arc<GgufModelHandle>>` is the
+// singleflight — the mutex never is. `ensure_model` awaits artifact resolve
+// while holding the guard — deliberate (winner exclusion with `dispose`);
+// never widen the hold. Fast-path hits and singleflight losers never take
+// the transition lock for the load; they clone the winner's `Arc`.
 // ---------------------------------------------------------------------------
 
 /// Singleflight `ensure_model`: concurrent misses on one key run one load
-/// while the rest await the winner's handle. Only the winner holds the
-/// transition lock; losers never serialize on the mutex for the load.
-/// GPU→CPU fallback ordering is preserved exactly: only the winner runs
-/// dispose/reload, losers await the reloaded handle.
+/// while the rest await the winner's `Arc<GgufModelHandle>`. Only the winner
+/// holds the transition lock; losers never serialize on the mutex for the
+/// load. GPU→CPU fallback ordering is preserved exactly: only the winner
+/// runs dispose/reload, losers await the reloaded handle.
 async fn ensure_model_cached(
     provider: &GgufEmbedding,
     on_progress: Option<&(dyn Fn(EmbeddingProgress) + Send + Sync)>,
-) -> Result<(), EmbeddingError> {
-    {
-        let state = provider.state.lock().await;
-        if state.model.is_some() && !state.disposed {
-            return Ok(());
-        }
-        if state.disposed {
-            return Err(EmbeddingError::RequestFailed(format!(
-                "llama.cpp embedding model is disposed (model={})",
-                provider.spec.reference
-            )));
-        }
-    }
+) -> Result<Arc<GgufModelHandle>, EmbeddingError> {
     let key = provider.spec.reference.to_string();
+    // Guard-free fast path: an installed `Arc` means the winner already ran
+    // resolve→load→install. Losers return here without taking the transition
+    // lock and without touching resolve/load. `dispose` removes the entry, so
+    // a hit implies a live install; the embed snapshot re-checks `disposed`
+    // under its own guard for the dispose race.
+    if let Some(handle) = provider.load_cache.get(&key) {
+        debug_assert!(
+            !handle.model_path.as_os_str().is_empty(),
+            "singleflight hit carries installed snapshot path"
+        );
+        return Ok(handle);
+    }
     // The progress hook borrows the caller; the future is awaited inline so
-    // the borrow never escapes into the cache entry (which stores only bool).
-    let owned = provider.spec.reference.to_string();
-    let _ = owned;
+    // the borrow never escapes into the cache entry (which stores only the
+    // owned `Arc<GgufModelHandle>`).
     provider
         .load_cache
         .get_or_compute_with(
             key,
             async {
+                // Winner-only transition lock, held once across the whole
+                // resolve→load→install sequence for `dispose` exclusion.
+                // Losers wait on the singleflight `Notify` and never run this.
+                debug_assert!(
+                    provider
+                        .load_cache
+                        .get(&provider.spec.reference.to_string())
+                        .is_none(),
+                    "singleflight winner: no installed handle before load"
+                );
                 let mut state = provider.state.lock().await;
-                if state.model.is_some() && !state.disposed {
-                    return Ok(true);
-                }
                 if state.disposed {
                     return Err(EmbeddingError::RequestFailed(format!(
                         "llama.cpp embedding model is disposed (model={})",
                         provider.spec.reference
                     )));
                 }
+                if let Some(model) = state.model.clone() {
+                    // Raced install (e.g. a context-fallback reload published
+                    // while this election ran): skip resolve/load, snapshot
+                    // the installed `Arc` handles.
+                    debug_assert!(
+                        state.model_path.is_some(),
+                        "installed state carries snapshot path"
+                    );
+                    let Some(model_path) = state.model_path.clone() else {
+                        debug_assert!(false, "path present with installed model");
+                        return Err(EmbeddingError::RequestFailed("gguf path missing".into()));
+                    };
+                    let contexts = state.contexts.clone();
+                    return Ok(Arc::new(GgufModelHandle {
+                        model,
+                        contexts,
+                        model_path,
+                    }));
+                }
                 ensure_model(provider, &mut state, on_progress).await?;
-                Ok(true)
+                // Install step under the same guard: snapshot `Arc` handles.
+                let Some(model) = state.model.clone() else {
+                    debug_assert!(false, "winner installed model under guard");
+                    return Err(EmbeddingError::RequestFailed("gguf model missing".into()));
+                };
+                let Some(model_path) = state.model_path.clone() else {
+                    debug_assert!(false, "winner installed path under guard");
+                    return Err(EmbeddingError::RequestFailed("gguf path missing".into()));
+                };
+                debug_assert!(
+                    !model_path.as_os_str().is_empty(),
+                    "winner installs snapshot path"
+                );
+                let contexts = state.contexts.clone();
+                Ok(Arc::new(GgufModelHandle {
+                    model,
+                    contexts,
+                    model_path,
+                }))
             },
-            |loaded| *loaded,
+            |_| true,
         )
         .await
-        .map(|_| ())
 }
 
 /// Concurrent fan-out over snapshotted handles: shape/truncate sequentially
@@ -661,6 +780,9 @@ async fn ensure_model(
     }
 }
 
+/// Installs the model handle into state. Runs under the caller's transition
+/// guard (`&mut LoadedState`): `load_model` awaits the runtime while the
+/// guard is held — see the `state` field docs for why.
 fn load_model_into_state<'a>(
     provider: &'a GgufEmbedding,
     state: &'a mut LoadedState,
@@ -786,32 +908,8 @@ async fn load_cpu_compatible_llama(
     }
 }
 
-fn effective_parallelism(
-    provider: &GgufEmbedding,
-    state: &LoadedState,
-    text_count: usize,
-) -> usize {
-    let requested = match provider.parallelism_override {
-        Some(parallelism) => parallelism.max(1),
-        None => resolve_parallelism(provider, state),
-    };
-    requested.min(text_count.max(1)).max(1)
-}
-
-/// Task-value fan-out width: the existing parallelism result bounded by the
-/// explicit ceiling and the catalog batch size. `None` is byte-identical to
-/// the legacy result; only throughput changes, never vectors.
-fn fanout_parallelism(provider: &GgufEmbedding, state: &LoadedState, text_count: usize) -> usize {
-    let base = effective_parallelism(provider, state, text_count);
-    let capped = match provider.max_parallel_embeds {
-        Some(limit) => base.min(limit.max(1)),
-        None => base,
-    };
-    capped
-        .min(provider.spec.max_batch_size.max(1))
-        .min(text_count.max(1))
-        .max(1)
-}
+// Parallelism helpers live with the other private helpers below
+// (`clamp_parallelism` core + `effective_parallelism` / `fanout_parallelism`).
 
 fn resolve_parallelism(provider: &GgufEmbedding, state: &LoadedState) -> usize {
     if offload_disabled(provider, state) {
@@ -980,7 +1078,47 @@ async fn resolve_model_path(
 
 /// ---------------------------------------------------------------------------
 /// Pure helpers.
-/// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+///
+/// Parallelism sizing lives here (relocated from the load pipeline): the
+/// VRAM-derived cap, the single ceiling+clamp core, and the two widths.
+/// `fanout_parallelism` calls `effective_parallelism` internally, so the
+/// task-value ceiling can never drift from the width it bounds.
+pub const DEFAULT_PARALLELISM_CAP: usize = 8;
+
+/// Single ceiling+clamp core for fan-out widths: caps `requested` at
+/// `ceiling`, then clamps into `1..=max(1, text_count)` (an empty batch
+/// still yields width 1, never 0). Both widths pass through here so the
+/// floor/empty-batch behavior can never drift apart.
+fn clamp_parallelism(requested: usize, text_count: usize, ceiling: usize) -> usize {
+    requested.min(ceiling.max(1)).min(text_count.max(1)).max(1)
+}
+
+fn effective_parallelism(
+    provider: &GgufEmbedding,
+    state: &LoadedState,
+    text_count: usize,
+) -> usize {
+    let requested = match provider.parallelism_override {
+        Some(parallelism) => parallelism.max(1),
+        None => resolve_parallelism(provider, state),
+    };
+    clamp_parallelism(requested, text_count, usize::MAX)
+}
+
+/// Task-value fan-out width: the existing parallelism result bounded by the
+/// explicit ceiling and the catalog batch size. `None` is byte-identical to
+/// the legacy result; only throughput changes, never vectors.
+fn fanout_parallelism(provider: &GgufEmbedding, state: &LoadedState, text_count: usize) -> usize {
+    let base = effective_parallelism(provider, state, text_count);
+    let ceiling = match provider.max_parallel_embeds {
+        Some(limit) => limit.max(1),
+        None => usize::MAX,
+    }
+    .min(provider.spec.max_batch_size.max(1));
+    clamp_parallelism(base, text_count, ceiling)
+}
+
 fn default_model_cache_dir() -> PathBuf {
     if let Ok(dir) = std::env::var(MODEL_CACHE_ENVIRONMENT_VARIABLE) {
         if !dir.trim().is_empty() {

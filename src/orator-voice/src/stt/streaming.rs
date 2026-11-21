@@ -387,9 +387,9 @@ impl FieldAccess for StreamingStt {
         // `streaming_field_surface_pins_schema_and_table`.
         match name {
             "provisional_ms" => {
-                self.provisional_ms = value.parse().map_err(|_| {
-                    FieldError::parse("provisional_ms", "must be a number")
-                })?;
+                self.provisional_ms = value
+                    .parse()
+                    .map_err(|_| FieldError::parse("provisional_ms", "must be a number"))?;
                 Ok(())
             }
             "agree_ms" => {
@@ -403,7 +403,10 @@ impl FieldAccess for StreamingStt {
                     .parse()
                     .map_err(|_| FieldError::parse("no_speech_max", "must be a number"))?;
                 if !(0.0..=1.0).contains(&parsed) {
-                    return Err(FieldError::constraint("no_speech_max", "must be within [0.0, 1.0]"));
+                    return Err(FieldError::constraint(
+                        "no_speech_max",
+                        "must be within [0.0, 1.0]",
+                    ));
                 }
                 self.no_speech_max = parsed;
                 Ok(())

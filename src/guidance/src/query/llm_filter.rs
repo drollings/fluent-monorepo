@@ -144,8 +144,10 @@ impl WorkUnit for NoopLlmFilter {
         let candidates_value = ctx.structured.get("candidates").ok_or_else(|| {
             WorkError::execution_display("filter execute needs ctx.structured[\"candidates\"]")
         })?;
-        let candidates: Vec<String> = serde_json::from_value(candidates_value.clone())
-            .map_err(|e| WorkError::execution_display(format!("filter execute: candidates decode: {e}")))?;
+        let candidates: Vec<String> =
+            serde_json::from_value(candidates_value.clone()).map_err(|e| {
+                WorkError::execution_display(format!("filter execute: candidates decode: {e}"))
+            })?;
         let refs: Vec<&str> = candidates.iter().map(String::as_str).collect();
         let scores = self
             .score_relevance(query, &refs)

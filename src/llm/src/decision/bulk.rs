@@ -123,7 +123,7 @@ fn render_requests(client: &LlmClient, questions: &[Question<'_>]) -> Rendered {
                         .unwrap_or(crate::decision::DecisionKind::Choice),
                     version: q.spec.version,
                     timeout: std::time::Duration::from_millis(q.spec.timeout_ms),
-                    model: client.model.clone(),
+                    model: client.decider.model.clone(),
                 });
             }
             Err(detail) => {
@@ -229,7 +229,7 @@ async fn fan_out_pool(
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("choice".to_string())
 /// #     .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
@@ -253,7 +253,7 @@ pub async fn decide_all_with_pool(
     if rendered.requests.is_empty() {
         return finalize(rendered.outcomes);
     }
-    if client.decide_backend.is_some() {
+    if client.decider.decide_backend.is_some() {
         fan_out_backend(
             client,
             rendered.outcomes,
@@ -297,7 +297,7 @@ pub async fn decide_all_with_pool(
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("choice".to_string())
 /// #     .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
@@ -318,7 +318,7 @@ pub async fn decide_all(
     if rendered.requests.is_empty() {
         return finalize(rendered.outcomes);
     }
-    if client.decide_backend.is_some() {
+    if client.decider.decide_backend.is_some() {
         fan_out_backend(
             client,
             rendered.outcomes,
@@ -480,7 +480,7 @@ pub fn rotation_agreement(decisions: &[Decision]) -> bool {
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("choice".to_string())
 /// #     .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
@@ -560,7 +560,7 @@ pub async fn decide_aggregated(
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("choice".to_string())
 /// #     .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
@@ -655,7 +655,7 @@ pub async fn route_hierarchical(
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("noul".to_string())
 /// #     .prompt_template("True?".to_string()).options_csv("Yes,No".to_string())
@@ -730,7 +730,7 @@ pub async fn filter_noul(
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("choice".to_string())
 /// #     .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
@@ -788,7 +788,7 @@ pub async fn route_choice(
 ///     .expect("canned"),
 /// ));
 /// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decide_backend = Some(backend);
+/// client.decider.decide_backend = Some(backend);
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("score".to_string())
 /// #     .prompt_template("Rate.".to_string()).options_csv("4,5".to_string())

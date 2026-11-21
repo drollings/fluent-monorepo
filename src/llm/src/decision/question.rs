@@ -378,3 +378,28 @@ fn render_prompt_full(state: &str, template: &str, options_csv: &str, question: 
 pub trait DecisionOptions {
     fn labels() -> Vec<String>;
 }
+
+/// Shared spec constructor for the flow/logic helpers: one home for the
+/// kind/template/options/act/timeout shape so `choice`/`noul`/`score`
+/// call sites cannot drift.
+pub(crate) fn spec_for(
+    id: impl Into<String>,
+    version: u64,
+    kind: &str,
+    prompt_template: &str,
+    options_csv: &str,
+    act: f64,
+    timeout_ms: u64,
+) -> QuestionSpec {
+    QuestionSpec::new()
+        .id(id.into())
+        .version(version)
+        .kind(kind.to_string())
+        .prompt_template(prompt_template.to_string())
+        .options_csv(options_csv.to_string())
+        .act_threshold(act)
+        .review_threshold(0.0)
+        .timeout_ms(timeout_ms)
+        .cacheable(false)
+        .build()
+}

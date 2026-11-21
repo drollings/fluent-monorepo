@@ -5,20 +5,25 @@
 
 pub mod anonymize;
 pub mod artifact;
+pub mod artifact_download;
 pub mod artifact_error;
 pub mod artifact_lock;
+pub mod artifact_progress;
+pub mod artifact_resolve;
 pub mod backend;
+pub mod bounds;
 pub mod cache;
 pub mod catalog;
+pub mod chat_transport;
 pub mod client;
 pub mod constants;
 pub mod context_packer;
 pub mod cursor;
 pub mod dag_match;
+pub mod decider;
 pub mod decision;
 pub mod decomposer;
 pub mod embeddings;
-pub mod error;
 pub mod factory;
 pub mod gguf;
 pub mod grants;
@@ -26,6 +31,7 @@ pub mod http_class;
 pub mod llm_queue;
 pub mod match_;
 pub mod metadata;
+pub mod neutral;
 pub mod onnx_config;
 pub mod onnx_error;
 pub mod onnx_session;
@@ -81,10 +87,8 @@ pub use artifact_lock::{
     acquire_artifact_cache_lock, local_hostname, ArtifactCacheLock, LockError, LockOptions,
 };
 pub use backend::{
-    BackendCaps, BackendError, BackendLoader, ContextProfile, EntityLinkScorer, InferenceBackend,
-    InferenceCapability, InferenceRegistry, NamedContexts, OverlayContribution, OverlayError,
-    PiiError, PiiSpan, PiiSpanDetector, Readiness, RegexPiiDetector, Residual, ResidualKind,
-    ResidualOverlay, RouteLabel, ScopedRegexPiiDetector, WellKnownBackend,
+    BackendCaps, BackendError, BackendLoader, ContextProfile, InferenceBackend,
+    InferenceCapability, InferenceRegistry, NamedContexts, Readiness, WellKnownBackend,
     WellKnownBackendParseError, DEFAULT_CONTEXT_GROUP,
 };
 pub use catalog::{
@@ -93,18 +97,19 @@ pub use catalog::{
     DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT, DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT,
     EMBEDDING_MODEL_CATALOG,
 };
+pub use chat_transport::ChatTransport;
 pub use client::{
     block_on, chat_complete_http, extract_comment_tag, is_blank_or_plausible,
     is_malformed_response, model_name, strip_preamble, ChatBackend, LlmClient,
 };
 pub use constants::MAX_EMBEDDING_DIMENSIONS;
 pub use context_packer::ContextPacker;
+pub use decider::Decider;
 pub use decomposer::{Decomposer, DecomposerConfig, LocalDecomposer};
 pub use embeddings::{
     check_embed_batch_output, create_embedding_provider, validate_embed_batch, BatchEmbedding,
     EmbeddingError, EmbeddingProvider, NoopEmbedding, OllamaEmbedding, OpenAiEmbedding,
 };
-pub use error::EmbedError;
 pub use factory::{
     create_embedding_model, require_compatible_embedding, CreateModelOptions, EmbeddingIdentity,
     RebuildField, RebuildMismatch,
@@ -121,6 +126,10 @@ pub use grants::{
     RemoteEmbeddingWorkspaceGrant, REMOTE_EMBEDDING_CAPABILITY,
 };
 pub use http_class::{classify_http_status, FailureClass, HttpClass};
+pub use neutral::{
+    EntityLinkScorer, OverlayContribution, OverlayError, PiiError, PiiSpan, PiiSpanDetector,
+    RegexPiiDetector, Residual, ResidualKind, ResidualOverlay, RouteLabel, ScopedRegexPiiDetector,
+};
 pub use onnx_config::{
     AnnotationHeads, AnnotationLabels, LlmIo, OnnxConfig, OnnxFleetConfig, OnnxInstanceProfile,
     OnnxRole, OnnxRoleConfig, OnnxTask, Quant, ResidencyPolicy,

@@ -45,7 +45,10 @@ fn timeout_kills_the_group_leaving_no_writer() {
     let error = result.expect_err("budget must fire");
     assert_eq!(
         error,
-        crate::tools::tool::ToolError::Timeout("sleep".to_string(), std::time::Duration::from_millis(300))
+        crate::tools::tool::ToolError::Timeout(
+            "sleep".to_string(),
+            std::time::Duration::from_millis(300)
+        )
     );
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert!(

@@ -46,11 +46,7 @@ pub fn render_code_findings(findings: &[crate::read::engine::Finding]) -> String
 /// Render one card section: title plus budget-truncated cards. The
 /// title is structural and always renders; the budget caps entries.
 #[must_use]
-pub fn render_card_section(
-    title: &str,
-    cards: &[(String, String)],
-    budget_tokens: u64,
-) -> String {
+pub fn render_card_section(title: &str, cards: &[(String, String)], budget_tokens: u64) -> String {
     let mut entries = String::new();
     for (card_title, body) in cards {
         let _ = writeln!(entries, "\n#### {card_title}\n\n{body}");

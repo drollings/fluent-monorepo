@@ -20,7 +20,6 @@
 //! coordinates can never draw outside the pane. Chart-domain mapping
 //! (bars to pixels through a viewport) lives in the terminal crate.
 
-
 use crate::config::ThemeConfig;
 use crate::error::EguiError;
 use crate::style::IndicatorStyle;

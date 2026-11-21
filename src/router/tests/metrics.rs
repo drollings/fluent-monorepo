@@ -239,7 +239,9 @@ fn work_timeout_maps_directly() {
 #[test]
 fn work_execution_uses_regex_fallback() {
     assert_eq!(
-        work_error_class(&WorkError::execution_display("build failed: compilation error")),
+        work_error_class(&WorkError::execution_display(
+            "build failed: compilation error"
+        )),
         FailureClass::Internal
     );
     assert_eq!(

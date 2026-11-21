@@ -97,7 +97,10 @@ fn near_boundary_flip_behavior_is_reported() {
         "0.51 completeness with risk 0.9 falls in the control gap"
     );
     // Rigor/local completeness edge at 0.7 (inclusive): 0.69 out, 0.71 in.
-    assert!(matched_routes(&m, &scores(0.9, 0.5, 0.69, 0.6)).is_empty(), "expected empty");
+    assert!(
+        matched_routes(&m, &scores(0.9, 0.5, 0.69, 0.6)).is_empty(),
+        "expected empty"
+    );
     assert_eq!(
         matched_routes(&m, &scores(0.9, 0.5, 0.71, 0.6)),
         vec![RouterRouteKind::Rigor.as_str().to_string()]

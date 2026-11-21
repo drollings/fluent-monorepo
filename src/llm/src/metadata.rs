@@ -264,6 +264,191 @@ impl fluent_wvr::Validate for DecomposerConfigView {
     }
 }
 
+impl fluent_wvr::Validate for GgufModelOptionsView {
+    type Err = MetadataError;
+    fn validate(&self) -> Result<(), Self::Err> {
+        GgufModelOptionsView::validate(self)
+    }
+}
+
+impl fluent_wvr::Validate for OnnxRoleConfigView {
+    type Err = MetadataError;
+    fn validate(&self) -> Result<(), Self::Err> {
+        OnnxRoleConfigView::validate(self)
+    }
+}
+
+impl fluent_wvr::Validate for CreateModelOptionsView {
+    type Err = MetadataError;
+    fn validate(&self) -> Result<(), Self::Err> {
+        CreateModelOptionsView::validate(self)
+    }
+}
+
+impl fluent_wvr::Validate for CatalogEntryView {
+    type Err = MetadataError;
+    fn validate(&self) -> Result<(), Self::Err> {
+        CatalogEntryView::validate(self)
+    }
+}
+
+/// Stringly view of `LlmConfig` (chat-completions client config).
+#[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
+#[builder(start_fn = new)]
+pub struct LlmConfigView {
+    #[field(desc = "Chat completions base URL")]
+    pub api_url: String,
+    #[field(desc = "Model id")]
+    pub model: String,
+    #[field(desc = "Think override (empty = none, true/false)")]
+    pub think: String,
+    #[field(desc = "Per-attempt timeout ms (0 = default 2s)")]
+    pub timeout_ms: u64,
+    #[field(desc = "Debug logging")]
+    pub debug: bool,
+    #[field(desc = "Print prompts and responses")]
+    pub show_prompts: bool,
+    #[field(desc = "Extra body params JSON object (empty = none)")]
+    pub extra_body_params_json: String,
+}
+
+fn parse_optional_bool(field: &'static str, value: &str) -> Result<Option<bool>, MetadataError> {
+    match value.trim() {
+        "" => Ok(None),
+        "true" => Ok(Some(true)),
+        "false" => Ok(Some(false)),
+        other => Err(MetadataError::Bad(field, other.to_string())),
+    }
+}
+
+fn parse_extra_body_params_json(raw: &str) -> Result<Option<serde_json::Value>, MetadataError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let value: serde_json::Value = serde_json::from_str(trimmed)
+        .map_err(|_| MetadataError::Bad("extra_body_params_json", raw.to_string()))?;
+    if value.is_object() {
+        Ok(Some(value))
+    } else {
+        Err(MetadataError::Bad(
+            "extra_body_params_json",
+            "want a JSON object".to_string(),
+        ))
+    }
+}
+
+impl LlmConfigView {
+    pub fn validate(&self) -> Result<(), MetadataError> {
+        if !self.api_url.contains("://") {
+            return Err(MetadataError::Bad("api_url", self.api_url.clone()));
+        }
+        non_empty("model", &self.model)?;
+        parse_optional_bool("think", &self.think).map(|_| ())?;
+        parse_extra_body_params_json(&self.extra_body_params_json).map(|_| ())?;
+        Ok(())
+    }
+
+    pub fn to_config(&self) -> Result<crate::protocol::LlmConfig, MetadataError> {
+        self.validate()?;
+        Ok(crate::protocol::LlmConfig {
+            api_url: self.api_url.clone(),
+            model: self.model.clone(),
+            think: parse_optional_bool("think", &self.think)?,
+            timeout: if self.timeout_ms == 0 {
+                Duration::from_secs(2)
+            } else {
+                Duration::from_millis(self.timeout_ms)
+            },
+            extra_body_params: parse_extra_body_params_json(&self.extra_body_params_json)?,
+            debug: self.debug,
+            show_prompts: self.show_prompts,
+        })
+    }
+}
+
+impl fluent_wvr::Validate for LlmConfigView {
+    type Err = MetadataError;
+    fn validate(&self) -> Result<(), Self::Err> {
+        LlmConfigView::validate(self)
+    }
+}
+
+/// Stringly view of the caller-set ONNX fleet subset.
+///
+/// Covers only the UI-set knobs (role, task, quantization, residency policy,
+/// pinned, sleep override) — not all 17 `OnnxConfig` fields. Model paths,
+/// thread counts, sequence lengths, and IO contracts stay in config files.
+#[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
+#[builder(start_fn = new)]
+pub struct OnnxConfigView {
+    #[field(desc = "Fleet role (encoder|pii|router|policy|colbert|llm)")]
+    pub role: String,
+    #[field(
+        desc = "Task (fill_mask|zero_shot_routing|zero_shot_token_matching|token_classification|late_interaction|masked_diffusion|causal_lm)"
+    )]
+    pub task: String,
+    #[field(desc = "Quantization (fp32|fp16|fp8|q8|q4)")]
+    pub quantization: String,
+    #[field(desc = "Residency policy (always|unloadable)")]
+    pub policy: String,
+    #[field(desc = "Pinned (exempt from eviction)")]
+    pub pinned: bool,
+    #[field(desc = "Never auto-sleep")]
+    pub no_sleep: bool,
+}
+
+fn parse_onnx_role(value: &str) -> Result<(), MetadataError> {
+    match value.trim() {
+        "encoder" | "pii" | "router" | "policy" | "colbert" | "llm" => Ok(()),
+        _ => Err(MetadataError::Bad("role", value.to_string())),
+    }
+}
+
+fn parse_onnx_task(value: &str) -> Result<(), MetadataError> {
+    match value.trim() {
+        "fill_mask"
+        | "zero_shot_routing"
+        | "zero_shot_token_matching"
+        | "token_classification"
+        | "late_interaction"
+        | "masked_diffusion"
+        | "causal_lm" => Ok(()),
+        _ => Err(MetadataError::Bad("task", value.to_string())),
+    }
+}
+
+fn parse_onnx_quantization(value: &str) -> Result<(), MetadataError> {
+    match value.trim() {
+        "fp32" | "fp16" | "fp8" | "q8" | "q4" => Ok(()),
+        _ => Err(MetadataError::Bad("quantization", value.to_string())),
+    }
+}
+
+fn parse_onnx_policy(value: &str) -> Result<(), MetadataError> {
+    match value.trim() {
+        "always" | "unloadable" => Ok(()),
+        _ => Err(MetadataError::Bad("policy", value.to_string())),
+    }
+}
+
+impl OnnxConfigView {
+    pub fn validate(&self) -> Result<(), MetadataError> {
+        parse_onnx_role(&self.role)?;
+        parse_onnx_task(&self.task)?;
+        parse_onnx_quantization(&self.quantization)?;
+        parse_onnx_policy(&self.policy)?;
+        Ok(())
+    }
+}
+
+impl fluent_wvr::Validate for OnnxConfigView {
+    type Err = MetadataError;
+    fn validate(&self) -> Result<(), Self::Err> {
+        OnnxConfigView::validate(self)
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/metadata_parity.rs"]
 mod tests;

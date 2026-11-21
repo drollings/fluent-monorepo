@@ -147,8 +147,8 @@ fn denied_lint_holds_stuck_without_moving_mtime() {
         .next()
         .unwrap_or_default()
         .to_string();
-    let parsed = fluent_types::sidecar::SidecarHeader::parse_line(&header)
-        .expect("parseable header");
+    let parsed =
+        fluent_types::sidecar::SidecarHeader::parse_line(&header).expect("parseable header");
     assert!(parsed.stuck, "escalated sidecar carries the stuck record");
     let src_mtime = std::fs::metadata(&source)
         .expect("source meta")

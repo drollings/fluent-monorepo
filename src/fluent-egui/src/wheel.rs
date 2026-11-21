@@ -323,4 +323,3 @@ impl From<egui::Pos2> for Pos2 {
         Self::new(point.x, point.y)
     }
 }
-

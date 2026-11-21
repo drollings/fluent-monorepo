@@ -206,7 +206,7 @@ async fn loopback_with_hook_sends_redacted() {
     let audits: Arc<Mutex<Vec<DecisionAudit>>> = Arc::new(Mutex::new(Vec::new()));
     let sink_audits = Arc::clone(&audits);
     let mut client = LlmClient::new(&server.base_url(), "m");
-    client.decision_transport = DecisionTransport::local_only()
+    client.decider.decision_transport = DecisionTransport::local_only()
         .with_allow_remote(true)
         .with_redact(anonymize_hook())
         .with_audit(Arc::new(move |a| {

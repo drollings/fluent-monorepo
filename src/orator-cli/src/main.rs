@@ -2360,12 +2360,8 @@ fn propose_via_supervised(want: &str, config: &OratorConfig) -> Result<String, E
         if !live {
             return Err(ExitCode::Error);
         }
-        let mut session = HttpSession::open(
-            &base,
-            &model,
-            u64::from(llm.ctx),
-            usize::from(llm.n_batch),
-        );
+        let mut session =
+            HttpSession::open(&base, &model, u64::from(llm.ctx), usize::from(llm.n_batch));
         session.push_text(&format!(
             "Propose a shell command for this request. Reply with only the command, no explanation, no fences: {want}"
         ));

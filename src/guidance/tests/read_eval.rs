@@ -28,7 +28,10 @@ fn duplicate_ids_reject_the_corpus() {
 fn missing_query_and_id_reject() {
     assert!(parse_eval_tasks("{\"id\":\"a\"}\n").is_err());
     assert!(parse_eval_tasks("{\"query\":\"a\"}\n").is_err());
-    assert!(parse_eval_tasks("").expect("empty").is_empty(), "expected empty");
+    assert!(
+        parse_eval_tasks("").expect("empty").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

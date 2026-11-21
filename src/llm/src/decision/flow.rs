@@ -55,17 +55,15 @@ fn choice_spec(
     options: &str,
     ask: &FlowAsk,
 ) -> QuestionSpec {
-    QuestionSpec::new()
-        .id(id.to_string())
-        .version(version)
-        .kind("choice".to_string())
-        .prompt_template(template.to_string())
-        .options_csv(options.to_string())
-        .act_threshold(ask.act)
-        .review_threshold(0.0)
-        .timeout_ms(ask.timeout_ms)
-        .cacheable(false)
-        .build()
+    super::question::spec_for(
+        id,
+        version,
+        "choice",
+        template,
+        options,
+        ask.act,
+        ask.timeout_ms,
+    )
 }
 
 /// Semantic if: ask a yes/no question, take the `then` branch only

@@ -579,7 +579,10 @@ fn removed_audio_keys_are_detected_by_name() {
         vec!["echo_cancel".to_string(), "system_source".to_string()]
     );
     // Missing files are not removals (defaults apply).
-    assert!(removed_audio_keys(&dir.path().join("absent.json")).is_empty(), "expected empty");
+    assert!(
+        removed_audio_keys(&dir.path().join("absent.json")).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

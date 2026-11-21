@@ -57,7 +57,10 @@ fn signal_with(
         direct_object_id: dobj.map(InterlinguaId::from_stored_u64),
         indirect_object_id: None,
         concept_ids: vec![],
-        token_ids: token_ids.into_iter().map(InterlinguaId::from_stored_u64).collect(),
+        token_ids: token_ids
+            .into_iter()
+            .map(InterlinguaId::from_stored_u64)
+            .collect(),
         confidence: None,
     }
 }

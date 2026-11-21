@@ -14,12 +14,12 @@ use super::{
     ChunkOptions, ExtractError, ExtractSource, FragmentMetadata, FragmentRange, PreparedFragment,
 };
 use crate::ast_parser::{AstParser, CommentBlock};
-use common_core::string::{truncate_utf16_units, utf16_len, utf16_slice};
 use crate::search_constants::{
     OUTLINE_HEADER_MAX_CHARS, OUTLINE_HEADER_MAX_LINES, OUTLINE_MAX_CALLS, OUTLINE_MAX_LINE_CHARS,
     OUTLINE_MAX_MEMBERS, OUTLINE_WALK_MAX_DEPTH,
 };
 use crate::search_types::{CodeEntityModifier, CodeSymbolType, FileKind};
+use common_core::string::{truncate_utf16_units, utf16_len, utf16_slice};
 
 /// Code fragment extractor (one impl; formats dispatch via the adapter
 /// registry, never a match).

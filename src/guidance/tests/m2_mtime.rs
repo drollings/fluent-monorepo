@@ -264,8 +264,7 @@ fn stuck_flag_reads_stale_without_moving_mtime() {
     let sidecar = guidance.join("src").join("a.rs.json");
     let body = common_core::hash::sha256_hex(b"fn a() {}\n");
     json_store::save_guidance(&sidecar, &test_doc(), &receipt(&[], Some(&body))).expect("save");
-    crate::freshness::completion_touch(&sidecar, &source, Duration::from_secs(1))
-        .expect("touch");
+    crate::freshness::completion_touch(&sidecar, &source, Duration::from_secs(1)).expect("touch");
     let engine = crate::sync_engine::SyncEngine::new(guidance.clone(), sources.clone());
     assert_eq!(
         engine.status().expect("status").stale_files,
@@ -275,16 +274,19 @@ fn stuck_flag_reads_stale_without_moving_mtime() {
     assert!(crate::freshness::mark_stuck_sidecar(&sidecar));
     // Flagging rewrites the header (forward touch at most) — it never
     // moves the clock backwards past the source the way backdating did.
-    let source_mtime = std::fs::metadata(&source).expect("stat").modified().expect("mtime");
-    let mtime_after = std::fs::metadata(&sidecar).expect("stat").modified().expect("mtime");
+    let source_mtime = std::fs::metadata(&source)
+        .expect("stat")
+        .modified()
+        .expect("mtime");
+    let mtime_after = std::fs::metadata(&sidecar)
+        .expect("stat")
+        .modified()
+        .expect("mtime");
     assert!(
         mtime_after >= source_mtime,
         "flagging never moves the clock backwards past the source"
     );
-    assert!(
-        crate::freshness::sidecar_stuck(&sidecar),
-        "flag set"
-    );
+    assert!(crate::freshness::sidecar_stuck(&sidecar), "flag set");
     assert_eq!(
         engine.status().expect("status").stale_files,
         1,

@@ -150,7 +150,16 @@ fn llm_role_registers_as_causal_lm_with_lifecycle() {
 fn onnx_weights_impls_yield_one_engine_input_per_registered_role() {
     // No fleet → no engine inputs (the shared engine sees an empty onnx half).
     let bare = RouterConfig::default();
-    assert!(onnx_weights_impls( &Arc::new(fluent_llm::onnx_session::OrtSessionRegistry::new(Arc::new( fluent_onnx::OrtSessionLoader ),)), &bare, ).is_empty(), "expected empty");
+    assert!(
+        onnx_weights_impls(
+            &Arc::new(fluent_llm::onnx_session::OrtSessionRegistry::new(Arc::new(
+                fluent_onnx::OrtSessionLoader
+            ),)),
+            &bare,
+        )
+        .is_empty(),
+        "expected empty"
+    );
 
     let config = RouterConfig {
         onnx: Some(fluent_llm::onnx_config::OnnxFleetConfig {

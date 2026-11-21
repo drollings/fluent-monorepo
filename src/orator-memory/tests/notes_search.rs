@@ -25,8 +25,16 @@ fn keyword_search_ranks_by_overlap() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].id, "n1");
     assert!(hits[0].score >= 2);
-    assert!(search_notes(&store, "spaceship zebra", 10) .expect("search").is_empty(), "expected empty");
-    assert!(search_notes(&store, "", 10).expect("search").is_empty(), "expected empty");
+    assert!(
+        search_notes(&store, "spaceship zebra", 10)
+            .expect("search")
+            .is_empty(),
+        "expected empty"
+    );
+    assert!(
+        search_notes(&store, "", 10).expect("search").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

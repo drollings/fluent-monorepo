@@ -245,7 +245,11 @@ fn seam_judges_through_candidate_judge_only() {
         Err(DecisionError::Unavailable("down".to_string())),
     ];
     let backend = ScriptedDecideBackend::new(scripted);
-    let judge = FindingJudge::new(&backend, "decision".to_string(), std::time::Duration::from_secs(2));
+    let judge = FindingJudge::new(
+        &backend,
+        "decision".to_string(),
+        std::time::Duration::from_secs(2),
+    );
     let verdicts = judge.judge(
         "how does sync decide what to reprocess",
         &[
@@ -298,7 +302,10 @@ fn admit_top_partitions_by_tier_then_truncates() {
     // Never to zero: k=0 still admits the first row.
     assert_eq!(admit_top(&prior, &verdicts, 0), vec!["b".to_string()]);
     // Empty prior admits nothing.
-    assert!(admit_top(&Vec::new(), &verdicts, 5).is_empty(), "expected empty");
+    assert!(
+        admit_top(&Vec::new(), &verdicts, 5).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

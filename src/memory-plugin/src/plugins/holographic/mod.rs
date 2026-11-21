@@ -399,21 +399,24 @@ impl FieldAccess for HolographicMemory {
                 Ok(())
             }
             "default_trust" => {
-                self.config.default_trust = value
-                    .parse()
-                    .map_err(|e| FieldError::parse("default_trust", format!("invalid default_trust: {e}")))?;
+                self.config.default_trust = value.parse().map_err(|e| {
+                    FieldError::parse("default_trust", format!("invalid default_trust: {e}"))
+                })?;
                 Ok(())
             }
             "auto_extract" => {
-                self.config.auto_extract = value
-                    .parse()
-                    .map_err(|e| FieldError::parse("auto_extract", format!("invalid auto_extract: {e}")))?;
+                self.config.auto_extract = value.parse().map_err(|e| {
+                    FieldError::parse("auto_extract", format!("invalid auto_extract: {e}"))
+                })?;
                 Ok(())
             }
             "min_trust_threshold" => {
-                self.config.min_trust_threshold = value
-                    .parse()
-                    .map_err(|e| FieldError::parse("min_trust_threshold", format!("invalid min_trust_threshold: {e}")))?;
+                self.config.min_trust_threshold = value.parse().map_err(|e| {
+                    FieldError::parse(
+                        "min_trust_threshold",
+                        format!("invalid min_trust_threshold: {e}"),
+                    )
+                })?;
                 Ok(())
             }
             _ => Err(FieldError::NotFound(name.into())),

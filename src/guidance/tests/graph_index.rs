@@ -978,7 +978,12 @@ fn shallow_expansion_without_edges_is_empty() {
         "pub fn alone() {}\n",
     )];
     let graph = GraphIndex::build(&files, &["/repo".to_string()]).expect("build");
-    assert!(graph .expand_shallow(&["/repo/solo.rs".to_string()]).is_empty(), "expected empty");
+    assert!(
+        graph
+            .expand_shallow(&["/repo/solo.rs".to_string()])
+            .is_empty(),
+        "expected empty"
+    );
     assert!(graph.expand_shallow(&[]).is_empty(), "expected empty");
     // Unresolved specifiers name no file and contribute nothing.
     let files = vec![harvest_input(
@@ -988,7 +993,10 @@ fn shallow_expansion_without_edges_is_empty() {
     )];
     let graph = GraphIndex::build(&files, &["/repo".to_string()]).expect("build");
     assert!(!graph.import_edges().is_empty(), "expected non-empty");
-    assert!(graph.expand_shallow(&["/repo/u.rs".to_string()]).is_empty(), "expected empty");
+    assert!(
+        graph.expand_shallow(&["/repo/u.rs".to_string()]).is_empty(),
+        "expected empty"
+    );
 }
 
 // M1.1 characterization: `normalize_separators` + `probe_path` pinned verbatim

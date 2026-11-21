@@ -293,7 +293,10 @@ fn tokens_for_literal_finds_exact_matches() {
     let vocab = TestVocab::from_list(&["{", "action", "run", "something_else"]);
     let ids = tokens_for_literal(&*vocab, vocab.tokens.len(), "action");
     assert_eq!(ids, vec![1]);
-    assert!(tokens_for_literal(&*vocab, vocab.tokens.len(), "missing").is_empty(), "expected empty");
+    assert!(
+        tokens_for_literal(&*vocab, vocab.tokens.len(), "missing").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

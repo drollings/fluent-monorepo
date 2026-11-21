@@ -59,9 +59,7 @@ fn crate_is_a_workspace_member() {
         text.contains("src/fluent-egui"),
         "workspace members must list src/fluent-egui"
     );
-    let split = read_text(&PathBuf::from(
-        "/opt/src/rust/protopyne/Cargo.toml",
-    ));
+    let split = read_text(&PathBuf::from("/opt/src/rust/protopyne/Cargo.toml"));
     assert!(
         split.contains("src/protopyne-egui"),
         "split-repo workspace members must list src/protopyne-egui"

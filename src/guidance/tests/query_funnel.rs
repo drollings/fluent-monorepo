@@ -64,7 +64,10 @@ fn unknown_concepts_pass_through_unfiltered() {
     assert_eq!(funneled.concepts.len(), 1);
     assert_eq!(funneled.concepts[0].term, "sprocket");
     assert!(!funneled.concepts[0].grounded);
-    assert!(!funneled.concepts[0].curies.is_empty(), "expected non-empty");
+    assert!(
+        !funneled.concepts[0].curies.is_empty(),
+        "expected non-empty"
+    );
 }
 
 #[test]

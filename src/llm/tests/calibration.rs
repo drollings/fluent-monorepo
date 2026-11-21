@@ -632,15 +632,20 @@ fn m10_4_cache_identity_probes() {
     assert!(cache.get("modelA", req).is_none());
 
     // TTL boundary: age == ttl misses (`>=`), age == ttl - 1 hits.
-    let now = common_core::time::now_secs();
+    // Expired reads evict-on-read, so each probe re-inserts its row first
+    // (backdating an evicted-away row would be a no-op over an empty map).
+    cache.set("modelA", req, serde_json::json!({"ok": true}));
     {
+        let now = common_core::time::now_secs();
         let mut map = store.lock().unwrap();
         for entry in map.values_mut() {
             entry.stored_at_secs = now - 60;
         }
     }
     assert!(cache.get("modelA", req).is_none(), "age == ttl must miss");
+    cache.set("modelA", req, serde_json::json!({"ok": true}));
     {
+        let now = common_core::time::now_secs();
         let mut map = store.lock().unwrap();
         for entry in map.values_mut() {
             entry.stored_at_secs = now - 59;

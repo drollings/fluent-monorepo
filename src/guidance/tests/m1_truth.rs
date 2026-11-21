@@ -180,10 +180,8 @@ fn sweep_marks_headerless_sidecars_unknown() {
         .expect("stat")
         .modified()
         .expect("mtime");
-    let outcomes = crate::components::sweep_sidecars(
-        &sidecars,
-        &test_receipt(&[("parser", "p1")]).components,
-    );
+    let outcomes =
+        crate::components::sweep_sidecars(&sidecars, &test_receipt(&[("parser", "p1")]).components);
     assert_eq!(outcomes[0].decision, SweepDecision::Unknown);
     let after = std::fs::metadata(&sidecar)
         .expect("stat")

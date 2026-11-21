@@ -108,7 +108,7 @@ pub enum ProviderSelection {
 /// // ... register targets ...
 /// let resolver = DependencyResolver::new(&registry);
 /// let plan = resolver.resolve(&["build".into()]).unwrap();
-/// assert_ne!(plan, Vec::new());
+/// assert!(!plan.is_empty());
 /// ```
 pub struct DependencyResolver<'a> {
     registry: &'a TargetRegistry,
@@ -195,58 +195,17 @@ impl<'a> DependencyResolver<'a> {
     /// caller's `versions` map (target name → version) — the registry itself
     /// is untouched. A constrained import without a `CapabilityInterner`
     /// refuses with `MissingDependency` rather than guessing.
+    /// Thin wrapper over [`preselect_versioned_seeds`](crate::version::preselect_versioned_seeds):
+    /// the version-pin pre-selection lives in `version.rs`; this only
+    /// rewrites the seeds and runs the unchanged [`resolve`](Self::resolve)
+    /// paths.
     pub fn resolve_versioned(
         &self,
         seeds: &[&str],
         versions: &std::collections::HashMap<String, crate::version::Version>,
     ) -> Result<ExecutionPlan, ResolverError> {
-        use crate::version::{select_provider, split_import, VersionReq};
-        let mut rewritten: Vec<String> = Vec::with_capacity(seeds.len());
-        let mut excluded: HashSet<usize> = HashSet::new();
-        for seed in seeds {
-            let (name, req) = split_import(seed);
-            let Some(req_text) = req else {
-                rewritten.push((*seed).to_string());
-                continue;
-            };
-            let req = VersionReq::parse(req_text).map_err(ResolverError::MissingDependency)?;
-            let caps = self.caps.ok_or_else(|| {
-                ResolverError::MissingDependency(format!(
-                    "versioned import '{seed}' requires a CapabilityInterner"
-                ))
-            })?;
-            let cap_idx = caps.get_index(name).ok_or_else(|| {
-                ResolverError::MissingDependency(format!(
-                    "no provider for '{name}' at version '{req}' (unknown capability)"
-                ))
-            })?;
-            let candidates = self.registry.get_providers(cap_idx);
-            if candidates.is_empty() {
-                return Err(crate::narrowing::missing_provider_error(
-                    Some(caps),
-                    cap_idx,
-                    name,
-                ));
-            }
-            let winner = select_provider(name, &req, candidates.clone(), versions)?;
-            for rival in candidates {
-                if rival.id != winner.id {
-                    excluded.insert(rival.id as usize);
-                }
-            }
-            rewritten.push(winner.name.to_string());
-        }
-        // A bare seed naming an excluded rival contradicts the pin — refuse
-        // rather than silently dropping the caller's explicit seed.
-        for seed in &rewritten {
-            if let Some(target) = self.registry.get(seed.as_str()) {
-                if excluded.contains(&(target.id as usize)) {
-                    return Err(ResolverError::MissingDependency(format!(
-                        "seed '{seed}' contradicts a version pin (its provider was excluded)"
-                    )));
-                }
-            }
-        }
+        let (rewritten, excluded) =
+            crate::version::preselect_versioned_seeds(self.registry, self.caps, seeds, versions)?;
         let refs: Vec<&str> = rewritten.iter().map(String::as_str).collect();
         let seed_bits = self.seed_bits(&refs)?;
         match self.selection {

@@ -27,7 +27,10 @@ fn upsample_interpolates_linearly() {
 
 #[test]
 fn empty_input_yields_empty_output() {
-    assert!(resample_linear(&[], 48_000, 16_000).is_empty(), "expected empty");
+    assert!(
+        resample_linear(&[], 48_000, 16_000).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

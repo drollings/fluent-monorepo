@@ -8,7 +8,7 @@ use common_core::hash::{content_hash_with_model, hex_encode};
 use common_core::http::shared_http_client;
 use lru::LruCache;
 
-const DEFAULT_CACHE_LIMIT: usize = 1024;
+pub const DEFAULT_CACHE_LIMIT: usize = 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EmbeddingError {
@@ -43,6 +43,19 @@ pub enum EmbeddingError {
     },
     #[error("unknown embedding device: {0}")]
     InvalidDevice(String),
+}
+
+impl From<crate::url::UrlError> for EmbeddingError {
+    // Single UrlError→EmbeddingError home: every fallible URL check
+    // converts via `?`/`Into::into` instead of repeating this mapping.
+    fn from(e: crate::url::UrlError) -> Self {
+        use crate::url::UrlError;
+        match e {
+            UrlError::InvalidApiUrl => Self::InvalidApiUrl,
+            UrlError::InsecureApiUrl => Self::InsecureApiUrl,
+            UrlError::SsrfBlockedUrl => Self::SsrfBlockedUrl,
+        }
+    }
 }
 
 impl From<reqwest::Error> for EmbeddingError {
@@ -225,7 +238,7 @@ impl OllamaEmbedding {
         dims: u32,
     ) -> Result<Self, EmbeddingError> {
         let base_url = base_url.unwrap_or("http://localhost:11434").to_string();
-        validate_url(&base_url)?;
+        validate_https_or_local_http(&base_url)?;
         Ok(Self {
             base_url,
             model: model.unwrap_or("nomic-embed-text").to_string(),
@@ -336,7 +349,7 @@ pub struct CachedEmbeddingProvider<T: EmbeddingProvider> {
 /// and lookup is exact key-equality, so any count preserves identical
 /// hit/miss semantics. Sixteen keeps per-shard contention negligible
 /// while keeping the total bound tight (`shards × per-shard cap`).
-const CACHE_SHARDS: usize = 16;
+pub const CACHE_SHARDS: usize = 16;
 
 fn shard_of(key: &str) -> usize {
     use std::collections::hash_map::DefaultHasher;
@@ -561,7 +574,7 @@ impl OpenAiEmbedding {
     ) -> Result<Self, EmbeddingError> {
         let base_url = base_url.unwrap_or("https://api.openai.com/v1").to_string();
         let api_key = api_key.ok_or(EmbeddingError::NoApiKey)?;
-        validate_url(&base_url)?;
+        validate_https_or_local_http(&base_url)?;
         Ok(Self {
             base_url,
             api_key: api_key.to_string(),
@@ -594,16 +607,7 @@ impl OpenAiEmbedding {
     }
 
     fn embeddings_url(&self) -> String {
-        let base = self.base_url.trim_end_matches('/');
-        if base.ends_with("/embeddings") {
-            return base.to_string();
-        }
-        let has_path = base[8..].contains('/'); // after https:// or http://
-        if has_path {
-            format!("{base}/embeddings")
-        } else {
-            format!("{base}/v1/embeddings")
-        }
+        crate::url::embeddings_url(&self.base_url)
     }
 }
 
@@ -808,15 +812,6 @@ pub fn parse_openai_batch_response(json: &[u8]) -> Result<BatchEmbedding, Embedd
         })
         .collect();
     Ok(parse_batch_embeddings(&arrays?))
-}
-
-fn validate_url(url: &str) -> Result<(), EmbeddingError> {
-    use crate::url::UrlError;
-    validate_https_or_local_http(url).map_err(|e| match e {
-        UrlError::InvalidApiUrl => EmbeddingError::InvalidApiUrl,
-        UrlError::InsecureApiUrl => EmbeddingError::InsecureApiUrl,
-        UrlError::SsrfBlockedUrl => EmbeddingError::SsrfBlockedUrl,
-    })
 }
 
 pub fn create_embedding_provider(

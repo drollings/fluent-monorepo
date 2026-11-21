@@ -30,7 +30,10 @@ fn trigram_roundtrip() {
     let data = idx.serialize();
     let deser = TrigramIndex::deserialize(&data).unwrap();
     assert_eq!(deser.doc_count, 2);
-    assert!(!deser.search_bytes([b'h', b'e', b'l']).is_empty(), "expected non-empty");
+    assert!(
+        !deser.search_bytes([b'h', b'e', b'l']).is_empty(),
+        "expected non-empty"
+    );
 }
 
 #[test]

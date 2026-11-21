@@ -43,21 +43,46 @@ impl HostEquivalence {
     };
 }
 
+fn is_loopback_ipv4(host: &str) -> bool {
+    // Strict 127/8 dotted-quad check. Prefix matching would misclassify
+    // DNS names like `127.0.0.1.evil.example` as loopback.
+    let mut parts = host.split('.');
+    if parts.next() != Some("127") {
+        return false;
+    }
+    let mut count = 1;
+    for part in parts {
+        count += 1;
+        if count > 4 || part.is_empty() || part.len() > 3 {
+            return false;
+        }
+        if !part.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        if part.parse::<u8>().is_err() {
+            return false;
+        }
+    }
+    count == 4
+}
+
 fn canonical_host(host: &str, opts: HostEquivalence) -> String {
     let trimmed = host.trim();
     if opts.fold_case {
         let lower = trimmed.to_lowercase();
-        if lower == "localhost"
-            || lower == "::1"
-            || lower == "127.0.0.1"
-            || (opts.loopback_range_127 && lower.starts_with("127."))
-        {
+        if lower == "localhost" || lower == "::1" {
+            return "127.0.0.1".to_string();
+        }
+        if is_loopback_ipv4(&lower) && (opts.loopback_range_127 || lower == "127.0.0.1") {
             return "127.0.0.1".to_string();
         }
         return lower;
     }
     match trimmed {
-        "localhost" | "127.0.0.1" | "::1" => "127.0.0.1".to_string(),
+        "localhost" | "::1" => "127.0.0.1".to_string(),
+        // The guard keeps the exact-loopback class pinned to one address
+        // while still routing through the shared quad parser.
+        "127.0.0.1" if is_loopback_ipv4(trimmed) => "127.0.0.1".to_string(),
         _ => trimmed.to_string(),
     }
 }
@@ -95,23 +120,48 @@ pub fn is_private_ip(host: &str) -> bool {
     lower.starts_with("fc") || lower.starts_with("fd") || lower.starts_with("fe80")
 }
 
+/// Extract the host and optional port from a URL
+/// (`scheme://host[:port][/path]` → `(host, port)`).
+/// Scheme-less inputs pass through as `(input, None)`; bracket-aware: an
+/// IPv6 literal `[::1]` yields the inside (`::1`) plus its port, matching
+/// the router's `parse_bind_addr` host shape.
+pub fn extract_host_and_port(url: &str) -> (&str, Option<&str>) {
+    let Some(rest) = url.split("://").nth(1) else {
+        return (url, None);
+    };
+    if let Some(after) = rest.strip_prefix('[') {
+        if let Some(end) = after.find(']') {
+            let host = &after[..end];
+            let remainder = &after[end + 1..];
+            if let Some(port) = remainder.strip_prefix(':') {
+                let port_end = port.find('/').unwrap_or(port.len());
+                let port = &port[..port_end];
+                if !port.is_empty() {
+                    return (host, Some(port));
+                }
+            }
+            return (host, None);
+        }
+    }
+    let end = rest.find([':', '/']).unwrap_or(rest.len());
+    let host = &rest[..end];
+    if let Some(port) = rest[end..].strip_prefix(':') {
+        let port_end = port.find('/').unwrap_or(port.len());
+        let port = &port[..port_end];
+        if !port.is_empty() {
+            return (host, Some(port));
+        }
+    }
+    (host, None)
+}
+
 /// Extract the host from a URL (`scheme://host[:port][/path]` → `host`).
 /// Scheme-less inputs pass through unchanged. Bracket-aware: an IPv6
 /// literal `[::1]` yields the inside (`::1`), matching the router's
 /// `parse_bind_addr` host shape (which also needs the port, so it keeps
 /// its own parser rather than composing this host-only helper).
 pub fn extract_host(url: &str) -> &str {
-    if let Some(rest) = url.split("://").nth(1) {
-        if let Some(after) = rest.strip_prefix('[') {
-            if let Some(end) = after.find(']') {
-                return &after[..end];
-            }
-        }
-        let end = rest.find([':', '/']).unwrap_or(rest.len());
-        &rest[..end]
-    } else {
-        url
-    }
+    extract_host_and_port(url).0
 }
 
 pub fn validate_https_or_local_http(url: &str) -> Result<(), UrlError> {
@@ -144,6 +194,27 @@ pub fn chat_completions_url(base: &str) -> String {
         trimmed.to_string()
     } else {
         format!("{trimmed}/chat/completions")
+    }
+}
+
+/// Derive the embeddings endpoint URL from a base URL: the single home
+/// for embeddings-URL construction (the OpenAI provider delegates here).
+///
+/// A base already ending in `/embeddings` is returned as-is (after
+/// trimming trailing slashes); otherwise `/embeddings` is appended when
+/// the URL carries a path after the scheme, or `/v1/embeddings` for a
+/// bare scheme://host[:port]. Short or scheme-less inputs are handled via
+/// scheme split (never byte-indexed), so they cannot panic.
+pub fn embeddings_url(base: &str) -> String {
+    let trimmed = base.trim_end_matches('/');
+    if trimmed.ends_with("/embeddings") {
+        return trimmed.to_string();
+    }
+    let after_scheme = trimmed.split("://").nth(1).unwrap_or(trimmed);
+    if after_scheme.contains('/') {
+        format!("{trimmed}/embeddings")
+    } else {
+        format!("{trimmed}/v1/embeddings")
     }
 }
 

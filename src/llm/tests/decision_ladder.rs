@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use fluent_llm::decision::{
-    decide_with_ladder, Decision, DecisionBreaker, DecisionCache, DecisionError,
+    decide_with_ladder_sanitized, Decision, DecisionBreaker, DecisionCache, DecisionError,
+    DecisionTransport,
 };
 
 fn canned(label: &str) -> Decision {
@@ -31,13 +32,17 @@ fn cache() -> DecisionCache {
 fn rule_accept_short_circuits_model() {
     let calls = Arc::new(AtomicUsize::new(0));
     let factory_calls = Arc::clone(&calls);
-    let out = fluent_llm::block_on(decide_with_ladder(
+    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
         Some(canned("RULE")),
         &cache(),
         "k".to_string(),
         true,
         &breaker(),
-        || {
+        &DecisionTransport::local_only(),
+        "http://127.0.0.1",
+        "m",
+        String::new(),
+        |_redacted| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
                 factory_calls.fetch_add(1, Ordering::SeqCst);
@@ -60,13 +65,17 @@ fn cache_hit_short_circuits_model() {
     .expect("seed");
     let calls = Arc::new(AtomicUsize::new(0));
     let factory_calls = Arc::clone(&calls);
-    let out = fluent_llm::block_on(decide_with_ladder(
+    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
         None,
         &cache,
         "k".to_string(),
         true,
         &breaker(),
-        || {
+        &DecisionTransport::local_only(),
+        "http://127.0.0.1",
+        "m",
+        String::new(),
+        |_redacted| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
                 factory_calls.fetch_add(1, Ordering::SeqCst);
@@ -83,13 +92,17 @@ fn cache_hit_short_circuits_model() {
 
 #[test]
 fn model_unavailable_falls_to_static_fallback() {
-    let out = fluent_llm::block_on(decide_with_ladder(
+    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
         None,
         &cache(),
         "k".to_string(),
         true,
         &breaker(),
-        || async { Err::<Decision, _>(DecisionError::Unavailable("down".to_string())) },
+        &DecisionTransport::local_only(),
+        "http://127.0.0.1",
+        "m",
+        String::new(),
+        |_redacted| async { Err::<Decision, _>(DecisionError::Unavailable("down".to_string())) },
         canned("FALLBACK"),
     ))
     .expect("fallback wins");
@@ -104,13 +117,17 @@ fn tripped_breaker_skips_send() {
     assert!(breaker.is_open());
     let calls = Arc::new(AtomicUsize::new(0));
     let factory_calls = Arc::clone(&calls);
-    let out = fluent_llm::block_on(decide_with_ladder(
+    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
         None,
         &cache(),
         "k".to_string(),
         true,
         &breaker,
-        || {
+        &DecisionTransport::local_only(),
+        "http://127.0.0.1",
+        "m",
+        String::new(),
+        |_redacted| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
                 factory_calls.fetch_add(1, Ordering::SeqCst);
@@ -126,13 +143,17 @@ fn tripped_breaker_skips_send() {
 
 #[test]
 fn terminal_reject_stops_walk_while_transient_continues() {
-    let err = fluent_llm::block_on(decide_with_ladder(
+    let err = fluent_llm::block_on(decide_with_ladder_sanitized(
         None,
         &cache(),
         "k".to_string(),
         true,
         &breaker(),
-        || async { Err::<Decision, _>(DecisionError::Rejected("HTTP 400".to_string())) },
+        &DecisionTransport::local_only(),
+        "http://127.0.0.1",
+        "m",
+        String::new(),
+        |_redacted| async { Err::<Decision, _>(DecisionError::Rejected("HTTP 400".to_string())) },
         canned("FALLBACK"),
     ))
     .expect_err("terminal");
@@ -146,13 +167,17 @@ fn permanent_rejection_neither_trips_nor_retries_control() {
     let factory_calls = Arc::clone(&calls);
     for _ in 0..5 {
         let factory_calls = Arc::clone(&factory_calls);
-        let _ = fluent_llm::block_on(decide_with_ladder(
+        let _ = fluent_llm::block_on(decide_with_ladder_sanitized(
             None,
             &cache(),
             "k".to_string(),
             true,
             &breaker,
-            || {
+            &DecisionTransport::local_only(),
+            "http://127.0.0.1",
+            "m",
+            String::new(),
+            |_redacted| {
                 let factory_calls = Arc::clone(&factory_calls);
                 async move {
                     factory_calls.fetch_add(1, Ordering::SeqCst);
@@ -187,7 +212,7 @@ fn degraded_model_success_never_cached() {
     let factory_calls = Arc::clone(&calls);
     let run = || {
         let factory_calls = Arc::clone(&factory_calls);
-        move || {
+        move |_redacted: String| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
                 factory_calls.fetch_add(1, Ordering::SeqCst);
@@ -203,12 +228,16 @@ fn degraded_model_success_never_cached() {
         }
     };
     for _ in 0..2 {
-        let out = fluent_llm::block_on(decide_with_ladder(
+        let out = fluent_llm::block_on(decide_with_ladder_sanitized(
             None,
             &cache,
             "k".to_string(),
             true,
             &breaker(),
+            &DecisionTransport::local_only(),
+            "http://127.0.0.1",
+            "m",
+            String::new(),
             run(),
             canned("FALLBACK"),
         ))

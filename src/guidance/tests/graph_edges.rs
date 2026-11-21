@@ -51,7 +51,10 @@ fn rewrite_clears_stale_graph_rows() {
     let edges = db.graph_edge_rows().expect("read edges");
     assert_eq!(edges.len(), 1);
     assert_eq!(edges[0].specifier, "./b");
-    assert!(db.graph_symbol_rows().expect("read symbols").is_empty(), "expected empty");
+    assert!(
+        db.graph_symbol_rows().expect("read symbols").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -101,8 +104,14 @@ fn delete_file_removes_graph_rows() {
     .expect("graph");
 
     db.delete_file("file-a").expect("delete");
-    assert!(db.graph_edge_rows().expect("edges").is_empty(), "expected empty");
-    assert!(db.graph_symbol_rows().expect("symbols").is_empty(), "expected empty");
+    assert!(
+        db.graph_edge_rows().expect("edges").is_empty(),
+        "expected empty"
+    );
+    assert!(
+        db.graph_symbol_rows().expect("symbols").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -116,6 +125,12 @@ fn drop_index_clears_graph_tables() {
     .expect("graph");
 
     db.drop_index().expect("drop");
-    assert!(db.graph_edge_rows().expect("edges").is_empty(), "expected empty");
-    assert!(db.graph_symbol_rows().expect("symbols").is_empty(), "expected empty");
+    assert!(
+        db.graph_edge_rows().expect("edges").is_empty(),
+        "expected empty"
+    );
+    assert!(
+        db.graph_symbol_rows().expect("symbols").is_empty(),
+        "expected empty"
+    );
 }

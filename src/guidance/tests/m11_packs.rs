@@ -72,7 +72,10 @@ fn tests_touching_matches_item_names_as_tokens() {
     assert_eq!(touched, vec!["tests/a.rs".to_string()]);
     // Substrings are not tokens: `food` must not match `foo`.
     let tricky = vec![("tests/c.rs".to_string(), "let food = 1;\n".to_string())];
-    assert!(tests_touching(&tricky, &["foo".to_string()]).is_empty(), "expected empty");
+    assert!(
+        tests_touching(&tricky, &["foo".to_string()]).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

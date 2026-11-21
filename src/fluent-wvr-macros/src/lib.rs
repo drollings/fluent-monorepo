@@ -540,7 +540,7 @@ fn enum_scalar_parse(ty: &syn::Type, field_path: &str) -> TokenStream2 {
         quote! { value.to_string() }
     } else if normalized == "bool" {
         quote! {
-            value.parse().map_err(|_| fluent_wvr::FieldError::parse(name, 
+            value.parse().map_err(|_| fluent_wvr::FieldError::parse(name,
                 format!("invalid bool for '{}': {}", #field_path, value)
             ))?
         }
@@ -561,7 +561,7 @@ fn enum_scalar_parse(ty: &syn::Type, field_path: &str) -> TokenStream2 {
                 if value.is_empty() {
                     None
                 } else {
-                    Some(value.parse::<#inner_ty>().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                    Some(value.parse::<#inner_ty>().map_err(|_| fluent_wvr::FieldError::parse(name,
                         format!("invalid value for '{}': {}", #field_path, value)
                     ))?)
                 }
@@ -569,7 +569,7 @@ fn enum_scalar_parse(ty: &syn::Type, field_path: &str) -> TokenStream2 {
         }
     } else {
         quote! {
-            value.parse::<#ty>().map_err(|_| fluent_wvr::FieldError::parse(name, 
+            value.parse::<#ty>().map_err(|_| fluent_wvr::FieldError::parse(name,
                 format!("invalid value for '{}': {}", #field_path, value)
             ))?
         }
@@ -804,7 +804,7 @@ fn expand_enum_field_access(input: &DeriveInput) -> TokenStream2 {
                 if name == "kind" {
                     return match value {
                         #(#kind_set),*,
-                        _ => Err(fluent_wvr::FieldError::parse(name, 
+                        _ => Err(fluent_wvr::FieldError::parse(name,
                             format!("unknown union arm {value:?}")
                         )),
                     };
@@ -1025,11 +1025,11 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                 let max_lit = proc_macro2::Literal::usize_unsuffixed(len);
                 quote! {
                     if name == #count_name {
-                        let count: usize = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                        let count: usize = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name,
                             format!("invalid count for '{}': {}", #field_name_str, value)
                         ))?;
                         if count > #max_lit {
-                            return Err(fluent_wvr::FieldError::constraint(name, 
+                            return Err(fluent_wvr::FieldError::constraint(name,
                                 format!("{}: count {} exceeds {}", #field_name_str, count, #max_lit)
                             ));
                         }
@@ -1157,11 +1157,11 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                         None
                     } else {
                         {
-                            let n = ::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name, 
+                            let n = ::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name,
                                 format!("invalid Option<{}> for '{}': {}", #inner_ty_str, #field_name_str, value)
                             ))?;
                             if n.fract() != 0.0 {
-                                return Err(fluent_wvr::FieldError::parse(name, 
+                                return Err(fluent_wvr::FieldError::parse(name,
                                     format!("invalid Option<{}> for '{}': {}", #inner_ty_str, #field_name_str, value)
                                 ));
                             }
@@ -1174,7 +1174,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                     if value.is_empty() {
                         None
                     } else {
-                        Some(::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name, 
+                        Some(::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name,
                             format!("invalid Option<{}> for '{}': {}", #inner_ty_str, #field_name_str, value)
                         ))? as #inner_ty_tokens)
                     }
@@ -1184,7 +1184,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                     if value.is_empty() {
                         None
                     } else {
-                        Some(value.parse::<#inner_ty_tokens>().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                        Some(value.parse::<#inner_ty_tokens>().map_err(|_| fluent_wvr::FieldError::parse(name,
                             format!("invalid Option<{}> for '{}': {}", #inner_ty_str, #field_name_str, value)
                         ))?)
                     }
@@ -1197,7 +1197,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
             quote! { value.into() }
         } else if ty_str == "bool" {
             quote! {
-                value.parse().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                value.parse().map_err(|_| fluent_wvr::FieldError::parse(name,
                     format!("invalid bool for '{}': {}", #field_name_str, value)
                 ))?
             }
@@ -1227,7 +1227,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                             #min_check_fb
                             #max_check_fb
                         }
-                        return Err(fluent_wvr::FieldError::parse(name, 
+                        return Err(fluent_wvr::FieldError::parse(name,
                             format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                         ));
                     }
@@ -1236,11 +1236,11 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
         } else if number_tolerant && inner_is_integer {
             quote! {
                 {
-                    let n = ::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name, 
+                    let n = ::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name,
                         format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                     ))?;
                     if n.fract() != 0.0 {
-                        return Err(fluent_wvr::FieldError::parse(name, 
+                        return Err(fluent_wvr::FieldError::parse(name,
                             format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                         ));
                     }
@@ -1249,13 +1249,13 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
             }
         } else if number_tolerant {
             quote! {
-                ::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name, 
+                ::fluent_wvr::coerce::parse_number(&value).ok_or_else(|| fluent_wvr::FieldError::parse(name,
                     format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                 ))? as #ty
             }
         } else {
             quote! {
-                value.parse::<#ty>().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                value.parse::<#ty>().map_err(|_| fluent_wvr::FieldError::parse(name,
                     format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                 ))?
             }
@@ -1365,11 +1365,11 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                             if is_int {
                                 parse_and_set = quote! {
                                     {
-                                        let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                                        let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name,
                                             format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                                         ))?;
                                         if n.fract() != 0.0 {
-                                            return Err(fluent_wvr::FieldError::parse(name, 
+                                            return Err(fluent_wvr::FieldError::parse(name,
                                                 format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                                             ));
                                         }
@@ -1379,7 +1379,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                             } else {
                                 parse_and_set = quote! {
                                     {
-                                        let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                                        let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name,
                                             format!("invalid {} for '{}': {}", #ty_str, #field_name_str, value)
                                         ))?;
                                         (n.clamp(#min, #max)) as #ty
@@ -1389,11 +1389,11 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                         } else if is_int {
                             parse_and_set = quote! {
                                 match (if value.is_empty() { None } else {
-                                    let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                                    let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name,
                                         format!("invalid Option<{}> for '{}': {}", #inner_ty_str, #field_name_str, value)
                                     ))?;
                                     if n.fract() != 0.0 {
-                                        return Err(fluent_wvr::FieldError::parse(name, 
+                                        return Err(fluent_wvr::FieldError::parse(name,
                                             format!("invalid Option<{}> for '{}': {}", #inner_ty_str, #field_name_str, value)
                                         ));
                                     }
@@ -1406,7 +1406,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
                         } else {
                             parse_and_set = quote! {
                                 match (if value.is_empty() { None } else {
-                                    let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name, 
+                                    let n: f64 = value.parse().map_err(|_| fluent_wvr::FieldError::parse(name,
                                         format!("invalid Option<{}> for '{}': {}", #inner_ty_str, #field_name_str, value)
                                     ))?;
                                     Some((n.clamp(#min, #max)) as #inner_ty_tokens)

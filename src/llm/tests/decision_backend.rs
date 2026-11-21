@@ -50,7 +50,7 @@ async fn default_none_uses_logprobs_path() {
         }));
     });
     let client = LlmClient::new(&server.base_url(), "m");
-    assert!(client.decide_backend.is_none());
+    assert!(client.decider.decide_backend.is_none());
     let s = spec();
     let q = Question {
         spec: &s,
@@ -71,7 +71,7 @@ async fn scripted_backend_substituted_without_http() {
     });
     let backend = Arc::new(ScriptedDecideBackend::canned(canned("SCRIPTED")));
     let mut client = LlmClient::new(&server.base_url(), "m");
-    client.decide_backend = Some(backend.clone());
+    client.decider.decide_backend = Some(backend.clone());
     let s = spec();
     let q = Question {
         spec: &s,
@@ -121,8 +121,9 @@ async fn backend_sees_redacted_prompt() {
     use fluent_llm::decision::{anonymize_hook, DecisionTransport};
     let backend = Arc::new(ScriptedDecideBackend::canned(canned("X")));
     let mut client = LlmClient::new("http://127.0.0.1:9", "m");
-    client.decide_backend = Some(backend.clone());
-    client.decision_transport = DecisionTransport::local_only().with_redact(anonymize_hook());
+    client.decider.decide_backend = Some(backend.clone());
+    client.decider.decision_transport =
+        DecisionTransport::local_only().with_redact(anonymize_hook());
     let s = spec();
     let q = Question {
         spec: &s,
@@ -138,7 +139,7 @@ async fn backend_sees_redacted_prompt() {
 async fn remote_refusal_precedes_backend() {
     let backend = Arc::new(ScriptedDecideBackend::canned(canned("X")));
     let mut client = LlmClient::new("https://llm.example.invalid", "m");
-    client.decide_backend = Some(backend.clone());
+    client.decider.decide_backend = Some(backend.clone());
     let s = spec();
     let q = Question {
         spec: &s,

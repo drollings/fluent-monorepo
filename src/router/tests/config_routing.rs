@@ -279,7 +279,10 @@ fn role_members_expand_to_bound_models_in_order() {
         vec!["big", "tiny", "last", "tiny", "any", "unknown-key"],
     );
     assert_eq!(c.role_dispatch_members("smart"), vec!["big"]);
-    assert!(c.role_dispatch_members("missing").is_empty(), "expected empty");
+    assert!(
+        c.role_dispatch_members("missing").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -304,7 +307,10 @@ fn unlisted_roles_ride_last_sentinel() {
     // a declared-but-empty role rides `["last"]` (see
     // `RoleEntry::effective_models`).
     let c = sample_config();
-    assert!(c.role_dispatch_members("missing").is_empty(), "expected empty");
+    assert!(
+        c.role_dispatch_members("missing").is_empty(),
+        "expected empty"
+    );
     let bare: RoleEntry = serde_json::from_value(serde_json::json!({})).expect("bare role");
     assert_eq!(bare.effective_models(), vec!["last".to_string()]);
 }

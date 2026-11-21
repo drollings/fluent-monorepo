@@ -621,7 +621,7 @@ mod tests {
         fn client(script: Vec<Result<Decision, DecisionError>>) -> LlmClient {
             let backend: Arc<dyn DecideBackend> = Arc::new(ScriptedDecideBackend::new(script));
             let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-            client.decide_backend = Some(backend);
+            client.decider.decide_backend = Some(backend);
             client
         }
 

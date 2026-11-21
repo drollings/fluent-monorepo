@@ -181,7 +181,10 @@ fn fired_session_abort_never_submits() {
             .step(&mut Sampler::default())
             .expect_err("fired abort must short-circuit");
         assert_eq!(error, LlmError::Aborted);
-        assert!(common_core::sync::lock(&recorded).is_empty(), "expected empty");
+        assert!(
+            common_core::sync::lock(&recorded).is_empty(),
+            "expected empty"
+        );
     });
 }
 

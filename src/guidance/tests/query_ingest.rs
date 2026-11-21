@@ -184,9 +184,18 @@ fn comment_block_lemmas_dedupe_across_blocks() {
 
 #[test]
 fn comment_block_lemmas_empty_in_empty_out() {
-    assert!(lemmas_for_comment_blocks(&[], None).is_empty(), "expected empty");
-    assert!(lemmas_for_comment_blocks(&[comment_block("")], None).is_empty(), "expected empty");
-    assert!(lemmas_for_comment_blocks(&[comment_block("!!!")], None).is_empty(), "expected empty");
+    assert!(
+        lemmas_for_comment_blocks(&[], None).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        lemmas_for_comment_blocks(&[comment_block("")], None).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        lemmas_for_comment_blocks(&[comment_block("!!!")], None).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

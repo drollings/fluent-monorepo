@@ -196,17 +196,15 @@ where
 }
 
 fn choice_spec_for(id: String, version: u64, options_csv: &str, ask: &FlowAsk) -> QuestionSpec {
-    QuestionSpec::new()
-        .id(id)
-        .version(version)
-        .kind("choice".to_string())
-        .prompt_template("Pick one.".to_string())
-        .options_csv(options_csv.to_string())
-        .act_threshold(ask.act)
-        .review_threshold(0.0)
-        .timeout_ms(ask.timeout_ms)
-        .cacheable(false)
-        .build()
+    super::question::spec_for(
+        id,
+        version,
+        "choice",
+        "Pick one.",
+        options_csv,
+        ask.act,
+        ask.timeout_ms,
+    )
 }
 
 /// [`switch`]: dispatch one choice call over a table's ballot and run the winning
@@ -356,17 +354,15 @@ pub async fn switch_stable<R>(
 }
 
 fn noul_spec_for(id: String, version: u64, ask: &FlowAsk) -> QuestionSpec {
-    QuestionSpec::new()
-        .id(id)
-        .version(version)
-        .kind("noul".to_string())
-        .prompt_template("Answer yes or no.".to_string())
-        .options_csv("Yes,No".to_string())
-        .act_threshold(ask.act)
-        .review_threshold(0.0)
-        .timeout_ms(ask.timeout_ms)
-        .cacheable(false)
-        .build()
+    super::question::spec_for(
+        id,
+        version,
+        "noul",
+        "Answer yes or no.",
+        "Yes,No",
+        ask.act,
+        ask.timeout_ms,
+    )
 }
 
 fn is_yes(decision: &Decision, act: f64) -> bool {
@@ -505,7 +501,7 @@ fn fallback_positions(len: usize, fallback: FilterFallback) -> Vec<usize> {
 /// concurrent load for large batches (e.g. 500-span PII scrubs) while
 /// preserving input order. Callers that already own a pool should use
 /// `decide_all_with_pool` directly.
-pub(crate) const MAX_LOGIC_BATCH: usize = 32;
+pub const MAX_LOGIC_BATCH: usize = 32;
 
 /// Bounded `decide_all`: chunk `asked` into `MAX_LOGIC_BATCH` rounds and
 /// concatenate, preserving input order. Empty input stays empty.
@@ -524,22 +520,19 @@ pub(crate) async fn decide_all_batched(
     out
 }
 
-/// [`filter_set`]: positions whose text answers "yes" at or above `ask.act` — one batch
-/// fan-out, input order preserved. Per-index transport failures resolve
-/// via `fallback`; an invalid spec resolves the whole call via `fallback`.
-pub async fn filter_set(
+/// Shared validate→ask→decide_all_batched preamble for the set gates.
+/// `None` means the caller applies its whole-call fallback (invalid spec or
+/// pool-cancel short return); `Some(outcomes)` aligns with `items`.
+async fn prepare_set_op(
     client: &LlmClient,
     items: &[SetItem],
     question: &str,
     ask: &FlowAsk,
-    fallback: FilterFallback,
-) -> Vec<usize> {
-    if items.is_empty() {
-        return Vec::new();
-    }
-    let spec = noul_spec_for(format!("{}:filter", ask.id), ask.version, ask);
+    suffix: &str,
+) -> Option<Vec<Result<Decision, crate::decision::DecisionError>>> {
+    let spec = noul_spec_for(format!("{}:{suffix}", ask.id), ask.version, ask);
     if spec.validate().is_err() {
-        return fallback_positions(items.len(), fallback);
+        return None;
     }
     let asked: Vec<Question<'_>> = items
         .iter()
@@ -553,8 +546,27 @@ pub async fn filter_set(
     if outcomes.len() != asked.len() {
         // Pool-cancel short return: fail via the caller's fallback rather
         // than misaligning indices.
-        return fallback_positions(items.len(), fallback);
+        return None;
     }
+    Some(outcomes)
+}
+
+/// [`filter_set`]: positions whose text answers "yes" at or above `ask.act` — one batch
+/// fan-out, input order preserved. Per-index transport failures resolve
+/// via `fallback`; an invalid spec resolves the whole call via `fallback`.
+pub async fn filter_set(
+    client: &LlmClient,
+    items: &[SetItem],
+    question: &str,
+    ask: &FlowAsk,
+    fallback: FilterFallback,
+) -> Vec<usize> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let Some(outcomes) = prepare_set_op(client, items, question, ask, "filter").await else {
+        return fallback_positions(items.len(), fallback);
+    };
     let keep_on_error = fallback == FilterFallback::KeepAll;
     outcomes
         .into_iter()
@@ -582,28 +594,12 @@ pub async fn partition_set(
     if items.is_empty() {
         return (Vec::new(), Vec::new());
     }
-    let spec = noul_spec_for(format!("{}:partition", ask.id), ask.version, ask);
-    if spec.validate().is_err() {
+    let Some(outcomes) = prepare_set_op(client, items, question, ask, "partition").await else {
         return match fallback {
             FilterFallback::KeepAll => ((0..items.len()).collect(), Vec::new()),
             FilterFallback::KeepNone => (Vec::new(), (0..items.len()).collect()),
         };
-    }
-    let asked: Vec<Question<'_>> = items
-        .iter()
-        .map(|item| Question {
-            spec: &spec,
-            state: &item.text,
-            question,
-        })
-        .collect();
-    let outcomes = decide_all_batched(client, &asked).await;
-    if outcomes.len() != asked.len() {
-        return match fallback {
-            FilterFallback::KeepAll => ((0..items.len()).collect(), Vec::new()),
-            FilterFallback::KeepNone => (Vec::new(), (0..items.len()).collect()),
-        };
-    }
+    };
     let keep_on_error = fallback == FilterFallback::KeepAll;
     let mut passing = Vec::new();
     let mut failing = Vec::new();
@@ -622,17 +618,37 @@ pub async fn partition_set(
 }
 
 /// [`mask_and`]: boolean algebra over decision masks (same-length position vectors):
-/// intersection. Zips to the shorter input for backward compatibility;
-/// prefer [`try_mask_and`] for length-checked composition.
+/// intersection. Truncates to the shorter input for backward compatibility;
+/// prefer length-checked [`try_mask_and`].
+///
+/// Delegates to [`try_mask_and`]; on a length mismatch it `debug_assert`s,
+/// emits a `tracing::debug`, and falls back to [`mask_and_truncating`].
 #[must_use]
 pub fn mask_and(a: &[bool], b: &[bool]) -> Vec<bool> {
-    if a.len() != b.len() {
+    debug_assert!(
+        a.len() == b.len(),
+        "mask_and length mismatch: {} vs {}",
+        a.len(),
+        b.len()
+    );
+    if let Ok(masked) = try_mask_and(a, b) {
+        masked
+    } else {
         tracing::debug!(
             a_len = a.len(),
             b_len = b.len(),
             "mask_and length mismatch; truncating"
         );
+        mask_and_truncating(a, b)
     }
+}
+
+/// [`mask_and_truncating`]: explicit truncating intersection over decision
+/// masks: zips to the shorter input. The named legacy contract behind
+/// [`mask_and`]; prefer length-checked [`try_mask_and`] when lengths must
+/// match.
+#[must_use]
+pub fn mask_and_truncating(a: &[bool], b: &[bool]) -> Vec<bool> {
     a.iter().zip(b.iter()).map(|(x, y)| *x && *y).collect()
 }
 
@@ -648,18 +664,37 @@ pub fn try_mask_and(a: &[bool], b: &[bool]) -> Result<Vec<bool>, MaskLenError> {
     Ok(a.iter().zip(b.iter()).map(|(x, y)| *x && *y).collect())
 }
 
-/// [`mask_or`]: boolean algebra over decision masks: union. Same
-/// truncation contract as [`mask_and`]; prefer [`try_mask_or`] when
-/// lengths must match.
+/// [`mask_or`]: boolean algebra over decision masks: union. Truncating
+/// legacy contract (zips to the shorter input) for backward compatibility;
+/// prefer length-checked [`try_mask_or`] when lengths must match.
+///
+/// Delegates to [`try_mask_or`]; on a length mismatch it `debug_assert`s,
+/// emits a `tracing::debug`, and falls back to [`mask_or_truncating`].
 #[must_use]
 pub fn mask_or(a: &[bool], b: &[bool]) -> Vec<bool> {
-    if a.len() != b.len() {
+    debug_assert!(
+        a.len() == b.len(),
+        "mask_or length mismatch: {} vs {}",
+        a.len(),
+        b.len()
+    );
+    if let Ok(masked) = try_mask_or(a, b) {
+        masked
+    } else {
         tracing::debug!(
             a_len = a.len(),
             b_len = b.len(),
             "mask_or length mismatch; truncating"
         );
+        mask_or_truncating(a, b)
     }
+}
+
+/// [`mask_or_truncating`]: explicit truncating union over decision masks:
+/// zips to the shorter input. The named legacy contract behind [`mask_or`];
+/// prefer length-checked [`try_mask_or`] when lengths must match.
+#[must_use]
+pub fn mask_or_truncating(a: &[bool], b: &[bool]) -> Vec<bool> {
     a.iter().zip(b.iter()).map(|(x, y)| *x || *y).collect()
 }
 
@@ -692,9 +727,19 @@ impl std::fmt::Display for MaskLenError {
 impl std::error::Error for MaskLenError {}
 
 /// [`mask_not`]: boolean algebra over a decision mask: complement (difference from
-/// the full set).
+/// the full set). Total (unary, cannot fail on length); delegates to
+/// [`try_mask_not`] — the `try_` core kept for `try_mask_*` pipeline symmetry.
 #[must_use]
 pub fn mask_not(a: &[bool]) -> Vec<bool> {
+    try_mask_not(a)
+}
+
+/// [`try_mask_not`]: total complement core behind [`mask_not`].
+/// Cannot fail (unary: no length pair to check), so it returns the mask
+/// directly instead of a `Result` — the `try_` prefix exists so generic
+/// `try_mask_*` pipelines can name all three boolean cores uniformly.
+#[must_use]
+pub fn try_mask_not(a: &[bool]) -> Vec<bool> {
     a.iter().map(|x| !x).collect()
 }
 
