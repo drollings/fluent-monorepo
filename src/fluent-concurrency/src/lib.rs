@@ -23,6 +23,7 @@ pub mod batch;
 pub mod cache;
 pub mod pool;
 pub mod queue;
+pub(crate) mod queue_core;
 /// Test-only reconnect/backfill sketch: no production consumer exists,
 /// and its `enqueue`-on-full-feed drop is lossy, so it must not ship as
 /// public API. Exercised by its own tests; wire a real consumer before

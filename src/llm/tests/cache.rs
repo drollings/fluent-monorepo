@@ -43,7 +43,12 @@ impl fluent_llm::cache::CacheBackend for MapBackend {
 }
 
 fn make_cache(store: &Store) -> ResponseCache {
-    ResponseCache::over_backend(Arc::new(MapBackend { store: Arc::clone(store) }), None)
+    ResponseCache::over_backend(
+        Arc::new(MapBackend {
+            store: Arc::clone(store),
+        }),
+        None,
+    )
 }
 
 // ── Moved from common-core/tests/cache.rs ─────────────────────────────────
@@ -88,7 +93,9 @@ fn response_cache_ttl_expiry_misses() {
     let s_store = Arc::clone(&store);
     // Use a 0-second TTL so entries are immediately expired
     let cache = ResponseCache::over_backend(
-        Arc::new(MapBackend { store: s_check.clone() }),
+        Arc::new(MapBackend {
+            store: s_check.clone(),
+        }),
         Some(std::time::Duration::from_hours(0)),
     );
     let _ = &s_store;
@@ -162,7 +169,9 @@ fn control_expired_cross_model_and_unknown_must_miss() {
         },
     );
     let cache = ResponseCache::over_backend(
-        Arc::new(MapBackend { store: Arc::clone(&store) }),
+        Arc::new(MapBackend {
+            store: Arc::clone(&store),
+        }),
         Some(ttl),
     );
     // Expired entry must miss …
@@ -197,7 +206,9 @@ fn control_ttl_boundary_is_locked() {
         );
     }
     let cache = ResponseCache::over_backend(
-        Arc::new(MapBackend { store: Arc::clone(&store) }),
+        Arc::new(MapBackend {
+            store: Arc::clone(&store),
+        }),
         Some(std::time::Duration::from_secs(ttl_secs)),
     );
     assert!(
@@ -220,4 +231,43 @@ fn control_key_format_is_model_colon_sha256() {
     let want = format!("gpt-4:{}", common_core::hash::sha256_hex(req.as_bytes()));
     let keys: Vec<String> = store.lock().unwrap().keys().cloned().collect();
     assert_eq!(keys, vec![want]);
+}
+
+#[test]
+fn memory_backend_invalidate_all_really_clears() {
+    // The bundled memory backend must honor `invalidate_all` exactly —
+    // a prior no-op here silently kept stale completions servable.
+    let cache = ResponseCache::in_memory(16, None).expect("capacity");
+    cache.set("gpt-4", r#"{"a":1}"#, serde_json::json!({"result": "a"}));
+    cache.set("gpt-4", r#"{"b":2}"#, serde_json::json!({"result": "b"}));
+    assert!(cache.get("gpt-4", r#"{"a":1}"#).is_some());
+    cache.invalidate_all();
+    assert!(cache.get("gpt-4", r#"{"a":1}"#).is_none());
+    assert!(cache.get("gpt-4", r#"{"b":2}"#).is_none());
+    // Cleared cache stays writable.
+    cache.set("gpt-4", r#"{"c":3}"#, serde_json::json!({"result": "c"}));
+    assert!(cache.get("gpt-4", r#"{"c":3}"#).is_some());
+}
+
+#[test]
+fn memory_backend_clear_survives_lru_pressure() {
+    // Fill past capacity so LRU eviction fires, then clear: every key
+    // must miss (no side-set leak keeps phantom entries), and the cache
+    // stays writable. Guards the old side-set design, where pressure-
+    // evicted keys lingered in tracking state.
+    let cache = ResponseCache::in_memory(4, None).expect("capacity");
+    for i in 0..10 {
+        let req = format!(r#"{{"n":{i}}}"#);
+        cache.set("gpt-4", &req, serde_json::json!({"n": i}));
+    }
+    cache.invalidate_all();
+    for i in 0..10 {
+        let req = format!(r#"{{"n":{i}}}"#);
+        assert!(
+            cache.get("gpt-4", &req).is_none(),
+            "key {i} must miss after clear"
+        );
+    }
+    cache.set("gpt-4", r#"{"fresh":1}"#, serde_json::json!({"ok": true}));
+    assert!(cache.get("gpt-4", r#"{"fresh":1}"#).is_some());
 }

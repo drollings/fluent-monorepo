@@ -14,7 +14,7 @@
 //! controls leak below the band.
 
 use crate::ledger::workflow_store::{
-    gated_insert_allowed, CALIBRATED_WRITE_CONFIDENCE, CALIBRATED_WRITE_NOVELTY, CALIBRATION_DATE,
+    gated_insert_allowed, CALIBRATED_WRITE_CONFIDENCE, CALIBRATED_WRITE_NOVELTY,
 };
 use common_core::calibration::{calibrate_threshold, sweep_thresholds};
 
@@ -316,11 +316,11 @@ fn calibrated_write_gate_is_exact_on_corpus() {
 }
 
 #[test]
-fn write_gate_constants_carry_the_calibration_date() {
-    // The shipped gate pins the measured numbers with their date (matching
-    // the replay-side date): a change to any constant without
-    // re-calibration fails here on purpose.
-    assert_eq!(CALIBRATION_DATE, "2026-09-15");
+fn write_gate_constants_are_pinned() {
+    // The shipped gate pins the measured numbers (replay-side match
+    // included): a change to any constant without re-calibration fails
+    // here on purpose. Recalibration is tracked by the gate values
+    // themselves, not by a date string.
     assert_eq!(CALIBRATED_WRITE_CONFIDENCE.to_bits(), 0.85f64.to_bits());
     assert_eq!(CALIBRATED_WRITE_NOVELTY.to_bits(), 0.15f64.to_bits());
 }

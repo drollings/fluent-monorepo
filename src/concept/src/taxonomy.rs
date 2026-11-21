@@ -33,7 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use guidance_rdf::lexer::{Lexer, TokenKind};
+use fluent_rdf::lexer::{Lexer, TokenKind};
 use serde::{Deserialize, Serialize};
 
 use crate::normalize::{normalize_extracted_name, normalize_yago_name};
@@ -382,7 +382,7 @@ fn should_keep_line(
 }
 
 /// The line's first subject IRI, expanded through `prefixes`, using the
-/// canonical `guidance_rdf` lexer (the former `SUBJ_RE` regex is gone).
+/// canonical `fluent_rdf` lexer (the former `SUBJ_RE` regex is gone).
 fn first_subject_iri(line: &str, prefixes: &BTreeMap<String, String>) -> Option<String> {
     let token = Lexer::new(line).next_token().ok()?;
     match token.kind {

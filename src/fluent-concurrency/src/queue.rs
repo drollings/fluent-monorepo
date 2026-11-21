@@ -1,12 +1,9 @@
 //! A priority queue with a fast path for zero-priority items.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::Mutex;
-
-use common_core::capacity::nonzero_capacity;
 
 use crate::pool::PoolError;
-use crate::sync::lock;
+use crate::queue_core::{BoundedCloseQueue, QueueStorage};
 
 /// A priority queue combining O(1) fast path for priority-0 items
 /// with a `BTreeMap`-backed ordered queue for non-zero priorities.
@@ -162,23 +159,47 @@ impl<T> Default for PriorityQueue<T> {
     }
 }
 
+/// Storage adapter: the shared bounded shell orders through the single
+/// [`PriorityQueue`] implementation above, never a second ordering.
+struct PriorityAdapter<T> {
+    inner: PriorityQueue<T>,
+}
+
+impl<T> Default for PriorityAdapter<T> {
+    fn default() -> Self {
+        Self {
+            inner: PriorityQueue::new(),
+        }
+    }
+}
+
+impl<T: Send> QueueStorage<T> for PriorityAdapter<T> {
+    fn push(&mut self, item: T, priority: i32) {
+        self.inner.push(item, priority);
+    }
+
+    fn pop(&mut self) -> Option<T> {
+        self.inner.pop()
+    }
+
+    fn len(&self) -> usize {
+        self.inner.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+}
+
 /// A bounded, concurrent priority queue with close-wakes-waiters semantics.
 ///
-/// Composes the shared [`crate::close::CloseWaker`] core for the close/wake
-/// discipline (the same core as `crate::pool::Queue`): same
-/// close-wakes-waiters behavior, same anti-missed-wakeup pattern (register
-/// `notified()` *before* taking the lock), same `std::sync::Mutex` backing
-/// (never held across an await — the async mutex's waker bookkeeping would be
-/// pure overhead). The only queue-specific state here is the ordering:
-/// items are popped by [`PriorityQueue`]'s priority order (descending, FIFO
-/// within a priority, priority-0 fast path).
-///
-/// Ordering (LSP): identical to `PriorityQueue` — priority desc, FIFO within
-/// priority, priority-0 fast path.
+/// Thin wrapper over the shared [`BoundedCloseQueue`] shell parameterized by
+/// the priority adapter: same close-wakes-waiters behavior as
+/// `crate::pool::Queue`, same [`PriorityQueue`] ordering (descending, FIFO
+/// within priority, priority-zero fast path). Ordering, capacity errors, and
+/// wake semantics are unchanged.
 pub struct BoundedPriorityQueue<T> {
-    inner: Mutex<PriorityQueue<T>>,
-    capacity: usize,
-    waker: crate::close::CloseWaker,
+    inner: BoundedCloseQueue<T, PriorityAdapter<T>>,
 }
 
 impl<T: Send + 'static> BoundedPriorityQueue<T> {
@@ -187,93 +208,41 @@ impl<T: Send + 'static> BoundedPriorityQueue<T> {
     /// Refuses zero capacity: a zero-slot queue could never hand an item
     /// from a blocked `push_wait` to a `pop`, hanging both sides.
     pub fn new(capacity: usize) -> Result<Self, String> {
-        let capacity = nonzero_capacity(capacity, "priority queue")?;
         Ok(Self {
-            inner: Mutex::new(PriorityQueue::new()),
-            capacity: capacity.get(),
-            waker: crate::close::CloseWaker::new(),
+            inner: BoundedCloseQueue::new(capacity, "priority queue")?,
         })
     }
 
     /// Pushes an item with the given priority. Returns `Err(Full)` if at
     /// capacity, `Err(Closed)` if closed. Synchronous fast path.
     pub fn push(&self, item: T, priority: i32) -> Result<(), PoolError> {
-        if self.waker.is_closed() {
-            return Err(PoolError::Closed);
-        }
-        let mut inner = lock(&self.inner);
-        if inner.len() >= self.capacity {
-            return Err(PoolError::Full);
-        }
-        inner.push(item, priority);
-        self.waker.wake_item();
-        Ok(())
+        self.inner.push(item, priority)
     }
 
     /// Pushes an item, waiting if the queue is at capacity.
     /// Returns `Err(Closed)` if the queue is closed before space becomes available.
     pub async fn push_wait(&self, item: T, priority: i32) -> Result<(), PoolError> {
-        let mut item = Some(item);
-        loop {
-            if self.waker.is_closed() {
-                return Err(PoolError::Closed);
-            }
-            {
-                let mut inner = lock(&self.inner);
-                if inner.len() < self.capacity {
-                    inner.push(item.take().unwrap(), priority);
-                    self.waker.wake_item();
-                    return Ok(());
-                }
-            }
-            // Same full/closed verdicts, parked on the shared helper so a
-            // space wake in the check-then-park window still releases us.
-            let capacity = self.capacity;
-            self.waker
-                .wait_while(crate::close::WaitChannel::Space, &self.inner, |inner| {
-                    inner.len() >= capacity && !self.waker.is_closed()
-                })
-                .await;
-        }
+        self.inner.push_wait(item, priority).await
     }
 
     /// Pops the highest-priority item, awaiting if empty. Returns `None`
-    /// when closed and empty. Frees a blocked `push_wait` submitter on pop
-    /// (the same shape as `Queue::pop`).
+    /// when closed and empty. Frees a blocked `push_wait` submitter on pop.
     pub async fn pop(&self) -> Option<T> {
-        loop {
-            {
-                let mut inner = lock(&self.inner);
-                if let Some(item) = inner.pop() {
-                    self.waker.wake_space();
-                    return Some(item);
-                }
-                if self.waker.is_closed() {
-                    return None;
-                }
-            }
-            // Same empty/closed verdicts, parked on the shared helper so an
-            // item wake or close in the check-then-park window still wakes us.
-            self.waker
-                .wait_while(crate::close::WaitChannel::Items, &self.inner, |inner| {
-                    inner.is_empty() && !self.waker.is_closed()
-                })
-                .await;
-        }
+        self.inner.pop().await
     }
 
     /// Closes the queue, waking all waiters. Subsequent `pop`s return `None`.
     pub fn close(&self) {
-        self.waker.close();
+        self.inner.close();
     }
 
     /// Returns the number of items currently queued.
     pub fn len(&self) -> usize {
-        lock(&self.inner).len()
+        self.inner.len()
     }
 
     /// Returns true if the queue holds no items.
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.inner.is_empty()
     }
 }

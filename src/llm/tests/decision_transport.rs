@@ -302,3 +302,18 @@ async fn redirect_to_remote_is_an_error_not_a_follow() {
         fluent_llm::decision::DecisionError::Rejected(_)
     ));
 }
+
+#[test]
+fn decision_error_retry_taxonomy_pins_control_groups() {
+    // Retry-policy unit for the ladder: only `Unavailable` (transport
+    // failure — timeout, refused, 5xx) may retry. Permanent `Rejected`
+    // (4xx) and `Decode` failures are the control group that must never
+    // retry — retrying them would amplify a bad request or a poisoned
+    // payload instead of fixing it. End-to-end hit counts are pinned by
+    // `decide_hard_reject_does_not_retry` (1 hit) and the transient tests
+    // (3 hits); this pins the taxonomy those tests rest on.
+    use fluent_llm::decision::DecisionError;
+    assert!(DecisionError::Unavailable("down".to_string()).is_retryable());
+    assert!(!DecisionError::Rejected("HTTP 400".to_string()).is_retryable());
+    assert!(!DecisionError::Decode("garbage".to_string()).is_retryable());
+}

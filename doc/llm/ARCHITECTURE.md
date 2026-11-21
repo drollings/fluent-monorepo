@@ -34,11 +34,12 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   `chat_complete_async/chat_complete_with_extras_async` + sync twins via
   `block_on`; `decide_async/decide_prompt/decide_request/
   decide_batch_requests/probe_decision_support`). Free functions:
-  `block_on`, `chat_complete_http_async/chat_complete_http`,
-  `post_chat_json_async` (private), `merge_extra_params` (private), `model_name`,
+  `block_on`, `chat_complete_http_async/chat_complete_http`.
+  Transport internals live in `client/transport.rs` (`post_chat_json_async`,
+  `chat_complete_http_inner_async`, `merge_extra_params` — all `pub(crate)`);
+  output-shaping heuristics in `client/heuristics.rs` (`model_name`,
   `strip_preamble/is_malformed_response/extract_comment_tag/
-  is_blank_or_plausible`. Mixes transport + judgment seam + string heuristics
-  in one file (~900 lines) — split with care.
+  is_blank_or_plausible`); every path re-exports through `client::`.
 - `openai.rs` — Single wire-format owner (M12): `apply_params` (merges
   `extra_body_params`, ignores `model/messages/stream`); `build_openai_chat_body`;
   `parse_openai_stream_delta` + `OpenAiDelta`; `normalize_request/
@@ -74,21 +75,24 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   `parse_ollama_response[_batch]/parse_openai_response[_batch]/
   create_embedding_provider`. Multi-provider god-module: Ollama and OpenAI
   sync/async bodies differ only in body/URL.
-- `qwen.rs` — `QwenTextOptions` (api_key/endpoint/extra_headers/timeout: Option<Duration>);
-  `QwenImageFormat` + `parse`; `EmbedContent` (`Text/Image` + `image`);
-  `QwenEmbedResult`; `QwenTextEmbeddingV4` / `Qwen37TextEmbedding`
-  (`new/embed_texts/max_batch_size/max_input_tokens`; V4 also
-  `endpoint/dimension`); `Qwen3VlEmbedding` (`embed_contents`);
-  internals `QwenTextCore/QwenTextSpec/QwenVlSpec/resolve_qwen_config/
-  parse_text_vectors/read_provider_error/retry_after_ms/
-  validate_vl_contents/base64_encode` (hand-rolled base64; V4 vs 3.7 impls
-  near-identical).
+- `remote.rs` — Remote OpenAI-compatible text/VL embeddings behind
+  `EmbeddingProvider`: `RemoteTextOptions` (api_key/endpoint/extra_headers/
+  timeout: Option<Duration>); `RemoteImageFormat` + `parse`; `EmbedContent`
+  (`Text/Image` + `image`); `RemoteEmbedResult`;
+  `RemoteTextEmbedding::new(reference, options)` (one struct for all
+  remote text models — the catalog reference selects model id,
+  dimensions, batch/token limits, and default endpoint) with
+  `embed_texts/max_batch_size/max_input_tokens/endpoint/dimension`;
+  `RemoteVlEmbedding::new(reference, options)` (`embed_contents`);
+  internals `RemoteTextCore/RemoteTextSpec/RemoteVlSpec/
+  resolve_remote_config/parse_text_vectors/read_provider_error/
+  retry_after_ms/validate_vl_contents/base64_encode` (hand-rolled base64).
 - `catalog.rs` — Static single source of truth. `EmbeddingBackend`
-  (`LlamaCpp/Model2Vec/TransformersJs/Qwen`); `ArtifactMirror/
+  (`LlamaCpp/Model2Vec/TransformersJs/Remote`); `ArtifactMirror/
   ArtifactSources/PinnedArtifact/CatalogEntry` (26-field sparse struct, each
   backend uses a disjoint subset); `EMBEDDING_MODEL_CATALOG` (14 rows),
-  `DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT/
-  DEFAULT_QWEN3_VL_EMBEDDING_ENDPOINT/DEFAULT_LOCAL_EMBEDDING`;
+  `DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT/
+  DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT/DEFAULT_LOCAL_EMBEDDING`;
   `list_embedding_models/get_embedding_model_catalog_entry`.
 - `resolution.rs` — Precedence chain `explicit > existing > env > global >
   fallback`. `EMBEDDING_ENVIRONMENT_VARIABLE`; `ResolveEmbeddingReferenceOptions`
@@ -171,8 +175,10 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
 Facade `decision/mod.rs` re-exports all submodules.
 
 - `decision/types.rs` — Pure policy core. `DecisionKind (Choice/Score/Noul)` + `parse -> Result<_, UnknownDecisionKind>`;
-  `Decision (label/distribution/confidence/margin/degraded)` +
-  `from_distribution` (top-1/top-2 math); `DecisionError
+  `Decision (label/distribution/confidence/margin/certainty/degraded)` +
+  `from_distribution` (top-1/top-2 math) + `normalized_inverse_entropy`
+  (JEV dual readout: `confidence` for decider clients, `certainty` for
+  reflex clients); `DecisionError
   (Unavailable/Rejected/Decode)` + `is_unavailable/is_retryable` (maps
   `LlmError::is_retryable`); `ThresholdSet (act/review)` + `validate -> Result<(), ThresholdError>` (`OutOfRange`/`BadOrder`);
   `Verdict (Act/Review/Escalate)`; `decide_verdict/decide_score_verdict/
@@ -203,11 +209,10 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `decision/decode.rs` — `decode_choice/decode_score/decode_noul` over
   `content.logprobs.top_logprobs` (variant-sum over space/case; all-labels-
   must-appear else text fallback at 0.5/degraded prior; score needs ≥2 rungs;
-  noul fixed `Yes/No`); public `match_text_label` (trim-both-ends +
-  ASCII case-insensitive closed-enum match, fail-closed `None` — the
-  `from_label`/`parse_triage_verdict` shape; distinct from the private
-  token-level `match_label`, which keeps its trim-start contract for
-  tokenizer artifacts). Internals `from_tops/match_label/canonical/
+  noul fixed `Yes/No`); one `match_core` (exact then ASCII case-insensitive
+  closed-enum match, fail-closed `None`) behind two normalizations —
+  public `match_text_label` (trim both ends) and private token-level
+  `match_label` (`canonical` trim-start for tokenizer artifacts). Internals `from_tops/match_label/canonical/
   entry_prob/parts/fallback/downgraded`; JSON fallback chains `parse_typed`
   then `decode_boundary_typed` with private `LabelDoc
   (FieldAccess/Describable)`.
@@ -227,10 +232,11 @@ Facade `decision/mod.rs` re-exports all submodules.
   options); `filter_noul/route_choice/rank_score` (kind-checked wrappers);
   `bulk_filter/bulk_rerank/bulk_route` (pure post-processors over
   `decide_verdict`). `decide_all` takes explicit `cap`/`queue_capacity` (no built-in default; callers typically pass `cap = items.len()`); `DecidePool` + `decide_all_with_pool` provide the caller-owned pool variant.
-- `decision/breaker.rs` — `DecisionBreaker (new(threshold: u32, cooldown_ms: u64)/is_open/check/record_*)` +
-  `is_open/check/record_transport_failure/record_permanent/record_success`
+- `decision/breaker.rs` — `DecisionBreaker (new/with_runtime/is_open/check/record_*)` +
+  `record_transport_failure/record_permanent/record_success`
   (consecutive-`Unavailable` trip, cooldown, single half-open trial;
-  `Instant`-based clock, non-injectable).
+  injectable `Arc<dyn Runtime>` clock — `TestRuntime` virtual time for
+  deterministic cooldown tests).
 - `decision/registry.rs` — Calibration persistence. `CaseOrigin
   (Human/HumanReviewed/Synthetic)`; `authorize` (+ advisory/pinned variants); `CaseProvenance/CorpusProvenance/Corpus`;
   `GateReport`; `RegistryEntry (calibrate/calibrate_with)`;
@@ -253,6 +259,18 @@ Facade `decision/mod.rs` re-exports all submodules.
   act gates over `TreeLevel`s → `DescentOutcome {path/decision/settled}`).
   Composes `decide_all`/`rank_score`/`match_text_label`; pure table tests
   with `ScriptedDecideBackend`, no call-site specifics.
+- `decision/logic.rs` — Logic-flow composition over `flow` (same
+  fail-closed rules, same `FlowAsk`): `VTable<VArm<H>>` dispatch tables
+  (`resolve/resolve_or/arm_index/labels` pure; `dispatch` over a
+  `Decision`; `dispatch_component` for `Arc<dyn Component>` arms;
+  `handler_fn`/`SwitchFn` type-erased async arms) + `switch` (one-call
+  table dispatch → `(output, Option<Decision>)`) and `switch_stable`
+  (order-debiasing via `decide_aggregated`); boolean gates
+  `semantic_all`/`semantic_any` (one batch each); set ops
+  `filter_set`/`partition_set` (`FilterFallback::KeepAll` default —
+  filtering must never lose data on outage) + pure `mask_and/mask_or/
+  mask_not`; `sort_positions` + `Ranked<T>` score-ordered iteration.
+  Owned monomorphized arms — no vtable in the walk, per the ladder rule.
 - `decision/shadow.rs` — `ShadowOutcome` + `record`; `ShadowLog
   (record/outcomes/len/is_empty)`; `shadow_adapter` (byte-identical
   passthrough via `ComponentAdapter::with_execute_override`);
@@ -263,11 +281,13 @@ Facade `decision/mod.rs` re-exports all submodules.
   (blake3 over framed label + quantized mass). Composes
   `common_core::golden::compare_series`.
 - `decision/bridge.rs` — Detached execution. `ShadowJob/ShadowWork`;
-  `ShadowBridge (new/submit/shutdown/shutdown_blocking/dropped/completed/
-  error/timeout/panic_counts)` (`Drop` aborts driver; `new` panics without
-  runtime); `ReplayItem/ReplayOutcome/replay_shadow_log` (offline replay via
-  `LlmClient::decide_async`). Raw `tokio::mpsc/spawn/timeout/
-  catch_unwind` instead of a `fluent-concurrency` pool.
+  `ShadowBridge (new/with_runtime/submit/shutdown/shutdown_blocking/dropped/completed/
+  error/timeout/panic_counts)` (`Drop` aborts driver; `new` delegates to
+  `with_runtime` on the production runtime). Driver spawns through the
+  `Runtime` seam over the shared `pool::Queue` bound (fail-fast `push`
+  is the drop signal; per-job/shutdown bounds race `runtime.sleep`
+  via `futures::select`); `ReplayItem/ReplayOutcome/replay_shadow_log`
+  (offline replay via `LlmClient::decide_async`).
 - `decision/wvr.rs` — Pure `WorkUnit`s over typed `WorkContext` channels:
   `RenderQuestionUnit` (state/question → prompt), `DecodeDecisionUnit`
   (raw_response → `Decision`, choice-only), `PolicyVerdictUnit` (decision →
@@ -320,13 +340,19 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `testutil.rs` — `StubBackend (new/served_keys)`;
   `CountingStubBackend (new/failed/consults)`; `StubSessionLoader`;
   `Box::leak` for `&'static` ids is intentional.
-- `anonymize.rs` — `anonymize` (12 sequential regex rewrites via
-  `pii_patterns::anonymize_actions`); `build_anonymize_map` (byte-diff
-  reverse map; `find_matching_len` takes 1 alnum/punct char per placeholder).
+- `anonymize.rs` — `anonymize` (one fused regex scan over
+  `pii_patterns::anonymize_actions`); `find_redaction_spans` /
+  `apply_redactions` (span splice; short keep-masks fail closed);
+  `review_redactions` / `anonymize_with_review` (opt-in decision-model
+  dispose per span — e.g. gate `GenericApiKey` overfires);
+  `build_anonymize_map` (byte-diff reverse map; `find_matching_len`
+  takes 1 alnum/punct char per placeholder).
 - `pii_patterns.rs` — 12 `LazyLock<Regex>` statics;
   `PiiPattern/pii_patterns` (locked 5) `/pii_patterns_all` (12)/
-  `AnonymizeAction/anonymize_actions`; `GENERIC_API_KEY` overfires by design;
-  IPV4 has no octet-range check.
+  `AnonymizeAction/anonymize_actions` (+ fused `CombinedAnonymize/
+  anonymize_combined` with leftmost-first branch priority);
+  `GENERIC_API_KEY` overfires by design (gated via model review);
+  IPV4 carries per-octet range checks.
 - `pii_label.rs` — `PiiLabel` (12 variants) + `as_str/FromStr/Display`;
   `PiiLabelParseError`. Mirrors `ChatRole` closed-vocab pattern.
 - `pii_calibration.rs` — Doc-only module; behavior lives in
@@ -372,11 +398,14 @@ Facade `decision/mod.rs` re-exports all submodules.
   (rule → `decision/cache::DecisionCache` → model via `DecideBackend` →
   fallback) → `decision/decode` (logprob → `Decision`) →
   `decision/types::decide_verdict` (→ `Verdict`). Batch: `decision/bulk::
-  decide_all` over `ResultPool`. Calibration: `decision/eval` →
+  decide_all` over `ResultPool`. Program flow: `decision/flow`
+  (single-question shapes) composed by `decision/logic` (`switch` vtables,
+  `semantic_all`/`semantic_any`, `filter_set`/`partition_set`,
+  `sort_positions`/`Ranked`). Calibration: `decision/eval` →
   `common-core::calibration`; persistence in `decision/registry`; drift via
   `decision/canary`; observation via `decision/shadow` + `decision/bridge`.
 - Embeddings: `factory::create_embedding_model` (catalog → reference) →
-  `embeddings::EmbeddingProvider` (Ollama/OpenAI/GGUF/Qwen) →
+  `embeddings::EmbeddingProvider` (Ollama/OpenAI/GGUF/Remote) →
   `CachedEmbeddingProvider` → `BatchEmbedding`. Local weights:
   `artifact::resolve_model_artifacts` (+ `artifact_lock`) → `gguf` or
   `onnx_session` → `backend::InferenceRegistry` → `runtime::LlmResidencyEngine`.

@@ -23,11 +23,11 @@ use crate::gguf::{
     Device, GgufDependencies, GgufEmbedding, GgufModelOptions, ProductionGgufResolver,
     UnboundGgufRuntime,
 };
-use crate::qwen::{Qwen37TextEmbedding, Qwen3VlEmbedding, QwenTextEmbeddingV4, QwenTextOptions};
+use crate::remote::{RemoteTextEmbedding, RemoteTextOptions, RemoteVlEmbedding};
 
 /// Factory inputs. Only the selected backend reads its own fields: `api_key`
-/// / `endpoint` feed remote Qwen, `model_cache_dir` / `device` feed local
-/// GGUF.
+/// / `endpoint` feed remote endpoints, `model_cache_dir` / `device` feed
+/// local GGUF.
 pub struct CreateModelOptions {
     pub api_key: Option<String>,
     pub endpoint: Option<String>,
@@ -66,22 +66,26 @@ pub fn create_embedding_model(
                 },
             )?))
         }
-        EmbeddingBackend::Qwen => {
-            let qwen_options = QwenTextOptions {
+        EmbeddingBackend::Remote => {
+            let remote_options = RemoteTextOptions {
                 api_key: options.api_key.clone(),
                 endpoint: options.endpoint.clone(),
                 extra_headers: options.extra_headers.clone(),
                 timeout: options.timeout,
             };
             if entry.kind == Some("multimodal") {
-                return Ok(Box::new(Qwen3VlEmbedding::new(&qwen_options)?));
+                return Ok(Box::new(RemoteVlEmbedding::new(
+                    reference,
+                    &remote_options,
+                )?));
             }
             match entry.model {
-                "text-embedding-v4" => Ok(Box::new(QwenTextEmbeddingV4::new(&qwen_options)?)),
-                "qwen3.7-text-embedding" => Ok(Box::new(Qwen37TextEmbedding::new(&qwen_options)?)),
+                "text-embedding-v4" | "qwen3.7-text-embedding" => Ok(Box::new(
+                    RemoteTextEmbedding::new(reference, &remote_options)?,
+                )),
                 _ => Err(EmbeddingError::BackendNotWired {
                     reference: reference.to_string(),
-                    backend: "qwen",
+                    backend: "remote",
                 }),
             }
         }

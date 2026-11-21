@@ -552,7 +552,9 @@ fn test_batch_config_traits() {
 #[test]
 fn test_batch_config_default_retry_predicate() {
     let config = SupervisedBatchConfig::default();
-    assert!(!(config.is_retryable)(&WorkError::execution_display("permanent")));
+    assert!(!(config.is_retryable)(&WorkError::execution_display(
+        "permanent"
+    )));
     assert!((config.is_retryable)(&WorkError::Dependency(
         "transient".into()
     )));

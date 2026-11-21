@@ -120,7 +120,7 @@ pub fn claim_batch(
         return Ok(rows);
     }
     let ids: Vec<i64> = rows.iter().map(|e| e.id).collect();
-    let placeholders = crate::in_clause(ids.len());
+    let placeholders = crate::sqlite::in_clause_or_null(ids.len());
     let sql = format!("UPDATE outbox SET claimed_at_ms = ?1, attempts = attempts + 1 WHERE id IN ({placeholders})");
     let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(ids.len() + 1);
     params.push(rusqlite::types::Value::Integer(now_ms));
@@ -132,13 +132,15 @@ pub fn claim_batch(
     Ok(rows)
 }
 
-/// Delete delivered rows. Returns the number of rows removed; an empty `ids`
-/// slice removes nothing.
+/// Delete delivered rows. Returns the number of rows removed.
+///
+/// Empty `ids` matches nothing: the statement prepares as
+/// `DELETE ... IN (NULL)` and deletes zero rows instead of failing to
+/// prepare like the former `IN ()` shape. (Behavior change from the former
+/// manual early-return: prepare error becomes zero-row match; the observable
+/// result stays `Ok(0)`.)
 pub fn ack(conn: &Connection, ids: &[i64]) -> Result<usize, DbError> {
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    let placeholders = crate::in_clause(ids.len());
+    let placeholders = crate::sqlite::in_clause_or_null(ids.len());
     let sql = format!("DELETE FROM outbox WHERE id IN ({placeholders})");
     crate::query::execute(conn, &sql, rusqlite::params_from_iter(ids.iter().copied()))
 }

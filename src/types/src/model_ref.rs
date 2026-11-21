@@ -63,7 +63,3 @@ pub fn model_name(model_ref: &str) -> &str {
 pub fn parse_model_ref(model_ref: &str) -> Option<(&str, &str)> {
     ModelRef::split(model_ref)
 }
-
-#[cfg(test)]
-#[path = "../tests/model_ref.rs"]
-mod tests;

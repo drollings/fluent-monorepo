@@ -18,6 +18,7 @@ tokio = { workspace = true, features = ["rt", "macros", "sync", "rt-multi-thread
 regex = { workspace = true }
 
 reqwest = { workspace = true }
+base64 = { workspace = true }
 bon = { workspace = true }
 futures-util = { workspace = true }
 async-trait = { workspace = true }
@@ -30,6 +31,7 @@ getrandom = { workspace = true }
 [dev-dependencies]
 httpmock = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 [features]
 live-ai = []
 
@@ -46,8 +48,8 @@ name = "factory"
 path = "tests/factory.rs"
 
 [[test]]
-name = "qwen"
-path = "tests/qwen.rs"
+name = "remote"
+path = "tests/remote.rs"
 
 [[test]]
 name = "gguf"
@@ -64,10 +66,6 @@ path = "tests/artifact_lock.rs"
 [[test]]
 name = "resolution"
 path = "tests/resolution.rs"
-
-[[test]]
-name = "constants"
-path = "tests/constants.rs"
 
 [[test]]
 name = "no_domain_imports"
@@ -172,6 +170,10 @@ path = "tests/decision_decode.rs"
 [[test]]
 name = "decision_flow"
 path = "tests/decision_flow.rs"
+
+[[test]]
+name = "logic"
+path = "tests/logic.rs"
 
 [[test]]
 name = "decision_types"

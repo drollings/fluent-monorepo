@@ -24,7 +24,13 @@ fn local_host_case_whitespace_and_loopback_range() {
 
 #[test]
 fn extract_host_shapes() {
-    // Characterization (M5): verbatim host-extraction behavior.
+    // Bracket-aware host extraction: `scheme://host[:port][/path]` → host,
+    // with `[v6]` brackets stripped. Previously the cut at the first ':'
+    // returned "[" for "[::1]" (documented as locked); no caller depended
+    // on that output — the decision transport already bracket-handled its
+    // own path and the router's host:port parsing never composed this
+    // helper — so the helper now parses brackets itself. The router keeps
+    // its own shape only because it also needs the port.
     assert_eq!(extract_host("http://localhost:11434/v1"), "localhost");
     assert_eq!(
         extract_host("https://api.example.com/v1"),
@@ -32,10 +38,9 @@ fn extract_host_shapes() {
     );
     assert_eq!(extract_host("http://127.0.0.1:8079/x"), "127.0.0.1");
     assert_eq!(extract_host("bare-host"), "bare-host");
-    // IPv6-bracket naive: cuts at the first ':' inside "[::1]". Locked
-    // (not "fixed") — this is why the router's host:port parsing keeps its
-    // own bracket-aware shape instead of composing this helper.
-    assert_eq!(extract_host("http://[::1]:8079/x"), "[");
+    assert_eq!(extract_host("http://[::1]:8079/x"), "::1");
+    assert_eq!(extract_host("http://[::1]/x"), "::1");
+    assert_eq!(extract_host("http://[2001:db8::1]:11434/v1"), "2001:db8::1");
 }
 
 #[test]
@@ -99,6 +104,9 @@ fn is_private_ip_ranges() {
 #[test]
 fn validate_local_http_accepts() {
     assert!(validate_https_or_local_http("http://localhost:11434").is_ok());
+    // Fixed-parse regression: bracketed loopback validates as local (the
+    // naive extractor returned "[" and rejected it).
+    assert!(validate_https_or_local_http("http://[::1]:8079/x").is_ok());
 }
 
 #[test]

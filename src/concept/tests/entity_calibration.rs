@@ -1,21 +1,6 @@
 use super::*;
 
 #[test]
-fn class_entry_single_home() {
-    let taxonomy_entry = crate::taxonomy::TaxonomyEntry {
-        parents: vec!["a".to_string()],
-        ancestors: vec!["a".to_string()],
-    };
-    assert_eq!(taxonomy_entry.parents, vec!["a".to_string()]);
-    let registry_entry = crate::loader::RegistryEntry {
-        iri: "http://example.org/A".to_string(),
-        label: "A".to_string(),
-        superclass: None,
-    };
-    assert_eq!(registry_entry.label, "A");
-}
-
-#[test]
 fn entity_control_group_silent() {
     for text in [
         "Monday Tuesday Wednesday",
@@ -41,14 +26,6 @@ fn entity_must_extract_recall() {
             "must extract {name:?}: {entities:?}"
         );
     }
-}
-
-#[test]
-fn normalize_determinism() {
-    assert_eq!(
-        crate::normalize::normalize_yago_name("yago:Remix__U0028_Work_U0029"),
-        crate::normalize::normalize_yago_name("yago:Remix__U0028_Work_U0029")
-    );
 }
 
 #[test]

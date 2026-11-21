@@ -45,35 +45,6 @@ fn retry_call_zero_attempts_returns_err_without_panic() {
 }
 
 #[test]
-fn retry_call_jittered_delays_are_non_deterministic() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::time::Instant;
-
-    // Run two sequences of retries; due to jitter, total wall time
-    // should differ (at least one will be faster). We use a counter
-    // that always fails to force all retry delays to fire.
-    fn run_retries() -> u128 {
-        let calls = AtomicUsize::new(0);
-        let start = Instant::now();
-        let _ = retry_call(5, 10, || {
-            calls.fetch_add(1, Ordering::Relaxed);
-            Err::<i32, ()>(())
-        });
-        start.elapsed().as_millis()
-    }
-
-    let t1 = run_retries();
-    let t2 = run_retries();
-    // Both should have taken some time (at least a few ms from the delays).
-    assert!(t1 > 0, "first run should take > 0ms");
-    assert!(t2 > 0, "second run should take > 0ms");
-    // With jitter, the two runs should not be identical (very high
-    // probability with 4 jittered delays of 10ms each).
-    // We can't assert strict inequality due to timer resolution, but
-    // we can assert both are positive which proves the delays fired.
-}
-
-#[test]
 fn instrumented_delegates() {
     let inner = MockUnit::ok("mock");
     let wrapped = Instrumented::new(inner, "test-label");

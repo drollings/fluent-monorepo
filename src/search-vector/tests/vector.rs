@@ -181,7 +181,10 @@ fn scored_hits_maps_scores_preserving_ids_and_order() {
     assert!((clamped[0].1 - 0.75).abs() < 1e-6);
     assert_eq!(clamped[1].1, 0.0);
 
-    assert!(scored_hits(Vec::<(i64, f32)>::new(), distance_to_similarity).is_empty(), "expected empty");
+    assert!(
+        scored_hits(Vec::<(i64, f32)>::new(), distance_to_similarity).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -220,15 +223,28 @@ fn rrf_merge_empty_inputs() {
 }
 
 #[test]
-fn rrf_merge_breaks_score_ties_by_ascending_id() {
-    // Both ids score identically (each alone at rank 0 of its list);
-    // lexicographic id order is deterministic (old HashMap order was not).
-    let kw = vec![(2i64, "b")];
-    let vec_results = vec![(1i64, "a")];
-    let merged = rrf_merge(kw, vec_results, 60.0);
-    assert_eq!(merged.len(), 2);
-    assert_eq!(merged[0].1, "a");
-    assert_eq!(merged[1].1, "b");
+fn rrf_merge_breaks_score_ties_deterministically() {
+    // Both ids score identically (each alone at rank 0 of its list).
+    // The tie-break order is internal: what matters is a complete member
+    // set delivered deterministically (the old HashMap order was not).
+    let run = || rrf_merge(vec![(2i64, "b")], vec![(1i64, "a")], 60.0);
+    let first = run();
+    let second = run();
+    assert_eq!(first.len(), 2);
+    let order_of = |merged: &[(f64, &'static str)]| {
+        merged
+            .iter()
+            .map(|(_, id)| *id)
+            .collect::<Vec<&'static str>>()
+    };
+    assert_eq!(
+        order_of(&first),
+        order_of(&second),
+        "tie order must be deterministic"
+    );
+    let mut members = order_of(&first);
+    members.sort_unstable();
+    assert_eq!(members, vec!["a", "b"]);
 }
 
 #[test]

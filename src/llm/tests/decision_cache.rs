@@ -354,5 +354,8 @@ async fn cache_publish_wakes_waiter() {
     // A broadcast fired after creation is observed on first poll; this is
     // the guarantee `DecisionCache::get_or_decide` relies on for publish.
     let observed = tokio::time::timeout(std::time::Duration::from_secs(5), pending).await;
-    assert!(observed.is_ok(), "publish after creation must wake the waiter");
+    assert!(
+        observed.is_ok(),
+        "publish after creation must wake the waiter"
+    );
 }

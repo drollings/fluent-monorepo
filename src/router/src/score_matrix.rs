@@ -149,8 +149,5 @@ impl Default for ScoreMatrix {
 #[path = "../tests/score_matrix_calibration.rs"]
 mod score_matrix_calibration_tests;
 #[cfg(test)]
-#[path = "../tests/score_matrix_golden.rs"]
-mod score_matrix_golden;
-#[cfg(test)]
 #[path = "../tests/score_matrix.rs"]
 mod tests;

@@ -106,7 +106,7 @@ where
     /// Fail-fast: a full queue yields `Pool(Full)` immediately (no waiting).
     /// See [`submit_with_backpressure`](Self::submit_with_backpressure).
     pub async fn submit(&self, job: T) -> Result<R, ResultPoolError<E>> {
-        self.submit_with_abort(job, None).await
+        self.submit_inner(job, false, None).await
     }
 
     /// Submits a job, waiting for queue space instead of failing when full.
@@ -117,16 +117,7 @@ where
     /// with `None`. A closed queue still errors immediately; cancellation
     /// semantics are unchanged.
     pub async fn submit_with_backpressure(&self, job: T) -> Result<R, ResultPoolError<E>> {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let wrapped = WrappedJob {
-            job,
-            result_tx: tx,
-            abort: None,
-        };
-        self.queue.push_wait(wrapped).await?;
-        rx.await
-            .map_err(|_| ResultPoolError::Canceled)?
-            .map_err(ResultPoolError::Inner)
+        self.submit_inner(job, true, None).await
     }
 
     /// Submits a job with an optional abort signal and awaits the handler's
@@ -137,13 +128,30 @@ where
         job: T,
         abort: Option<crate::stream::StreamAbort>,
     ) -> Result<R, ResultPoolError<E>> {
+        self.submit_inner(job, false, abort).await
+    }
+
+    /// Single submit core for this pool: oneshot plus push plus receive live
+    /// here exactly once. `backpressure` selects fail-fast `push` vs waiting
+    /// `push_wait`; `abort` races the handler via `run_wrapped`. Error
+    /// variants (`Full` vs `Closed` vs `Canceled`) are unchanged.
+    async fn submit_inner(
+        &self,
+        job: T,
+        backpressure: bool,
+        abort: Option<crate::stream::StreamAbort>,
+    ) -> Result<R, ResultPoolError<E>> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let wrapped = WrappedJob {
             job,
             result_tx: tx,
             abort,
         };
-        self.queue.push(wrapped)?;
+        if backpressure {
+            self.queue.push_wait(wrapped).await?;
+        } else {
+            self.queue.push(wrapped)?;
+        }
         rx.await
             .map_err(|_| ResultPoolError::Canceled)?
             .map_err(ResultPoolError::Inner)
@@ -159,7 +167,7 @@ where
     ) -> Vec<Result<R, ResultPoolError<E>>> {
         let futures: Vec<_> = jobs
             .into_iter()
-            .map(|job| self.submit_with_abort(job, abort.clone()))
+            .map(|job| self.submit_inner(job, false, abort.clone()))
             .collect();
         futures_util::future::join_all(futures).await
     }

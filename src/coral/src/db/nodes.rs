@@ -120,7 +120,7 @@ impl super::Library {
         if names.is_empty() {
             return Ok(HashMap::new());
         }
-        let placeholders = fluent_db::sqlite::in_clause(names.len());
+        let placeholders = fluent_db::sqlite::in_clause_or_null(names.len());
         let sql = format!("SELECT id, name FROM context_nodes WHERE name IN ({placeholders})");
         let rows = self.store.with_conn(|conn| {
             fluent_db::query::query_rows_from_iter(conn, &sql, names.iter().copied(), |row| {
@@ -669,7 +669,7 @@ mod tests {
     }
 
     fn hash_iri_fixture(s: &str) -> i64 {
-        guidance_rdf::normalize::hash_iri(s)
+        fluent_rdf::normalize::hash_iri(s)
     }
 
     #[test]

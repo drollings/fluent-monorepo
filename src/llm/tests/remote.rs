@@ -1,6 +1,6 @@
 //! Ported from zvec-grep `test/unit/models/qwen.test.mjs`.
 //!
-//! Remote Qwen text + VL embedding models over stub HTTP (`httpmock`
+//! Remote text + VL embedding models over stub HTTP (`httpmock`
 //! loopback servers — never the network): ordered batches, full response
 //! validation, error taxonomy with `Retry-After` context, image rules,
 //! base64 encoding, header propagation.
@@ -9,9 +9,9 @@
 #![allow(clippy::float_cmp)]
 
 use fluent_llm::embeddings::EmbeddingError;
-use fluent_llm::qwen::{
-    EmbedContent, Qwen37TextEmbedding, Qwen3VlEmbedding, QwenEmbedResult, QwenImageFormat,
-    QwenTextEmbeddingV4, QwenTextOptions,
+use fluent_llm::remote::{
+    EmbedContent, RemoteEmbedResult, RemoteImageFormat, RemoteTextEmbedding, RemoteTextOptions,
+    RemoteVlEmbedding,
 };
 use serde_json::json;
 
@@ -19,8 +19,8 @@ fn vector(dimension: usize, value: f64) -> Vec<f64> {
     vec![value; dimension]
 }
 
-fn text_options(endpoint: &str) -> QwenTextOptions {
-    QwenTextOptions {
+fn text_options(endpoint: &str) -> RemoteTextOptions {
+    RemoteTextOptions {
         api_key: Some("secret-value".to_string()),
         endpoint: Some(endpoint.to_string()),
         extra_headers: Default::default(),
@@ -48,8 +48,12 @@ async fn text_model_sends_ordered_batches_and_validates_shapes() {
                 ]
             }));
     });
-    let model = QwenTextEmbeddingV4::new(&text_options(&server.url("/embeddings"))).unwrap();
-    let result: QwenEmbedResult = model
+    let model = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &text_options(&server.url("/embeddings")),
+    )
+    .unwrap();
+    let result: RemoteEmbedResult = model
         .embed_texts(&["first".to_string(), "second".to_string()])
         .await
         .unwrap();
@@ -61,21 +65,27 @@ async fn text_model_sends_ordered_batches_and_validates_shapes() {
 
 #[test]
 fn text_model_construction_rejects_blank_key_and_endpoint() {
-    let error = QwenTextEmbeddingV4::new(&QwenTextOptions {
-        api_key: Some(" ".to_string()),
-        endpoint: Some("https://example.test/embeddings".to_string()),
-        extra_headers: Default::default(),
-        timeout: None,
-    })
+    let error = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &RemoteTextOptions {
+            api_key: Some(" ".to_string()),
+            endpoint: Some("https://example.test/embeddings".to_string()),
+            extra_headers: Default::default(),
+            timeout: None,
+        },
+    )
     .unwrap_err();
     assert!(error.to_string().contains("requires an API key"), "{error}");
 
-    let error = QwenTextEmbeddingV4::new(&QwenTextOptions {
-        api_key: Some("secret".to_string()),
-        endpoint: Some("  ".to_string()),
-        extra_headers: Default::default(),
-        timeout: None,
-    })
+    let error = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &RemoteTextOptions {
+            api_key: Some("secret".to_string()),
+            endpoint: Some("  ".to_string()),
+            extra_headers: Default::default(),
+            timeout: None,
+        },
+    )
     .unwrap_err();
     assert!(
         error.to_string().contains("requires an endpoint"),
@@ -86,7 +96,11 @@ fn text_model_construction_rejects_blank_key_and_endpoint() {
 #[tokio::test]
 async fn text_model_reports_transport_and_protocol_failures() {
     // Unreachable endpoint: request failure, no panic.
-    let model = QwenTextEmbeddingV4::new(&text_options("http://127.0.0.1:9/embeddings")).unwrap();
+    let model = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &text_options("http://127.0.0.1:9/embeddings"),
+    )
+    .unwrap();
     let error = model.embed_texts(&["value".to_string()]).await.unwrap_err();
     assert!(error.to_string().contains("request failed"), "{error}");
 
@@ -96,7 +110,11 @@ async fn text_model_reports_transport_and_protocol_failures() {
         when.method(httpmock::Method::POST).path("/embeddings");
         then.status(200).body("not-json");
     });
-    let model = QwenTextEmbeddingV4::new(&text_options(&server.url("/embeddings"))).unwrap();
+    let model = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &text_options(&server.url("/embeddings")),
+    )
+    .unwrap();
     let error = model.embed_texts(&["value".to_string()]).await.unwrap_err();
     assert!(error.to_string().contains("not valid JSON"), "{error}");
     bad_json.assert();
@@ -114,7 +132,11 @@ async fn text_model_api_error_carries_retry_context_without_secrets() {
                 json!({ "error": { "code": "Throttled", "type": "rate", "message": "slow" } }),
             );
     });
-    let model = QwenTextEmbeddingV4::new(&text_options(&server.url("/embeddings"))).unwrap();
+    let model = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &text_options(&server.url("/embeddings")),
+    )
+    .unwrap();
     let error = model.embed_texts(&["value".to_string()]).await.unwrap_err();
     let message = error.to_string();
     assert!(message.contains("returned an error"), "{message}");
@@ -141,7 +163,9 @@ async fn text_model_api_error_carries_retry_context_without_secrets() {
                 .header("Content-Type", "application/json")
                 .json_body(body.clone());
         });
-        let model = QwenTextEmbeddingV4::new(&text_options(&server.url(&path))).unwrap();
+        let model =
+            RemoteTextEmbedding::new("qwen/text-embedding-v4", &text_options(&server.url(&path)))
+                .unwrap();
         let error = model.embed_texts(&["value".to_string()]).await.unwrap_err();
         assert!(error.to_string().contains("returned an error"), "{error}");
         mock.assert();
@@ -171,7 +195,9 @@ async fn text_model_validates_data_shapes() {
                 .header("Content-Type", "application/json")
                 .json_body(body.clone());
         });
-        let model = QwenTextEmbeddingV4::new(&text_options(&server.url(&path))).unwrap();
+        let model =
+            RemoteTextEmbedding::new("qwen/text-embedding-v4", &text_options(&server.url(&path)))
+                .unwrap();
         let error = model.embed_texts(&["value".to_string()]).await.unwrap_err();
         assert!(
             error.to_string().contains(fragment),
@@ -191,10 +217,13 @@ async fn text_model_enforces_timeout() {
             .body(r#"{"data": []}"#)
             .delay(std::time::Duration::from_secs(30));
     });
-    let model = QwenTextEmbeddingV4::new(&QwenTextOptions {
-        timeout: Some(std::time::Duration::from_millis(100)),
-        ..text_options(&server.url("/slow"))
-    })
+    let model = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &RemoteTextOptions {
+            timeout: Some(std::time::Duration::from_millis(100)),
+            ..text_options(&server.url("/slow"))
+        },
+    )
     .unwrap();
     let error = model.embed_texts(&["value".to_string()]).await.unwrap_err();
     assert!(error.to_string().contains("request failed"), "{error}");
@@ -216,7 +245,11 @@ async fn qwen37_uses_its_name_and_expanded_limits() {
                 "data": [{ "index": 0, "embedding": vector(1024, 3.0) }]
             }));
     });
-    let model = Qwen37TextEmbedding::new(&text_options(&server.url("/qwen37"))).unwrap();
+    let model = RemoteTextEmbedding::new(
+        "qwen/qwen3.7-text-embedding",
+        &text_options(&server.url("/qwen37")),
+    )
+    .unwrap();
     assert_eq!(model.max_batch_size(), 20);
     assert_eq!(model.max_input_tokens(), 128_000);
     let result = model
@@ -246,15 +279,18 @@ async fn requests_propagate_configured_headers() {
                 "data": [{ "index": 0, "embedding": vector(1024, 0.25) }]
             }));
     });
-    let model = QwenTextEmbeddingV4::new(&QwenTextOptions {
-        extra_headers: [
-            ("traceparent".to_string(), "00-abc-def-01".to_string()),
-            ("baggage".to_string(), "tenant=example".to_string()),
-        ]
-        .into_iter()
-        .collect(),
-        ..text_options(&server.url("/embeddings"))
-    })
+    let model = RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &RemoteTextOptions {
+            extra_headers: [
+                ("traceparent".to_string(), "00-abc-def-01".to_string()),
+                ("baggage".to_string(), "tenant=example".to_string()),
+            ]
+            .into_iter()
+            .collect(),
+            ..text_options(&server.url("/embeddings"))
+        },
+    )
     .unwrap();
     model.embed_texts(&["trace me".to_string()]).await.unwrap();
     mock.assert();
@@ -262,17 +298,22 @@ async fn requests_propagate_configured_headers() {
 
 #[tokio::test]
 async fn vl_model_validates_images_encodes_bytes_and_maps_indexes() {
-    let error = Qwen3VlEmbedding::new(&QwenTextOptions {
-        api_key: Some(String::new()),
-        endpoint: Some("https://example.test/vl".to_string()),
-        extra_headers: Default::default(),
-        timeout: None,
-    })
+    let error = RemoteVlEmbedding::new(
+        "qwen/qwen3-vl-embedding",
+        &RemoteTextOptions {
+            api_key: Some(String::new()),
+            endpoint: Some("https://example.test/vl".to_string()),
+            extra_headers: Default::default(),
+            timeout: None,
+        },
+    )
     .unwrap_err();
     assert!(error.to_string().contains("requires an API key"), "{error}");
 
     let server = httpmock::MockServer::start();
-    let model = Qwen3VlEmbedding::new(&text_options(&server.url("/vl"))).unwrap();
+    let model =
+        RemoteVlEmbedding::new("qwen/qwen3-vl-embedding", &text_options(&server.url("/vl")))
+            .unwrap();
     let error = model
         .embed_contents(&[EmbedContent::image(vec![1], "gif").unwrap()])
         .await
@@ -329,7 +370,11 @@ async fn vl_model_validates_images_encodes_bytes_and_maps_indexes() {
 
 #[tokio::test]
 async fn vl_model_reports_transport_and_shape_failures() {
-    let model = Qwen3VlEmbedding::new(&text_options("http://127.0.0.1:9/vl")).unwrap();
+    let model = RemoteVlEmbedding::new(
+        "qwen/qwen3-vl-embedding",
+        &text_options("http://127.0.0.1:9/vl"),
+    )
+    .unwrap();
     let error = model
         .embed_contents(&[EmbedContent::Text("value".to_string())])
         .await
@@ -341,7 +386,11 @@ async fn vl_model_reports_transport_and_shape_failures() {
         when.method(httpmock::Method::POST).path("/vl-invalid");
         then.status(200).body("invalid");
     });
-    let model = Qwen3VlEmbedding::new(&text_options(&server.url("/vl-invalid"))).unwrap();
+    let model = RemoteVlEmbedding::new(
+        "qwen/qwen3-vl-embedding",
+        &text_options(&server.url("/vl-invalid")),
+    )
+    .unwrap();
     let error = model
         .embed_contents(&[EmbedContent::Text("value".to_string())])
         .await
@@ -368,7 +417,9 @@ async fn vl_model_reports_transport_and_shape_failures() {
     .enumerate()
     {
         let path = format!("/vl-shape-{index}");
-        let model = Qwen3VlEmbedding::new(&text_options(&server.url(&path))).unwrap();
+        let model =
+            RemoteVlEmbedding::new("qwen/qwen3-vl-embedding", &text_options(&server.url(&path)))
+                .unwrap();
         let mock = server.mock(|when, then| {
             when.method(httpmock::Method::POST).path(&path);
             then.status(200)
@@ -389,15 +440,18 @@ async fn vl_model_reports_transport_and_shape_failures() {
 
 #[test]
 fn image_format_parsing_rejects_unknown_formats() {
-    assert_eq!(QwenImageFormat::parse("png").unwrap(), QwenImageFormat::Png);
     assert_eq!(
-        QwenImageFormat::parse("JPEG").unwrap(),
-        QwenImageFormat::Jpeg
+        RemoteImageFormat::parse("png").unwrap(),
+        RemoteImageFormat::Png
     );
     assert_eq!(
-        QwenImageFormat::parse("webp").unwrap(),
-        QwenImageFormat::Webp
+        RemoteImageFormat::parse("JPEG").unwrap(),
+        RemoteImageFormat::Jpeg
     );
-    assert!(QwenImageFormat::parse("gif").is_err());
-    assert!(QwenImageFormat::parse("").is_err());
+    assert_eq!(
+        RemoteImageFormat::parse("webp").unwrap(),
+        RemoteImageFormat::Webp
+    );
+    assert!(RemoteImageFormat::parse("gif").is_err());
+    assert!(RemoteImageFormat::parse("").is_err());
 }

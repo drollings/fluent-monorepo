@@ -25,14 +25,15 @@ that a decision made in one crate means the same thing in every other crate.
   bring messages and a model reference; the crate handles body construction,
   transport, and degraded-output handling.
 - **One embedding story.** A uniform provider interface over local
-  (llama.cpp/GGUF, ONNX) and remote (OpenAI-compatible, Qwen) backends, with
+  (llama.cpp/GGUF, ONNX) and remote (OpenAI-compatible) backends, with
   a pinned model catalog, reference resolution (`explicit > existing > env >
   default`), compatibility checks, and response caching.
 - **One decision stack.** Structured judgment calls (`choice` / `score` /
   yes-no) with rule → cache → model → fallback ladders, logprob decoding,
-  per-question thresholds, batch fan-out, circuit breaking, and offline
-  evaluation — so cheap deterministic rules answer first and the model is
-  consulted only when it adds value.
+  per-question thresholds, batch fan-out, circuit breaking, offline
+  evaluation, and logic-flow combinators (dispatch tables, boolean gates,
+  set ops, score-ordered iteration) — so cheap deterministic rules answer
+  first and the model is consulted only when it adds value.
 - **One safety and observability contract.** PII detection and anonymization,
   localhost-by-default transport with explicit remote opt-in, audit-only
   metadata (never state bytes), and a PII-free telemetry vocabulary shared

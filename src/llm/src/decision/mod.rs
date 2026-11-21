@@ -13,6 +13,7 @@ pub mod decode;
 pub mod eval;
 pub mod flow;
 pub mod ladder;
+pub mod logic;
 pub mod question;
 pub mod registry;
 pub mod shadow;
@@ -28,6 +29,7 @@ pub use backend::{
 pub use breaker::DecisionBreaker;
 pub use bridge::{
     replay_shadow_log, ReplayItem, ReplayOutcome, ShadowBridge, ShadowJob, ShadowWork,
+    ShutdownOutcome,
 };
 pub use bulk::{
     aggregate_rotations, bulk_filter, bulk_rerank, bulk_route, decide_aggregated, decide_all,
@@ -45,6 +47,12 @@ pub use flow::{
     TreeLevel,
 };
 pub use ladder::decide_with_ladder;
+pub use logic::{
+    dispatch, dispatch_component, filter_set, handler_fn, mask_and, mask_not, mask_or,
+    partition_set, semantic_all, semantic_any, semantic_any_with_stats, sort_positions,
+    sort_positions_with_prompt, switch, switch_ref, switch_stable, try_mask_and, try_mask_or,
+    FilterFallback, MaskLenError, Ranked, SetItem, SortItem, SwitchFn, VArm, VTable,
+};
 pub use registry::{
     authorize, authorize_advisory, authorize_pinned, gate_for_point_with, CalibrationRegistry,
     CalibrationStatus, CaseOrigin, CaseProvenance, Corpus, CorpusProvenance, GateParams,
@@ -57,14 +65,14 @@ pub use transport::{
     RedactHook,
 };
 
-pub use decode::{decode_choice, decode_noul, decode_score, match_text_label};
+pub use decode::{allowed_token_mass, decode_choice, decode_noul, decode_score, match_text_label};
 pub use question::{
     render_prompt, rotated_options, DecisionOptions, Question, QuestionError, QuestionSpec,
     MAX_DECISION_OPTIONS, MAX_DECISION_PROMPT_BYTES,
 };
 pub use types::{
-    decide_noul_verdict, decide_score_verdict, decide_verdict, noul_p_yes, score_moment, Decision,
-    DecisionError, DecisionKind, ScoreMoment, ThresholdError, ThresholdSet, UnknownDecisionKind,
-    Verdict,
+    decide_noul_verdict, decide_score_verdict, decide_verdict, normalized_inverse_entropy,
+    noul_p_yes, score_moment, Decision, DecisionError, DecisionKind, ScoreMoment, ThresholdError,
+    ThresholdSet, UnknownDecisionKind, Verdict,
 };
 pub use wvr::{DecodeDecisionUnit, PolicyVerdictUnit, RenderQuestionUnit};

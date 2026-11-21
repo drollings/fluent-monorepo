@@ -62,7 +62,7 @@ pub fn id_for_namespace(hash: i64, ns: InterlinguaNamespace) -> InterlinguaId {
     InterlinguaId::new(ns, local_id_of(hash))
 }
 
-// ─── Hash primitives (DRY, hoisted from spacy-rs / guidance-rdf) ───────────
+// ─── Hash primitives (DRY, hoisted from spacy-rs / fluent-rdf) ───────────
 
 /// MurmurHash64A with seed 1 — the spaCy `hash_utf8`.
 ///

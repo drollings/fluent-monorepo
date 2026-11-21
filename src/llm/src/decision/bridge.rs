@@ -4,12 +4,23 @@
 //!
 //! Construct where a runtime lives; `submit` is then sync-callable from
 //! anywhere (it never blocks — a full queue drops with a visible counter).
+//!
+//! The driver runs on the [`fluent_wvr::Runtime`] seam with the shared
+//! [`fluent_concurrency::pool::Queue`] as its bound (fail-fast `push`
+//! is the drop signal), not on a private channel: the queue primitive
+//! stays the single bounded-handoff home, and `TestRuntime` substitutes
+//! for deterministic tests. `submit` awaits no handler result — a pool
+//! `submit` would block the caller until the job completes, which is
+//! the wrong semantics for fire-and-forget shadow work.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+use fluent_concurrency::pool::Queue;
+use fluent_wvr::Runtime;
 
 /// Deferred shadow work: identifiers for logs plus the async closure.
 pub struct ShadowJob {
@@ -61,6 +72,7 @@ struct BridgeCounters {
     errors: AtomicU64,
     timeouts: AtomicU64,
     panics: AtomicU64,
+    in_flight: AtomicU64,
 }
 
 /// Bounded detached executor for shadow work. Drop/abandon safety: dropping
@@ -82,9 +94,21 @@ struct BridgeCounters {
 /// assert_eq!(bridge.completed_count(), 1);
 /// ```
 pub struct ShadowBridge {
-    tx: Option<tokio::sync::mpsc::Sender<ShadowJob>>,
+    queue: Option<Arc<Queue<ShadowJob>>>,
     driver: Option<tokio::task::JoinHandle<()>>,
+    runtime: Arc<dyn Runtime>,
     counters: Arc<BridgeCounters>,
+}
+
+/// [`ShutdownOutcome`]: outcome of a bounded `shutdown_detailed`: whether the driver flushed
+/// in time plus how many queued jobs were discarded on timeout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShutdownOutcome {
+    /// True when the driver flushed within the bound.
+    pub flushed: bool,
+    /// Queued jobs remaining when the bound expired (0 on flush).
+    /// Discarded via driver abort — never silently detached.
+    pub discarded: usize,
 }
 
 impl ShadowBridge {
@@ -92,41 +116,70 @@ impl ShadowBridge {
     /// `timeout` per job. Panics without an active runtime.
     #[must_use]
     pub fn new(capacity: usize, timeout: Duration) -> Self {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<ShadowJob>(capacity.max(1));
+        Self::with_runtime(fluent_concurrency::tokio_runtime(), capacity, timeout)
+    }
+
+    /// Checked constructor: `Err` on zero capacity instead of clamping.
+    /// Prefer this in new code; [`with_runtime`](Self::with_runtime) keeps
+    /// the historical `max(1)` clamp for backward compatibility.
+    pub fn try_with_runtime(
+        runtime: Arc<dyn Runtime>,
+        capacity: usize,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        if capacity == 0 {
+            return Err("shadow bridge capacity must be >= 1".to_string());
+        }
+        Ok(Self::with_runtime(runtime, capacity, timeout))
+    }
+
+    /// [`new`](Self::new) with an explicit runtime: the driver spawns and
+    /// the per-job/shutdown bounds tick through the seam, so tests inject
+    /// `TestRuntime` instead of needing a live clock.
+    #[must_use]
+    pub fn with_runtime(runtime: Arc<dyn Runtime>, capacity: usize, timeout: Duration) -> Self {
+        let queue = Arc::new(
+            Queue::<ShadowJob>::new(capacity.max(1)).unwrap_or_else(|refused| panic!("{refused}")),
+        );
         let counters = Arc::new(BridgeCounters::default());
+        let worker_queue = Arc::clone(&queue);
         let worker_counters = Arc::clone(&counters);
-        let driver = tokio::spawn(async move {
-            while let Some(job) = rx.recv().await {
-                let outcome = tokio::time::timeout(timeout, async {
+        let worker_runtime = Arc::clone(&runtime);
+        let worker_timeout = timeout;
+        let driver = runtime.spawn(Box::pin(async move {
+            while let Some(job) = worker_queue.pop().await {
+                worker_counters.in_flight.fetch_add(1, Ordering::Relaxed);
+                let timer = worker_runtime.sleep(worker_timeout);
+                let work = async {
                     futures_util::FutureExt::catch_unwind(
                         std::panic::AssertUnwindSafe((job.work)()),
                     )
                     .await
-                })
-                .await;
-                match outcome {
-                    // Completed.
-                    Ok(Ok(Ok(()))) => {
+                };
+                futures_util::pin_mut!(work, timer);
+                match futures_util::future::select(work, timer).await {
+                    futures_util::future::Either::Left((Ok(Ok(())), _)) => {
                         worker_counters.completed.fetch_add(1, Ordering::Relaxed);
                     }
-                    // Errored.
-                    Ok(Ok(Err(_))) => {
+                    futures_util::future::Either::Left((Ok(Err(_)), _)) => {
                         worker_counters.errors.fetch_add(1, Ordering::Relaxed);
                     }
                     // Panicked (driver survives).
-                    Ok(Err(_)) => {
+                    futures_util::future::Either::Left((Err(_), _)) => {
                         worker_counters.panics.fetch_add(1, Ordering::Relaxed);
                     }
                     // Hung past the per-call timeout.
-                    Err(_) => {
+                    futures_util::future::Either::Right(_) => {
                         worker_counters.timeouts.fetch_add(1, Ordering::Relaxed);
                     }
                 }
+                worker_counters.in_flight.fetch_sub(1, Ordering::Relaxed);
             }
-        });
+        }));
         Self {
-            tx: Some(tx),
+            queue: Some(queue),
             driver: Some(driver),
+            runtime,
             counters,
         }
     }
@@ -134,8 +187,8 @@ impl ShadowBridge {
     /// Submit without blocking: `false` (and a drop count) when full.
     #[must_use]
     pub fn submit(&self, job: ShadowJob) -> bool {
-        if let Some(tx) = self.tx.as_ref() {
-            if tx.try_send(job).is_ok() {
+        if let Some(queue) = self.queue.as_ref() {
+            if queue.push(job).is_ok() {
                 return true;
             }
         }
@@ -144,12 +197,52 @@ impl ShadowBridge {
     }
 
     /// Flush with a bound: closes the queue, awaits the driver up to
-    /// `timeout`. `false` leaves the driver to finish detached.
+    /// `timeout`. `false` aborts the driver and reports the remainder via
+    /// [`shutdown_detailed`](Self::shutdown_detailed).
     pub async fn shutdown(&mut self, timeout: Duration) -> bool {
-        self.tx.take();
+        self.shutdown_detailed(timeout).await.flushed
+    }
+
+    /// Flush with accounting: closes the queue, awaits the driver up to
+    /// `timeout`. On timeout aborts the driver (no detached zombie) and
+    /// reports remaining queued plus in-flight jobs as `discarded` —
+    /// undrained jobs are visible instead of vanishing without a counter.
+    pub async fn shutdown_detailed(&mut self, timeout: Duration) -> ShutdownOutcome {
+        let closed = self.queue.take();
+        let counters = Arc::clone(&self.counters);
+        if let Some(q) = closed.as_ref() {
+            q.close();
+        }
         match self.driver.take() {
-            None => true,
-            Some(driver) => tokio::time::timeout(timeout, driver).await.is_ok(),
+            None => ShutdownOutcome {
+                flushed: true,
+                discarded: 0,
+            },
+            Some(mut driver) => {
+                let timer = self.runtime.sleep(timeout);
+                futures_util::pin_mut!(timer);
+                // `&mut driver` is the join future; on timeout `driver`
+                // is still owned here so it can be aborted.
+                match futures_util::future::select(&mut driver, timer).await {
+                    futures_util::future::Either::Left(_) => ShutdownOutcome {
+                        flushed: true,
+                        discarded: 0,
+                    },
+                    futures_util::future::Either::Right(_) => {
+                        let queued = closed.as_ref().map_or(0, |q| q.len());
+                        let in_flight = counters.in_flight.load(Ordering::Relaxed) as usize;
+                        let discarded = queued.saturating_add(in_flight);
+                        counters
+                            .dropped
+                            .fetch_add(discarded as u64, Ordering::Relaxed);
+                        driver.abort();
+                        ShutdownOutcome {
+                            flushed: false,
+                            discarded,
+                        }
+                    }
+                }
+            }
         }
     }
 

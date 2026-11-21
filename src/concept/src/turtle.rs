@@ -1,7 +1,7 @@
 //! The one Turtle `rdfs:subClassOf` reader.
 //!
 //! The taxonomy converter derives its hierarchy from `rdfs:subClassOf` edges. Those edges are
-//! read here, through the canonical `guidance_rdf` lexer/parser — the former
+//! read here, through the canonical `fluent_rdf` lexer/parser — the former
 //! per-line regexes and the view's hand-rolled `parse_subclass` are gone.
 //!
 //! [`subclass_edges`] preserves streaming: it pulls triples one at a time via
@@ -11,9 +11,9 @@
 
 use std::collections::BTreeMap;
 
-use guidance_rdf::lexer::{Lexer, TokenKind};
-use guidance_rdf::parser::{Parser, Term, Triple};
-use guidance_rdf::RDFS_SUBCLASS_OF;
+use fluent_rdf::lexer::{Lexer, TokenKind};
+use fluent_rdf::parser::{Parser, Term, Triple};
+use fluent_rdf::RDFS_SUBCLASS_OF;
 
 use crate::taxonomy::expand_curie;
 

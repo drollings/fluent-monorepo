@@ -242,7 +242,7 @@ pub fn load_yago_and_reconcile(
     }
 
     for iri in WHITELIST_IRIS {
-        let node_id = NodeId::from_int(guidance_rdf::normalize::hash_iri(iri));
+        let node_id = NodeId::from_int(fluent_rdf::normalize::hash_iri(iri));
         let in_coral = coral
             .get_node(node_id)
             .map_err(|e| format!("coral get {iri} failed: {e}"))?
@@ -326,7 +326,7 @@ mod tests {
                 yago_iri: Some("http://yago-knowledge.org/resource/StrayClass".into()),
                 yago_class_iri: None,
                 label: Some("stray".into()),
-                node_id: Some(NodeId::from_int(guidance_rdf::normalize::hash_iri(
+                node_id: Some(NodeId::from_int(fluent_rdf::normalize::hash_iri(
                     "http://yago-knowledge.org/resource/StrayClass",
                 ))),
                 parent_class_id: None,
@@ -359,7 +359,7 @@ mod tests {
             yago_iri: Some("http://schema.org/collision-person".into()),
             yago_class_iri: None,
             label: Some("collision person".into()),
-            node_id: Some(NodeId::from_int(guidance_rdf::normalize::hash_iri(
+            node_id: Some(NodeId::from_int(fluent_rdf::normalize::hash_iri(
                 "http://schema.org/collision-person",
             ))),
             parent_class_id: None,

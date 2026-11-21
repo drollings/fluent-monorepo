@@ -5,7 +5,7 @@
 //! seam. No remote data flows without a stored grant or an explicit
 //! one-shot/elicited approval.
 
-use fluent_llm::catalog::DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT;
+use fluent_llm::catalog::DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT;
 use fluent_llm::grants::{
     ensure_remote_embedding_authorized, ElicitationDecision, ElicitationRequest, Elicitor,
     RemoteEmbeddingAuthorizationStore, RemoteEmbeddingTarget,
@@ -21,7 +21,7 @@ fn target(roots: &[std::path::PathBuf]) -> RemoteEmbeddingTarget {
         roots.to_vec(),
         "qwen",
         "text-embedding-v4",
-        DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT,
+        DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT,
     )
 }
 
@@ -51,7 +51,7 @@ async fn grant_then_has_grant_with_fingerprint_isolation() {
         vec![root.clone()],
         "qwen",
         "qwen3.7-text-embedding",
-        DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT,
+        DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT,
     );
     assert!(!store.has_grant(&other_model).unwrap());
 }
@@ -98,7 +98,7 @@ async fn revoke_and_revoke_all() {
         vec![root.clone()],
         "qwen",
         "qwen3.7-text-embedding",
-        DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT,
+        DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT,
     );
     store.grant(&first).await.unwrap();
     store.grant(&second).await.unwrap();
@@ -220,7 +220,7 @@ async fn elicitation_approval_persists_a_grant_and_denial_names_the_path() {
         vec![root.clone()],
         "qwen",
         "qwen3.7-text-embedding",
-        DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT,
+        DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT,
     );
     let error = ensure_remote_embedding_authorized(&store, &other, false, Some(&denier))
         .await

@@ -2,7 +2,8 @@
 //!
 //! REAL network calls. Compiled only with `live-ai`, `#[ignore]`d, runnable
 //! only via `make test-live` / `make llm-test-live`. The download test needs
-//! no credentials (public mirrors); the Qwen test needs `QWEN_API_KEY` and
+//! no credentials (public mirrors); the remote-embedding test needs
+//! `REMOTE_API_KEY` (legacy `QWEN_API_KEY` also accepted) and
 //! skips cleanly without it (skip-not-fail). Assertions are structural only.
 
 use fluent_llm::artifact::{
@@ -88,26 +89,32 @@ fn futures_executor_block_on<F: std::future::Future>(future: F) -> F::Output {
     }
 }
 
-/// Qwen text embedding against the real endpoint: structural invariants only.
+/// Remote text embedding against the real endpoint: structural invariants only.
 #[test]
-#[ignore = "live-AI: requires QWEN_API_KEY; run via `make test-live`"]
-fn live_qwen_text_embedding_structural() {
-    let Ok(api_key) = std::env::var("QWEN_API_KEY") else {
-        eprintln!("QWEN_API_KEY not set; skipping live Qwen test");
+#[ignore = "live-AI: requires REMOTE_API_KEY; run via `make test-live`"]
+fn live_remote_text_embedding_structural() {
+    let Ok(api_key) = std::env::var("REMOTE_API_KEY").or_else(|_| std::env::var("QWEN_API_KEY"))
+    else {
+        eprintln!("REMOTE_API_KEY not set; skipping live remote-embedding test");
         return;
     };
-    let endpoint = std::env::var("QWEN_ENDPOINT").ok();
-    let model = fluent_llm::QwenTextEmbeddingV4::new(&fluent_llm::QwenTextOptions {
-        api_key: Some(api_key),
-        endpoint,
-        extra_headers: HashMap::new(),
-        timeout_ms: None,
-    })
-    .expect("live Qwen model should construct");
+    let endpoint = std::env::var("REMOTE_ENDPOINT")
+        .or_else(|_| std::env::var("QWEN_ENDPOINT"))
+        .ok();
+    let model = fluent_llm::RemoteTextEmbedding::new(
+        "qwen/text-embedding-v4",
+        &fluent_llm::RemoteTextOptions {
+            api_key: Some(api_key),
+            endpoint,
+            extra_headers: HashMap::new(),
+            timeout: None,
+        },
+    )
+    .expect("live remote model should construct");
     let result = futures_executor_block_on(
         model.embed_texts(&["hello world".to_string(), "second".to_string()]),
     )
-    .expect("live Qwen embed should succeed");
+    .expect("live remote embed should succeed");
     assert_eq!(result.vectors.len(), 2);
     for vector in &result.vectors {
         assert_eq!(vector.len(), 1024);

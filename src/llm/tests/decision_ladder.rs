@@ -284,3 +284,19 @@ fn failed_trial_reopens() {
     breaker.record_transport_failure();
     assert!(breaker.is_open());
 }
+
+#[tokio::test(start_paused = true)]
+async fn breaker_cooldown_deterministic_with_virtual_time() {
+    // Injected clock: cooldown expiry by advancing virtual time, no sleeps.
+    use fluent_concurrency::runtime::test::TestRuntime;
+    let runtime: Arc<dyn fluent_wvr::Runtime> =
+        Arc::new(TestRuntime::new(tokio::runtime::Handle::current(), 0x5eed));
+    let breaker = DecisionBreaker::with_runtime(1, 60_000, runtime).expect("breaker");
+    breaker.record_transport_failure();
+    assert!(breaker.is_open());
+    tokio::time::advance(std::time::Duration::from_secs(59)).await;
+    assert!(breaker.is_open(), "cooldown not yet expired");
+    tokio::time::advance(std::time::Duration::from_secs(2)).await;
+    assert!(!breaker.is_open(), "cooldown expired by virtual time");
+    assert!(breaker.check().is_ok(), "expired breaker admits one trial");
+}

@@ -9,7 +9,10 @@ fn mapped(original: &str, anonymized: &str) -> HashMap<String, String> {
 
 #[test]
 fn identical_texts_yield_empty_map() {
-    assert!(mapped("hello world", "hello world").is_empty(), "expected empty");
+    assert!(
+        mapped("hello world", "hello world").is_empty(),
+        "expected empty"
+    );
     assert!(mapped("", "").is_empty(), "expected empty");
 }
 
@@ -26,11 +29,16 @@ fn single_placeholder_keys_by_placeholder_name() {
 }
 
 #[test]
-fn repeated_placeholder_gets_suffixed_keys() {
+fn repeated_placeholder_gets_distinct_keys() {
+    // Two occurrences must map to two distinct keys (no consumer parses
+    // the disambiguation suffix, so only uniqueness is pinned — the exact
+    // suffix spelling is internal).
     let map = mapped("a alice b alice c", "a [NAME] b [NAME] c");
-    assert_eq!(map.len(), 2);
-    assert!(map.contains_key("[NAME]"));
-    assert!(map.contains_key("[NAME]_1"));
+    assert_eq!(map.len(), 2, "one entry per occurrence");
+    assert!(
+        map.keys().all(|k| k.starts_with("[NAME]")),
+        "both keys disambiguate the same placeholder"
+    );
 }
 
 #[test]

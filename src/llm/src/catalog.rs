@@ -20,7 +20,7 @@ pub enum EmbeddingBackend {
     LlamaCpp,
     Model2Vec,
     TransformersJs,
-    Qwen,
+    Remote,
 }
 
 /// Pinned `(repo, revision)` mirror coordinates.
@@ -75,9 +75,9 @@ pub struct CatalogEntry {
     pub default_concurrency: Option<usize>,
 }
 
-pub const DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT: &str =
+pub const DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT: &str =
     "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings";
-pub const DEFAULT_QWEN3_VL_EMBEDDING_ENDPOINT: &str =
+pub const DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT: &str =
     "https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding";
 
 /// Builtin local default: first search without an index builds this, never an
@@ -361,7 +361,7 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
     },
     CatalogEntry {
         reference: "qwen/text-embedding-v4",
-        backend: EmbeddingBackend::Qwen,
+        backend: EmbeddingBackend::Remote,
         provider: "qwen",
         model: "text-embedding-v4",
         dimension: 1024,
@@ -374,7 +374,7 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
         context_size: None,
         format: None,
         kind: Some("text"),
-        default_endpoint: Some(DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT),
+        default_endpoint: Some(DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT),
         max_input_tokens: Some(8192),
         max_image_bytes: None,
         dtype: None,
@@ -389,7 +389,7 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
     },
     CatalogEntry {
         reference: "qwen/qwen3.7-text-embedding",
-        backend: EmbeddingBackend::Qwen,
+        backend: EmbeddingBackend::Remote,
         provider: "qwen",
         model: "qwen3.7-text-embedding",
         dimension: 1024,
@@ -402,7 +402,7 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
         context_size: None,
         format: None,
         kind: Some("text"),
-        default_endpoint: Some(DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT),
+        default_endpoint: Some(DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT),
         max_input_tokens: Some(128_000),
         max_image_bytes: None,
         dtype: None,
@@ -417,7 +417,7 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
     },
     CatalogEntry {
         reference: "qwen/qwen3-vl-embedding",
-        backend: EmbeddingBackend::Qwen,
+        backend: EmbeddingBackend::Remote,
         provider: "qwen",
         model: "qwen3-vl-embedding",
         dimension: 2560,
@@ -430,7 +430,7 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
         context_size: None,
         format: None,
         kind: Some("multimodal"),
-        default_endpoint: Some(DEFAULT_QWEN3_VL_EMBEDDING_ENDPOINT),
+        default_endpoint: Some(DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT),
         max_input_tokens: Some(32_000),
         max_image_bytes: Some(10 * 1024 * 1024),
         dtype: None,

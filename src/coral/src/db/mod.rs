@@ -20,9 +20,9 @@ use fluent_types::{ContentNode, NodeId};
 use search_vector::hnsw::HnswIndex;
 use thiserror::Error;
 
-// Promoted to `common-core::constants`
+// Promoted to `search_vector::hnsw`
 // re-exported here so `super::{…, MAX_KNN_CANDIDATES}` imports keep working.
-pub use common_core::constants::MAX_KNN_CANDIDATES;
+pub use search_vector::hnsw::MAX_KNN_CANDIDATES;
 
 #[derive(Error, Debug)]
 pub enum LibraryError {

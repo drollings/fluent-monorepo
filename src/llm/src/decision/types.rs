@@ -55,6 +55,12 @@ pub struct UnknownDecisionKind(pub String);
 
 /// One bounded judgment with its full distribution.
 ///
+/// `confidence` (top-1 mass) and `certainty` (normalized inverse entropy,
+/// the JEV dual readout: decider clients read `confidence`, reflex clients
+/// read `certainty`) measure *concentration*, never correctness — a peaked
+/// distribution over wrong options is still wrong. See the crate-level
+/// calibration story before gating anything on either number.
+///
 /// ```rust
 /// use fluent_llm::decision::Decision;
 ///
@@ -69,6 +75,7 @@ pub struct UnknownDecisionKind(pub String);
 /// .expect("distribution");
 /// assert!((d.confidence - 0.8).abs() < 1e-9);
 /// assert!((d.margin - 0.6).abs() < 1e-9);
+/// assert!((0.0..=1.0).contains(&d.certainty));
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Decision {
@@ -78,6 +85,14 @@ pub struct Decision {
     pub confidence: f64,
     /// Top-1 minus top-2 probability gap.
     pub margin: f64,
+    /// Normalized inverse entropy over the distribution
+    /// (`1 - H(p)/ln(K)`, clamped to `[0, 1]`; `1.0` for a single
+    /// option): concentration measured the reflex way, so dual-readout
+    /// consumers never recompute it from the distribution.
+    /// Old records without this field load as `0.0` (fully uncertain —
+    /// the fail-closed direction for any gate that reads it).
+    #[serde(default)]
+    pub certainty: f64,
     /// True when the distribution is an uncalibrated text-fallback prior
     /// rather than a measured logprobs majority: capped below `Act` and
     /// never cached as a calibrated result.
@@ -119,6 +134,9 @@ impl Decision {
             distribution,
             confidence: top,
             margin: (top - second).max(0.0),
+            certainty: normalized_inverse_entropy(
+                &sorted.iter().map(|(_, p)| *p).collect::<Vec<_>>(),
+            ),
             degraded: false,
             model,
             question_version,
@@ -126,6 +144,68 @@ impl Decision {
             cached,
         })
     }
+
+    /// Recompute `certainty` from the stored distribution. Old records
+    /// deserialized without `certainty` load as `0.0` (fail-closed); call
+    /// this after load to restore the deterministic value instead of
+    /// averaging stale zeros into fresh stats. Backfills only when the
+    /// stored value is stale beyond rounding noise, so genuine zeros
+    /// (uniform distributions) are left untouched.
+    #[must_use]
+    pub fn with_certainty_backfilled(mut self) -> Self {
+        if self.is_certainty_stale() {
+            let mut sorted: Vec<f64> = self.distribution.iter().map(|(_, p)| *p).collect();
+            sorted.sort_by(|a, b| b.total_cmp(a));
+            self.certainty = normalized_inverse_entropy(&sorted);
+        }
+        self
+    }
+
+    /// True when the stored `certainty` differs from the deterministic
+    /// recomputation beyond rounding noise (missing or drifted value).
+    /// Genuine uniform zeros compare equal and are not stale. Empty
+    /// distributions never backfill: unmeasurable stays `0.0` fail-closed
+    /// rather than claiming full concentration.
+    #[must_use]
+    pub fn is_certainty_stale(&self) -> bool {
+        if self.distribution.is_empty() {
+            return false;
+        }
+        let mut sorted: Vec<f64> = self.distribution.iter().map(|(_, p)| *p).collect();
+        sorted.sort_by(|a, b| b.total_cmp(a));
+        let computed = normalized_inverse_entropy(&sorted);
+        (computed - self.certainty).abs() > 1e-12
+    }
+}
+
+/// [`normalized_inverse_entropy`]: normalized inverse entropy (`1 - H(p)/ln(K)`,
+/// clamped to `[0, 1]`) over a probability slice: `1.0` is fully peaked,
+/// `0.0` is uniform.
+/// Order-independent (entropy sums over entries); the slice need not be
+/// sorted despite the historical `sorted_desc` name. Returns `1.0` for a
+/// single option or an empty/degenerate slice — fully concentrated by
+/// definition, and `ln(1) == 0` must never divide. Inputs should be
+/// finite, non-negative probabilities summing to ~1.0; unnormalized
+/// inputs clamp into `[0, 1]` in release (debug asserts catch them).
+#[must_use]
+pub fn normalized_inverse_entropy(probs: &[f64]) -> f64 {
+    debug_assert!(
+        probs.iter().all(|p| p.is_finite() && *p >= 0.0),
+        "normalized_inverse_entropy expects finite non-negative probabilities"
+    );
+    if probs.len() <= 1 {
+        return 1.0;
+    }
+    let entropy: f64 = probs
+        .iter()
+        .filter(|p| **p > 0.0)
+        .map(|p| -p * p.ln())
+        .sum();
+    let max = (probs.len() as f64).ln();
+    if !max.is_finite() || max <= 0.0 {
+        return 1.0;
+    }
+    (1.0 - entropy / max).clamp(0.0, 1.0)
 }
 
 /// How a decision attempt failed.

@@ -91,3 +91,55 @@ fn router_default_built_from_enum_matches_string_built_matrix() {
         .collect();
     assert_eq!(resolved, vec!["rigor".to_string()]);
 }
+
+#[test]
+fn router_default_bands_match_documented_defaults() {
+    // Band pin restored from the removed golden: weights, dimensions, and
+    // the representative plan/rigor/local cases with +-0.01 edges.
+    // The calibration suite owns the full must-route/control/boundary
+    // corpus; this pins the shipped defaults against silent drift.
+    let m = ScoreMatrix::default();
+    assert_eq!(m.weights(), &[0.3, 0.2, 0.3, 0.2]);
+    assert_eq!(
+        m.dimensions(),
+        &[
+            "coherence".to_string(),
+            "complexity".to_string(),
+            "completeness".to_string(),
+            "risk".to_string()
+        ]
+    );
+    let scores = |coherence: f64, complexity: f64, completeness: f64, risk: f64| {
+        HashMap::from([
+            ("coherence".to_string(), coherence),
+            ("complexity".to_string(), complexity),
+            ("completeness".to_string(), completeness),
+            ("risk".to_string(), risk),
+        ])
+    };
+    assert_eq!(m.resolve(&scores(0.9, 0.5, 0.3, 0.2))[0].route_name, "plan");
+    assert!(!m
+        .resolve(&scores(0.9, 0.5, 0.6, 0.2))
+        .iter()
+        .any(|r| r.route_name == "plan"));
+    assert_eq!(
+        m.resolve(&scores(0.9, 0.5, 0.8, 0.6))[0].route_name,
+        "rigor"
+    );
+    assert_eq!(
+        m.resolve(&scores(0.9, 0.5, 0.9, 0.1))[0].route_name,
+        "local"
+    );
+    assert!(m
+        .resolve(&scores(0.9, 0.5, 0.7, 0.4))
+        .iter()
+        .any(|r| r.route_name == "rigor"));
+    assert!(!m
+        .resolve(&scores(0.9, 0.5, 0.69, 0.39))
+        .iter()
+        .any(|r| r.route_name == "rigor"));
+    assert!(m
+        .resolve(&scores(0.9, 0.5, 0.71, 0.39))
+        .iter()
+        .any(|r| r.route_name == "local"));
+}

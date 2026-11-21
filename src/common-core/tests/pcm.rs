@@ -63,13 +63,22 @@ fn i16_framing_round_trips_and_drops_partial_tails() {
         Scale16::Symmetric32767,
     );
     assert_eq!(back, vec![0.0, 1.0, -1.0]);
-    assert!(decode_i16_le(&[], Scale16::Symmetric32767).is_empty(), "expected empty");
-    assert!(decode_i16_le(&[0x01], Scale16::Symmetric32767).is_empty(), "expected empty");
+    assert!(
+        decode_i16_le(&[], Scale16::Symmetric32767).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        decode_i16_le(&[0x01], Scale16::Symmetric32767).is_empty(),
+        "expected empty"
+    );
     assert_eq!(
         decode_i16_le(&[0xFF, 0x7F, 0x01], Scale16::Symmetric32767).len(),
         1
     );
-    assert!(encode_i16_le(&[], Scale16::Symmetric32767, Nearest).is_empty(), "expected empty");
+    assert!(
+        encode_i16_le(&[], Scale16::Symmetric32767, Nearest).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

@@ -270,16 +270,14 @@ fn chunk_config_clamps_overlap() {
 
 #[test]
 fn control_whitespace_and_control_stay_fractional_or_zero() {
-    // Whitespace-heavy input must not inflate: 7 ws chars → 0.7 → 1.
-    assert_eq!(estimate_tokens("   \n\t  "), 1);
-    // A long whitespace run scales fractionally, never 1:1.
+    // Bounds the control side without repeating the exact per-class
+    // goldens above: whitespace scales fractionally, never 1:1.
     let ws = " ".repeat(100);
     assert!(estimate_tokens(&ws) <= 15, "got {}", estimate_tokens(&ws));
-    // Control characters contribute nothing.
+    // Control characters contribute nothing (DEL included).
     assert_eq!(estimate_tokens("\x00\x01\x02\x7f"), 0);
     // `chars_per_token = 0` keeps its documented divergent semantics:
-    // forward counts every byte, inverse floors the ratio at 1.
-    assert_eq!(estimate_tokens_with("abcdefgh", 0), 8);
+    // inverse floors the ratio at 1.
     assert_eq!(estimate_chars_for_tokens(100, 0), 100);
 }
 

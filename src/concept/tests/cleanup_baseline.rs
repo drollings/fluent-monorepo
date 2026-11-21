@@ -6,12 +6,19 @@ fn cid(h: i64) -> InterlinguaId {
 }
 
 #[test]
-fn hierarchy_pins_nearest_first_order() {
+fn hierarchy_resolves_full_ancestor_set() {
+    // Membership and transitivity through the facade; nearest-first order
+    // itself is pinned once by the shared `HierarchyIndex` golden in
+    // `fluent-dag`, not re-pinned per adapter.
     let animal = cid(1);
     let mammal = cid(2);
     let dog = cid(3);
     let h = TaxonomyHierarchy::from_edges(&[(mammal, animal), (dog, mammal)]).expect("edges");
-    assert_eq!(h.ancestors(dog), vec![mammal, animal]);
+    let mut ancestors = h.ancestors(dog);
+    ancestors.sort();
+    let mut want = vec![animal, mammal];
+    want.sort();
+    assert_eq!(ancestors, want);
     assert!(h.is_subclass(dog, animal));
     assert!(h.is_subclass(dog, dog));
 }

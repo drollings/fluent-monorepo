@@ -31,8 +31,7 @@ use fluent_db::error::DbError;
 /// Upper bound on KNN candidates before routing through the HNSW index.
 ///
 /// Canonical home of the bound coral's `db` module promoted to the
-/// workspace; the `common_core::constants` twin stays value-identical
-/// while the shim lives.
+/// workspace; the single source every HNSW call site reads.
 pub const MAX_KNN_CANDIDATES: usize = 100_000;
 
 /// Default node count threshold above which a store switches from

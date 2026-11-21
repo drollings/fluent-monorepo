@@ -146,9 +146,7 @@ where
                     entry.insert(Arc::clone(&shared));
                     None
                 }
-                std::collections::hash_map::Entry::Occupied(entry) => {
-                    Some(Arc::clone(entry.get()))
-                }
+                std::collections::hash_map::Entry::Occupied(entry) => Some(Arc::clone(entry.get())),
             };
             if let Some(shared) = shared {
                 let notified = shared.notify.notified();
@@ -204,3 +202,7 @@ where
         lock(&self.inner).cap().get()
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/cache.rs"]
+mod cache_tests;

@@ -433,7 +433,7 @@ impl SqlitePool {
     }
 
     /// Query all rows against an already-borrowed connection with dynamic-arity
-    /// params from an iterator — the generalized `in_clause` +
+    /// params from an iterator — the generalized `in_clause_or_null` +
     /// `params_from_iter` combo, exposed on the pool surface for borrowed
     /// connections (the async helpers have no such variant).
     pub fn query_rows_from_iter_borrowed<T, I, M>(

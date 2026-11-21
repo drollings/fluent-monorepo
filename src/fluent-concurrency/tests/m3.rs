@@ -524,3 +524,90 @@ fn priority_queue_iter_drain_order_golden() {
     assert!(pq.is_empty(), "expected empty");
     assert_eq!(pq.pop(), None);
 }
+
+/// FIFO order property: random push/pop interleavings over the public
+/// `Queue` API pop in push order. Pins the FIFO discipline the storage
+/// collapse must preserve.
+#[tokio::test(start_paused = true)]
+async fn fifo_queue_preserves_push_order_under_interleaving() {
+    // Deterministic xorshift — reproducible without external deps.
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let q = Queue::new(32).expect("test capacity is nonzero");
+    let mut model: std::collections::VecDeque<i32> = std::collections::VecDeque::new();
+    let mut pushed: i32 = 0;
+    for _ in 0..200 {
+        if next() % 2 == 0 && model.len() < 32 {
+            pushed += 1;
+            q.push(pushed).unwrap();
+            model.push_back(pushed);
+        } else if let Some(want) = model.pop_front() {
+            assert_eq!(q.pop().await, Some(want));
+        }
+    }
+    while let Some(want) = model.pop_front() {
+        assert_eq!(q.pop().await, Some(want));
+    }
+    q.close();
+}
+
+/// Priority order property: same interleavings over
+/// `BoundedPriorityQueue` pop in priority-desc, FIFO-within-priority order
+/// with the priority-zero fast path between positive and negative.
+#[tokio::test(start_paused = true)]
+async fn priority_queue_preserves_priority_order_under_interleaving() {
+    let mut state: u64 = 0x1234_5678_9ABC_DEF0;
+    let mut next = || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
+        state
+    };
+    let q = BoundedPriorityQueue::new(64).expect("test capacity is nonzero");
+    // Model: one FIFO lane per priority, drained positive → zero → negative.
+    let mut model: std::collections::BTreeMap<i32, std::collections::VecDeque<i32>> =
+        std::collections::BTreeMap::new();
+    let mut simple: std::collections::VecDeque<i32> = std::collections::VecDeque::new();
+    let mut pushed: i32 = 0;
+    let prios = [10, 5, 0, 0, -1, -5, 3];
+    for _ in 0..120 {
+        if next() % 2 == 0 {
+            pushed += 1;
+            let p = prios[(next() % prios.len() as u64) as usize];
+            q.push(pushed, p).unwrap();
+            if p == 0 {
+                simple.push_back(pushed);
+            } else {
+                model.entry(p).or_default().push_back(pushed);
+            }
+        } else {
+            let want = {
+                let top = model.last_key_value().map(|(&k, _)| k);
+                match top {
+                    Some(k) if k > 0 => model.get_mut(&k).unwrap().pop_front().unwrap(),
+                    _ if !simple.is_empty() => simple.pop_front().unwrap(),
+                    Some(k) => {
+                        let v = model.get_mut(&k).unwrap().pop_front().unwrap();
+                        if model.get(&k).unwrap().is_empty() {
+                            model.remove(&k);
+                        }
+                        v
+                    }
+                    None => continue,
+                }
+            };
+            // Clean emptied positive buckets so `last_key_value` stays fresh.
+            if let Some(k) = model.iter().find_map(|(&k, v)| (v.is_empty()).then_some(k)) {
+                model.remove(&k);
+            }
+            assert_eq!(q.pop().await, Some(want));
+        }
+    }
+    q.close();
+}

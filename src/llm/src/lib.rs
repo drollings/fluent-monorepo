@@ -31,7 +31,7 @@ pub mod pii_label;
 pub mod pii_patterns;
 pub mod prompt;
 pub mod protocol;
-pub mod qwen;
+pub mod remote;
 pub mod resolution;
 pub mod roles;
 pub mod runtime;
@@ -46,16 +46,20 @@ pub mod url;
 // so existing
 // `use fluent_llm::{LlmConfig, LlmError, ...}` paths keep working unchanged.
 pub use protocol::{ChatMessage, LlmConfig, LlmError, LlmQueueConfig, LlmRequestQueue, LlmTask};
-pub use qwen::{
-    EmbedContent, Qwen37TextEmbedding, Qwen3VlEmbedding, QwenEmbedResult, QwenImageFormat,
-    QwenTextEmbeddingV4, QwenTextOptions,
+pub use remote::{
+    EmbedContent, RemoteEmbedResult, RemoteImageFormat, RemoteTextEmbedding, RemoteTextOptions,
+    RemoteVlEmbedding,
 };
 pub use resolution::{
     resolve_embedding_reference, ResolveEmbeddingReferenceOptions, EMBEDDING_ENVIRONMENT_VARIABLE,
 };
 pub use roles::{ChatRole, RoleParseError};
 
-pub use anonymize::{anonymize, build_anonymize_map};
+pub use anonymize::{
+    anonymize, anonymize_with_review, apply_redactions, apply_redactions_strict,
+    build_anonymize_map, find_redaction_spans, review_redactions, ReviewAudit, ReviewAuditSink,
+    ReviewGate, ReviewRefusal, SpanValidationError, ValidatedSpans, MAX_REVIEW_VALUE_CHARS,
+};
 pub use artifact::{
     model_artifact_url, resolve_model_artifacts, snapshot_fingerprint, snapshot_lock_path,
     snapshot_marker_path, ArtifactBody, ArtifactDownloadError, ArtifactError, ArtifactFetchError,
@@ -77,7 +81,7 @@ pub use backend::{
 pub use catalog::{
     get_embedding_model_catalog_entry, list_embedding_models, ArtifactMirror, ArtifactSources,
     CatalogEntry, EmbeddingBackend, PinnedArtifact, DEFAULT_LOCAL_EMBEDDING,
-    DEFAULT_QWEN3_VL_EMBEDDING_ENDPOINT, DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT,
+    DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT, DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT,
     EMBEDDING_MODEL_CATALOG,
 };
 pub use client::{

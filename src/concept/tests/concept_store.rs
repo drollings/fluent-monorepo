@@ -14,18 +14,21 @@ fn chain_edges() -> Vec<(InterlinguaId, InterlinguaId)> {
 }
 
 #[test]
-fn ancestors_walks_the_chain_nearest_first() {
+fn ancestors_walks_the_whole_chain() {
+    // Membership and transitivity through the facade; nearest-first order
+    // itself is pinned once by the shared `HierarchyIndex` golden in
+    // `fluent-dag`, not re-pinned per adapter.
     let h = TaxonomyHierarchy::from_edges(&chain_edges()).expect("edges");
     let poodle = cid(InterlinguaNamespace::YagoClass, 4);
-    let ancestors = h.ancestors(poodle);
-    assert_eq!(
-        ancestors,
-        vec![
-            cid(InterlinguaNamespace::YagoClass, 3),
-            cid(InterlinguaNamespace::YagoClass, 2),
-            cid(InterlinguaNamespace::YagoClass, 1),
-        ]
-    );
+    let mut ancestors = h.ancestors(poodle);
+    ancestors.sort();
+    let mut want = vec![
+        cid(InterlinguaNamespace::YagoClass, 3),
+        cid(InterlinguaNamespace::YagoClass, 2),
+        cid(InterlinguaNamespace::YagoClass, 1),
+    ];
+    want.sort();
+    assert_eq!(ancestors, want);
 }
 
 #[test]

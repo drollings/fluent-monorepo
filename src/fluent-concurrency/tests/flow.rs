@@ -136,3 +136,98 @@ async fn queued_bumps_are_consumed_on_demand() {
     }
     assert_eq!(sender.current_credit(), 0);
 }
+
+#[tokio::test(start_paused = true)]
+async fn producer_consumer_end_to_end() {
+    // Channel-level integration (moved from the milestone suite so the
+    // channel contract lives in one home): ten sends against ten recvs —
+    // every send runs exactly once, every recv is consumed.
+    let (sender, receiver) = new(CreditSpec {
+        initial: 5,
+        more_after: 3,
+    });
+
+    let sent = Arc::new(AtomicUsize::new(0));
+    let received = Arc::new(AtomicUsize::new(0));
+
+    let s = Arc::clone(&sent);
+    let r = Arc::clone(&received);
+
+    let producer = tokio::spawn(async move {
+        for _ in 0..10 {
+            let s = Arc::clone(&s);
+            sender
+                .send(|| async move {
+                    s.fetch_add(1, Ordering::SeqCst);
+                })
+                .await;
+        }
+    });
+
+    let consumer = tokio::spawn(async move {
+        for _ in 0..10 {
+            receiver.recv();
+            r.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    producer.await.unwrap();
+    consumer.await.unwrap();
+
+    assert_eq!(sent.load(Ordering::SeqCst), 10);
+    assert_eq!(received.load(Ordering::SeqCst), 10);
+}
+
+#[tokio::test(start_paused = true)]
+async fn m4_credit_flow_contract_restored() {
+    // Restored `m4.rs` contract in one home: initial credit allows N sends,
+    // `more_after` bumps after that many recvs, exhaustion blocks until
+    // the bump, and the 10-item end-to-end above proves liveness.
+    let (sender, receiver) = new(CreditSpec {
+        initial: 2,
+        more_after: 2,
+    });
+    assert_eq!(sender.current_credit(), 2);
+    sender.send(|| async {}).await;
+    sender.send(|| async {}).await;
+    assert_eq!(sender.current_credit(), 0);
+    let sender = Arc::new(sender);
+    let s = Arc::clone(&sender);
+    let blocked = tokio::spawn(async move {
+        s.send(|| async {}).await;
+    });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(sender.is_blocked(), "exhausted credit blocks");
+    receiver.recv();
+    // One recv below `more_after`: still blocked.
+    assert!(sender.is_blocked(), "no bump until more_after recvs");
+    receiver.recv();
+    blocked.await.expect("bump unblocks");
+    assert!(!sender.is_blocked());
+}
+
+#[tokio::test(start_paused = true)]
+async fn more_after_one_bumps_each_recv() {
+    // Minimal `more_after=1` oracle (from deleted `m4.rs`): every recv
+    // bumps, so credit accounting is `0 -> +1 -> 0` per send.
+    let (sender, receiver) = new(CreditSpec {
+        initial: 2,
+        more_after: 1,
+    });
+    assert_eq!(sender.current_credit(), 2);
+    sender.send(|| async {}).await;
+    assert_eq!(sender.current_credit(), 1);
+    sender.send(|| async {}).await;
+    assert_eq!(sender.current_credit(), 0);
+    let sender = Arc::new(sender);
+    let s = Arc::clone(&sender);
+    let handle = tokio::spawn(async move {
+        s.send(|| async {}).await;
+    });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(sender.is_blocked());
+    receiver.recv();
+    handle.await.expect("bump unblocks");
+    assert_eq!(sender.current_credit(), 0);
+    assert!(!sender.is_blocked());
+}

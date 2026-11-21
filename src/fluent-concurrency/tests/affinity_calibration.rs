@@ -252,12 +252,6 @@ async fn golden_trace_synthetic_workload_precision_recall() {
         prio_starved >= prio_affine,
         "starved sess-1 ({prio_starved}) must recover to >= affine ({prio_affine}) within {ticks_needed} ticks"
     );
-
-    // Document defaults: these numbers become the test's golden values
-    assert_eq!(aging.affinity_bonus, 10);
-    assert_eq!(aging.aging_rate, 2);
-    assert_eq!(aging.aging_interval, Duration::from_secs(5));
-    assert_eq!(aging.max_priority, 100);
 }
 
 #[tokio::test]

@@ -43,8 +43,14 @@ fn brute_force_pins_skip_and_k() {
     let got = knn_brute_force(&query, cands.iter().map(|(id, e)| (*id, e.as_slice())), 10);
     assert_eq!(got.len(), 2, "dimension mismatch is skipped");
     assert_eq!(got[0].0, 1);
-    assert!(knn_brute_force(&query, cands.iter().map(|(id, e)| (*id, e.as_slice())), 0).is_empty(), "expected empty");
-    assert!(knn_brute_force(&[], cands.iter().map(|(id, e)| (*id, e.as_slice())), 2).is_empty(), "expected empty");
+    assert!(
+        knn_brute_force(&query, cands.iter().map(|(id, e)| (*id, e.as_slice())), 0).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        knn_brute_force(&[], cands.iter().map(|(id, e)| (*id, e.as_slice())), 2).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

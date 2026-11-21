@@ -67,7 +67,9 @@ pub enum QuestionError {
     DuplicateLabel(String),
     #[error("unknown rotation: {0:?} (expected none|rotate|shuffle)")]
     BadRotation(String),
-    #[error("options exceed the single-token distribution cap ({0}); split via route_hierarchical")]
+    #[error(
+        "options exceed the single-token distribution cap ({0}); split via route_hierarchical"
+    )]
     OverCap(usize),
     #[error("options_csv must list at least one label")]
     EmptyOptions,
@@ -88,8 +90,7 @@ impl From<crate::decision::UnknownDecisionKind> for QuestionError {
 impl QuestionSpec {
     /// Fallible validation: kind spelling, kind-shaped options, thresholds.
     pub fn validate(&self) -> Result<(), QuestionError> {
-        let kind =
-            crate::decision::DecisionKind::parse(&self.kind).map_err(QuestionError::from)?;
+        let kind = crate::decision::DecisionKind::parse(&self.kind).map_err(QuestionError::from)?;
         let options = self.options();
         // Single-token labels always: the single generated token must name
         // one of them for logprobs decoding to discriminate.
@@ -115,7 +116,9 @@ impl QuestionSpec {
         // One distribution carries 10 top logprobs; larger sets cannot all
         // appear and would always degrade. Route them hierarchically.
         if options.len() > crate::decision::MAX_DECISION_OPTIONS {
-            return Err(QuestionError::OverCap(crate::decision::MAX_DECISION_OPTIONS));
+            return Err(QuestionError::OverCap(
+                crate::decision::MAX_DECISION_OPTIONS,
+            ));
         }
         match kind {
             crate::decision::DecisionKind::Choice => {
@@ -263,7 +266,10 @@ pub const MAX_DECISION_OPTIONS: usize = 10;
 
 /// Order `options` for one rendering under `mode` (`none`/`rotate`/
 /// `shuffle`), deterministically from `(seed, salt)`. Unknown modes pass
-/// through declared order (fail-open rendering; `validate` refuses them).
+/// through declared order: pass-through is the safe default (no silent
+/// reorder — the ballot reads exactly as declared), and `validate`
+/// refuses unknown modes at spec build, so rendering only ever sees one
+/// when validation was skipped.
 ///
 /// ```rust
 /// use fluent_llm::decision::rotated_options;

@@ -272,3 +272,28 @@ fn match_text_label_trims_folds_and_fails_closed() {
     assert_eq!(match_text_label("MECHANICAL-\u{212a}MPORT", labels), None);
     assert_eq!(match_text_label("x", &[] as &[&str]), None);
 }
+
+#[test]
+fn allowed_token_mass_measures_label_coverage() {
+    use fluent_llm::decision::allowed_token_mass;
+    let tops = |entries: Vec<(&str, f64)>| {
+        entries
+            .into_iter()
+            .map(|(token, p)| serde_json::json!({"token": token, "logprob": p.ln()}))
+            .collect::<Vec<_>>()
+    };
+    // Full mass on labels.
+    let full = tops(vec![("A", 0.7), ("B", 0.2)]);
+    assert!((allowed_token_mass(&full, &["A", "B"]).expect("mass") - 0.9).abs() < 1e-9);
+    // Off-label mass excluded: drift signal even at high confidence.
+    let drifted = tops(vec![("A", 0.7), ("zzz", 0.2)]);
+    assert!((allowed_token_mass(&drifted, &["A", "B"]).expect("mass") - 0.7).abs() < 1e-9);
+    // Case/space variants still count (tokenizer artifacts, not drift).
+    let variant = tops(vec![(" A", 0.6), ("b", 0.3)]);
+    assert!((allowed_token_mass(&variant, &["A", "B"]).expect("mass") - 0.9).abs() < 1e-9);
+    // No usable entries, or no candidates: no measurement, not zero.
+    assert!(allowed_token_mass(&[], &["A"]).is_none());
+    assert!(allowed_token_mass(&full, &[]).is_none());
+    let corrupt = vec![serde_json::json!({"token": "A"})];
+    assert!(allowed_token_mass(&corrupt, &["A"]).is_none());
+}

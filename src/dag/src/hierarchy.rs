@@ -179,16 +179,26 @@ impl<K: Eq + Hash + Clone> HierarchyIndex<K> {
         self.ancestors_arc(node).to_vec()
     }
 
+    /// All transitive descendants of `node` as a shared slice — the memoized
+    /// closure itself, with no per-call `Vec` clone. Prefer this in hot
+    /// paths; [`descendants`](Self::descendants) keeps its `Vec` return for
+    /// callers that need ownership.
+    #[must_use]
+    pub fn descendants_arc(&self, node: &K) -> Arc<[K]> {
+        if let Some(cached) = lock_read(&self.descendant_memo).get(node) {
+            return Arc::clone(cached);
+        }
+        let closure = walk(node, &self.children);
+        let shared: Arc<[K]> = Arc::from(closure);
+        lock_write(&self.descendant_memo).insert(node.clone(), Arc::clone(&shared));
+        shared
+    }
+
     /// All transitive descendants of `node`, nearest first, excluding `node`
     /// itself. Empty for an unregistered node. Cycle-resilient.
     #[must_use]
     pub fn descendants(&self, node: &K) -> Vec<K> {
-        if let Some(cached) = lock_read(&self.descendant_memo).get(node) {
-            return cached.to_vec();
-        }
-        let closure = walk(node, &self.children);
-        lock_write(&self.descendant_memo).insert(node.clone(), Arc::from(closure.clone()));
-        closure
+        self.descendants_arc(node).to_vec()
     }
 
     /// `true` when `child` is a transitive subclass of `parent` (identity

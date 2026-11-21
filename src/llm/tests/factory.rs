@@ -11,7 +11,7 @@ use fluent_llm::factory::{
 use fluent_llm::resolution::{resolve_embedding_reference, ResolveEmbeddingReferenceOptions};
 use std::collections::HashMap;
 
-fn qwen_options() -> CreateModelOptions {
+fn remote_options() -> CreateModelOptions {
     CreateModelOptions {
         api_key: Some("secret".to_string()),
         endpoint: Some("https://example.test/embeddings".to_string()),
@@ -24,11 +24,12 @@ fn qwen_options() -> CreateModelOptions {
 
 #[test]
 fn factory_resolves_remote_dispatch_and_rejects_unknown_models() {
-    let provider = create_embedding_model("qwen/text-embedding-v4", &qwen_options()).unwrap();
-    assert_eq!(provider.name(), "qwen");
+    let provider = create_embedding_model("qwen/text-embedding-v4", &remote_options()).unwrap();
+    assert_eq!(provider.name(), "remote");
     assert_eq!(provider.dimensions(), 1024);
 
-    let provider = create_embedding_model("qwen/qwen3.7-text-embedding", &qwen_options()).unwrap();
+    let provider =
+        create_embedding_model("qwen/qwen3.7-text-embedding", &remote_options()).unwrap();
     assert_eq!(provider.dimensions(), 1024);
 
     // Default endpoint applies without an explicit override.
@@ -47,7 +48,7 @@ fn factory_resolves_remote_dispatch_and_rejects_unknown_models() {
     assert_eq!(provider.dimensions(), 1024);
 
     for unknown in ["missing", "invalid", "unknown/missing", "local/missing"] {
-        let Err(error) = create_embedding_model(unknown, &qwen_options()) else {
+        let Err(error) = create_embedding_model(unknown, &remote_options()) else {
             panic!("{unknown} must miss the catalog")
         };
         assert!(
@@ -83,14 +84,14 @@ fn factory_builds_local_gguf_entries_with_unbound_runtime() {
 fn factory_reports_unwired_backends_without_confusing_them_with_unknowns() {
     // ONNX/model2vec entries are catalogued but constructed by their session
     // owners (daemon), not this factory.
-    let Err(error) = create_embedding_model("local/bge-small-en-v1.5", &qwen_options()) else {
+    let Err(error) = create_embedding_model("local/bge-small-en-v1.5", &remote_options()) else {
         panic!("onnx must report unwired")
     };
     assert!(
         matches!(error, EmbeddingError::BackendNotWired { .. }),
         "onnx must report unwired, got {error}"
     );
-    let Err(error) = create_embedding_model("local/potion-code-16m-v2", &qwen_options()) else {
+    let Err(error) = create_embedding_model("local/potion-code-16m-v2", &remote_options()) else {
         panic!("model2vec must report unwired")
     };
     assert!(

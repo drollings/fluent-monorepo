@@ -60,7 +60,10 @@ fn load_cache_insert_overrides_and_get_returns_clone() {
     let cache = make_load_cache(Arc::new(Mutex::new(0)));
     cache.insert("a".to_string(), "manual".to_string());
     assert_eq!(cache.get::<str>("a"), Some("manual".to_string()));
-    assert!(!cache.get_or_load("a".to_string()).unwrap().is_empty(), "expected non-empty");
+    assert!(
+        !cache.get_or_load("a".to_string()).unwrap().is_empty(),
+        "expected non-empty"
+    );
 }
 
 #[test]

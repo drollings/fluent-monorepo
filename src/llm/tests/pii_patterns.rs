@@ -2,24 +2,31 @@ use super::*;
 
 #[test]
 fn patterns_table_has_expected_shape() {
+    // Membership and mapping, not position: no caller indexes into the
+    // table, so the check is the name set plus per-name regex identity.
     let patterns = pii_patterns();
-    let names: Vec<&str> = patterns.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["ssn", "card_number", "email", "phone", "api_key"]);
+    let mut names: Vec<&str> = patterns.iter().map(|p| p.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["api_key", "card_number", "email", "phone", "ssn"]);
+    let by_name = |name: &str| {
+        patterns
+            .iter()
+            .find(|p| p.name.as_str() == name)
+            .unwrap_or_else(|| panic!("pattern {name} present"))
+    };
+    assert_eq!(by_name("ssn").regex.as_str(), SSN_US_RE.as_str());
+    assert_eq!(
+        by_name("card_number").regex.as_str(),
+        CREDIT_CARD_RE.as_str()
+    );
+    assert_eq!(by_name("email").regex.as_str(), EMAIL_RE.as_str());
+    assert_eq!(by_name("phone").regex.as_str(), PHONE_US_RE.as_str());
+    assert_eq!(by_name("api_key").regex.as_str(), API_KEY_RE.as_str());
     for p in patterns {
         assert!(!p.regex.as_str().is_empty(), "expected non-empty");
         let compiled = Regex::new(p.regex.as_str()).expect("table regex compiles");
         assert_eq!(compiled.as_str(), p.regex.as_str());
     }
-}
-
-#[test]
-fn patterns_table_matches_statics() {
-    let patterns = pii_patterns();
-    assert_eq!(patterns[0].regex.as_str(), SSN_US_RE.as_str());
-    assert_eq!(patterns[1].regex.as_str(), CREDIT_CARD_RE.as_str());
-    assert_eq!(patterns[2].regex.as_str(), EMAIL_RE.as_str());
-    assert_eq!(patterns[3].regex.as_str(), PHONE_US_RE.as_str());
-    assert_eq!(patterns[4].regex.as_str(), API_KEY_RE.as_str());
 }
 
 #[test]

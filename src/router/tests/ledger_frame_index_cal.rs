@@ -246,8 +246,3 @@ async fn sense_promotion_calibration_precision_and_recall() {
         goldens().len(),
     );
 }
-
-#[test]
-fn frame_gate_constants_carry_the_calibration_date() {
-    assert_eq!(FRAME_CALIBRATION_DATE, "2026-09-15");
-}

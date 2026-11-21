@@ -48,7 +48,41 @@ async fn timeouts_errors_panics_never_touch_caller() {
 async fn shutdown_is_bounded() {
     let mut bridge = ShadowBridge::new(8, std::time::Duration::from_secs(10));
     assert!(bridge.submit(job("long", || ok_slow(2_000))));
-    assert!(!bridge.shutdown(std::time::Duration::from_millis(50)).await, "bounded flush gives up");
+    assert!(
+        !bridge.shutdown(std::time::Duration::from_millis(50)).await,
+        "bounded flush gives up"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_detailed_reports_discarded_and_aborts() {
+    use fluent_llm::decision::ShutdownOutcome;
+    let mut bridge = ShadowBridge::new(8, std::time::Duration::from_secs(10));
+    assert!(bridge.submit(job("long", || ok_slow(2_000))));
+    // Give the driver a moment to pop `long` so `b`/`c` stay queued.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(bridge.submit(job("b", || ok_slow(10))));
+    assert!(bridge.submit(job("c", || ok_slow(10))));
+    let outcome: ShutdownOutcome = bridge
+        .shutdown_detailed(std::time::Duration::from_millis(50))
+        .await;
+    assert!(!outcome.flushed);
+    assert_eq!(
+        outcome.discarded, 3,
+        "queued b/c plus running long discarded on timeout"
+    );
+    assert_eq!(bridge.dropped_count(), 3);
+}
+
+#[test]
+fn try_with_runtime_rejects_zero_capacity() {
+    let runtime = fluent_concurrency::tokio_runtime();
+    assert!(fluent_llm::decision::ShadowBridge::try_with_runtime(
+        runtime,
+        0,
+        std::time::Duration::from_secs(1)
+    )
+    .is_err());
 }
 
 #[test]
@@ -60,7 +94,8 @@ fn submit_is_sync_callable() {
         .enable_all()
         .build()
         .expect("runtime");
-    let mut bridge = runtime.block_on(async { ShadowBridge::new(8, std::time::Duration::from_secs(1)) });
+    let mut bridge =
+        runtime.block_on(async { ShadowBridge::new(8, std::time::Duration::from_secs(1)) });
     assert!(bridge.submit(job("x", || Box::pin(async { Ok(()) }))));
     assert!(bridge.shutdown_blocking(std::time::Duration::from_secs(5)));
 }
@@ -117,4 +152,18 @@ async fn replay_never_logs_state() {
     assert_eq!(outcomes[1].matched, None);
     let encoded = format!("{outcomes:?}");
     assert!(!encoded.contains("SECRET-STATE-BYTES"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn with_runtime_drives_bounds_through_the_seam() {
+    // Injected TestRuntime: the per-job bound fires on virtual time.
+    use fluent_concurrency::runtime::test::TestRuntime;
+    let runtime: std::sync::Arc<dyn fluent_wvr::Runtime> =
+        std::sync::Arc::new(TestRuntime::new(tokio::runtime::Handle::current(), 0x5eed));
+    let mut bridge = ShadowBridge::with_runtime(runtime, 8, std::time::Duration::from_millis(50));
+    assert!(bridge.submit(job("slow", || ok_slow(500))));
+    tokio::time::advance(std::time::Duration::from_millis(100)).await;
+    assert!(bridge.shutdown(std::time::Duration::from_secs(5)).await);
+    assert_eq!(bridge.timeout_count(), 1);
+    assert_eq!(bridge.completed_count(), 0);
 }

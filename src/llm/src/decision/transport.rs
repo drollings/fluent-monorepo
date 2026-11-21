@@ -124,17 +124,9 @@ pub struct PreparedPrompt {
     pub audited: bool,
 }
 
-/// Host of an endpoint URL, bracket-aware for IPv6 literals (the shared
-/// extractor is bracket-naive by documented contract and would cut
-/// `[::1]` down to `[`).
+/// Host of an endpoint URL via the shared bracket-aware extractor.
+/// Single home for host parsing — no second IPv6 parser here (DRY).
 fn endpoint_host(base_url: &str) -> &str {
-    if let Some(rest) = base_url.split("://").nth(1) {
-        if let Some(after) = rest.strip_prefix('[') {
-            if let Some(end) = after.find(']') {
-                return &after[..end];
-            }
-        }
-    }
     crate::url::extract_host(base_url)
 }
 

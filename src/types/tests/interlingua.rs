@@ -2,7 +2,7 @@ use super::*;
 
 fn example_hash(s: &str) -> i64 {
     // A deterministic stand-in for the real content hashes (Murmur64A /
-    // BLAKE3 live in spacy-rs and guidance-rdf respectively). The layout
+    // BLAKE3 live in spacy-rs and fluent-rdf respectively). The layout
     // under test is hash-agnostic.
     let mut h: u64 = 0x9e37_79b9_7f4a_7c15;
     for b in s.bytes() {
@@ -238,21 +238,36 @@ fn helpers_parity_with_murmur_golden_vectors() {
 }
 
 #[test]
-fn no_from_raw_usage_at_runtime() {
-    // Runtime assertion that the helpers produce non-zero, correctly-namespaced ids
-    // and that `from_u64` is only for reconstruction. This test guards the F1
-    // invariant: ids are content-derived. We grep for `from_raw` at review time;
-    // here we at least ensure helpers never produce a Reserved namespace.
-    for iri in [
-        "http://schema.org/Person",
-        "http://yago-knowledge.org/resource/Dog",
-    ] {
-        let id = yago_class_id_for_iri(iri);
-        assert_ne!(id.namespace(), InterlinguaNamespace::Reserved);
+fn raw_id_constructors_stay_single_homed() {
+    // Source assertion: ids are content-derived (F1), so the only raw-bits
+    // entry points are the reconstruction constructors in
+    // `src/types/src/interlingua.rs` — `from_stored_u64` plus its deprecated
+    // `from_u64` alias on `InterlinguaId`, and the closed namespace mapping
+    // `from_u16` on `InterlinguaNamespace` (unknown values map to
+    // `Reserved`, so it cannot manufacture an id). A second raw id
+    // constructor (e.g. a `from_raw`/`from_bits` spelling) would reopen the
+    // F1 hole, so any new `const fn from_*` spelling beyond the allow-list
+    // below fails here.
+    const SRC: &str = include_str!("../src/interlingua.rs");
+    let mut raw_ctors = Vec::new();
+    for line in SRC.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("pub const fn from_") {
+            let name_end = trimmed["pub const fn ".len()..]
+                .find('(')
+                .map_or(trimmed.len(), |i| i + "pub const fn ".len());
+            raw_ctors.push(trimmed["pub const fn ".len()..name_end].to_string());
+        }
     }
-    assert_ne!(
-        lemma_id_for_str("report").namespace(),
-        InterlinguaNamespace::Reserved
+    raw_ctors.sort();
+    assert_eq!(
+        raw_ctors,
+        vec![
+            "from_stored_u64".to_string(),
+            "from_u16".to_string(),
+            "from_u64".to_string()
+        ],
+        "no second raw-bits constructor beyond from_stored_u64 (+deprecated from_u64 alias; from_u16 is the closed namespace mapping)"
     );
 }
 

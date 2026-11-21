@@ -188,7 +188,10 @@ fn rerank_items_orders_by_score() {
         &ask,
     ));
     assert_eq!(order, vec![1, 0]);
-    assert!(block_on(rerank_items(&client(vec![]), "st", &[], &ask)).is_empty(), "expected empty");
+    assert!(
+        block_on(rerank_items(&client(vec![]), "st", &[], &ask)).is_empty(),
+        "expected empty"
+    );
     let err = Err(DecisionError::Unavailable("down".to_string()));
     let order = block_on(rerank_items(&client(vec![err]), "st", &items, &ask));
     assert_eq!(order, vec![0, 1]);
@@ -241,5 +244,10 @@ fn descend_tree_unsettled_when_no_gate_clears() {
     assert!(!outcome.settled);
     assert!(outcome.decision.is_none());
     assert_eq!(outcome.path, vec![(0, "x".to_string())]);
-    assert!(block_on(descend_tree(&client(vec![]), &ask, &[])) .path.is_empty(), "expected empty");
+    assert!(
+        block_on(descend_tree(&client(vec![]), &ask, &[]))
+            .path
+            .is_empty(),
+        "expected empty"
+    );
 }

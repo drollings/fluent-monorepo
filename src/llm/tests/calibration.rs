@@ -556,7 +556,10 @@ fn m10_3_sse_arbitrary_splits_reassemble() {
     // No-newline chunk drains zero and preserves bytes (transport
     // completeness is never a verdict).
     let mut buf = Vec::new();
-    assert!(drain_sse_lines(&mut buf, "partial — 安".as_bytes()).is_empty(), "expected empty");
+    assert!(
+        drain_sse_lines(&mut buf, "partial — 安".as_bytes()).is_empty(),
+        "expected empty"
+    );
     assert_eq!(buf, "partial — 安".as_bytes());
 }
 
@@ -590,7 +593,9 @@ fn mem_store() -> (MemCache, std::sync::Arc<MapBackend>) {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
     let store = Arc::new(Mutex::new(HashMap::<String, CachedResponse>::new()));
-    let backend = Arc::new(MapBackend { store: Arc::clone(&store) });
+    let backend = Arc::new(MapBackend {
+        store: Arc::clone(&store),
+    });
     (store, backend)
 }
 

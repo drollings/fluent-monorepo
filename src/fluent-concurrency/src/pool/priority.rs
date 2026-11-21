@@ -108,7 +108,7 @@ where
     /// Higher priority values are dispatched first. Applies backpressure:
     /// blocks while the queue is at capacity.
     pub async fn submit(&self, job: T, priority: i32) -> Result<R, ResultPoolError<E>> {
-        self.submit_with_abort(job, priority, None).await
+        self.submit_inner(job, priority, None).await
     }
 
     /// Submits a job with the given priority and an optional abort signal.
@@ -117,6 +117,18 @@ where
     /// [`ResultPoolError::Canceled`]. Applies backpressure: blocks while the
     /// queue is at capacity (`Pool(Closed)` on a submit after shutdown).
     pub async fn submit_with_abort(
+        &self,
+        job: T,
+        priority: i32,
+        abort: Option<crate::stream::StreamAbort>,
+    ) -> Result<R, ResultPoolError<E>> {
+        self.submit_inner(job, priority, abort).await
+    }
+
+    /// Single submit core for this pool: oneshot plus backpressure push plus
+    /// receive live here exactly once. Priority is always required (no
+    /// `Option` mode flag on the hot path); abort races via `run_wrapped`.
+    async fn submit_inner(
         &self,
         job: T,
         priority: i32,

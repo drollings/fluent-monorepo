@@ -31,4 +31,8 @@ fn unknown_class_returns_false() {
     let ti = TypeInference::build(&[1, 2], &[[2, 1]]);
     assert!(!ti.is_subclass_of(99, 1));
     assert!(!ti.is_subclass_of(2, 99));
+    // Stricter than the shared index: unregistered identity is false here,
+    // while `HierarchyIndex::is_subclass_of(x, x)` is true for any `x`.
+    // Pinned so the facade is never flattened to the raw index.
+    assert!(!ti.is_subclass_of(99, 99));
 }

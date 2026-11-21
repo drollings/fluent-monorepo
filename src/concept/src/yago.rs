@@ -1,6 +1,6 @@
 pub const NS_YAGO: &str = "http://yago-knowledge.org/resource/";
-// Re-homed in `guidance_rdf` (single source for the RDF/RDFS/XSD namespaces).
-pub use guidance_rdf::{NS_RDF, NS_RDFS, NS_XSD};
+// Re-homed in `fluent_rdf` (single source for the RDF/RDFS/XSD namespaces).
+pub use fluent_rdf::{NS_RDF, NS_RDFS, NS_XSD};
 pub const NS_OWL: &str = "http://www.w3.org/2002/07/owl#";
 pub const NS_SCHEMA: &str = "http://schema.org/";
 pub const NS_SKOS: &str = "http://www.w3.org/2004/02/skos/core#";
@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use fluent_dag::hierarchy::HierarchyIndex;
+use fluent_rdf::normalize::hash_iri;
 use fluent_types::{local_id_of, property_id_for_iri, InterlinguaId};
-use guidance_rdf::normalize::hash_iri;
 
 pub const YAGO_VERSION: &str = "4.5";
 

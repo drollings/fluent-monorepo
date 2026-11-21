@@ -294,9 +294,18 @@ fn messages_to_json_passthrough() {
 #[test]
 fn model_ids_rejects_missing_and_non_array_data() {
     assert!(model_ids(&json!({})).is_empty(), "expected empty");
-    assert!(model_ids(&json!({"data": null})).is_empty(), "expected empty");
-    assert!(model_ids(&json!({"data": "not-a-list"})).is_empty(), "expected empty");
-    assert!(model_ids(&json!("not-an-object")).is_empty(), "expected empty");
+    assert!(
+        model_ids(&json!({"data": null})).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        model_ids(&json!({"data": "not-a-list"})).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        model_ids(&json!("not-an-object")).is_empty(),
+        "expected empty"
+    );
     assert!(model_ids(&json!({"data": []})).is_empty(), "expected empty");
 }
 

@@ -207,7 +207,7 @@ const ENTRIES: &[Entry] = &[
     },
     Entry {
         prefix: "src/rdf",
-        package: "guidance-rdf",
+        package: "fluent-rdf",
         component: None,
     },
     Entry {

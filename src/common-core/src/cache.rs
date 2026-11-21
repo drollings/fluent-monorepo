@@ -1,4 +1,8 @@
 // ─── Load Cache ────────────────────────────────────────────────────────────
+//! Selection: `LoadCache` for clone-cheap `V`, `ArcLoadCache` for large `V`
+//! (embeddings, snapshots) to avoid `V::clone` on hit; async callers use
+//! `fluent-concurrency` `AsyncLoadCache`; TTL rows use `fluent-db`
+//! `SqliteTtlCache`; LLM wire bytes use `fluent-llm` `ResponseCache`.
 
 use lru::LruCache;
 use std::borrow::Borrow;
@@ -247,6 +251,13 @@ where
         lock(&self.inner).len()
     }
 
+    /// Remove all entries. The single clear path — backends compose this
+    /// instead of tracking keys in a side set (a side set leaks under
+    /// LRU-pressure eviction, which bypasses explicit `remove`).
+    pub fn clear(&self) {
+        lock(&self.inner).clear();
+    }
+
     /// `true` when the cache holds no entries.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -318,6 +329,11 @@ where
     #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
+    }
+
+    /// Remove all entries.
+    pub fn clear(&self) {
+        self.0.clear();
     }
 
     /// `true` when the cache holds no entries.

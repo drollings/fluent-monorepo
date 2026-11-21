@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -7,8 +8,14 @@ pub static EMAIL_RE: LazyLock<Regex> =
 pub static API_KEY_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(api[_-]?key|apikey|secret|token)\s*[=:]\s*[a-zA-Z0-9_-]{16,}").unwrap()
 });
-pub static IPV4_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b").unwrap());
+/// Dotted quad with per-octet range checks: `999.999.999.999` is not an
+/// address and must not redact (the old `\d{1,3}` form redacted it).
+pub static IPV4_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\b(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\b",
+    )
+    .unwrap()
+});
 pub static PHONE_US_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b\d{3}[-.]?\d{3}[-.]?\d{4}\b").unwrap());
 pub static CREDIT_CARD_RE: LazyLock<Regex> =
@@ -134,6 +141,155 @@ pub fn pii_patterns_all() -> &'static [PiiPattern] {
         },
     ];
     ALL
+}
+
+/// A redaction span in the *original* text: byte range plus the table
+/// entry that claimed it. Produced by [`find_redaction_spans`]; applied
+/// by [`apply_redactions`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RedactionSpan {
+    /// Byte start in the original text.
+    pub start: usize,
+    /// Byte end (exclusive) in the original text.
+    pub end: usize,
+    /// Replacement placeholder when the span is kept.
+    pub placeholder: &'static str,
+    /// Table label that claimed the span.
+    pub label: PiiLabel,
+}
+
+/// One single-pass anonymize engine: the 12 table patterns fused into
+/// one alternation (`(?P<p0>…)|(?P<p1>…)|…`) plus the per-branch
+/// placeholder/label. Alternation order is the table order, and the
+/// `regex` crate's leftmost-first semantics give earlier-starting matches
+/// priority. This differs from the old sequential loop, which let a
+/// later-starting generic match shadow an earlier-starting specific
+/// `api_key=` assignment: the fused scan claims the earlier start.
+/// Overlapping inputs like `api_key=<32chars>` therefore redact as
+/// `[REDACTED]`, not `[API_KEY]`. One scan instead of twelve.
+pub struct CombinedAnonymize {
+    regex: Regex,
+    placeholders: Vec<&'static str>,
+    labels: Vec<PiiLabel>,
+}
+
+fn build_combined() -> CombinedAnonymize {
+    let actions = anonymize_actions();
+    let mut pattern = String::new();
+    let mut placeholders = Vec::with_capacity(actions.len());
+    let mut labels = Vec::with_capacity(actions.len());
+    for (index, action) in actions.iter().enumerate() {
+        if index > 0 {
+            pattern.push('|');
+        }
+        // Named groups keep branch identity after the single match.
+        let _ = write!(pattern, "(?P<p{index}>{})", action.regex.as_str());
+        placeholders.push(action.placeholder);
+        labels.push(action.label);
+    }
+    CombinedAnonymize {
+        regex: Regex::new(&pattern).expect("combined PII alternation compiles"),
+        placeholders,
+        labels,
+    }
+}
+
+static COMBINED: LazyLock<CombinedAnonymize> = LazyLock::new(build_combined);
+
+/// The fused single-pass engine (built once from [`anonymize_actions`]).
+#[must_use]
+pub fn anonymize_combined() -> &'static CombinedAnonymize {
+    &COMBINED
+}
+
+impl CombinedAnonymize {
+    /// All claimed spans in original-text order (leftmost match wins;
+    /// empty matches are skipped, never looped on). Never panics: a match
+    /// without an identifiable branch is skipped with a debug trace and the
+    /// cursor advances, so future pattern additions cannot turn a scrub
+    /// into a panic.
+    #[must_use]
+    pub fn spans(&self, text: &str) -> Vec<RedactionSpan> {
+        self.spans_with_dropped(text).spans
+    }
+
+    /// `spans` plus the number of matches skipped as unidentifiable.
+    /// The skip path exists for forward-compatibility, not for current
+    /// branches (all current branches name their group).
+    #[must_use]
+    pub fn spans_with_dropped(&self, text: &str) -> SpansOutcome {
+        let mut out = Vec::new();
+        let mut skipped = 0usize;
+        let mut cursor = 0;
+        while cursor <= text.len() {
+            let Some(caps) = self.regex.captures_at(text, cursor) else {
+                break;
+            };
+            let Some(mat) = caps.get(0) else {
+                skipped += 1;
+                cursor = advance_char(text, cursor);
+                continue;
+            };
+            if mat.is_empty() {
+                // Zero-width at end: done. Mid-text zero-width cannot
+                // arise from these branches, but advance rather than loop.
+                if mat.start() >= text.len() {
+                    break;
+                }
+                cursor = advance_char(text, mat.start() + 1);
+                continue;
+            }
+            let branch = (0..self.placeholders.len()).find(|i| {
+                caps.name(&format!("p{i}")).is_some_and(|g| {
+                    !g.as_str().is_empty() && g.start() == mat.start() && g.end() == mat.end()
+                })
+            });
+            let Some(branch) = branch else {
+                tracing::debug!(
+                    start = mat.start(),
+                    end = mat.end(),
+                    "pii combined match without branch; skipping span"
+                );
+                skipped += 1;
+                cursor = advance_char(text, mat.end().max(cursor + 1));
+                continue;
+            };
+            out.push(RedactionSpan {
+                start: mat.start(),
+                end: mat.end(),
+                placeholder: self.placeholders[branch],
+                label: self.labels[branch],
+            });
+            cursor = mat.end();
+        }
+        SpansOutcome {
+            spans: out,
+            skipped,
+        }
+    }
+}
+
+/// Outcome of a fused scan: claimed spans plus forward-compat skips.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpansOutcome {
+    /// Claimed spans in original-text order.
+    pub spans: Vec<RedactionSpan>,
+    /// Matches skipped as unidentifiable (zero today).
+    pub skipped: usize,
+}
+
+fn advance_char(text: &str, mut cursor: usize) -> usize {
+    if cursor > text.len() {
+        return text.len() + 1;
+    }
+    if cursor == text.len() {
+        return cursor + 1;
+    }
+    cursor += 1;
+    while cursor < text.len() && !text.is_char_boundary(cursor) {
+        cursor += 1;
+    }
+    cursor
 }
 
 /// One `anonymize` rewrite: a compiled static plus its stable `[TYPE]`

@@ -252,10 +252,9 @@ impl QueryEngine {
                 rungs.push((primary_intent, backend));
             }
         }
-        // Fallback order is fixed and shared by both arms: exact precheck
-        // verdicts additionally skip model-backed rungs (LLM scoring,
-        // embedding inference) while keeping every deterministic rung, so
-        // `NoResults` still falls through and hard errors still
+        // Fallback order is fixed and shared by both arms. The walk below
+        // declines (not aborts) model-backed rungs under an exact precheck
+        // verdict, so `NoResults` still falls through and hard errors still
         // short-circuit exactly as the ladder pins.
         let short_circuit = super::query::envelope::should_short_circuit(&class);
         for intent in [
@@ -272,7 +271,7 @@ impl QueryEngine {
             }
             for registration in &self.backends {
                 let backend = registration.backend.as_ref();
-                if backend.matches(intent) && !(short_circuit && backend.uses_model()) {
+                if backend.matches(intent) {
                     rungs.push((intent, backend));
                 }
             }
@@ -280,10 +279,21 @@ impl QueryEngine {
 
         let res: Result<Option<Vec<Stage>>, QueryEngineError> = first_accept_in_order_sync(
             rungs,
-            |(_intent, backend)| match backend.search(query, doc, &ctx) {
-                Ok(stages) => Ok(Some(stages)),
-                Err(QueryEngineError::NoResults) => Ok(None),
-                Err(e) => Err(e),
+            |(_intent, backend)| {
+                // Exact precheck verdicts skip model-backed rungs (LLM
+                // scoring, embedding inference) via ladder decline: the
+                // `uses_model` accessor is consulted by the walk, never by a
+                // type branch, and a decline advances exactly like
+                // `NoResults`. Routing this through the error verdict
+                // (`stop`) would be wrong — a skip is not a failure.
+                if short_circuit && backend.uses_model() {
+                    return Ok(None);
+                }
+                match backend.search(query, doc, &ctx) {
+                    Ok(stages) => Ok(Some(stages)),
+                    Err(QueryEngineError::NoResults) => Ok(None),
+                    Err(e) => Err(e),
+                }
             },
             |_| true,
         );

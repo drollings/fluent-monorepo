@@ -142,7 +142,7 @@ impl BatchIngestor {
             });
 
         // Try Turtle parser first
-        let parser = guidance_rdf::parser::Parser::new(&source);
+        let parser = fluent_rdf::parser::Parser::new(&source);
         let mut triples_processed = 0;
 
         for result in parser {
@@ -165,7 +165,7 @@ impl BatchIngestor {
                 if line.is_empty() || line.starts_with('#') {
                     continue;
                 }
-                if let Ok(Some(quad)) = guidance_rdf::nquads::NQuadsParser::parse_line(line) {
+                if let Ok(Some(quad)) = fluent_rdf::nquads::NQuadsParser::parse_line(line) {
                     let triple = quad.into_triple();
                     if mapper.process_triple(&triple).is_err() {
                         self.stats.errors_skipped += 1;
@@ -255,10 +255,10 @@ mod tests {
             .expect("ingest");
 
         // The stored node ids ARE the content addresses (hash_iri).
-        let artist = NodeId::from_int(guidance_rdf::normalize::hash_iri(
+        let artist = NodeId::from_int(fluent_rdf::normalize::hash_iri(
             "http://yago-knowledge.org/resource/Artist",
         ));
-        let person = NodeId::from_int(guidance_rdf::normalize::hash_iri(
+        let person = NodeId::from_int(fluent_rdf::normalize::hash_iri(
             "http://yago-knowledge.org/resource/Person",
         ));
         assert_eq!(

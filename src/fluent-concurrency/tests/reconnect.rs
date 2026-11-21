@@ -42,13 +42,6 @@ async fn drain_and_read(log: &Arc<Mutex<Vec<u64>>>) -> Vec<u64> {
 }
 
 #[test]
-fn reconnect_placeholder() {
-    // Scaffolding placeholder: replaced by the real reconnect suites below.
-    let cfg = ReconnectConfig::default();
-    assert_eq!(cfg.gap, GapPolicy::Sparse);
-}
-
-#[test]
 fn backoff_schedule_matches_capped_backoff() {
     let cfg = test_config();
     for failures in 0..8u32 {

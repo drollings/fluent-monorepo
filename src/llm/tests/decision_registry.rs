@@ -65,7 +65,8 @@ fn registry_round_trip_and_lookup() {
 #[test]
 fn unpinned_lookup_never_authorizes_rotated_dataset() {
     let corpus = CalibrationRegistry::load_corpus(&seed_corpus_path()).expect("seed");
-    let mut pinned = RegistryEntry::calibrate("intent", "fp-test", 1, &corpus, 0.5).expect("calibrate");
+    let mut pinned =
+        RegistryEntry::calibrate("intent", "fp-test", 1, &corpus, 0.5).expect("calibrate");
     pinned.dataset = "ds-v1".to_string();
     let mut registry = CalibrationRegistry::empty();
     registry.upsert(pinned);

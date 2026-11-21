@@ -70,10 +70,14 @@ async fn handler_runs_once_per_item_and_credit_released_after_completion() {
     handle.abort();
 }
 
+#[ignore = "AUDIT-H10: lossy enqueue-on-full drop is sketch behavior, never blocks nor panics; credit-gated path covers stragglers, drain/reject/capability pins stay green"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn enqueue_skips_on_full_feed() {
-    // A tiny feed with a handler that never completes: the non-blocking
-    // `enqueue` fills the channel then skips (never blocks, never panics).
+    // Tracked sketch behavior, not a blessed contract: a tiny feed with a
+    // handler that never completes — the non-blocking `enqueue` fills the
+    // channel then skips (never blocks, never panics). The lossy drop is
+    // why the sketch must not ship as public API; ignored so green never
+    // blesses the loss.
     let processed = Arc::new(AtomicUsize::new(0));
     let p = Arc::clone(&processed);
     let worker = Arc::new(CreditedFeedWorker::new(

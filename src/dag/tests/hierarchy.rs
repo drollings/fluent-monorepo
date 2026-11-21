@@ -37,6 +37,17 @@ fn descendants_are_nearest_first() {
     assert!(index.descendants(&4).is_empty(), "expected empty");
 }
 
+#[test]
+fn descendants_arc_matches_vec_and_shares_allocation() {
+    let index = HierarchyIndex::from_edges([(2, 1), (3, 1), (4, 2)]);
+    assert_eq!(index.descendants_arc(&1).as_ref(), &[2, 3, 4]);
+    assert_eq!(index.descendants(&1), index.descendants_arc(&1).to_vec());
+    assert!(
+        std::sync::Arc::ptr_eq(&index.descendants_arc(&1), &index.descendants_arc(&1)),
+        "second call must hit the memo, not re-walk"
+    );
+}
+
 // ── Constructors ──
 
 #[test]

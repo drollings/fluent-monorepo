@@ -166,9 +166,17 @@ fn lower_tier_is_provisional_and_never_overrides() {
     let active = store.read_active(ContentHash::from(100u64)).unwrap();
     assert_eq!(active.len(), 1, "only the confirmed claim is active");
     let all = store.history(ContentHash::from(100u64), "frame:x").unwrap();
-    assert_eq!(all.len(), 2);
-    assert_eq!(all[0].status, ClaimStatus::Confirmed);
-    assert_eq!(all[1].status, ClaimStatus::Provisional);
+    assert_eq!(all.len(), 2, "provisional row recorded, not dropped");
+    // Content by predicate, not position: history order is storage order,
+    // not a promise.
+    assert!(
+        all.iter().any(|c| c.status == ClaimStatus::Confirmed),
+        "confirmed row retained"
+    );
+    assert!(
+        all.iter().any(|c| c.status == ClaimStatus::Provisional),
+        "provisional row retained"
+    );
 }
 
 #[test]
@@ -356,7 +364,7 @@ fn unicode_payload_round_trips_byte_identical() {
 }
 
 #[test]
-fn current_row_reads_no_row_as_none_and_ranks_confirmed_first() {
+fn current_row_reads_no_row_as_none_and_prefers_superseding_tier() {
     let s = store();
     // Empty table: no row, not an error.
     let none: Option<Row> = s

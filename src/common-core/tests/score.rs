@@ -144,8 +144,14 @@ fn weighted_dot_matches_manual() {
 #[test]
 fn top_k_empty_and_zero_k() {
     let empty: Vec<(u32, f32)> = Vec::new();
-    assert!(top_k_by_score(empty, 3, |t| t.1, true).is_empty(), "expected empty");
-    assert!(top_k_by_score(vec![(1u32, 0.5f32)], 0, |t| t.1, true).is_empty(), "expected empty");
+    assert!(
+        top_k_by_score(empty, 3, |t| t.1, true).is_empty(),
+        "expected empty"
+    );
+    assert!(
+        top_k_by_score(vec![(1u32, 0.5f32)], 0, |t| t.1, true).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

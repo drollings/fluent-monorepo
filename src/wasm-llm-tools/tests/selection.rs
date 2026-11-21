@@ -8,7 +8,7 @@
 use super::*;
 use fluent_llm::client::{block_on, LlmClient};
 use fluent_llm::decision::{
-    match_arm, DecideBackend, Decision, DecisionError, FlowAsk, ScriptedDecideBackend,
+    DecideBackend, Decision, DecisionError, FlowAsk, ScriptedDecideBackend,
 };
 use std::sync::Arc;
 
@@ -82,25 +82,6 @@ fn library() -> Vec<ToolDescriptor> {
         ),
         tool("calculator", "arithmetic evaluation of sums", &["math"]),
     ]
-}
-
-// Failure-mode probe F5: one ungated Choice call over the same shortlist
-// disagrees with itself across calls — the same question, asked twice of
-// a varying producer, picks different tools. A single call therefore
-// cannot certify a tool; it can only spend.
-#[test]
-fn single_choice_call_varies_across_calls() {
-    let arms = vec!["calculator".to_string(), "email-sender".to_string()];
-    let client = client(vec![
-        Ok(choice("calculator", 0.9)),
-        Ok(choice("email-sender", 0.9)),
-    ]);
-    let (first, _) = block_on(match_arm(&client, "q", "pick", &arms, &ask(), 0));
-    let (second, _) = block_on(match_arm(&client, "q", "pick", &arms, &ask(), 0));
-    assert_ne!(
-        first, second,
-        "single ungated calls disagree run to run: {first} vs {second}"
-    );
 }
 
 #[test]

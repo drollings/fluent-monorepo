@@ -1,5 +1,5 @@
 use super::*;
-use guidance_rdf::parser::Parser;
+use fluent_rdf::parser::Parser;
 
 fn parse_one(src: &str) -> Triple {
     let mut p = Parser::new(src);

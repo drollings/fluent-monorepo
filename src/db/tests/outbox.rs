@@ -91,6 +91,14 @@ fn ack_removes_rows() {
 }
 
 #[test]
+fn ack_empty_ids_matches_zero_rows_without_prepare_error() {
+    // Migrated caller pin: empty input prepares `IN (NULL)` and deletes
+    // nothing instead of failing to prepare like `IN ()`.
+    let store = mem_store();
+    assert_eq!(store.outbox_ack(&[]).unwrap(), 0);
+}
+
+#[test]
 fn concurrent_claimants_never_share_a_row() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("outbox.db");

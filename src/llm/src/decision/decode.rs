@@ -12,36 +12,35 @@ fn canonical(token: &str) -> &str {
     token.trim_start()
 }
 
-/// Map a raw token to an expected label: exact trimmed match first, then
-/// case-insensitive. `None` when the token names no candidate.
-fn match_label<'a>(token: &str, candidates: &[&'a str]) -> Option<&'a str> {
-    let t = canonical(token);
-    if let Some(hit) = candidates.iter().copied().find(|c| *c == t) {
+/// Single closed-enum matcher core: exact match first, then ASCII
+/// case-insensitive match, over an already-normalized `text`.
+/// Returns the matched candidate; `None` when nothing matches.
+fn match_core<'a>(text: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    if let Some(hit) = candidates.iter().copied().find(|c| *c == text) {
         return Some(hit);
     }
     candidates
         .iter()
         .copied()
-        .find(|c| c.eq_ignore_ascii_case(t))
+        .find(|c| c.eq_ignore_ascii_case(text))
 }
 
-/// Closed-enum text match for model answers: trim both ends, then
-/// exact match, then ASCII case-insensitive match. Returns the
-/// matched candidate; `None` when nothing matches (callers keep
-/// their own fail-closed default). Single home for the
-/// `from_label`/`parse_triage_verdict` shape. (The logprob
-/// `match_label` above keeps its trim-start contract for tokenizer
-/// artifacts and stays private to the decode path.)
+/// Map a raw token to an expected label: [`match_core`] over the
+/// tokenizer-canonical form (leading space stripped). `None` when the
+/// token names no candidate.
+fn match_label<'a>(token: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    match_core(canonical(token), candidates)
+}
+
+/// Closed-enum text match for model answers, over the trimmed text —
+/// same [`match_core`] contract as the token matcher, differing only in
+/// normalization (both ends trimmed for text, leading-only for
+/// tokenizer artifacts). Returns the matched candidate; `None` when
+/// nothing matches (callers keep their own fail-closed default). Single
+/// home for the `from_label`/`parse_triage_verdict` shape.
 #[must_use]
 pub fn match_text_label<'a>(text: &str, candidates: &[&'a str]) -> Option<&'a str> {
-    let trimmed = text.trim();
-    if let Some(hit) = candidates.iter().copied().find(|c| *c == trimmed) {
-        return Some(hit);
-    }
-    candidates
-        .iter()
-        .copied()
-        .find(|c| c.eq_ignore_ascii_case(trimmed))
+    match_core(text.trim(), candidates)
 }
 
 /// One top-logprob entry: `(token, probability)`.
@@ -52,6 +51,33 @@ fn entry_prob(entry: &serde_json::Value) -> Option<(&str, f64)> {
         return None;
     }
     Some((token, logprob.exp()))
+}
+
+/// Mass on valid labels over the top-logprob entries (`None` when no
+/// usable entry exists): the JEV `allowed_token_mass` diagnostic. Low
+/// mass with high confidence means the winner was picked from a thin
+/// slice of the distribution — prompt drift or head mismatch — and the
+/// call site should distrust the concentration numbers.
+#[must_use]
+pub fn allowed_token_mass(top_logprobs: &[serde_json::Value], candidates: &[&str]) -> Option<f64> {
+    if top_logprobs.is_empty() || candidates.is_empty() {
+        return None;
+    }
+    let mut mass = 0.0;
+    let mut usable = false;
+    for entry in top_logprobs {
+        let Some((token, p)) = entry_prob(entry) else {
+            continue;
+        };
+        if !p.is_finite() || p < 0.0 {
+            continue;
+        }
+        usable = true;
+        if match_label(token, candidates).is_some() {
+            mass += p;
+        }
+    }
+    usable.then_some(mass)
 }
 
 /// Extract `(content, reasoning_content, top_logprobs)` from a chat response.

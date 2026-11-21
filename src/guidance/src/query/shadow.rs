@@ -184,6 +184,10 @@ pub fn capability_judge_shadow(
         ],
         confidence,
         margin: (2.0 * confidence - 1.0).abs(),
+        certainty: fluent_llm::decision::normalized_inverse_entropy(&[
+            confidence.clamp(0.0, 1.0),
+            (1.0 - confidence).clamp(0.0, 1.0),
+        ]),
         degraded: false,
         model: "capability-judge".to_string(),
         question_version: 1,
@@ -224,6 +228,10 @@ pub fn finding_judge_shadow(
         ],
         confidence: confidence.clamp(0.0, 1.0),
         margin: (2.0 * confidence - 1.0).abs(),
+        certainty: fluent_llm::decision::normalized_inverse_entropy(&[
+            confidence.clamp(0.0, 1.0),
+            (1.0 - confidence).clamp(0.0, 1.0),
+        ]),
         degraded: false,
         model: "finding-judge".to_string(),
         question_version: 1,
@@ -264,6 +272,10 @@ pub fn support_shadow(
         ],
         confidence: confidence.clamp(0.0, 1.0),
         margin: (2.0 * confidence - 1.0).abs(),
+        certainty: fluent_llm::decision::normalized_inverse_entropy(&[
+            confidence.clamp(0.0, 1.0),
+            (1.0 - confidence).clamp(0.0, 1.0),
+        ]),
         degraded: false,
         model: "support-judge".to_string(),
         question_version: 1,

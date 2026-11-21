@@ -1,9 +1,9 @@
 //! Single-tool execution: recall → gated selection → one-node workspace.
 //!
 //! Fixture: two descriptors sharing the token `invoices` so one query
-//! recalls both in name order `[alpha, beta]`; artifacts map names to
-//! bytes; the table runtime serves per-bytes markers. Selection is
-//! scripted (no endpoints): tool-level Choice plus per-item Scores.
+//! recalls both; artifacts map names to bytes; the table runtime serves
+//! per-bytes markers. Selection is scripted (no endpoints): tool-level
+//! Choice plus per-item Scores.
 
 use super::*;
 use fluent_llm::client::LlmClient;
@@ -177,10 +177,13 @@ fn ctx_with_query(query: &str) -> fluent_wvr::WorkContext {
 }
 
 #[test]
-fn recall_returns_both_candidates_in_name_order() {
+fn recall_returns_both_candidates() {
+    // Recall is a set contract: both candidates resolve. Their relative
+    // order is the ranker's business, asserted where ranking is pinned.
     let lib = library();
     let hits = lib.recall("invoices", None, 10);
-    let names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
+    let mut names: Vec<&str> = hits.iter().map(|h| h.name.as_str()).collect();
+    names.sort_unstable();
     assert_eq!(names, vec!["alpha", "beta"]);
 }
 

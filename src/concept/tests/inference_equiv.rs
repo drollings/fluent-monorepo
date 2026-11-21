@@ -137,7 +137,24 @@ fn equiv_matches_naive_fixpoint_on_random_graphs() {
             pairs.push((a, b));
         }
         let want = naive_closure(&pairs);
-        let got = derived_set(&engine().infer(&base).unwrap());
+        let derived = engine().infer(&base).unwrap();
+        // Emission order is part of the contract: the raw derived sequence
+        // must already be sorted (a count-only or set-only check would falsely
+        // pass a reordered or substituted output).
+        let raw: Vec<(String, String)> = derived
+            .iter()
+            .map(|t| {
+                (
+                    triple_subject_iri(t).unwrap_or_default(),
+                    triple_object_iri(t).unwrap_or_default(),
+                )
+            })
+            .collect();
+        let mut sorted_raw = raw.clone();
+        sorted_raw.sort();
+        sorted_raw.dedup();
+        assert_eq!(raw, sorted_raw, "derived emission must be sorted and duplicate-free");
+        let got = derived_set(&derived);
         assert_eq!(got, want);
     }
 }

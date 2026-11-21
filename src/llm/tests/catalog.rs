@@ -7,7 +7,7 @@
 
 use fluent_llm::catalog::{
     get_embedding_model_catalog_entry, list_embedding_models, EmbeddingBackend,
-    DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT,
+    DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT,
 };
 
 #[test]
@@ -80,10 +80,10 @@ fn gguf_entries_pin_revisions_without_changing_cache_names() {
 fn qwen_entries_carry_endpoints_and_token_limits() {
     let entry = get_embedding_model_catalog_entry("qwen/text-embedding-v4")
         .expect("qwen v4 must be catalogued");
-    assert_eq!(entry.backend, EmbeddingBackend::Qwen);
+    assert_eq!(entry.backend, EmbeddingBackend::Remote);
     assert_eq!(
         entry.default_endpoint,
-        Some(DEFAULT_QWEN_TEXT_EMBEDDING_ENDPOINT)
+        Some(DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT)
     );
     assert_eq!(entry.max_input_tokens, Some(8192));
     assert_eq!(entry.max_batch_size, 10);

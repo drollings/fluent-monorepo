@@ -180,6 +180,12 @@ fn rotation_reorders_deterministically() {
     assert_ne!(once, other);
     // Declared order preserved under "none".
     assert_eq!(rotated_options(&options, "none", 7, 3), options);
+    // Unknown mode passes declared order through (safe default: no silent
+    // reorder), while validation refuses it at spec build.
+    assert_eq!(rotated_options(&options, "bogus", 7, 3), options);
+    let mut bad = s.clone();
+    bad.rotation = "bogus".to_string();
+    assert!(bad.validate().is_err());
     // Render honors rotation: rotated prompt keeps layout invariants.
     let mut rotated_spec = s.clone();
     rotated_spec.rotation = "rotate".to_string();

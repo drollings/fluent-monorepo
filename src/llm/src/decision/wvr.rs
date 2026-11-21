@@ -123,7 +123,9 @@ impl WorkUnit for DecodeDecisionUnit {
     fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
         let raw = ctx.get::<serde_json::Value>("raw_response");
         let raw = raw.as_deref().ok_or_else(|| {
-            WorkError::execution_display("decision.decode: missing typed `raw_response`".to_string())
+            WorkError::execution_display(
+                "decision.decode: missing typed `raw_response`".to_string(),
+            )
         })?;
         let refs: Vec<&str> = self.candidates.iter().map(String::as_str).collect();
         match crate::decision::decode_choice(raw, &refs, &self.model, self.version) {

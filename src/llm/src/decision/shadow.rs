@@ -20,6 +20,7 @@ use crate::decision::{decide_verdict, Decision, ThresholdSet, Verdict};
 pub struct ShadowOutcome {
     pub label: String,
     pub confidence: f64,
+    pub certainty: f64,
     pub margin: f64,
     pub latency_ms: u64,
     pub cached: bool,
@@ -52,6 +53,7 @@ impl ShadowOutcome {
         Self {
             label: decision.label.clone(),
             confidence: decision.confidence,
+            certainty: decision.certainty,
             margin: decision.margin,
             latency_ms: decision.latency_ms,
             cached: decision.cached,

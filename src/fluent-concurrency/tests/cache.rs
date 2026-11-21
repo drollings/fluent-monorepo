@@ -1,0 +1,123 @@
+//! `AsyncLoadCache` singleflight pins: concurrent misses share one success,
+//! errors are never shared or cached, and a cancelled leader wakes waiters
+//! into a fresh election. A shared-error or shared-panic test would falsely
+//! pass a change that caches failures, so these pin the error-transparent
+//! contract directly.
+
+use super::*;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+use std::time::Duration;
+
+#[test]
+fn in_memory_cache_keeps_try_new_spelling() {
+    // Constructor-spelling pin: in-memory caches construct via fallible
+    // `try_new` (zero capacity refused via the shared
+    // `nonzero_capacity` helper); file-backed caches use `open` /
+    // `open_in_memory`. A future `open` on an in-memory cache is then a
+    // reviewed change, not drift.
+    assert!(AsyncLoadCache::<String, String, String>::try_new(0).is_err());
+    assert!(AsyncLoadCache::<String, String, String>::try_new(4).is_ok());
+}
+
+#[tokio::test]
+async fn concurrent_misses_share_one_success() {
+    let cache = Arc::new(AsyncLoadCache::<String, String, String>::try_new(16).expect("capacity"));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let cache = Arc::clone(&cache);
+        let calls = Arc::clone(&calls);
+        let gate = Arc::clone(&gate);
+        handles.push(tokio::spawn(async move {
+            cache
+                .get_or_compute("k".to_string(), async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    gate.notified().await;
+                    Ok::<_, String>("v".to_string())
+                })
+                .await
+        }));
+    }
+    // Let every task reach the election before releasing the leader.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gate.notify_waiters();
+    for handle in handles {
+        let outcome = tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("no hang")
+            .expect("join");
+        assert_eq!(outcome, Ok("v".to_string()));
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "one leader computes, seven waiters share"
+    );
+    assert_eq!(cache.get("k").as_deref(), Some("v"));
+}
+
+#[tokio::test]
+async fn errors_are_neither_shared_nor_cached() {
+    let cache = AsyncLoadCache::<String, String, String>::try_new(16).expect("capacity");
+    let calls = Arc::new(AtomicUsize::new(0));
+    for _ in 0..2 {
+        let calls = Arc::clone(&calls);
+        let err = cache
+            .get_or_compute("k".to_string(), async move {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Err::<String, _>("boom".to_string())
+            })
+            .await
+            .expect_err("compute fails");
+        assert_eq!(err, "boom");
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "the waiter falls back to its own compute; errors never coalesce"
+    );
+    assert!(
+        cache.get("k").is_none(),
+        "failures never populate the cache"
+    );
+}
+
+#[tokio::test]
+async fn cancelled_leader_wakes_waiters_into_fresh_election() {
+    let cache = Arc::new(AsyncLoadCache::<String, String, String>::try_new(16).expect("capacity"));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let cache_leader = Arc::clone(&cache);
+    let gate_leader = Arc::clone(&gate);
+    let leader = tokio::spawn(async move {
+        cache_leader
+            .get_or_compute("k".to_string(), async move {
+                gate_leader.notified().await;
+                Ok::<_, String>("stale".to_string())
+            })
+            .await
+    });
+    // Give the leader time to win the election and park on the gate.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let cache_waiter = Arc::clone(&cache);
+    let waiter = tokio::spawn(async move {
+        cache_waiter
+            .get_or_compute("k".to_string(), async move {
+                Ok::<_, String>("fresh".to_string())
+            })
+            .await
+    });
+    // Let the waiter join the leader's election, then cancel the leader.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    leader.abort();
+    let _ = leader.await;
+    let outcome = tokio::time::timeout(Duration::from_secs(5), waiter)
+        .await
+        .expect("waiter must not strand on a cancelled leader")
+        .expect("join");
+    assert_eq!(outcome, Ok("fresh".to_string()));
+    assert_eq!(cache.get("k").as_deref(), Some("fresh"));
+}

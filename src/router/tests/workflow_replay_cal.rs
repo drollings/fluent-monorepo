@@ -318,10 +318,10 @@ fn calibrated_gate_is_exact_and_frontier_trends_down() {
 }
 
 #[test]
-fn gate_constants_carry_the_calibration_date() {
-    // The shipped gate pins the measured numbers with their date: a change
-    // to any constant without re-calibration fails here on purpose.
-    assert_eq!(CALIBRATION_DATE, "2026-09-15");
+fn gate_constants_are_pinned() {
+    // The shipped gate pins the measured numbers: a change to any constant
+    // without re-calibration fails here on purpose. Recalibration is
+    // tracked by the gate values themselves, not by a date string.
     let cfg = ReplayConfig::calibrated();
     // Bit-exact pins (not float `assert_eq`, which pedantic forbids): any
     // change to a constant without re-calibration fails here on purpose.

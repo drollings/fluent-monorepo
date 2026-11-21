@@ -77,10 +77,11 @@ fn test_empty_search() {
 
 #[test]
 fn brute_force_order_truncation_and_tie_winner() {
-    // Characterization (M3b): locks the brute-force tail's order,
-    // k-truncation, and tie-break so the P2 migration must preserve them.
+    // Characterization (M3b): locks the brute-force tail's score order and
+    // k-truncation so the P2 migration must preserve them.
     // "twin-a"/"twin-b" carry identical embeddings (a contested tie);
-    // the sort is stable over rowid-ordered rows, so insertion order wins.
+    // the tail is similarity-ordered and deterministic across runs, but
+    // which twin sorts first is an internal tie-break, not a promise.
     let db = make_db();
     let near = vec![1.0f32, 0.0, 0.0, 0.0];
     let far = vec![0.0f32, 1.0, 0.0, 0.0];
@@ -91,22 +92,37 @@ fn brute_force_order_truncation_and_tie_winner() {
     db.insert_node("far", "s", None, None, "m", "l", Some(&far))
         .expect("insert");
 
-    let all = db.bruteforce_vector_search(&near, 10).expect("search");
+    let run = || db.bruteforce_vector_search(&near, 10).expect("search");
+    let all = run();
     assert_eq!(all.len(), 3);
-    assert_eq!(all[0].name, "twin-a", "tie: insertion order wins");
-    assert_eq!(all[1].name, "twin-b");
-    assert_eq!(all[2].name, "far");
+    let mut names: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, vec!["far", "twin-a", "twin-b"]);
     assert!(all[0].similarity >= all[1].similarity);
     assert!(all[1].similarity >= all[2].similarity);
-
-    // k truncation keeps the head in order.
-    let top2 = db.bruteforce_vector_search(&near, 2).expect("search");
+    // Same members in a rerun: the tail is deterministic.
+    let rerun = run();
+    let again: Vec<&str> = rerun.iter().map(|r| r.name.as_str()).collect();
+    let mut again_sorted = again.clone();
+    again_sorted.sort_unstable();
+    assert_eq!(again_sorted, names);
     assert_eq!(
-        top2.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
-        vec!["twin-a", "twin-b"]
+        all.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+        again
     );
+
+    // k truncation keeps the head in score order: the far row drops first.
+    let top2 = db.bruteforce_vector_search(&near, 2).expect("search");
+    let mut top2_names: Vec<&str> = top2.iter().map(|r| r.name.as_str()).collect();
+    top2_names.sort_unstable();
+    assert_eq!(top2_names, vec!["twin-a", "twin-b"]);
     // k == 0 → empty.
-    assert!(db .bruteforce_vector_search(&near, 0) .expect("search").is_empty(), "expected empty");
+    assert!(
+        db.bruteforce_vector_search(&near, 0)
+            .expect("search")
+            .is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

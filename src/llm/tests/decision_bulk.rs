@@ -243,7 +243,9 @@ async fn saturated_pool_matches_uncontended_verdicts() {
         })
         .collect();
     let labels = |out: Vec<Result<Decision, _>>| {
-        out.into_iter().map(|r| r.expect("decide").label).collect::<Vec<_>>()
+        out.into_iter()
+            .map(|r| r.expect("decide").label)
+            .collect::<Vec<_>>()
     };
     let roomy = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 8, 16);
     let calm = labels(decide_all_with_pool(&client, &roomy, &questions, None).await);

@@ -38,22 +38,26 @@ pub trait CacheBackend: Send + Sync {
 }
 
 /// Bounded in-memory LRU backend over `LoadCache` (no TTL here — TTL is
-/// enforced lazily by `ResponseCache::get`).
+/// enforced lazily by `ResponseCache::get`). `evict_all` clears the
+/// underlying LRU directly: no side key set, so LRU-pressure eviction
+/// cannot leak tracking state.
 pub struct MemoryBackend {
     inner: common_core::cache::LoadCache<String, CachedResponse, Infallible>,
 }
 
 impl MemoryBackend {
     pub fn new(capacity: usize) -> Result<Self, String> {
-        Ok(Self {
-            inner: common_core::cache::LoadCache::<
-                String,
-                CachedResponse,
-                std::convert::Infallible,
-            >::try_new(capacity, |_| {
-                panic!("MemoryBackend is write-through; load never runs")
-            })?,
-        })
+        Ok(
+            Self {
+                inner: common_core::cache::LoadCache::<
+                    String,
+                    CachedResponse,
+                    std::convert::Infallible,
+                >::try_new(capacity, |_| {
+                    panic!("MemoryBackend is write-through; load never runs")
+                })?,
+            },
+        )
     }
 }
 
@@ -71,11 +75,7 @@ impl CacheBackend for MemoryBackend {
     }
 
     fn evict_all(&self) {
-        // `LoadCache` has no clear; eviction is LRU-bound. Full clears go
-        // through a fresh backend. This is a deliberate bound: callers that
-        // need bulk invalidation compose the durable backend.
-        // NOTE: kept as no-op to preserve the `invalidate_all` call sites
-        // while the durable backend lands.
+        self.inner.clear();
     }
 }
 
@@ -92,10 +92,7 @@ pub struct ResponseCache {
 
 impl ResponseCache {
     /// Bounded in-memory cache with TTL-lazy reads.
-    pub fn in_memory(
-        capacity: usize,
-        ttl: Option<std::time::Duration>,
-    ) -> Result<Self, String> {
+    pub fn in_memory(capacity: usize, ttl: Option<std::time::Duration>) -> Result<Self, String> {
         Ok(Self {
             backend: Arc::new(MemoryBackend::new(capacity)?),
             ttl,
@@ -103,10 +100,7 @@ impl ResponseCache {
     }
 
     /// Cache over a caller-provided backend (durable SQLite, Redis, …).
-    pub fn over_backend(
-        backend: Arc<dyn CacheBackend>,
-        ttl: Option<std::time::Duration>,
-    ) -> Self {
+    pub fn over_backend(backend: Arc<dyn CacheBackend>, ttl: Option<std::time::Duration>) -> Self {
         Self { backend, ttl }
     }
 

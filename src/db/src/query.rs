@@ -186,8 +186,8 @@ pub fn execute_batch(conn: &Connection, sql: &str) -> Result<(), DbError> {
 
 /// Query all rows with dynamic-arity params from an iterator.
 ///
-/// This is the generalized `in_clause` + `params_from_iter` combo: build a
-/// `WHERE x IN (?,?,…)` placeholder list with `crate::sqlite::in_clause`
+/// This is the generalized `in_clause_or_null` + `params_from_iter` combo: build a
+/// `WHERE x IN (?,?,…)` placeholder list with `crate::sqlite::in_clause_or_null`
 /// and pass the actual values through `I` (e.g. a `Vec<&str>` of node names).
 pub fn query_rows_from_iter<T, I, M>(
     conn: &Connection,
@@ -212,7 +212,7 @@ where
 /// Chunked `WHERE id IN (...)` fetch. Shared by `search-vector` HNSW name
 /// resolution (`vector_store.rs`: 4-column `nodes` select) and Coral
 /// `hnsw_search` (`coral/src/db/hnsw.rs`: 2-column `context_nodes`
-/// select) so neither hand-rolls the `chunks` + `in_clause` +
+/// select) so neither hand-rolls the `chunks` + `in_clause_or_null` +
 /// `params_from_iter` loop. `select_prefix`/`select_suffix` vary because
 /// the two callers project different columns (fixed per call site, never
 /// interpolated content); chunking keeps large-k probes below the SQLite
@@ -240,7 +240,7 @@ where
         }
         let sql = format!(
             "{select_prefix} IN ({}) {select_suffix}",
-            crate::sqlite::in_clause(chunk.len())
+            crate::sqlite::in_clause_or_null(chunk.len())
         );
         let mut stmt = conn.prepare(&sql).map_err(DbError::from)?;
         let mapped = stmt

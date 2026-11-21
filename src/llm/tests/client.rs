@@ -43,70 +43,83 @@ fn test_client_with_config() {
 }
 
 #[test]
-fn test_merge_extra_params_none_both() {
-    assert_eq!(merge_extra_params(None, None), None);
-}
-
-#[test]
-fn test_merge_extra_params_base_only() {
-    let base = serde_json::json!({"temperature": 0.5});
-    assert_eq!(
-        merge_extra_params(Some(&base), None),
-        Some(serde_json::json!({"temperature": 0.5}))
-    );
-}
-
-#[test]
-fn test_merge_extra_params_extras_only() {
-    let extras = serde_json::json!({"response_format": {"type": "json_object"}});
-    assert_eq!(
-        merge_extra_params(None, Some(&extras)),
-        Some(extras.clone())
-    );
-}
-
-#[test]
-fn test_merge_extra_params_extras_win_on_conflict() {
-    let base = serde_json::json!({"temperature": 0.5, "num_ctx": 8192});
-    let extras = serde_json::json!({"temperature": 0.1});
-    assert_eq!(
-        merge_extra_params(Some(&base), Some(&extras)),
-        Some(serde_json::json!({"temperature": 0.1, "num_ctx": 8192}))
-    );
-}
-
-#[test]
-fn test_merge_extra_params_merges_disjoint_keys() {
-    let base = serde_json::json!({"temperature": 0.5});
-    let extras = serde_json::json!({"response_format": {"type": "json_object"}});
-    assert_eq!(
-        merge_extra_params(Some(&base), Some(&extras)),
-        Some(serde_json::json!({
-            "temperature": 0.5,
-            "response_format": {"type": "json_object"}
-        }))
-    );
-}
-
-#[test]
-fn test_merge_extra_params_non_object_base_degrades_to_empty() {
-    // A non-object base must not panic or leak; extras still win.
-    let base = serde_json::json!(42);
-    let extras = serde_json::json!({"response_format": {"type": "json_object"}});
-    assert_eq!(
-        merge_extra_params(Some(&base), Some(&extras)),
-        Some(extras.clone())
-    );
-}
-
-#[test]
-fn test_merge_extra_params_non_object_extras_ignored() {
-    let base = serde_json::json!({"temperature": 0.5});
-    let extras = serde_json::json!("not-an-object");
-    assert_eq!(
-        merge_extra_params(Some(&base), Some(&extras)),
-        Some(serde_json::json!({"temperature": 0.5}))
-    );
+fn test_merge_extra_params_matrix() {
+    // Single table-driven home for the merge matrix (was seven one-case
+    // tests): identical cases, one body. Rows carry a name for failure
+    // messages plus base/extras/want.
+    struct MergeCase {
+        name: &'static str,
+        base: Option<serde_json::Value>,
+        extras: Option<serde_json::Value>,
+        want: Option<serde_json::Value>,
+    }
+    impl MergeCase {
+        fn of(
+            name: &'static str,
+            base: Option<serde_json::Value>,
+            extras: Option<serde_json::Value>,
+            want: Option<serde_json::Value>,
+        ) -> Self {
+            Self {
+                name,
+                base,
+                extras,
+                want,
+            }
+        }
+    }
+    let response_format = serde_json::json!({"response_format": {"type": "json_object"}});
+    let cases = vec![
+        MergeCase::of("none/both", None, None, None),
+        MergeCase::of(
+            "base-only",
+            Some(serde_json::json!({"temperature": 0.5})),
+            None,
+            Some(serde_json::json!({"temperature": 0.5})),
+        ),
+        MergeCase::of(
+            "extras-only",
+            None,
+            Some(response_format.clone()),
+            Some(response_format.clone()),
+        ),
+        MergeCase::of(
+            "extras-win-on-conflict",
+            Some(serde_json::json!({"temperature": 0.5, "num_ctx": 8192})),
+            Some(serde_json::json!({"temperature": 0.1})),
+            Some(serde_json::json!({"temperature": 0.1, "num_ctx": 8192})),
+        ),
+        MergeCase::of(
+            "disjoint-keys",
+            Some(serde_json::json!({"temperature": 0.5})),
+            Some(response_format.clone()),
+            Some(serde_json::json!({
+                "temperature": 0.5,
+                "response_format": {"type": "json_object"}
+            })),
+        ),
+        // A non-object base must not panic or leak; extras still win.
+        MergeCase::of(
+            "non-object-base-degrades-to-empty",
+            Some(serde_json::json!(42)),
+            Some(response_format.clone()),
+            Some(response_format.clone()),
+        ),
+        MergeCase::of(
+            "non-object-extras-ignored",
+            Some(serde_json::json!({"temperature": 0.5})),
+            Some(serde_json::json!("not-an-object")),
+            Some(serde_json::json!({"temperature": 0.5})),
+        ),
+    ];
+    for case in &cases {
+        assert_eq!(
+            merge_extra_params(case.base.as_ref(), case.extras.as_ref()),
+            case.want,
+            "merge case: {}",
+            case.name
+        );
+    }
 }
 
 #[test]

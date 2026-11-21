@@ -3,7 +3,7 @@
 //!
 //! The YaGO class hierarchy is knowledge-half state, owned by the same crate
 //! as [`YaGoLoader`](crate::loader). TTL is read through
-//! [`crate::turtle`] (the canonical `guidance_rdf` parser) and the closure is
+//! [`crate::turtle`] (the canonical `fluent_rdf` parser) and the closure is
 //! the shared [`HierarchyIndex`]; there is no hand-rolled line parser here.
 
 #![forbid(unsafe_code)]

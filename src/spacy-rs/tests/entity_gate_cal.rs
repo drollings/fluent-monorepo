@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::doc::Doc;
 use crate::entity_gate::{
     stamp_gated, EntityStampGate, KeepReason, StampCandidate, StampOutcome,
-    CALIBRATED_SCORE_THRESHOLD, ENTITY_CALIBRATION_DATE,
+    CALIBRATED_SCORE_THRESHOLD,
 };
 use crate::lexeme::LexiconConfig;
 use crate::llm::{attach, AnnotationSet};
@@ -292,10 +292,10 @@ fn control_group_must_not_stamp() {
 }
 
 #[test]
-fn gate_constants_carry_the_calibration_date() {
-    // The shipped gate pins the measured number with its date: a change to
-    // the constant without re-calibration fails here on purpose. No
-    // production default exists — the gate stays opt-in (`new` only).
-    assert_eq!(ENTITY_CALIBRATION_DATE, "2026-09-15");
+fn gate_constants_are_pinned() {
+    // The shipped gate pins the measured number: a change to the constant
+    // without re-calibration fails here on purpose. No production default
+    // exists — the gate stays opt-in (`new` only). Recalibration is tracked
+    // by the gate value itself, not by a date string.
     assert_eq!(CALIBRATED_SCORE_THRESHOLD.to_bits(), 0.75f64.to_bits());
 }

@@ -136,7 +136,16 @@ fn knn_fetch_chunk_stays_below_variable_limit() {
 /// one statement per chunk, so a search costs `ceil(hits / chunk)`.
 #[test]
 fn knn_chunk_count_matches_ceil_bound() {
-    for (hits, chunks) in [(0, 0), (1, 1), (499, 1), (500, 1), (501, 2), (1000, 2), (1001, 3), (1500, 3)] {
+    for (hits, chunks) in [
+        (0, 0),
+        (1, 1),
+        (499, 1),
+        (500, 1),
+        (501, 2),
+        (1000, 2),
+        (1001, 3),
+        (1500, 3),
+    ] {
         let ids: Vec<i64> = (0..i64::from(hits)).collect();
         assert_eq!(
             ids.chunks(HNSW_FETCH_CHUNK).len(),
@@ -172,7 +181,9 @@ fn knn_restores_hnsw_order_and_skips_missing() {
         ids.push((i, id));
     }
     let query = [1.0_f32, 0.0];
-    let hits = docs.hnsw_search(&query, 10).expect("HNSW probes above threshold");
+    let hits = docs
+        .hnsw_search(&query, 10)
+        .expect("HNSW probes above threshold");
     assert_eq!(hits.len(), 10);
     assert!(
         (hits[0].similarity - 1.0).abs() < 1e-6,
@@ -194,17 +205,24 @@ fn knn_restores_hnsw_order_and_skips_missing() {
 
     // Delete the exact-match row between probe and fetch: the hit is
     // skipped, the rest keep HNSW order.
-    let (_, exact_id) = ids.iter().find(|(i, _)| *i == 0).expect("theta zero inserted");
+    let (_, exact_id) = ids
+        .iter()
+        .find(|(i, _)| *i == 0)
+        .expect("theta zero inserted");
     docs.sqlite_store()
         .with_conn(|conn| {
-            conn.execute("DELETE FROM nodes WHERE id = ?1", rusqlite::params![*exact_id])?;
+            conn.execute(
+                "DELETE FROM nodes WHERE id = ?1",
+                rusqlite::params![*exact_id],
+            )?;
             Ok(())
         })
         .expect("delete");
-    let after = docs
-        .hnsw_search(&query, 10)
-        .expect("probe still resolves");
-    assert!(!after.iter().any(|r| r.id == *exact_id), "deleted row skipped");
+    let after = docs.hnsw_search(&query, 10).expect("probe still resolves");
+    assert!(
+        !after.iter().any(|r| r.id == *exact_id),
+        "deleted row skipped"
+    );
     assert!(
         after.windows(2).all(|w| w[0].similarity >= w[1].similarity),
         "remaining hits keep HNSW order"
@@ -277,8 +295,20 @@ fn knn_chunked_fetch_matches_brute_force_at_scale() {
             "top hit exact at k={k}"
         );
         assert!(
-            approx.windows(2).all(|w| w[0].similarity >= w[1].similarity),
+            approx
+                .windows(2)
+                .all(|w| w[0].similarity >= w[1].similarity),
             "HNSW order at k={k}"
         );
     }
+}
+
+#[test]
+fn degenerate_queries_return_empty_without_scanning() {
+    let docs = VectorDocStore::open_in_memory().expect("open");
+    docs.insert_node("n", "s", None, None, "m", "rust", Some(&[1.0, 0.0]))
+        .unwrap();
+    assert!(docs.vector_search(&[1.0, 0.0], 0).unwrap().is_empty());
+    assert!(docs.keyword_search("").unwrap().is_empty());
+    assert!(docs.keyword_search("   ").unwrap().is_empty());
 }

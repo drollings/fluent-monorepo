@@ -20,13 +20,6 @@ async fn denied_without_caps_allowed_with_ferry() {
     assert_eq!(data, b"hello");
 }
 
-#[tokio::test]
-async fn output_passes_through_untouched() {
-    let caps = CapabilitySet::new();
-    let value = scoped(caps, async { 41 + 1 }).await;
-    assert_eq!(value, 42);
-}
-
 /// A spawned panic surfaces in the close report instead of vanishing:
 /// the report names the failure and carries its payload.
 #[tokio::test]

@@ -41,6 +41,8 @@ fn test_estimate_tokens() {
 
 #[test]
 fn test_select_lod_by_distance() {
+    // Restored LOD pin: `select_lod_by_distance` still ships, so its
+    // distance bands stay locked.
     assert_eq!(ContextPacker::select_lod_by_distance(0.5, 2.0), 0);
     // effective = 1.5 / (1 + 2/3) = 1.5 / 1.667 ≈ 0.9 → lod 0
     assert_eq!(ContextPacker::select_lod_by_distance(1.5, 2.0), 0);

@@ -400,11 +400,11 @@ fn borrowed_execute_and_query_rows_use_borrowed_params() {
 
     // `query_rows_from_iter_borrowed` — the dynamic-arity IN-clause path
     // the async helpers lack.
-    use crate::sqlite::in_clause;
+    use crate::sqlite::in_clause_or_null;
     let names = vec!["alpha", "gamma"];
     let sql = format!(
         "SELECT name FROM t WHERE name IN ({})",
-        in_clause(names.len())
+        in_clause_or_null(names.len())
     );
     let found =
         SqlitePool::query_rows_from_iter_borrowed(conn, &sql, names, |row| row.get::<_, String>(0))

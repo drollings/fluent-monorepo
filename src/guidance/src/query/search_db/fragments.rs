@@ -1066,7 +1066,7 @@ impl super::GuidanceSearchDb {
         let sql = format!(
             "SELECT DISTINCT grp FROM fragments WHERE file_id IN ({}) \
              AND grp IS NOT NULL AND grp != '' ORDER BY grp",
-            fluent_db::sqlite::in_clause(file_ids.len())
+            fluent_db::sqlite::in_clause_or_null(file_ids.len())
         );
         let values: Vec<rusqlite::types::Value> = file_ids
             .iter()

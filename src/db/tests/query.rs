@@ -1,5 +1,5 @@
 use super::*;
-use crate::sqlite::in_clause;
+use crate::sqlite::in_clause_or_null;
 use crate::tests::common::conn;
 
 fn seed(conn: &Connection) {
@@ -96,7 +96,7 @@ fn query_rows_from_iter_dynamic_arity_in_clause() {
     let conn = conn();
     seed(&conn);
     let names = vec!["alpha", "beta", "gamma"];
-    let placeholders = in_clause(names.len());
+    let placeholders = in_clause_or_null(names.len());
     let sql = format!("SELECT id, name FROM t WHERE name IN ({placeholders})");
     let rows = query_rows_from_iter(&conn, &sql, names, |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
@@ -113,7 +113,7 @@ fn query_rows_from_iter_empty_iterator_matches_nothing() {
     let conn = conn();
     seed(&conn);
     let names: Vec<&str> = Vec::new();
-    let placeholders = in_clause(0);
+    let placeholders = in_clause_or_null(0);
     let sql = format!("SELECT id, name FROM t WHERE name IN ({placeholders})");
     let rows = query_rows_from_iter(&conn, &sql, names, |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))

@@ -206,10 +206,12 @@ impl std::fmt::Display for WorkOutput {
 /// 3. **`metadata` (`HashMap<String, MetadataValue>`)** — only for genuinely
 ///    dynamic / stringly-typed fields such as debug annotations, where the
 ///    value's type is not known at the call site.
-/// 4. **`structured` (`HashMap<String, serde_json::Value>`)** — the JSON
+/// 4. **`structured` (`HashMap<String, serde_json::Value>`)** — legacy JSON
 ///    handoff channel for payloads that are natively `serde_json::Value`-shaped
-///    (e.g. a serialized `RouterRequest`). Prefer `outputs` whenever the type
-///    is known at compile time.
+///    with no typed alternative (e.g. a serialized `RouterRequest`). New code
+///    prefers `outputs` whenever the type is known at compile time, and reads
+///    this channel with `structured_ref` (zero-copy) rather than the
+///    deserializing accessor.
 ///
 /// # Examples
 ///

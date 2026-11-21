@@ -67,7 +67,7 @@ pub mod walk;
 pub mod watchdog;
 
 pub use config::{find_hierarchical, home_or_dot, load_json, load_json_or_default};
-pub use constants::{default_true, HnswParams, MAX_FILE_SIZE, MAX_JSON_DEPTH, MAX_VALUE_LEN};
+pub use constants::{default_true, MAX_FILE_SIZE, MAX_JSON_DEPTH, MAX_VALUE_LEN};
 pub use drift::BitSetDrift;
 pub use error::IoError;
 #[cfg(feature = "sqlite")]

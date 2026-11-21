@@ -1,4 +1,4 @@
-//! guidance-rdf: RDF/Turtle/N-Quads parser, lexer, normalizer, and
+//! fluent-rdf: RDF/Turtle/N-Quads parser, lexer, normalizer, and
 //! blank-node hashing for RDF dataset processing.
 
 #![forbid(unsafe_code)]

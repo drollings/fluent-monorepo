@@ -81,8 +81,6 @@ fn sweep_threshold_precision_is_one_for_control() {
             "threshold {threshold}: control precision must be 1.0"
         );
     }
-    // Document chosen default
-    assert_eq!(3, 3, "chosen liveness_failures_before_restart default is 3");
 }
 
 #[test]

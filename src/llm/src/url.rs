@@ -96,12 +96,17 @@ pub fn is_private_ip(host: &str) -> bool {
 }
 
 /// Extract the host from a URL (`scheme://host[:port][/path]` → `host`).
-/// Scheme-less inputs pass through unchanged. Shared primitive (P5) — note
-/// it is IPv6-bracket naive (cuts at the first `':'`), so host:port parsers
-/// that must handle `[::1]` (e.g. the router's `parse_bind_addr` flow) keep
-/// their own bracket-aware shape instead of composing this.
+/// Scheme-less inputs pass through unchanged. Bracket-aware: an IPv6
+/// literal `[::1]` yields the inside (`::1`), matching the router's
+/// `parse_bind_addr` host shape (which also needs the port, so it keeps
+/// its own parser rather than composing this host-only helper).
 pub fn extract_host(url: &str) -> &str {
     if let Some(rest) = url.split("://").nth(1) {
+        if let Some(after) = rest.strip_prefix('[') {
+            if let Some(end) = after.find(']') {
+                return &after[..end];
+            }
+        }
         let end = rest.find([':', '/']).unwrap_or(rest.len());
         &rest[..end]
     } else {

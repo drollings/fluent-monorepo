@@ -1,6 +1,8 @@
 //! Decision types + pure policy tests (tests-first).
 
-use fluent_llm::decision::{decide_verdict, Decision, DecisionError, ThresholdSet, Verdict};
+use fluent_llm::decision::{
+    decide_verdict, normalized_inverse_entropy, Decision, DecisionError, ThresholdSet, Verdict,
+};
 
 fn sample_distribution() -> Vec<(String, f64)> {
     // B 0.82, A 0.10, C 0.08 — sums to 1.0.
@@ -25,6 +27,50 @@ fn confidence_is_top1_and_margin_is_gap() {
         .expect("valid");
     assert!((d.confidence - 0.82).abs() < 1e-9);
     assert!((d.margin - 0.72).abs() < 1e-9);
+}
+
+#[test]
+fn certainty_is_normalized_inverse_entropy() {
+    // Peaked distribution: certainty near 1.
+    let peaked = Decision::from_distribution(
+        "B",
+        vec![("B".to_string(), 0.97), ("A".to_string(), 0.03)],
+        "m".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("valid");
+    assert!((0.0..=1.0).contains(&peaked.certainty));
+    assert!(peaked.certainty > 0.8, "certainty={}", peaked.certainty);
+    // Uniform distribution: certainty 0.
+    let flat = Decision::from_distribution(
+        "A",
+        vec![("A".to_string(), 0.5), ("B".to_string(), 0.5)],
+        "m".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("valid");
+    assert!(flat.certainty.abs() < 1e-9, "certainty={}", flat.certainty);
+    // Single option: fully concentrated by definition, never NaN.
+    let single = Decision::from_distribution(
+        "A",
+        vec![("A".to_string(), 1.0)],
+        "m".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("valid");
+    assert!((single.certainty - 1.0).abs() < 1e-12);
+    // Pure helper agrees with the constructor on the sample distribution.
+    let sample =
+        Decision::from_distribution("B", sample_distribution(), "m".to_string(), 1, 12, false)
+            .expect("valid");
+    let masses: Vec<f64> = sample_distribution().iter().map(|(_, p)| *p).collect();
+    assert!((sample.certainty - normalized_inverse_entropy(&masses)).abs() < 1e-12);
 }
 
 #[test]
@@ -172,4 +218,75 @@ fn invalid_thresholds_rejected() {
     }
     .validate()
     .is_ok());
+}
+
+#[test]
+fn old_records_without_certainty_backfill_deterministically() {
+    // Pre-certainty JSON loads fail-closed (0.0), then backfills to the
+    // deterministic value instead of averaging stale zeros.
+    let old = serde_json::json!({
+        "label": "B",
+        "distribution": [["B", 0.97], ["A", 0.03]],
+        "confidence": 0.97,
+        "margin": 0.94,
+        "degraded": false,
+        "model": "m",
+        "question_version": 1,
+        "latency_ms": 0,
+        "cached": false
+    });
+    let loaded: Decision = serde_json::from_value(old).expect("old record loads");
+    assert!(
+        loaded.certainty.abs() < 1e-12,
+        "fail-closed default, got {}",
+        loaded.certainty
+    );
+    let backfilled = loaded.with_certainty_backfilled();
+    assert!(
+        backfilled.certainty > 0.8,
+        "certainty={}",
+        backfilled.certainty
+    );
+    let fresh = Decision::from_distribution(
+        "B",
+        vec![("B".to_string(), 0.97), ("A".to_string(), 0.03)],
+        "m".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("fresh");
+    assert!((backfilled.certainty - fresh.certainty).abs() < 1e-12);
+    // Already-set values are untouched.
+    let untouched = fresh.clone().with_certainty_backfilled();
+    assert!((untouched.certainty - fresh.certainty).abs() < 1e-12);
+}
+
+#[test]
+fn genuine_uniform_zero_is_not_stale() {
+    // Uniform distributions legitimately have 0.0 certainty: staleness
+    // detection must not flag them as missing.
+    let flat = Decision::from_distribution(
+        "A",
+        vec![("A".to_string(), 0.5), ("B".to_string(), 0.5)],
+        "m".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("flat");
+    assert!(flat.certainty.abs() < 1e-12);
+    assert!(!flat.is_certainty_stale());
+    // Peaked old record with 0.0 stored is stale.
+    let mut peaked_old = Decision::from_distribution(
+        "B",
+        vec![("B".to_string(), 0.97), ("A".to_string(), 0.03)],
+        "m".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("peaked");
+    peaked_old.certainty = 0.0;
+    assert!(peaked_old.is_certainty_stale());
 }

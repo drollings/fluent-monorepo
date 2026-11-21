@@ -2,8 +2,8 @@
 //! lifetime, HNSW construction, violation classification, placeholder lists.
 
 use crate::sqlite::{
-    in_clause, is_unique_violation, open_in_memory, open_shared_in_memory, open_wal, quote_ident,
-    run_batch,
+    in_clause_or_null, is_unique_violation, open_in_memory, open_shared_in_memory, open_wal,
+    quote_ident, run_batch,
 };
 
 #[test]
@@ -15,6 +15,11 @@ fn open_wal_enables_wal_and_roundtrips() {
         .query_row("PRAGMA journal_mode;", [], |r| r.get(0))
         .unwrap();
     assert_eq!(mode.to_lowercase(), "wal");
+    // WAL busy timeout is set to prevent `SQLITE_BUSY` under pooling.
+    let timeout: i64 = conn
+        .query_row("PRAGMA busy_timeout;", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(timeout, 5000);
     run_batch(&conn, "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)").unwrap();
     conn.execute("INSERT INTO t (v) VALUES (?1)", ["hello"])
         .unwrap();
@@ -22,6 +27,19 @@ fn open_wal_enables_wal_and_roundtrips() {
         .query_row("SELECT v FROM t WHERE id = 1", [], |r| r.get(0))
         .unwrap();
     assert_eq!(v, "hello");
+}
+
+#[test]
+fn open_in_memory_works_and_run_batch_executes_ddl() {
+    // Restored complement: in-memory open + batch DDL are the base every
+    // downstream complement suite assumes.
+    let conn = open_in_memory().unwrap();
+    run_batch(&conn, "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)").unwrap();
+    conn.execute("INSERT INTO t (v) VALUES ('x')", []).unwrap();
+    let n: i64 = conn
+        .query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 1);
 }
 
 #[test]
@@ -70,18 +88,41 @@ fn unique_and_pk_violations_classify_but_other_errors_do_not() {
 
 #[test]
 fn in_clause_shapes() {
-    assert_eq!(in_clause(0), "");
-    assert_eq!(in_clause(1), "?");
-    assert_eq!(in_clause(3), "?,?,?");
+    // Legacy `in_clause(0) == ""` (invalid `IN ()`) is pinned as the
+    // migration motive: new code must use `in_clause_or_null`.
+    #[allow(deprecated)]
+    {
+        assert_eq!(crate::sqlite::in_clause(0), "");
+        assert_eq!(crate::sqlite::in_clause(1), "?");
+        assert_eq!(crate::sqlite::in_clause(3), "?,?,?");
+    }
     // The empty case is a caller-guarded edge: `IN ()` matches nothing.
     let conn = open_in_memory().unwrap();
     run_batch(&conn, "CREATE TABLE t (id INTEGER PRIMARY KEY)").unwrap();
     conn.execute("INSERT INTO t (id) VALUES (1)", []).unwrap();
-    let sql = format!("SELECT COUNT(*) FROM t WHERE id IN ({})", in_clause(2));
+    let sql = format!(
+        "SELECT COUNT(*) FROM t WHERE id IN ({})",
+        in_clause_or_null(2)
+    );
     let n: i64 = conn
         .query_row(&sql, rusqlite::params![1, 2], |r| r.get(0))
         .unwrap();
     assert_eq!(n, 1);
+}
+
+#[test]
+fn in_clause_or_null_stays_valid_sql_on_empty() {
+    assert_eq!(in_clause_or_null(0), "NULL");
+    assert_eq!(in_clause_or_null(2), "?,?");
+    let conn = open_in_memory().unwrap();
+    run_batch(&conn, "CREATE TABLE t (id INTEGER PRIMARY KEY)").unwrap();
+    conn.execute("INSERT INTO t (id) VALUES (1)", []).unwrap();
+    let sql = format!(
+        "SELECT COUNT(*) FROM t WHERE id IN ({})",
+        in_clause_or_null(0)
+    );
+    let n: i64 = conn.query_row(&sql, [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 0, "IN (NULL) must match nothing, not fail");
 }
 
 #[test]
@@ -132,6 +173,40 @@ fn pragma_table_info_accepts_bound_table_parameter() {
         )
         .ok();
     assert!(miss.is_none());
+}
+
+/// Shared-cache names are isolated: a write through one name is invisible
+/// through another. (Migrated from the downstream complement suite so the
+/// owner pins the isolation downstream crates rely on.)
+#[test]
+fn shared_in_memory_names_are_isolated() {
+    let a = open_shared_in_memory("m2-names-isolated-a").unwrap();
+    let b = open_shared_in_memory("m2-names-isolated-b").unwrap();
+    run_batch(&a, "CREATE TABLE t (id INTEGER)").unwrap();
+    a.execute("INSERT INTO t (id) VALUES (1)", []).unwrap();
+    let err = b
+        .query_row("SELECT COUNT(*) FROM t", [], |r| r.get::<_, i64>(0))
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("no such table"),
+        "different shared-cache names must be isolated, got {err}"
+    );
+}
+
+/// Shared-cache memory databases use the memory journal (never WAL) with a
+/// busy timeout: WAL is unsupported on shared-cache memory DBs and errors.
+/// (Migrated from the downstream complement suite.)
+#[test]
+fn shared_in_memory_uses_memory_journal_with_busy_timeout() {
+    let conn = open_shared_in_memory("m2-journal-mode").unwrap();
+    let mode: String = conn
+        .query_row("PRAGMA journal_mode;", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode.to_lowercase(), "memory");
+    let timeout: i64 = conn
+        .query_row("PRAGMA busy_timeout;", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(timeout, 5000);
 }
 
 /// For every identifier the quoting accepts, splicing the quoted form into

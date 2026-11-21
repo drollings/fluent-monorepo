@@ -18,7 +18,12 @@ fn insert_then_search_returns_nearest() {
     assert_eq!(id_b, 1);
     assert!(idx.is_built());
     assert_eq!(idx.len(), 2);
-    assert_eq!(idx.id_map_snapshot(), vec![101, 202]);
+    // Positional fidelity, not whole-vector equality: each returned d_id
+    // resolves through the map to its caller key.
+    let map = idx.id_map_snapshot();
+    assert_eq!(map.len(), 2);
+    assert_eq!(map[id_a], 101);
+    assert_eq!(map[id_b], 202);
 
     let nearest = idx.search(&[1.0, 0.1, 0.0], 1);
     assert_eq!(nearest.len(), 1);
@@ -40,7 +45,9 @@ fn rebuild_from_round_trips() {
         .unwrap();
     assert_eq!(count, 3);
     assert_eq!(idx.len(), 3);
-    assert_eq!(idx.id_map_snapshot(), vec![7, 8, 9]);
+    let map = idx.id_map_snapshot();
+    assert_eq!(map.len(), 3);
+    assert_eq!((map[0], map[1], map[2]), (7, 8, 9));
 
     let nearest = idx.search(&[1.0, 0.05], 1);
     let external = nearest[0].0;
@@ -60,7 +67,9 @@ fn rebuild_from_skips_bad_blobs() {
         .unwrap();
     assert_eq!(count, 3, "total rows examined");
     assert_eq!(idx.len(), 1, "only the valid blob is indexed");
-    assert_eq!(idx.id_map_snapshot(), vec![1]);
+    let map = idx.id_map_snapshot();
+    assert_eq!(map.len(), 1);
+    assert_eq!(map[0], 1);
 }
 
 #[test]
@@ -71,9 +80,13 @@ fn insert_after_rebuild_extends_id_map() {
         Some(crate::math::bytes_to_vec(b))
     })
     .unwrap();
-    assert_eq!(idx.id_map_snapshot(), vec![5]);
+    let map = idx.id_map_snapshot();
+    assert_eq!(map.len(), 1);
+    assert_eq!(map[0], 5);
     idx.insert(9, &[1.0, 0.0]);
-    assert_eq!(idx.id_map_snapshot(), vec![5, 9]);
+    let map = idx.id_map_snapshot();
+    assert_eq!(map.len(), 2);
+    assert_eq!((map[0], map[1]), (5, 9));
     assert_eq!(idx.len(), 2);
 }
 
@@ -128,25 +141,23 @@ fn adaptive_hnsw_dispatch_needs_built_and_scale() {
     assert!(custom.dispatch(true, 11));
 }
 
-/// The deprecated `common_core::constants` vocabulary stays identical to
-/// the canonical `crate::hnsw` home while the shim lives, so old and new
-/// import paths answer dispatch questions byte-identically.
+/// The canonical HNSW vocabulary lives only in `crate::hnsw`. No second
+/// home exists: the former `common_core::constants` shims are gone, so this
+/// test pins the canonical values directly rather than comparing two homes.
 #[test]
-fn hnsw_vocabulary_matches_deprecated_shim() {
+fn hnsw_vocabulary_is_canonical() {
+    assert_eq!(DEFAULT_HNSW_THRESHOLD, 512);
+    assert_eq!(MAX_KNN_CANDIDATES, 100_000);
+    let p = HnswParams::default();
     assert_eq!(
-        DEFAULT_HNSW_THRESHOLD,
-        common_core::constants::DEFAULT_HNSW_THRESHOLD
+        (
+            p.max_nb_connection,
+            p.max_layer,
+            p.ef_construction,
+            p.initial_capacity
+        ),
+        (16, 16, 200, 1024)
     );
-    assert_eq!(
-        MAX_KNN_CANDIDATES,
-        common_core::constants::MAX_KNN_CANDIDATES
-    );
-    let canonical = HnswParams::default();
-    let shimmed = common_core::constants::HnswParams::default();
-    assert_eq!(canonical.max_nb_connection, shimmed.max_nb_connection);
-    assert_eq!(canonical.max_layer, shimmed.max_layer);
-    assert_eq!(canonical.ef_construction, shimmed.ef_construction);
-    assert_eq!(canonical.initial_capacity, shimmed.initial_capacity);
 }
 
 #[test]

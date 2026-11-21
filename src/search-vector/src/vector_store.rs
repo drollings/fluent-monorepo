@@ -151,6 +151,9 @@ impl VectorDocStore {
         query_vec: &[f32],
         k: usize,
     ) -> Result<Vec<SearchResult>, VectorDbError> {
+        if k == 0 {
+            return Ok(Vec::new());
+        }
         // Try HNSW first, but fall back to brute-force if it returns fewer
         // results than requested (can happen with very small indices).
         if let Some(results) = self.hnsw_search(query_vec, k) {
@@ -283,6 +286,9 @@ impl VectorDocStore {
     }
 
     pub fn keyword_search(&self, query: &str) -> Result<Vec<SearchResult>, VectorDbError> {
+        if query.trim().is_empty() {
+            return Ok(Vec::new());
+        }
         // 1. Try exact full-query substring match first (fast, precise).
         let pattern = format!("%{query}%");
         let exact: Vec<SearchResult> = self.store.query_rows(

@@ -58,18 +58,36 @@ impl LocalDecomposer {
             return vec![task.to_string()];
         };
 
-        let stripped = strip_think_block(&raw);
-        if is_malformed_json_array(&stripped) {
-            return vec![task.to_string()];
-        }
-
-        match parse_json_array(&stripped, self.config.max_subtasks) {
-            Ok(tasks) => tasks,
-            Err(_) => vec![task.to_string()],
-        }
+        coerce_plan(task, &raw, self.config.max_subtasks)
     }
 }
 
+/// Pure plan coercion: think-strip then fenced-only parse. Direct arrays
+/// (`Pristine`) and fenced arrays (````json [...]```` → `Recovered`)
+/// become plans; bare prose-embedded arrays reject to `[task]` so
+/// attacker-controlled text cannot steer decomposition. Single home so the
+/// production path and tests cannot drift.
+fn coerce_plan(task: &str, raw: &str, limit: usize) -> Vec<String> {
+    let stripped = strip_think_block(raw);
+    match parse_json_array_fenced(&stripped, limit) {
+        Ok((tasks, JsonRecovery::Pristine)) => tasks,
+        Ok((tasks, JsonRecovery::Recovered)) => {
+            tracing::debug!(
+                task_len = task.len(),
+                subtasks = tasks.len(),
+                "decomposer recovered fenced plan"
+            );
+            tasks
+        }
+        Err(_) => vec![task.to_string()],
+    }
+}
+
+/// Legacy shape gate: `true` when `text` is not a bracket-wrapped array.
+/// Test-only shape oracle for unit tests; the production path no longer uses it —
+/// `coerce_plan` lets the tolerant parser decide, so fenced/prose plans
+/// recover instead of short-circuiting to `[task]`.
+#[cfg(test)]
 fn is_malformed_json_array(text: &str) -> bool {
     let t = text.trim();
     if t.is_empty() {
@@ -84,9 +102,42 @@ fn is_malformed_json_array(text: &str) -> bool {
     false
 }
 
+#[cfg(test)]
 fn parse_json_array(text: &str, limit: usize) -> Result<Vec<String>, String> {
-    let parsed: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| format!("json parse: {e}"))?;
+    parse_json_array_with_recovery(text, limit).map(|(tasks, _)| tasks)
+}
+
+/// Tolerant parse with recovery visibility: `Pristine` when the input
+/// parsed directly, `Recovered` when fence-strip / first-value extract /
+/// repair healed it. The strict shape checks below still reject
+/// non-arrays, empty arrays, and non-string entries either way — recovery
+/// never invents tasks, it only salvages fenced or prose-wrapped plans.
+/// `coerce_plan` matches on the flag for debug telemetry; `parse_json_array`
+/// keeps the plain shape for callers that don't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsonRecovery {
+    Pristine,
+    Recovered,
+}
+
+/// Generic tolerant array parse (direct → fence-strip → first-value → repair).
+/// Test oracle for the broad pipeline; production decomposition uses
+/// [`parse_json_array_fenced`]. Kept for telemetry comparisons, not dead.
+#[allow(dead_code)]
+pub(crate) fn parse_json_array_with_recovery(
+    text: &str,
+    limit: usize,
+) -> Result<(Vec<String>, JsonRecovery), String> {
+    // Fast path first so pristine inputs skip every recovery step.
+    let direct: Result<serde_json::Value, _> = serde_json::from_str(text);
+    let (parsed, recovery) = if let Ok(value) = direct {
+        (value, JsonRecovery::Pristine)
+    } else {
+        // Tolerant pipeline (fence-strip → first-value extract → repair).
+        let parsed =
+            crate::parse::parse_json_response(text).map_err(|e| format!("json parse: {e:?}"))?;
+        (parsed, JsonRecovery::Recovered)
+    };
     let serde_json::Value::Array(ref arr) = parsed else {
         return Err("not an array".into());
     };
@@ -101,7 +152,64 @@ fn parse_json_array(text: &str, limit: usize) -> Result<Vec<String>, String> {
             _ => return Err("not a string array".into()),
         }
     }
+    Ok((result, recovery))
+}
+
+/// Fenced-only array parse for task decomposition: direct arrays parse as
+/// `Pristine`; markdown-fenced arrays (```json [...]```, with or without
+/// surrounding prose) parse as `Recovered`. Bare prose-embedded arrays
+/// without a fence reject — the injection guard that keeps
+/// attacker-controlled text from steering `coerce_plan`.
+pub(crate) fn parse_json_array_fenced(
+    text: &str,
+    limit: usize,
+) -> Result<(Vec<String>, JsonRecovery), String> {
+    // Fast path: pristine direct array.
+    if let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(text) {
+        return validate_string_array(&arr, limit).map(|tasks| (tasks, JsonRecovery::Pristine));
+    }
+    // Fenced path only: require a ``` marker, then parse the fenced span.
+    if !text.contains("```") {
+        return Err("no fenced array".into());
+    }
+    let cleaned = crate::parse::strip_json_fence(text);
+    // `strip_json_fence` handles bare fences; for prose-wrapped fences
+    // extract the first fenced span explicitly.
+    let candidate: String = if cleaned == text.trim() {
+        extract_fenced_span(text).ok_or("no fenced array")?
+    } else {
+        cleaned.to_owned()
+    };
+    let parsed: serde_json::Value =
+        serde_json::from_str(candidate.trim()).map_err(|_| "no fenced array".to_string())?;
+    let serde_json::Value::Array(ref arr) = parsed else {
+        return Err("not an array".into());
+    };
+    validate_string_array(arr, limit).map(|tasks| (tasks, JsonRecovery::Recovered))
+}
+
+fn validate_string_array(arr: &[serde_json::Value], limit: usize) -> Result<Vec<String>, String> {
+    if arr.is_empty() {
+        return Err("empty array".into());
+    }
+    let count = arr.len().min(limit);
+    let mut result = Vec::with_capacity(count);
+    for item in arr.iter().take(count) {
+        match item {
+            serde_json::Value::String(s) => result.push(s.clone()),
+            _ => return Err("not a string array".into()),
+        }
+    }
     Ok(result)
+}
+
+/// First ```...``` span inner text, if any.
+fn extract_fenced_span(text: &str) -> Option<String> {
+    let start = text.find("```")?;
+    let rest = &text[start + 3..];
+    let rest = rest.strip_prefix("json").unwrap_or(rest);
+    let end = rest.find("```")?;
+    Some(rest[..end].trim().to_string())
 }
 
 #[cfg(test)]
