@@ -156,6 +156,7 @@ pub struct ReconnectWorker<T: Send + Sync + 'static> {
     config: ReconnectConfig,
     state: Mutex<ReconnectState>,
     gate: tokio::sync::Mutex<()>,
+    runtime: Arc<dyn Runtime>,
 }
 
 impl<T: Send + Sync + 'static> ReconnectWorker<T> {
@@ -166,7 +167,7 @@ impl<T: Send + Sync + 'static> ReconnectWorker<T> {
         Fut: std::future::Future<Output = ()> + Send + 'static,
     {
         let feed = Arc::new(CreditedFeedWorker::new(
-            runtime,
+            Arc::clone(&runtime),
             config.feed.clone(),
             handler,
         ));
@@ -175,6 +176,7 @@ impl<T: Send + Sync + 'static> ReconnectWorker<T> {
             config,
             state: Mutex::new(ReconnectState::default()),
             gate: tokio::sync::Mutex::new(()),
+            runtime,
         }
     }
 
@@ -224,7 +226,9 @@ impl<T: Send + Sync + 'static> ReconnectWorker<T> {
                     state.drops = state.drops.saturating_add(1);
                     self.config.delay_for(state.drops)
                 };
-                tokio::time::sleep(Duration::from_millis(delay)).await;
+                // Paced through the injected `Runtime`, never ambient
+                // `tokio::time::sleep`, so `TestRuntime` virtual time applies.
+                self.runtime.sleep(Duration::from_millis(delay)).await;
                 HandleReport::Dropped {
                     drops: self.drops(),
                     delay_ms: delay,

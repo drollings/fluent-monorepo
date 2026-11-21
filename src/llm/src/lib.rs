@@ -133,9 +133,9 @@ pub use parse::{
 };
 pub use pii_label::{PiiLabel, PiiLabelParseError};
 pub use runtime::{
-    EvictionPolicy, LlmContext, LlmKVCache, LlmResidencyEngine, LlmResidencyRow, LlmRuntime,
-    LlmRuntimeError, LlmWeights, MemoryPool, ResidencyState, ResidencyStateParseError,
-    SnapshotMeta,
+    ContextLifecycle, EvictionPolicy, LlmContext, LlmKVCache, LlmResidencyEngine, LlmResidencyRow,
+    LlmRuntime, LlmRuntimeError, LlmWeights, MemoryPool, ResidencyState, ResidencyStateParseError,
+    ResidencyView, SnapshotMeta, WeightsLifecycle, WeightsTelemetry,
 };
 pub use telemetry::{
     FeatureName, NoopSink, ProviderCategory, TelemetryEvent, TelemetrySink, ToolName, TracingSink,

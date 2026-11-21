@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common_core::sync::lock;
-use fluent_llm::runtime::{LlmContext, LlmKVCache, LlmRuntimeError, SnapshotMeta};
+use fluent_llm::runtime::{ContextLifecycle, LlmContext, LlmKVCache, LlmRuntimeError, SnapshotMeta};
 
 /// The default context window (tokens) for a named onnx context whose profile
 /// leaves `n_ctx` at 0 — mirrors the llama default (`default_num_ctx`).
@@ -339,6 +339,20 @@ impl OnnxContext {
 }
 
 #[async_trait::async_trait]
+impl ContextLifecycle for OnnxContext {
+    async fn resize(&self, n_ctx: u64) -> Result<(), LlmRuntimeError> {
+        OnnxContext::resize(self, n_ctx)
+    }
+    async fn destroy(&self) -> Result<(), LlmRuntimeError> {
+        OnnxContext::clear(self);
+        Ok(())
+    }
+    fn kv_cache(&self) -> Arc<dyn LlmKVCache> {
+        OnnxContext::kv_cache(self) as Arc<dyn LlmKVCache>
+    }
+}
+
+#[async_trait::async_trait]
 impl LlmContext for OnnxContext {
     fn name(&self) -> &str {
         OnnxContext::name(self)
@@ -351,9 +365,6 @@ impl LlmContext for OnnxContext {
     }
     fn max_ctx(&self) -> Option<u64> {
         OnnxContext::max_ctx(self)
-    }
-    async fn resize(&self, n_ctx: u64) -> Result<(), LlmRuntimeError> {
-        OnnxContext::resize(self, n_ctx)
     }
     fn pinned(&self) -> bool {
         OnnxContext::pinned(self)
@@ -372,13 +383,6 @@ impl LlmContext for OnnxContext {
     }
     fn vram_bytes(&self) -> u64 {
         0
-    }
-    async fn destroy(&self) -> Result<(), LlmRuntimeError> {
-        OnnxContext::clear(self);
-        Ok(())
-    }
-    fn kv_cache(&self) -> Arc<dyn LlmKVCache> {
-        OnnxContext::kv_cache(self) as Arc<dyn LlmKVCache>
     }
 }
 

@@ -258,57 +258,95 @@ pub struct SnapshotMeta {
     pub n_ctx_seq: u64,
 }
 
-/// One loaded weights instance — a llama-server process or an ort session.
-/// The engine, the `/instances` facade, `ps`, and the context registry drive
-/// fleets through this surface; the hot decode loop never sees it.
+/// Load/unload lifecycle of one weights instance. New code targets this
+/// role; the legacy [`LlmWeights`] surface stays as the composite.
 #[async_trait::async_trait]
-pub trait LlmWeights: Send + Sync {
+pub trait WeightsLifecycle: Send + Sync {
+    /// Whether the weights are currently loaded/resident.
+    fn is_loaded(&self) -> bool;
+    /// Load the weights on demand (spawn + health-wait, or session load).
+    async fn ensure_loaded(&self) -> Result<(), LlmRuntimeError>;
+    /// Unload the weights, freeing them from memory.
+    async fn unload(&self) -> Result<(), LlmRuntimeError>;
+}
+
+/// Size/recency telemetry of one weights instance. New code targets this
+/// role; defaults keep minimal stubs to three lifecycle methods.
+#[async_trait::async_trait]
+pub trait WeightsTelemetry: Send + Sync {
+    /// Resident weights footprint in bytes (0 when unloaded).
+    fn weights_bytes(&self) -> u64 {
+        0
+    }
+    /// Record dispatch recency.
+    fn touch(&self) {}
+    /// Pool-native last use of the weights instance itself.
+    fn last_used(&self) -> i64 {
+        -1
+    }
+    /// Active dispatches currently holding this weights instance.
+    fn in_flight(&self) -> usize {
+        0
+    }
+}
+
+/// Residency view of one weights instance. New code targets this role;
+/// defaults model an instance with no materialized contexts.
+#[async_trait::async_trait]
+pub trait ResidencyView: Send + Sync {
+    /// The current residency view: one row per live context.
+    async fn residency_rows(&self) -> Vec<LlmResidencyRow> {
+        Vec::new()
+    }
+    /// The named context handle, if it is currently materialized.
+    fn context(&self, _name: &str) -> Option<Arc<dyn LlmContext>> {
+        None
+    }
+    /// Ensure the named context exists (create on demand), returning it.
+    async fn ensure_context(&self, name: &str) -> Result<Arc<dyn LlmContext>, LlmRuntimeError> {
+        Err(LlmRuntimeError::NotLoaded(name.to_string()))
+    }
+}
+
+/// Lifecycle of one named context window. New code targets this role.
+#[async_trait::async_trait]
+pub trait ContextLifecycle: Send + Sync {
+    /// Resize the context window.
+    async fn resize(&self, n_ctx: u64) -> Result<(), LlmRuntimeError>;
+    /// Destroy the context, freeing its KV + compute.
+    async fn destroy(&self) -> Result<(), LlmRuntimeError>;
+    /// Evict this context (snapshot-before-destroy where applicable).
+    async fn evict(&self) -> Result<(), LlmRuntimeError> {
+        self.destroy().await
+    }
+    /// The KV-cache surface for this context.
+    fn kv_cache(&self) -> Arc<dyn LlmKVCache>;
+}
+
+/// One loaded weights instance — a llama-server process or an ort session.
+// The engine, the `/instances` facade, `ps`, and the context registry drive
+/// fleets through this surface; the hot decode loop never sees it.
+///
+/// Composite over the `WeightsLifecycle` + `WeightsTelemetry` +
+/// `ResidencyView` roles: new code implements the roles, existing code
+/// implements all four blocks. The blanket-trait form is not expressible in
+/// stable Rust (a blanket `impl<T> LlmWeights` overlaps every direct impl),
+/// so composition plus explicit role impls is the compatible form.
+#[async_trait::async_trait]
+pub trait LlmWeights: WeightsLifecycle + WeightsTelemetry + ResidencyView {
     /// The public model key (e.g. `"onnx/llm"` or `"lfm2.5-2.6b"`).
     fn model_key(&self) -> &str;
-    /// Resident weights footprint in bytes (0 when unloaded).
-    fn weights_bytes(&self) -> u64;
     /// Whether this weights instance is pinned (evictable last-resort, with a
     /// mandatory snapshot-before-evict so it loads back and restores).
     fn pinned(&self) -> bool;
     /// Whether this weights instance refuses unload (`Always` residency on
     /// the onnx side; a llama model with pinned instances on the llama side).
     fn refuse_unload(&self) -> bool;
-    /// Whether the weights are currently loaded/resident.
-    fn is_loaded(&self) -> bool;
     /// Per-weights idle threshold (seconds) after which the engine's
     /// idle-release pass may unload it. `None`/`<= 0` inherits the engine
     /// default. Only meaningful for the `LruLargest` pool (onnx) — llama
     /// weights are never router-side idle-released today.
     fn sleep_idle_seconds(&self) -> Option<i32>;
-    /// Load the weights on demand (spawn + health-wait, or session load).
-    async fn ensure_loaded(&self) -> Result<(), LlmRuntimeError>;
-    /// Unload the weights, freeing them from memory. Best-effort; a refusal
-    /// (pinned/`Always`) is an error.
-    async fn unload(&self) -> Result<(), LlmRuntimeError>;
-    /// Record dispatch recency (used by the residency ordering when the
-    /// weights' last use is not otherwise reported).
-    fn touch(&self);
-    /// Pool-native last use of the weights instance itself (seconds for llama,
-    /// ms for onnx). Negative/0 = never used. The idle-release pass uses this
-    /// (falling back to the most recent context row's `last_used`) so a
-    /// weights instance with no resident contexts still reports recency.
-    fn last_used(&self) -> i64;
-    /// Active dispatches currently holding this weights instance. The engine
-    /// never evicts (context, whole-weights, or empty-model unload) a weights
-    /// instance with a nonzero count, so residency can never yank memory from
-    /// under a running inference. Defaults to zero — only adapters fronting
-    /// live dispatch traffic override this.
-    fn in_flight(&self) -> usize {
-        0
-    }
-    /// The current residency view: one row per live context (a plain llama
-    /// model reports one synthesized row; an onnx session with no contexts
-    /// reports none).
-    async fn residency_rows(&self) -> Vec<LlmResidencyRow>;
-    /// The named context handle, if it is currently materialized.
-    fn context(&self, name: &str) -> Option<Arc<dyn LlmContext>>;
-    /// Ensure the named context exists (create on demand), returning it.
-    async fn ensure_context(&self, name: &str) -> Result<Arc<dyn LlmContext>, LlmRuntimeError>;
     /// The eviction ordering this weights instance injects into the engine.
     fn eviction_policy(&self) -> EvictionPolicy;
     /// Engine hook: expire resume-marked contexts idle past the resume TTL.
@@ -322,15 +360,15 @@ pub trait LlmWeights: Send + Sync {
     /// whole-weights arm calls this (never `unload` directly); `unload` stays
     /// the bare weights release for the empty-model and admin paths.
     async fn evict_weights(&self) -> Result<(), LlmRuntimeError> {
-        self.unload().await
+        WeightsLifecycle::unload(self).await
     }
 }
 
 /// One named context window with its own KV cache, allocated from a weights
-/// instance. The onnx side gains this in M2 (the defining capability of the
-/// llama fork) as an additive layer.
+/// instance. Composite over the `ContextLifecycle` role: new code implements
+/// the role, existing code implements both blocks.
 #[async_trait::async_trait]
-pub trait LlmContext: Send + Sync {
+pub trait LlmContext: ContextLifecycle {
     /// The bare context name (e.g. `"scratch"`, `"swarm-0"`).
     fn name(&self) -> &str;
     /// The context's group.
@@ -340,9 +378,6 @@ pub trait LlmContext: Send + Sync {
     /// The context-size cap (`None` = inherit / no cap). `resize` refuses
     /// growth past it.
     fn max_ctx(&self) -> Option<u64>;
-    /// Resize the context window (destroy + re-create on the llama fork;
-    /// in-place on onnx). Bounded by `max_ctx`.
-    async fn resize(&self, n_ctx: u64) -> Result<(), LlmRuntimeError>;
     /// Whether this context is pinned (evictable last-resort, with a
     /// mandatory snapshot-before-evict so it loads back and restores).
     fn pinned(&self) -> bool;
@@ -356,15 +391,6 @@ pub trait LlmContext: Send + Sync {
     fn last_used(&self) -> i64;
     /// The context's VRAM footprint (0 for RAM-resident onnx contexts).
     fn vram_bytes(&self) -> u64;
-    /// Destroy the context, freeing its KV + compute.
-    async fn destroy(&self) -> Result<(), LlmRuntimeError>;
-    /// The KV-cache surface for this context (snapshot/restore/list/delete).
-    fn kv_cache(&self) -> Arc<dyn LlmKVCache>;
-    /// Evict this context. Default = `destroy`; the llama adapter overrides to
-    /// run the resume-snapshot-before-destroy order first.
-    async fn evict(&self) -> Result<(), LlmRuntimeError> {
-        self.destroy().await
-    }
 }
 
 /// Snapshot/restore/list/delete of one context's KV state. Llama delegates to
@@ -1026,3 +1052,7 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/residency_state.rs"]
 mod residency_state_tests;
+
+#[cfg(test)]
+#[path = "../tests/roles_split.rs"]
+mod roles_split_tests;

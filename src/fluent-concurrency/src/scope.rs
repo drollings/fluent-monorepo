@@ -196,6 +196,45 @@ impl Scope {
         report
     }
 
+    /// Runtime-paced graceful shutdown: the same drain as `close_graceful`
+    /// but paced through the injected `Runtime` sleep instead of the ambient
+    /// Tokio clock, so `TestRuntime` virtual time applies. New code prefers
+    /// this; `close_graceful` stays for call sites without a runtime handle.
+    pub async fn close_graceful_on(
+        &mut self,
+        timeout: Duration,
+        runtime: &std::sync::Arc<dyn fluent_wvr::Runtime>,
+    ) -> ScopeCloseReport {
+        self.closed = true;
+        let mut report = ScopeCloseReport::default();
+        // Deadline via the runtime clock; the wait itself races task progress
+        // against `runtime.sleep`, never ambient `timeout_at`.
+        let start = runtime.now();
+        loop {
+            if self.tasks.is_empty() {
+                break;
+            }
+            let elapsed = start.elapsed();
+            if elapsed >= timeout {
+                self.tasks.abort_all();
+                while let Some(result) = self.tasks.join_next().await {
+                    record_outcome(result, &mut report);
+                }
+                break;
+            }
+            let remaining = timeout.checked_sub(elapsed).unwrap_or(Duration::ZERO);
+            let mut nap = runtime.sleep(remaining.min(Duration::from_millis(10)));
+            tokio::select! {
+                result = self.tasks.join_next() => match result {
+                    Some(value) => record_outcome(value, &mut report),
+                    None => break,
+                },
+                () = &mut nap => {}
+            }
+        }
+        report
+    }
+
     pub fn is_empty(&self) -> bool {
         self.tasks.is_empty()
     }

@@ -173,33 +173,9 @@ pub(crate) fn onnx_role_profile_for(
 
 #[cfg(feature = "onnx")]
 #[async_trait::async_trait]
-impl fluent_llm::runtime::LlmWeights for OnnxWeights {
-    fn model_key(&self) -> &str {
-        &self.model_key
-    }
-
-    fn weights_bytes(&self) -> u64 {
-        self.registry.resident_bytes(&self.model_key).unwrap_or(0)
-    }
-
-    fn pinned(&self) -> bool {
-        self.registry.is_pinned(&self.model_key)
-    }
-
-    fn refuse_unload(&self) -> bool {
-        // `Always` residency OR pinned — the exact onnx residency rule
-        // (`policy.is_always() || pinned` is never released/evicted). Only the
-        // shared engine consumes this (the admin unload path reads the
-        // registry's `refuses_unload` directly, so this does not affect it).
-        self.registry.refuses_unload(&self.model_key) || self.registry.is_pinned(&self.model_key)
-    }
-
+impl WeightsLifecycle for OnnxWeights {
     fn is_loaded(&self) -> bool {
         OnnxWeights::is_loaded(self)
-    }
-
-    fn sleep_idle_seconds(&self) -> Option<i32> {
-        self.registry.sleep_idle_seconds(&self.model_key)
     }
 
     async fn ensure_loaded(&self) -> Result<(), fluent_llm::runtime::LlmRuntimeError> {
@@ -214,7 +190,6 @@ impl fluent_llm::runtime::LlmWeights for OnnxWeights {
         self.registry
             .release(&self.model_key)
             .map_err(|e| map_ort_err(&e))?;
-        // The session is gone: drop the pool's contexts (their KV dies with it).
         let pool = common_core::sync::lock(&self.pool).take();
         if let Some(pool) = pool {
             for key in pool.context_keys() {
@@ -222,6 +197,14 @@ impl fluent_llm::runtime::LlmWeights for OnnxWeights {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(feature = "onnx")]
+#[async_trait::async_trait]
+impl WeightsTelemetry for OnnxWeights {
+    fn weights_bytes(&self) -> u64 {
+        self.registry.resident_bytes(&self.model_key).unwrap_or(0)
     }
 
     fn touch(&self) {
@@ -231,7 +214,11 @@ impl fluent_llm::runtime::LlmWeights for OnnxWeights {
     fn last_used(&self) -> i64 {
         self.registry.last_used_of(&self.model_key).unwrap_or(0)
     }
+}
 
+#[cfg(feature = "onnx")]
+#[async_trait::async_trait]
+impl ResidencyView for OnnxWeights {
     async fn residency_rows(&self) -> Vec<fluent_llm::runtime::LlmResidencyRow> {
         // A cold/unloaded role is invisible (today's rule); only generative
         // roles serve context rows.
@@ -281,6 +268,27 @@ impl fluent_llm::runtime::LlmWeights for OnnxWeights {
         let profile = self.profile_for(name);
         let ctx = pool.ensure_context(name, profile);
         Ok(ctx as Arc<dyn fluent_llm::runtime::LlmContext>)
+    }
+
+}
+
+#[cfg(feature = "onnx")]
+#[async_trait::async_trait]
+impl fluent_llm::runtime::LlmWeights for OnnxWeights {
+    fn model_key(&self) -> &str {
+        &self.model_key
+    }
+
+    fn pinned(&self) -> bool {
+        self.registry.is_pinned(&self.model_key)
+    }
+
+    fn refuse_unload(&self) -> bool {
+        self.registry.refuses_unload(&self.model_key) || self.registry.is_pinned(&self.model_key)
+    }
+
+    fn sleep_idle_seconds(&self) -> Option<i32> {
+        self.registry.sleep_idle_seconds(&self.model_key)
     }
 
     fn eviction_policy(&self) -> fluent_llm::runtime::EvictionPolicy {

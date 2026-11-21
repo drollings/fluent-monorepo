@@ -85,24 +85,9 @@ impl StubWeights {
 }
 
 #[async_trait::async_trait]
-impl LlmWeights for StubWeights {
-    fn model_key(&self) -> &str {
-        self.key
-    }
-    fn weights_bytes(&self) -> u64 {
-        self.weights_bytes
-    }
-    fn pinned(&self) -> bool {
-        self.pinned
-    }
-    fn refuse_unload(&self) -> bool {
-        self.refuse_unload
-    }
+impl WeightsLifecycle for StubWeights {
     fn is_loaded(&self) -> bool {
         self.loaded.load(Ordering::Relaxed)
-    }
-    fn sleep_idle_seconds(&self) -> Option<i32> {
-        self.sleep_idle_seconds
     }
     async fn ensure_loaded(&self) -> Result<(), LlmRuntimeError> {
         self.loaded.store(true, Ordering::Relaxed);
@@ -116,12 +101,26 @@ impl LlmWeights for StubWeights {
         *self.unloaded.lock().unwrap() += 1;
         Ok(())
     }
+}
+
+#[async_trait::async_trait]
+impl WeightsTelemetry for StubWeights {
+    fn weights_bytes(&self) -> u64 {
+        self.weights_bytes
+    }
     fn touch(&self) {
         self.last_used.store(0, Ordering::Relaxed);
     }
     fn last_used(&self) -> i64 {
         self.last_used.load(Ordering::Relaxed)
     }
+    fn in_flight(&self) -> usize {
+        self.in_flight.load(Ordering::Relaxed)
+    }
+}
+
+#[async_trait::async_trait]
+impl ResidencyView for StubWeights {
     async fn residency_rows(&self) -> Vec<LlmResidencyRow> {
         self.rows.clone()
     }
@@ -136,11 +135,24 @@ impl LlmWeights for StubWeights {
     async fn ensure_context(&self, _name: &str) -> Result<Arc<dyn LlmContext>, LlmRuntimeError> {
         Err(LlmRuntimeError::NotLoaded(self.key.to_string()))
     }
+}
+
+#[async_trait::async_trait]
+impl LlmWeights for StubWeights {
+    fn model_key(&self) -> &str {
+        self.key
+    }
+    fn pinned(&self) -> bool {
+        self.pinned
+    }
+    fn refuse_unload(&self) -> bool {
+        self.refuse_unload
+    }
+    fn sleep_idle_seconds(&self) -> Option<i32> {
+        self.sleep_idle_seconds
+    }
     fn eviction_policy(&self) -> EvictionPolicy {
         self.policy
-    }
-    fn in_flight(&self) -> usize {
-        self.in_flight.load(Ordering::Relaxed)
     }
 }
 
@@ -181,35 +193,9 @@ impl StubContext {
 }
 
 #[async_trait::async_trait]
-impl LlmContext for StubContext {
-    fn name(&self) -> &str {
-        self.name
-    }
-    fn group(&self) -> &str {
-        self.name
-    }
-    fn n_ctx(&self) -> u64 {
-        16384
-    }
-    fn max_ctx(&self) -> Option<u64> {
-        None
-    }
+impl ContextLifecycle for StubContext {
     async fn resize(&self, _n_ctx: u64) -> Result<(), LlmRuntimeError> {
         Ok(())
-    }
-    fn pinned(&self) -> bool {
-        false
-    }
-    fn resume(&self) -> bool {
-        false
-    }
-    fn set_resume(&self, _enabled: bool) {}
-    fn touch(&self) {}
-    fn last_used(&self) -> i64 {
-        0
-    }
-    fn vram_bytes(&self) -> u64 {
-        0
     }
     async fn destroy(&self) -> Result<(), LlmRuntimeError> {
         *self.destroyed.lock().unwrap() += 1;
@@ -226,9 +212,6 @@ impl LlmContext for StubContext {
     }
 
     async fn evict(&self) -> Result<(), LlmRuntimeError> {
-        // The resume-marked contract: snapshot first, destroy second. The
-        // engine must drive eviction through this method (never `destroy`
-        // directly) so adapters can preserve state before the drop.
         if self.resume {
             if let Some(events) = &self.events {
                 events
@@ -238,6 +221,36 @@ impl LlmContext for StubContext {
             }
         }
         self.destroy().await
+    }
+}
+
+#[async_trait::async_trait]
+impl LlmContext for StubContext {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn group(&self) -> &str {
+        self.name
+    }
+    fn n_ctx(&self) -> u64 {
+        16384
+    }
+    fn max_ctx(&self) -> Option<u64> {
+        None
+    }
+    fn pinned(&self) -> bool {
+        false
+    }
+    fn resume(&self) -> bool {
+        false
+    }
+    fn set_resume(&self, _enabled: bool) {}
+    fn touch(&self) {}
+    fn last_used(&self) -> i64 {
+        0
+    }
+    fn vram_bytes(&self) -> u64 {
+        0
     }
 }
 

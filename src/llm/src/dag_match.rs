@@ -7,7 +7,7 @@
 
 use common_core::interner::CapabilityInterner;
 use fluent_dag::error::ResolverError;
-use fluent_dag::resolver::{DependencyResolver, ExecutionPlan, ProviderSelection};
+use fluent_dag::resolver::ExecutionPlan;
 use fluent_dag::target::{ExecutorKind, Target, TargetRegistry, TargetType};
 
 use crate::purpose::{MediaKind, PurposeGate};
@@ -106,9 +106,12 @@ pub fn plan_matching(
 ) -> Result<ExecutionPlan, ResolverError> {
     let interner = CapabilityInterner::new();
     let registry = build_registry(needs, candidates, gate, &interner);
-    let resolver = DependencyResolver::with_narrowing(&registry, &interner)
-        .with_selection(ProviderSelection::NarrowOne);
-    resolver.resolve(seeds)
+    let resolver = fluent_dag::resolver::ResolverNarrow::new(&registry, &interner);
+    let plan = resolver.resolve(seeds)?;
+    // Compose without per-entry boilerplate: the helper must agree with the
+    // stored names on a fresh registry (stale-index skipping is a no-op here).
+    debug_assert_eq!(plan.resolve_names(&registry), plan.target_names);
+    Ok(plan)
 }
 
 #[cfg(test)]

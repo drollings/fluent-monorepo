@@ -171,8 +171,11 @@ impl TryFrom<&CatalogEntry> for GgufModelSpec {
 /// ---------------------------------------------------------------------------
 /// Runtime seams (the injectable llama.cpp boundary).
 /// ---------------------------------------------------------------------------
-/// One embedding context: sequential embedding lookups over its texts.
-pub trait GgufEmbeddingContext: Send {
+/// One embedding context: concurrent fan-out shares contexts across tasks,
+/// so the seam is `Send + Sync` (stubs already are; production bindings must
+/// be). Each concurrent slot uses a distinct context; no two tasks share one
+/// context at once, but the handle set is shared.
+pub trait GgufEmbeddingContext: Send + Sync {
     async fn embedding_for(&self, text: &str) -> Result<Vec<f32>, EmbeddingError>;
     async fn dispose(&self) -> Result<(), EmbeddingError>;
 }
@@ -333,8 +336,8 @@ const GGUF_MAGIC: [u8; 4] = *b"GGUF";
 struct LoadedState {
     module: Option<Box<dyn GgufRuntimeModule>>,
     llama: Option<Box<dyn GgufLlamaInstance>>,
-    model: Option<Box<dyn GgufModel>>,
-    contexts: Vec<Box<dyn GgufEmbeddingContext>>,
+    model: Option<Arc<dyn GgufModel>>,
+    contexts: Vec<Arc<dyn GgufEmbeddingContext>>,
     model_path: Option<PathBuf>,
     using_cpu_fallback: bool,
     failed_gpu_modes: HashSet<GpuSelection>,
@@ -349,8 +352,16 @@ pub struct GgufEmbedding {
     model_cache_dir: PathBuf,
     gpu: GpuSelection,
     parallelism_override: Option<usize>,
+    max_parallel_embeds: Option<usize>,
     dependencies: GgufDependencies,
+    /// Transition lock: resolve/load/dispose/fallback only. Embedding fan-out
+    /// snapshots `Arc` handles and releases this before running
+    /// `embedding_for` concurrently; the lock is never the singleflight.
     state: tokio::sync::Mutex<LoadedState>,
+    /// Singleflight for `ensure_model`: concurrent misses on one key run one
+    /// load while the rest await the winner's handle. Replaces the old
+    /// mutex-as-singleflight discipline.
+    load_cache: fluent_concurrency::cache::AsyncLoadCache<String, bool, EmbeddingError>,
 }
 
 impl GgufEmbedding {
@@ -368,6 +379,7 @@ impl GgufEmbedding {
             model_cache_dir: cache_dir,
             gpu: GpuSelection::from(options.device),
             parallelism_override: None,
+            max_parallel_embeds: None,
             dependencies,
             state: tokio::sync::Mutex::new(LoadedState {
                 module: None,
@@ -380,6 +392,8 @@ impl GgufEmbedding {
                 cpu_fallback_warned: false,
                 disposed: false,
             }),
+            load_cache: fluent_concurrency::cache::AsyncLoadCache::try_new(16)
+                .expect("load singleflight capacity nonzero"),
         })
     }
 
@@ -391,17 +405,31 @@ impl GgufEmbedding {
         self
     }
 
+    /// Task-value ceiling for concurrent `embedding_for` fan-out
+    /// (throughput/latency under a bit-identical-vectors floor, never producer
+    /// confidence). `None` preserves the existing `effective_parallelism`
+    /// result; the bound is `spec.max_batch_size`.
+    #[must_use]
+    pub fn with_max_parallel_embeds(mut self, limit: Option<usize>) -> Self {
+        self.max_parallel_embeds = limit;
+        self
+    }
+
     /// Resolve artifacts and load the model without embedding (warms the
     /// shared loaded state before batching starts).
     pub async fn prepare(
         &self,
         on_progress: Option<&(dyn Fn(EmbeddingProgress) + Send + Sync)>,
     ) -> Result<(), EmbeddingError> {
-        let mut state = self.state.lock().await;
-        ensure_model(self, &mut state, on_progress).await
+        ensure_model_cached(self, on_progress).await
     }
 
     /// Embed one batch with purpose shaping and truncation accounting.
+    ///
+    /// Singleflight `ensure_model` runs once for concurrent callers; the
+    /// transition lock is held only for resolve/load/dispose/fallback and
+    /// context creation. `embedding_for` fans out concurrently over Arthur
+    /// handles after the lock releases, preserving input order.
     pub async fn embed_texts(
         &self,
         texts: &[String],
@@ -414,14 +442,34 @@ impl GgufEmbedding {
                 "Embedding requires at least one content item".to_string(),
             ));
         }
-        let mut state = self.state.lock().await;
-        if state.disposed {
-            return Err(EmbeddingError::RequestFailed(format!(
-                "llama.cpp embedding model is disposed (model={})",
-                self.spec.reference
-            )));
-        }
-        let result = embed_shaped(self, &mut state, texts, purpose, on_progress)
+        ensure_model_cached(self, on_progress)
+            .await
+            .map_err(|error| {
+                EmbeddingError::RequestFailed(format!("llama.cpp embedding failed: {error}"))
+            })?;
+        // Transition phase: fan-out width, context creation, handle snapshot.
+        let (model, contexts) = {
+            let mut state = self.state.lock().await;
+            if state.disposed {
+                return Err(EmbeddingError::RequestFailed(format!(
+                    "llama.cpp embedding model is disposed (model={})",
+                    self.spec.reference
+                )));
+            }
+            let target = fanout_parallelism(self, &state, texts.len());
+            ensure_contexts(self, &mut state, target)
+                .await
+                .map_err(|error| {
+                    EmbeddingError::RequestFailed(format!("llama.cpp embedding failed: {error}"))
+                })?;
+            let Some(model) = state.model.clone() else {
+                debug_assert!(false, "model present after ensure_model");
+                return Err(EmbeddingError::RequestFailed("gguf model missing".into()));
+            };
+            let contexts = state.contexts.clone();
+            (model, contexts)
+        };
+        let result = embed_concurrent(self, &model, &contexts, texts, purpose)
             .await
             .map_err(|error| {
                 EmbeddingError::RequestFailed(format!("llama.cpp embedding failed: {error}"))
@@ -447,32 +495,77 @@ impl GgufEmbedding {
         }
         state.disposed = true;
         dispose_loaded_runtime(&mut state).await;
+        self.load_cache.remove(&self.spec.reference.to_string());
     }
 }
 
 // ---------------------------------------------------------------------------
-// Load pipeline (all take the already-locked state; the mutex is the
-// singleflight — concurrent embeds serialize on it).
+// Load pipeline: the transition lock covers resolve/load/dispose/fallback
+// only; `embedding_for` runs concurrently after the snapshot releases it.
+// The `AsyncLoadCache` is the singleflight — the mutex never is.
 // ---------------------------------------------------------------------------
 
-/// ---------------------------------------------------------------------------
-/// Load pipeline (all take the already-locked state; the mutex is the
-/// singleflight — concurrent embeds serialize on it).
-/// ---------------------------------------------------------------------------
-async fn embed_shaped(
+/// Singleflight `ensure_model`: concurrent misses on one key run one load
+/// while the rest await the winner's handle. Only the winner holds the
+/// transition lock; losers never serialize on the mutex for the load.
+/// GPU→CPU fallback ordering is preserved exactly: only the winner runs
+/// dispose/reload, losers await the reloaded handle.
+async fn ensure_model_cached(
     provider: &GgufEmbedding,
-    state: &mut LoadedState,
+    on_progress: Option<&(dyn Fn(EmbeddingProgress) + Send + Sync)>,
+) -> Result<(), EmbeddingError> {
+    {
+        let state = provider.state.lock().await;
+        if state.model.is_some() && !state.disposed {
+            return Ok(());
+        }
+        if state.disposed {
+            return Err(EmbeddingError::RequestFailed(format!(
+                "llama.cpp embedding model is disposed (model={})",
+                provider.spec.reference
+            )));
+        }
+    }
+    let key = provider.spec.reference.to_string();
+    // The progress hook borrows the caller; the future is awaited inline so
+    // the borrow never escapes into the cache entry (which stores only bool).
+    let owned = provider.spec.reference.to_string();
+    let _ = owned;
+    provider
+        .load_cache
+        .get_or_compute_with(
+            key,
+            async {
+                let mut state = provider.state.lock().await;
+                if state.model.is_some() && !state.disposed {
+                    return Ok(true);
+                }
+                if state.disposed {
+                    return Err(EmbeddingError::RequestFailed(format!(
+                        "llama.cpp embedding model is disposed (model={})",
+                        provider.spec.reference
+                    )));
+                }
+                ensure_model(provider, &mut state, on_progress).await?;
+                Ok(true)
+            },
+            |loaded| *loaded,
+        )
+        .await
+        .map(|_| ())
+}
+
+/// Concurrent fan-out over snapshotted handles: shape/truncate sequentially
+/// (tokenizer, no I/O), then run `embedding_for` concurrently across distinct
+/// contexts, reassembling in input order. Bit-identical vectors to the
+/// sequential path; only throughput changes.
+async fn embed_concurrent(
+    provider: &GgufEmbedding,
+    model: &Arc<dyn GgufModel>,
+    contexts: &[Arc<dyn GgufEmbeddingContext>],
     texts: &[String],
     purpose: EmbedPurpose,
-    on_progress: Option<&(dyn Fn(EmbeddingProgress) + Send + Sync)>,
 ) -> Result<GgufEmbedResult, EmbeddingError> {
-    ensure_model(provider, state, on_progress).await?;
-    let target = effective_parallelism(provider, state, texts.len());
-    ensure_contexts(provider, state, target).await?;
-    let Some(model) = state.model.as_ref() else {
-        debug_assert!(false, "model present after ensure_model");
-        return Err(EmbeddingError::RequestFailed("gguf model missing".into()));
-    };
     let mut truncated = Vec::new();
     let mut safe = Vec::with_capacity(texts.len());
     for (index, text) in texts.iter().enumerate() {
@@ -484,14 +577,30 @@ async fn embed_shaped(
         }
         safe.push(shortened.text);
     }
-    let context_count = state.contexts.len().min(target).max(1);
+    let context_count = contexts.len().max(1);
     let chunk_size = safe.len().div_ceil(context_count);
-    let mut vectors = Vec::with_capacity(safe.len());
+    let mut ordered: Vec<(usize, Vec<Vec<f32>>)> = Vec::new();
+    // One future per chunk; chunks run concurrently, items within a chunk
+    // stay sequential on their own context (no context is shared at once).
+    let mut futures = Vec::new();
     for (chunk_index, chunk) in safe.chunks(chunk_size).enumerate() {
-        let context = &state.contexts[chunk_index.min(context_count - 1)];
-        for text in chunk {
-            vectors.push(context.embedding_for(text).await?);
-        }
+        let context = Arc::clone(&contexts[chunk_index.min(context_count - 1)]);
+        let owned: Vec<String> = chunk.to_vec();
+        futures.push(async move {
+            let mut out = Vec::with_capacity(owned.len());
+            for text in &owned {
+                out.push(context.embedding_for(text).await?);
+            }
+            Ok::<_, EmbeddingError>((chunk_index, out))
+        });
+    }
+    for result in futures_util::future::join_all(futures).await {
+        ordered.push(result?);
+    }
+    ordered.sort_by_key(|(index, _)| *index);
+    let mut vectors = Vec::with_capacity(safe.len());
+    for (_, mut chunk_vecs) in ordered {
+        vectors.append(&mut chunk_vecs);
     }
     Ok(GgufEmbedResult { vectors, truncated })
 }
@@ -565,7 +674,7 @@ fn load_model_into_state<'a>(
         };
         let gpu_layers = if offloaded { Some(0) } else { None };
         let model = llama.load_model(model_path, gpu_layers).await?;
-        state.model = Some(model);
+        state.model = Some(Arc::from(model));
         Ok(())
     })
 }
@@ -679,7 +788,7 @@ async fn load_cpu_compatible_llama(
 
 fn effective_parallelism(
     provider: &GgufEmbedding,
-    state: &mut LoadedState,
+    state: &LoadedState,
     text_count: usize,
 ) -> usize {
     let requested = match provider.parallelism_override {
@@ -687,6 +796,21 @@ fn effective_parallelism(
         None => resolve_parallelism(provider, state),
     };
     requested.min(text_count.max(1)).max(1)
+}
+
+/// Task-value fan-out width: the existing parallelism result bounded by the
+/// explicit ceiling and the catalog batch size. `None` is byte-identical to
+/// the legacy result; only throughput changes, never vectors.
+fn fanout_parallelism(provider: &GgufEmbedding, state: &LoadedState, text_count: usize) -> usize {
+    let base = effective_parallelism(provider, state, text_count);
+    let capped = match provider.max_parallel_embeds {
+        Some(limit) => base.min(limit.max(1)),
+        None => base,
+    };
+    capped
+        .min(provider.spec.max_batch_size.max(1))
+        .min(text_count.max(1))
+        .max(1)
 }
 
 fn resolve_parallelism(provider: &GgufEmbedding, state: &LoadedState) -> usize {
@@ -757,7 +881,7 @@ async fn create_contexts(
                 .await
         };
         match context {
-            Ok(context) => state.contexts.push(context),
+            Ok(context) => state.contexts.push(Arc::from(context)),
             Err(error) => {
                 if state.contexts.len() == initial {
                     return Err(error);
@@ -1085,3 +1209,11 @@ mod header_sniff_tests {
         assert!(!path.exists(), "bad download must be removed");
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/gguf_singleflight.rs"]
+mod singleflight_tests;
+
+#[cfg(test)]
+#[path = "../tests/gguf_parallelism_calibration.rs"]
+mod parallelism_calibration_tests;

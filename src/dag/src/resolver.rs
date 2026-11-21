@@ -70,6 +70,17 @@ impl ExecutionPlan {
             .filter_map(|bit| registry.get_by_bit_index(*bit))
             .collect()
     }
+
+    /// Compose a plan back to registry names, skipping stale indices. The
+    /// executor seam uses this instead of per-entry `get_by_bit_index`
+    /// boilerplate; on a fresh registry it equals `target_names`.
+    #[must_use]
+    pub fn resolve_names(&self, registry: &crate::target::TargetRegistry) -> Vec<String> {
+        self.targets(registry)
+            .iter()
+            .map(|t| t.name.to_string())
+            .collect()
+    }
 }
 
 /// Provider-selection policy for the resolver.
@@ -584,6 +595,102 @@ fn compute_full_provides(registry: &TargetRegistry, target_set: &HashSet<usize>)
     provides
 }
 
+/// Build-graph resolver: no interner field exists, so the `All` path cannot
+/// name a capability. Shares the single `DependencyResolver` core by
+/// delegation; illegality is a compile error (no caps argument to forget).
+pub struct ResolverAll<'a> {
+    registry: &'a TargetRegistry,
+    strict: bool,
+}
+
+impl<'a> ResolverAll<'a> {
+    /// Build-graph resolver over `registry` (strict by default).
+    pub fn new(registry: &'a TargetRegistry) -> Self {
+        Self {
+            registry,
+            strict: true,
+        }
+    }
+
+    /// Toggle strict missing-dependency errors (non-strict skips unresolvable
+    /// deps, same as the legacy `All` path).
+    #[must_use]
+    pub fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    /// Resolve seeds through the shared `All` core (include every provider).
+    pub fn resolve(&self, target_names: &[&str]) -> Result<ExecutionPlan, ResolverError> {
+        DependencyResolver::new(self.registry)
+            .with_strict(self.strict)
+            .resolve(target_names)
+    }
+
+    /// Version-constrained resolve through the shared `All` core.
+    pub fn resolve_versioned(
+        &self,
+        seeds: &[&str],
+        versions: &std::collections::HashMap<String, crate::version::Version>,
+    ) -> Result<ExecutionPlan, ResolverError> {
+        DependencyResolver::new(self.registry)
+            .with_strict(self.strict)
+            .resolve_versioned(seeds, versions)
+    }
+}
+
+/// Capability-graph resolver: the interner is mandatory at construction, so
+/// `NarrowOne` without capabilities cannot be expressed. Shares the single
+/// `DependencyResolver` core by delegation; the legacy runtime-`None` guard
+/// stays only in the deprecated alias and never fires here.
+pub struct ResolverNarrow<'a> {
+    registry: &'a TargetRegistry,
+    caps: &'a CapabilityInterner,
+    strict: bool,
+}
+
+impl<'a> ResolverNarrow<'a> {
+    /// Capability-graph resolver over `registry` with mandatory `caps`.
+    pub fn new(registry: &'a TargetRegistry, caps: &'a CapabilityInterner) -> Self {
+        Self {
+            registry,
+            caps,
+            strict: true,
+        }
+    }
+
+    /// Toggle strict missing-provider errors.
+    #[must_use]
+    pub fn with_strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    /// Resolve seeds through the shared `NarrowOne` core.
+    pub fn resolve(&self, target_names: &[&str]) -> Result<ExecutionPlan, ResolverError> {
+        DependencyResolver::with_narrowing(self.registry, self.caps)
+            .with_strict(self.strict)
+            .with_selection(ProviderSelection::NarrowOne)
+            .resolve(target_names)
+    }
+
+    /// Version-constrained resolve through the shared `NarrowOne` core.
+    pub fn resolve_versioned(
+        &self,
+        seeds: &[&str],
+        versions: &std::collections::HashMap<String, crate::version::Version>,
+    ) -> Result<ExecutionPlan, ResolverError> {
+        DependencyResolver::with_narrowing(self.registry, self.caps)
+            .with_strict(self.strict)
+            .with_selection(ProviderSelection::NarrowOne)
+            .resolve_versioned(seeds, versions)
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/resolver.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/type_state.rs"]
+mod type_state_tests;

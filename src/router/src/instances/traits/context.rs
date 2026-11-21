@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use fluent_llm::runtime::{LlmContext, LlmKVCache, LlmRuntimeError};
+use fluent_llm::runtime::{ContextLifecycle, LlmContext, LlmKVCache, LlmRuntimeError};
 
 use crate::config::InstanceProfile;
 use crate::instances::client::{InstanceClient, InstanceInfo};
@@ -81,23 +81,7 @@ impl LlamaContext {
 }
 
 #[async_trait::async_trait]
-impl LlmContext for LlamaContext {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn group(&self) -> &str {
-        &self.group
-    }
-
-    fn n_ctx(&self) -> u64 {
-        self.n_ctx.load(Ordering::Relaxed)
-    }
-
-    fn max_ctx(&self) -> Option<u64> {
-        self.max_ctx
-    }
-
+impl ContextLifecycle for LlamaContext {
     async fn resize(&self, n_ctx: u64) -> Result<(), LlmRuntimeError> {
         if let Some(cap) = self.max_ctx {
             if n_ctx > cap {
@@ -113,30 +97,6 @@ impl LlmContext for LlamaContext {
             .map_err(map_instance_err)?;
         self.n_ctx.store(n_ctx, Ordering::Relaxed);
         Ok(())
-    }
-
-    fn pinned(&self) -> bool {
-        self.pinned
-    }
-
-    fn resume(&self) -> bool {
-        self.manager.resume_for(&self.name)
-    }
-
-    fn set_resume(&self, enabled: bool) {
-        self.manager.set_resume(&self.name, enabled);
-    }
-
-    fn touch(&self) {
-        self.manager.touch();
-    }
-
-    fn last_used(&self) -> i64 {
-        self.last_used.load(Ordering::Relaxed)
-    }
-
-    fn vram_bytes(&self) -> u64 {
-        self.vram_bytes
     }
 
     async fn destroy(&self) -> Result<(), LlmRuntimeError> {
@@ -155,17 +115,6 @@ impl LlmContext for LlamaContext {
     }
 
     async fn evict(&self) -> Result<(), LlmRuntimeError> {
-        // Snapshot-before-evict (the sidecar's `evict_context` order) so a
-        // later `snapshot=<name>-resume` restores the context. Pinned
-        // contexts are ALWAYS snapshotted: pinned means evictable-last-resort
-        // with a mandatory restore point. Resume-marked multi-step contexts
-        // snapshot in `auto` snapshot mode; `manual` destroys those without
-        // saving (and audits the skip) — the operator asked for no silent
-        // saves. A pressure eviction of a pinned context is never silent
-        // (WARN + audit), so it snapshots even in `manual` mode. A failed
-        // save logs and the eviction still proceeds. One-shot contexts are
-        // plain-destroyed: they hold no multi-step state, so the snapshot
-        // pass is skipped.
         let pinned = self.pinned;
         let preserve =
             pinned || (self.manager.session_for(&self.name) && self.manager.resume_for(&self.name));
@@ -211,5 +160,39 @@ impl LlmContext for LlamaContext {
             }
         }
         self.destroy().await
+    }
+}
+
+#[async_trait::async_trait]
+impl LlmContext for LlamaContext {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn group(&self) -> &str {
+        &self.group
+    }
+    fn n_ctx(&self) -> u64 {
+        self.n_ctx.load(Ordering::Relaxed)
+    }
+    fn max_ctx(&self) -> Option<u64> {
+        self.max_ctx
+    }
+    fn pinned(&self) -> bool {
+        self.pinned
+    }
+    fn resume(&self) -> bool {
+        self.manager.resume_for(&self.name)
+    }
+    fn set_resume(&self, enabled: bool) {
+        self.manager.set_resume(&self.name, enabled);
+    }
+    fn touch(&self) {
+        self.manager.touch();
+    }
+    fn last_used(&self) -> i64 {
+        self.last_used.load(Ordering::Relaxed)
+    }
+    fn vram_bytes(&self) -> u64 {
+        self.vram_bytes
     }
 }

@@ -140,6 +140,48 @@ pub fn new(spec: CreditSpec) -> (CreditSender, CreditReceiver) {
     )
 }
 
+/// One backpressure vocabulary for every bounded channel in this crate.
+///
+/// The four contracts differ on purpose and must never be silently converted:
+/// `DropCounted` drops on `Full` (counted, item returned) and never blocks;
+/// `FailFast` returns `Err(Full)` without blocking; `Wait` blocks until space;
+/// `CreditGated` blocks on credit until the consumer releases it after
+/// handler completion. Existing entry points are policy-explicit aliases:
+/// `CreditedFeedWorker::enqueue` = `DropCounted`, `try_enqueue`/`Queue::push`
+/// = `FailFast`, `enqueue_wait`/`push_wait`/`submit_with_backpressure` =
+/// `Wait`, `enqueue_with_credit` = `CreditGated`. Thresholds
+/// (`queue_capacity`, `credit_limit`, `more_after`) tune loss vs latency under
+/// a no-silent-loss floor; they never flip the loss-vs-block decision.
+#[derive(Debug, Clone)]
+pub enum Backpressure {
+    /// Lossy, counted: drop on `Full`, increment the drop counter.
+    DropCounted,
+    /// Fail fast: return `Err(Full)` without blocking.
+    FailFast,
+    /// Backpressure: wait for capacity, never drop.
+    Wait,
+    /// Credit-gated: block on credit, released after handler completion.
+    CreditGated(CreditSpec),
+}
+
+impl Backpressure {
+    /// Whether the policy may drop (`DropCounted` only). Task-value callers
+    /// assert on this before choosing a path; confidence never selects it.
+    #[must_use]
+    pub fn is_lossy(&self) -> bool {
+        matches!(self, Self::DropCounted)
+    }
+}
+
+/// The one bounded-channel mechanism: FIFO `Queue`. `BoundedPriorityQueue` is
+/// the priority-ordered adapter over the same `BoundedCloseQueue` shell, not
+/// a second mechanism. Pools and feeds are thin policy adapters over this.
+pub type BoundedChannel<T> = crate::pool::Queue<T>;
+
 #[cfg(test)]
 #[path = "../tests/flow.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/backpressure_calibration.rs"]
+mod backpressure_calibration_tests;

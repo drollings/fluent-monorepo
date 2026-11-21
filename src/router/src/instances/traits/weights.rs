@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use fluent_llm::runtime::{
-    EvictionPolicy, LlmContext, LlmResidencyRow, LlmRuntimeError, LlmWeights,
+    ContextLifecycle, EvictionPolicy, LlmContext, LlmResidencyRow, LlmRuntimeError, LlmWeights,
+    ResidencyView, WeightsLifecycle, WeightsTelemetry,
 };
 
 use crate::config::SidecarConfig;
@@ -67,29 +68,9 @@ impl LlamaWeights {
 }
 
 #[async_trait::async_trait]
-impl LlmWeights for LlamaWeights {
-    fn model_key(&self) -> &str {
-        &self.model_key
-    }
-
-    fn weights_bytes(&self) -> u64 {
-        self.manager.weights_bytes()
-    }
-
-    fn pinned(&self) -> bool {
-        self.manager.profiles().iter().any(|p| p.pinned)
-    }
-
-    fn refuse_unload(&self) -> bool {
-        false // the supervisor may always unload a llama-server
-    }
-
+impl WeightsLifecycle for LlamaWeights {
     fn is_loaded(&self) -> bool {
         self.server.is_running()
-    }
-
-    fn sleep_idle_seconds(&self) -> Option<i32> {
-        None // llama weights are never router-side idle-released (the fork owns their sleep)
     }
 
     async fn ensure_loaded(&self) -> Result<(), LlmRuntimeError> {
@@ -108,6 +89,13 @@ impl LlmWeights for LlamaWeights {
         self.server.unload().await;
         Ok(())
     }
+}
+
+#[async_trait::async_trait]
+impl WeightsTelemetry for LlamaWeights {
+    fn weights_bytes(&self) -> u64 {
+        self.manager.weights_bytes()
+    }
 
     fn touch(&self) {
         self.manager.touch();
@@ -120,7 +108,10 @@ impl LlmWeights for LlamaWeights {
     fn in_flight(&self) -> usize {
         self.manager.in_flight()
     }
+}
 
+#[async_trait::async_trait]
+impl ResidencyView for LlamaWeights {
     async fn residency_rows(&self) -> Vec<LlmResidencyRow> {
         let Some((envelope, _plain)) = self.manager.list_with_fallback().await else {
             return Vec::new(); // server down / never loaded → no rows
@@ -171,6 +162,26 @@ impl LlmWeights for LlamaWeights {
             self.manager.client().clone(),
             profile,
         )) as Arc<dyn LlmContext>)
+    }
+
+}
+
+#[async_trait::async_trait]
+impl LlmWeights for LlamaWeights {
+    fn model_key(&self) -> &str {
+        &self.model_key
+    }
+
+    fn pinned(&self) -> bool {
+        self.manager.profiles().iter().any(|p| p.pinned)
+    }
+
+    fn refuse_unload(&self) -> bool {
+        false
+    }
+
+    fn sleep_idle_seconds(&self) -> Option<i32> {
+        None
     }
 
     fn eviction_policy(&self) -> EvictionPolicy {
