@@ -21,18 +21,12 @@ pub struct PackedNode {
     pub graph_distance: f64,
 }
 
-/// Get the text at a given LOD level from a node. Node-specific helper kept
-/// coral-side; the shared LOD-selection and budget-fit logic lives in
-/// `fluent_llm::ContextPacker` (single `ContextPacker` per the roadmap).
+/// Get the text at a given LOD level from a node. Composes the shared
+/// `fluent-knowledge::lod_text_or_last` fallback (idx else last non-empty
+/// else name); LOD selection and budget fit stay in
+/// `fluent_llm::ContextPacker`.
 pub fn get_lod_text(node: &ContentNode, level: u8) -> &str {
-    let idx = level as usize;
-    if idx < node.lod.len() {
-        node.lod[idx].as_str()
-    } else if let Some(last) = node.lod.last() {
-        last.as_str()
-    } else {
-        node.name.as_str()
-    }
+    fluent_knowledge::lod::lod_text_or_last(&node.lod, node.name.as_str(), level)
 }
 
 /// Coral graph-packing extension over the shared `fluent_llm::ContextPacker`.
@@ -135,6 +129,21 @@ mod tests {
             ..make_node("bare", "")
         };
         assert_eq!(get_lod_text(&bare, 0), "bare");
+        // Empty selected tier falls through to the last non-empty tier
+        // (shared `lod_text_or_last` semantics, pinned here end-to-end).
+        let gappy = ContentNode {
+            id: Some(NodeId(3)),
+            lod: vec![String::new(), "summary".into()],
+            ..make_node("gappy", "")
+        };
+        assert_eq!(get_lod_text(&gappy, 0), "summary");
+        // All tiers empty falls back to name, never an empty string.
+        let hollow = ContentNode {
+            id: Some(NodeId(4)),
+            lod: vec![String::new(), String::new()],
+            ..make_node("hollow", "")
+        };
+        assert_eq!(get_lod_text(&hollow, 1), "hollow");
     }
 
     #[test]

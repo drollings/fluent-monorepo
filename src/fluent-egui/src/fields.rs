@@ -187,7 +187,7 @@ pub fn schema_fields(schema: &serde_json::Value) -> Vec<SchemaField> {
     schema
         .get("properties")
         .and_then(serde_json::Value::as_object)
-        .map_or_default(|properties| {
+        .map(|properties| {
             properties
                 .iter()
                 .map(|(name, hint)| SchemaField {
@@ -229,6 +229,7 @@ pub fn schema_fields(schema: &serde_json::Value) -> Vec<SchemaField> {
                 })
                 .collect()
         })
+        .unwrap_or_default()
 }
 
 /// A Pine display string (`x-group`, `x-inline`, `x-tooltip`): surrounding
@@ -1025,7 +1026,7 @@ fn matching_option_indices(corpus: &[String], query: &str) -> Vec<usize> {
 fn edit_select(row: &mut egui::Ui, field: &SchemaField, current: &str) -> Option<String> {
     let filter_id = field
         .filterable
-        .then(|| egui::Id::new(format!("select-filter:{}", field.name)));
+        .then(|| egui::Id::unique(format!("select-filter:{}", field.name)));
     let mut query =
         filter_id.map(|id| row.data_mut(|data| data.get_temp_mut_or(id, String::new()).clone()));
     let mut value = current.to_owned();

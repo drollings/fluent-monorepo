@@ -5,7 +5,8 @@
 //! `QueryReturnedNoRows` to `None`, `query_rows` to `vec![]`, and
 //! `query_rows_from_iter` generalizes the `in_clause` + `params_from_iter`
 //! combo that coral and search-vector hand-rolled (see
-//! `coral/src/db/nodes.rs:45-66` and `search-vector/src/db.rs:361-389`).
+//! `coral/src/db/hnsw.rs` name resolution and
+//! `search-vector/src/vector_store.rs` `hnsw_search`).
 
 use rusqlite::Connection;
 
@@ -206,6 +207,52 @@ where
     mapped
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(DbError::from)
+}
+
+/// Chunked `WHERE id IN (...)` fetch. Shared by `search-vector` HNSW name
+/// resolution (`vector_store.rs`: 4-column `nodes` select) and Coral
+/// `hnsw_search` (`coral/src/db/hnsw.rs`: 2-column `context_nodes`
+/// select) so neither hand-rolls the `chunks` + `in_clause` +
+/// `params_from_iter` loop. `select_prefix`/`select_suffix` vary because
+/// the two callers project different columns (fixed per call site, never
+/// interpolated content); chunking keeps large-k probes below the SQLite
+/// host-parameter limit. Order is probe order only after the caller
+/// re-maps by id (rows return in storage order); missing ids between
+/// probe and fetch are skipped by the caller's map, never error.
+pub fn query_rows_in_chunks<T, M>(
+    conn: &Connection,
+    select_prefix: &str,
+    select_suffix: &str,
+    ids: &[i64],
+    chunk_size: usize,
+    mut map: M,
+) -> Result<Vec<T>, DbError>
+where
+    M: FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+{
+    if ids.is_empty() || chunk_size == 0 {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity(ids.len());
+    for chunk in ids.chunks(chunk_size) {
+        if chunk.is_empty() {
+            continue;
+        }
+        let sql = format!(
+            "{select_prefix} IN ({}) {select_suffix}",
+            crate::sqlite::in_clause(chunk.len())
+        );
+        let mut stmt = conn.prepare(&sql).map_err(DbError::from)?;
+        let mapped = stmt
+            .query_map(rusqlite::params_from_iter(chunk.iter().copied()), &mut map)
+            .map_err(DbError::from)?;
+        out.extend(
+            mapped
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(DbError::from)?,
+        );
+    }
+    Ok(out)
 }
 
 /// The `rowid` of the most recent successful `INSERT` on `conn`.

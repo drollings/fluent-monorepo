@@ -217,7 +217,8 @@ fn sentence_concept_set(doc: &Doc, token: usize) -> HashSet<InterlinguaId> {
         Some(idx) => signals
             .get(idx)
             .and_then(|signal| signal.interlingua.as_ref())
-            .map_or_default(|frame| frame.concept_ids.iter().copied().collect()),
+            .map(|frame| frame.concept_ids.iter().copied().collect())
+            .unwrap_or_default(),
         None => signals
             .into_iter()
             .filter_map(|signal| signal.interlingua)

@@ -313,6 +313,38 @@ pub fn rrf_merge<T>(
         .collect()
 }
 
+/// Merge HNSW + brute-force hits: dedup by id keeping the best (smallest)
+/// distance, then the shared ascending `top_k_by_score` tail (P2). Shared
+/// so Coral's `hybrid_search` (`src/coral/src/db/nodes.rs`) and
+/// `search-vector`'s own HNSW name resolution compose one merge instead of
+/// hand-rolling dedup + tail. `hnsw_lookup` yields unique ids, so the
+/// best-wins rule only matters for cross-source (HNSW vs brute) dups.
+pub fn merge_hnsw_bruteforce<T: Clone>(
+    hnsw_hits: Vec<(i64, T, f32)>,
+    brute_hits: Vec<(i64, T, f32)>,
+    k: usize,
+) -> Vec<(i64, T, f32)> {
+    use std::collections::HashMap;
+    let mut merged: HashMap<i64, (T, f32)> =
+        HashMap::with_capacity(hnsw_hits.len() + brute_hits.len());
+    for (id, item, dist) in hnsw_hits.into_iter().chain(brute_hits) {
+        match merged.get(&id) {
+            Some((_, prev)) if *prev <= dist => {}
+            _ => {
+                merged.insert(id, (item, dist));
+            }
+        }
+    }
+    let flat: Vec<(i64, T, f32)> = merged
+        .into_iter()
+        .map(|(id, (item, dist))| (id, item, dist))
+        .collect();
+    // Single top-K tail (P2): ascending distance + truncate(k). Composes the
+    // canonical primitive instead of hand-sorting (stable sort, NaN→Equal,
+    // k==0→empty all match `top_k_by_score` semantics by construction).
+    top_k_by_score(flat, k, |(_, _, dist)| *dist, false)
+}
+
 /// One RRF term: the contribution of a single recall at an explicit rank.
 ///
 /// Ranks are caller-defined positions, treated opaquely: in-memory ranked

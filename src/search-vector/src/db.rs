@@ -1,6 +1,7 @@
-pub(crate) mod schema;
+pub mod schema;
 
 pub use crate::vector_store::{SearchResult, VectorDbError, VectorDocStore};
+pub use schema::{init_name_source_fts, sync_name_source_fts_row};
 
 #[cfg(test)]
 #[path = "../tests/error_hops.rs"]

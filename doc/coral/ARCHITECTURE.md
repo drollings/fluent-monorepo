@@ -12,13 +12,13 @@
 
 | Module | Purpose | Path |
 |--------|---------|------|
-| `db` | `Library` graph store: `db/nodes.rs::{insert_node, insert_nodes_batch, knn_search}`, `db/edges.rs::traverse_from`, `db/schema.rs`, `db/hnsw.rs`, `db/embeddings.rs` | `src/coral/src/db/` |
-| `cache` | `cache/reactor.rs` tier cascade over `TierRegistry` (`tier_units::{L2WasmUnit, L3GraphUnit, L4SemanticUnit, L5FrontierUnit}`), `cache/stats.rs`, `cache_l1.rs`, `cache_router.rs` | `src/coral/src/cache/`, `cache_l1.rs`, `cache_router.rs` |
+| `db` | `Library` graph store: `db/nodes.rs::{insert_node, insert_nodes_batch, knn_search}` (FTS sync + HNSW∪brute merge via shared `search-vector` helpers), `db/edges.rs::traverse_from`, `db/schema.rs` (FTS via `search-vector::db::init_name_source_fts`), `db/hnsw.rs` (name resolution via `fluent-db::query_rows_in_chunks`), `db/embeddings.rs` | `src/coral/src/db/` |
+| `cache` | `cache/reactor.rs` tier cascade over `TierRegistry` (`tier_units::{L2WasmUnit, L3GraphUnit, L4SemanticUnit, L5FrontierUnit}`, `TierRegistry::execute` via shared `ComponentCascade::execute_typed`), `cache/stats.rs`, `cache_l1.rs`, `cache_router.rs` | `src/coral/src/cache/`, `cache_l1.rs`, `cache_router.rs` |
 | `mcp` | JSON-RPC 2.0 over STDIO: `coral_query` / `coral_insert` / `coral_traverse` / `coral_stats` handlers | `src/coral/src/mcp.rs` |
 | `wasm_runtime` | Sandboxed WASM plugin runtime (private `CachedPlugin` alias, no host access by default) | `src/coral/src/wasm_runtime.rs` |
-| `packer` | LOD text selection (`get_lod_text`, `PackedNode`) over `Library`; re-exports `fluent_llm::ContextPacker` (single packing primitive, defined in `src/llm/src/context_packer.rs`) | `src/coral/src/packer.rs` |
-| `ingest` | Batch RDF/Turtle ingestion (`IngestionConfig`, `IngestStats`, transactional flush) | `src/coral/src/ingest.rs` |
-| `knowledge` / `tier_units` / `wvr` | Knowledge helpers, tier `WorkUnit`s, `fluent-wvr` trait bridges | `src/coral/src/knowledge.rs`, `tier_units.rs`, `wvr.rs` |
+| `packer` | LOD text selection (`get_lod_text` via shared `fluent-knowledge::lod_text_or_last`, `PackedNode`) over `Library`; re-exports `fluent_llm::ContextPacker` (single packing primitive, defined in `src/llm/src/context_packer.rs`) | `src/coral/src/packer.rs` |
+| `ingest` | Batch RDF/Turtle ingestion (`IngestionConfig`, `IngestStats`, transactional flush; `TripleMapper` whitelist via `PendingNode::is_whitelisted`, `Quad::into_triple`) | `src/coral/src/ingest.rs` |
+| `knowledge` / `tier_units` / `wvr` | Knowledge helpers, tier `WorkUnit`s (`impl_fieldless!` + `describe_work_unit` for L3/L4/L5), `fluent-wvr` trait bridges | `src/coral/src/knowledge.rs`, `tier_units.rs`, `wvr.rs` |
 | `error` / `test_stubs` | `LibraryError` taxonomy; test doubles | `src/coral/src/error.rs`, `test_stubs.rs` |
 
 ## Load-bearing invariants

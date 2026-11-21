@@ -19,8 +19,8 @@ dashmap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
-egui = { version = "0.36" }
-eframe = { version = "0.36", optional = true, default-features = false }
+egui = { version = "0.37", features = ["default_fonts"] }
+eframe = { version = "0.37", optional = true, default-features = false }
 thiserror = { workspace = true }
 
 [dev-dependencies]

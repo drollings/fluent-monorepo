@@ -31,23 +31,20 @@ impl super::Library {
     /// Mirror one node row into the FTS index: delete-then-insert per rowid
     /// so re-ingestion (`INSERT OR IGNORE`) and re-syncs never duplicate.
     /// Callers skip this entirely when the base-table write changed 0 rows.
+    /// Composes the shared `search-vector::db` FTS sync.
     fn sync_node_fts(
         conn: &rusqlite::Connection,
         node_id: i64,
         name: &str,
         source: &str,
     ) -> Result<(), fluent_db::error::DbError> {
-        fluent_db::query::execute(
+        search_vector::db::sync_name_source_fts_row(
             conn,
-            "DELETE FROM context_nodes_fts WHERE rowid = ?1",
-            rusqlite::params![node_id],
-        )?;
-        fluent_db::query::execute(
-            conn,
-            "INSERT INTO context_nodes_fts(rowid, name, source) VALUES (?1, ?2, ?3)",
-            rusqlite::params![node_id, name, source],
-        )?;
-        Ok(())
+            "context_nodes_fts",
+            node_id,
+            name,
+            source,
+        )
     }
 
     pub fn insert_node(&self, node: &ContentNode) -> Result<NodeId, LibraryError> {
@@ -380,7 +377,7 @@ impl super::Library {
 
         for (id, name, blob, caps_blob) in rows {
             if let Some(filter) = capability_filter {
-                let node_bv = caps_blob.as_deref().map_or_default(blob_to_bitvec);
+                let node_bv = caps_blob.as_deref().map(blob_to_bitvec).unwrap_or_default();
                 let overlap = node_bv.iter().zip(filter.iter()).any(|(a, b)| *a && *b);
                 if !overlap {
                     continue;
@@ -418,30 +415,33 @@ impl super::Library {
         let keyword_results = self.keyword_search(query)?;
 
         let vector_results = if let Some(vec) = query_vec {
-            // Merge (do not discard) partial HNSW hits with the
-            // brute-force hits, dedup by node id keeping the best score,
-            // then fill to `k`. The HNSW hits are never thrown away when the
-            // index recall is below `k`.
-            let mut merged: HashMap<i64, KnnHit> = HashMap::new();
-            if let Some(hnsw_hits) = self.hnsw_search(vec, k) {
-                for hit in hnsw_hits {
-                    merged.insert(hit.node_id.as_int(), hit);
-                }
-            }
-            for hit in self.knn_search(vec, k, None)? {
-                let id = hit.node_id.as_int();
-                match merged.get(&id) {
-                    Some(existing) if existing.distance <= hit.distance => {}
-                    _ => {
-                        merged.insert(id, hit);
-                    }
-                }
-            }
-            let hits: Vec<KnnHit> = merged.into_values().collect();
-            // Shared top-K tail (P2): ascending distance + truncate(k). The
-            // HNSW∪brute-force merge + `rrf_merge` staging above stays
-            // (domain logic, not eligible).
-            search_vector::math::top_k_by_score(hits, k, |h| h.distance, false)
+            // Merge (do not discard) partial HNSW hits with the brute-force
+            // hits via the shared `search-vector::math` helper (dedup by id
+            // keeping best distance, ascending tail). HNSW hits are never
+            // thrown away when index recall is below `k`.
+            let hnsw_part: Vec<(i64, KnnHit, f32)> = self
+                .hnsw_search(vec, k)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|h| {
+                    let id = h.node_id.as_int();
+                    let d = h.distance;
+                    (id, h, d)
+                })
+                .collect();
+            let brute_part: Vec<(i64, KnnHit, f32)> = self
+                .knn_search(vec, k, None)?
+                .into_iter()
+                .map(|h| {
+                    let id = h.node_id.as_int();
+                    let d = h.distance;
+                    (id, h, d)
+                })
+                .collect();
+            search_vector::math::merge_hnsw_bruteforce(hnsw_part, brute_part, k)
+                .into_iter()
+                .map(|(_, hit, _)| hit)
+                .collect()
         } else {
             Vec::new()
         };
@@ -528,7 +528,10 @@ mod tests {
         assert_eq!(map.get("beta").copied(), Some(b));
         assert!(!map.contains_key("missing"));
         // Empty lookup is a no-op.
-        assert!(lib.find_node_ids_by_names(&[]).expect("empty").is_empty(), "expected empty");
+        assert!(
+            lib.find_node_ids_by_names(&[]).expect("empty").is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]
@@ -572,7 +575,12 @@ mod tests {
         let hits = lib.find_wasm_tools_by_capability("search").expect("find");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name.as_str(), "search");
-        assert!(lib .find_wasm_tools_by_capability("nope") .expect("find").is_empty(), "expected empty");
+        assert!(
+            lib.find_wasm_tools_by_capability("nope")
+                .expect("find")
+                .is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]
@@ -681,7 +689,10 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name.as_str(), "right");
         // Empty query vec -> no results.
-        assert!(lib.knn_search(&[], 5, None).expect("knn empty").is_empty(), "expected empty");
+        assert!(
+            lib.knn_search(&[], 5, None).expect("knn empty").is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]

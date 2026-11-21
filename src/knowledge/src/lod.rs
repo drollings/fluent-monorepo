@@ -48,6 +48,23 @@ impl std::fmt::Display for Lod {
     }
 }
 
+/// Graph-pack text selection: `lod[level]` when present, else the last
+/// non-empty tier, else `name`. Shared so Coral's packer
+/// (`src/coral/src/packer.rs:get_lod_text`) composes one fallback instead of
+/// hand-rolling it. Distinct from `LedgerView::render`'s LOD0-degrade rule
+/// (views never invent text for a missing lazy tier); pack candidates are
+/// allowed to show the coarsest cached tier.
+pub fn lod_text_or_last<'a>(lod: &'a [String], name: &'a str, level: u8) -> &'a str {
+    let idx = level as usize;
+    if idx < lod.len() && !lod[idx].is_empty() {
+        return lod[idx].as_str();
+    }
+    if let Some(last) = lod.iter().rev().find(|s| !s.is_empty()) {
+        return last.as_str();
+    }
+    name
+}
+
 #[cfg(test)]
 #[path = "../tests/lod.rs"]
 mod tests;

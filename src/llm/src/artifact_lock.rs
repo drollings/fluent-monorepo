@@ -212,7 +212,8 @@ fn try_acquire(
 fn staged_path(lock_path: &Path, token: &str) -> PathBuf {
     let file_name = lock_path
         .file_name()
-        .map_or_default(|name| name.to_string_lossy().into_owned());
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     lock_path.with_file_name(format!(
         "{file_name}.pending-{}-{token}",
         std::process::id()
@@ -274,7 +275,8 @@ fn remove_abandoned_lock(lock_path: &Path, options: &LockOptions) -> Result<bool
         "{}..stale-{}-{}",
         lock_path
             .file_name()
-            .map_or_default(|name| name.to_string_lossy().into_owned()),
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
         std::process::id(),
         now_ms()
     ));

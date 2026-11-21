@@ -28,7 +28,7 @@ fn bundled_insert_is_highest_for_both_families() {
             ("Monospace".to_owned(), "Highest".to_owned()),
         ]
     );
-    assert!(!insert.data.font.is_empty(), "expected non-empty");
+    assert!(!insert.data.bytes().is_empty(), "expected non-empty");
 }
 
 #[test]

@@ -107,12 +107,13 @@ impl VectorStore for HnswVectorIndex {
         // `crate::hnsw::hnsw_lookup` (`None` = no fallback here — the
         // test seam returns whatever the graph yields, empty when unbuilt).
         crate::hnsw::hnsw_lookup(&self.inner, query, k)
-            .map_or_default(|resolved| {
+            .map(|resolved| {
                 crate::math::scored_hits(resolved, crate::math::distance_to_similarity)
                     .into_iter()
                     .map(|(raw, similarity)| (NodeId::from_int(raw), f64::from(similarity)))
                     .collect()
             })
+            .unwrap_or_default()
     }
     fn len(&self) -> usize {
         self.inner.len()

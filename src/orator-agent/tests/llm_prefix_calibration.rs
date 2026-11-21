@@ -39,7 +39,8 @@ fn abort_at_every_position_leaks_nothing() {
                             .messages
                             .iter()
                             .find(|message: &&ChatMessage| message.role == "user")
-                            .map_or_default(|message| message.content.clone());
+                            .map(|message| message.content.clone())
+                            .unwrap_or_default();
                         common_core::sync::lock(&recorded).push(user);
                         Ok::<String, FluentError>("done".to_string())
                     }

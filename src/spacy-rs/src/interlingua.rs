@@ -132,7 +132,8 @@ impl InterlinguaResolver {
         for i in 0..doc.len() {
             let canonical = strings
                 .get(doc.token(i).lemma)
-                .map_or_default(|s| s.to_string());
+                .map(|s| s.to_string())
+                .unwrap_or_default();
             if canonical.is_empty() {
                 continue;
             }

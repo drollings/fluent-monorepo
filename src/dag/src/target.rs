@@ -94,12 +94,13 @@ impl TargetRegistry {
     pub fn get_providers(&self, capability_bit_index: usize) -> Vec<&Target> {
         self.providers
             .get(&capability_bit_index)
-            .map_or_default(|indices| {
+            .map(|indices| {
                 indices
                     .iter()
                     .filter_map(|idx| self.targets.get(*idx))
                     .collect()
             })
+            .unwrap_or_default()
     }
 
     pub fn find_providers(&self, required: &BitVec) -> Vec<&Target> {
@@ -123,7 +124,8 @@ impl TargetRegistry {
         let mut candidates: HashSet<usize> = self
             .providers
             .get(&bits[0])
-            .map_or_default(|post| post.iter().copied().collect());
+            .map(|post| post.iter().copied().collect())
+            .unwrap_or_default();
         for b in &bits[1..] {
             if let Some(post) = self.providers.get(b) {
                 // `post` is a Vec posting list; build a set once so the

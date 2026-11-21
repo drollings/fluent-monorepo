@@ -74,6 +74,19 @@ pub struct PendingContradiction {
     pub value_b: String,
 }
 
+impl PendingNode {
+    /// Shared YaGO whitelist predicate. Coral's ingest (`src/coral/src/ingest.rs`)
+    /// composes this instead of inlining `yago::is_whitelisted_hash`; counting
+    /// of filtered triples stays call-site so `IngestStats.triples_filtered`
+    /// semantics do not move.
+    #[must_use]
+    pub fn is_whitelisted(&self) -> bool {
+        self.types
+            .iter()
+            .any(|&type_id| crate::yago::is_whitelisted_hash(type_id))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct MappingConfig {
     pub preferred_lang: String,

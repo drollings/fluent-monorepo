@@ -278,7 +278,8 @@ pub fn like_url(text: &str) -> bool {
     }
     let tld = text
         .rsplit_once('.')
-        .map_or_default(|(_, tld)| tld.split(':').next().unwrap_or(tld));
+        .map(|(_, tld)| tld.split(':').next().unwrap_or(tld))
+        .unwrap_or_default();
     if tld.ends_with('/') {
         return true;
     }

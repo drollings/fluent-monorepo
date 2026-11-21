@@ -75,7 +75,8 @@ pub struct GuardedConfig {
 #[must_use]
 pub fn default_sandbox_root() -> PathBuf {
     orator::paths::home_dir()
-        .map_or_default(|home| home.join(".local/share/orator/sandbox"))
+        .map(|home| home.join(".local/share/orator/sandbox"))
+        .unwrap_or_default()
 }
 
 impl Default for GuardedConfig {

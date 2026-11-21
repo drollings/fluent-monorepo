@@ -10,6 +10,20 @@ pub struct Quad {
     pub graph: Option<Term>,
 }
 
+impl Quad {
+    /// Drop the optional graph label and keep the triple. Shared so Coral's
+    /// Turtle-first/N-Quads-fallback ingest (`src/coral/src/ingest.rs`)
+    /// does not hand-roll the conversion per line.
+    #[must_use]
+    pub fn into_triple(self) -> crate::parser::Triple {
+        crate::parser::Triple {
+            subject: self.subject,
+            predicate: self.predicate,
+            object: self.object,
+        }
+    }
+}
+
 pub struct NQuadsParser;
 
 impl NQuadsParser {

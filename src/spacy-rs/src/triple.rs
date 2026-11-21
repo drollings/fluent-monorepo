@@ -110,7 +110,8 @@ fn scored_lemma(doc: &Doc, idx: usize, resolver: &InterlinguaResolver) -> Scored
         .vocab()
         .strings()
         .get(doc.token(idx).lemma)
-        .map_or_default(|s| s.to_string());
+        .map(|s| s.to_string())
+        .unwrap_or_default();
     let id = resolver.lemma_id(&lemma);
     ScoredLemma::new(id, lemma)
 }

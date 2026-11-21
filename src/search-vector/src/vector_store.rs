@@ -187,37 +187,37 @@ impl VectorDocStore {
             return None;
         }
 
-        // One chunked `IN` query per fetch window instead of one round
-        // trip per hit; the Rust-side map restores HNSW distance order
-        // afterwards, skipping ids deleted between probe and fetch.
+        // One chunked `IN` fetch via the shared `fluent-db` helper
+        // (`query_rows_in_chunks`: chunking keeps large-k probes below the
+        // SQLite host-parameter limit); the Rust-side map restores HNSW
+        // distance order afterwards, skipping ids deleted between probe
+        // and fetch. Same helper as Coral's `hnsw_search` name resolution.
         use std::collections::HashMap;
-        let mut by_id: HashMap<i64, (String, String, Option<String>)> =
-            HashMap::with_capacity(resolved.len());
-        for chunk in resolved.chunks(HNSW_FETCH_CHUNK) {
-            let ids: Vec<i64> = chunk.iter().map(|(id, _)| *id).collect();
-            if ids.is_empty() {
-                continue;
-            }
-            let sql = format!(
-                "SELECT id, name, source, signature FROM nodes WHERE id IN ({})",
-                fluent_db::sqlite::in_clause(ids.len())
-            );
-            let rows = self
-                .store
-                .with_conn(|conn| {
-                    fluent_db::query::query_rows_from_iter(conn, &sql, ids, |row| {
+        let ids: Vec<i64> = resolved.iter().map(|(id, _)| *id).collect();
+        let rows: Vec<(i64, String, String, Option<String>)> = self
+            .store
+            .with_conn(|conn| {
+                fluent_db::query::query_rows_in_chunks(
+                    conn,
+                    "SELECT id, name, source, signature FROM nodes WHERE id",
+                    "",
+                    &ids,
+                    HNSW_FETCH_CHUNK,
+                    |row| {
                         Ok((
                             row.get::<_, i64>(0)?,
                             row.get::<_, String>(1)?,
                             row.get::<_, String>(2)?,
                             row.get::<_, Option<String>>(3)?,
                         ))
-                    })
-                })
-                .ok()?;
-            for (id, name, source, signature) in rows {
-                by_id.insert(id, (name, source, signature));
-            }
+                    },
+                )
+            })
+            .ok()?;
+        let mut by_id: HashMap<i64, (String, String, Option<String>)> =
+            HashMap::with_capacity(resolved.len());
+        for (id, name, source, signature) in rows {
+            by_id.insert(id, (name, source, signature));
         }
 
         let mut results = Vec::with_capacity(resolved.len());

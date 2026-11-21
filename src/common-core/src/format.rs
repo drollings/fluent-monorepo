@@ -29,9 +29,12 @@ pub fn format_csv(rows: &[serde_json::Value], fieldnames: Option<&[&str]>) -> St
     }
     let keys: Vec<&str> = match fieldnames {
         Some(names) => names.to_vec(),
+        // `.map(f).unwrap_or_default()` — stable-toolchain spelling of
+        // `Option::map_or_default` (unavailable on the pinned nightly).
         None => rows[0]
             .as_object()
-            .map_or_default(|obj| obj.keys().map(String::as_str).collect()),
+            .map(|obj| obj.keys().map(String::as_str).collect())
+            .unwrap_or_default(),
     };
     let mut out = String::new();
     out.push_str(
@@ -47,11 +50,12 @@ pub fn format_csv(rows: &[serde_json::Value], fieldnames: Option<&[&str]>) -> St
             .iter()
             .map(|k| {
                 row.get(k)
-                    .map_or_default(|v| match v {
+                    .map(|v| match v {
                         serde_json::Value::String(s) => csv_escape(s),
                         serde_json::Value::Null => String::new(),
                         other => csv_escape(&other.to_string()),
                     })
+                    .unwrap_or_default()
             })
             .collect();
         out.push_str(&vals.join(","));
@@ -194,10 +198,11 @@ impl Table {
             for col in &self.columns {
                 let val = row
                     .get(&col.key)
-                    .map_or_default(|v| match v {
+                    .map(|v| match v {
                         serde_json::Value::String(s) => s.clone(),
                         _ => v.to_string(),
-                    });
+                    })
+                    .unwrap_or_default();
                 let w = col.effective_width();
                 if col.align_left {
                     let _ = write!(out, " {val:<w$}");

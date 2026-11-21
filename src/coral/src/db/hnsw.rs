@@ -47,18 +47,21 @@ impl super::Library {
             return Some(Vec::new());
         }
 
-        // Resolve every neighbour's name in a single parameterized
-        // `WHERE id IN (...)` query instead of one query per neighbour.
+        // Resolve neighbour names via the shared chunked `IN` helper
+        // (instead of one query per neighbour). Lock ordering preserved:
+        // `hnsw_lookup` releases index guards before the connection is
+        // touched (hnsw → id_map → conn, R9). Chunking keeps large-k probes
+        // below the SQLite host-parameter limit.
         let name_by_id: HashMap<i64, String> = {
-            let placeholders = fluent_db::sqlite::in_clause(node_ids.len());
-            let sql = format!("SELECT id, name FROM context_nodes WHERE id IN ({placeholders})");
-            let rows = self
+            let rows: Vec<(i64, String)> = self
                 .store
                 .with_conn(|conn| {
-                    fluent_db::query::query_rows_from_iter(
+                    fluent_db::query::query_rows_in_chunks(
                         conn,
-                        &sql,
-                        node_ids.iter().copied(),
+                        "SELECT id, name FROM context_nodes WHERE id",
+                        "",
+                        &node_ids,
+                        500,
                         |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
                     )
                 })

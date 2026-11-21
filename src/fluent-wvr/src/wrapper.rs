@@ -468,7 +468,9 @@ impl ComponentCascade {
     /// accounting keep transport failures distinct from task-value verdicts.
     pub fn execute_first_ok(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
         if self.units.is_empty() {
-            return Err(WorkError::execution_display("component cascade has no units"));
+            return Err(WorkError::execution_display(
+                "component cascade has no units",
+            ));
         }
         let mut last_fail: Option<WorkOutput> = None;
         match crate::ladder::first_accept_in_order_sync(
@@ -493,6 +495,20 @@ impl ComponentCascade {
             },
             Err(e) => Err(e),
         }
+    }
+
+    /// First-accepted-wins plus typed `data` extraction. Shared so Coral's
+    /// `TierRegistry::execute` (`src/coral/src/tier_units.rs`) does not
+    /// hand-roll the one deserialize hop (`WorkOutput::typed` on write,
+    /// `data_take` on read) per call site.
+    pub fn execute_typed<T: for<'de> serde::Deserialize<'de>>(
+        &self,
+        ctx: &WorkContext,
+    ) -> Result<T, WorkError> {
+        let output = self.execute_first_ok(ctx)?;
+        output
+            .data_take::<T>()
+            .map_err(|e| WorkError::execution_display(e.to_string()))
     }
 }
 

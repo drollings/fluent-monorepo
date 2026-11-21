@@ -1707,6 +1707,7 @@ let cascade = ComponentCascade::with_units(vec![
     Arc::new(l2_unit),
 ]);
 let output = cascade.execute_first_ok(&ctx)?;  // first accepted wins
+let typed: RoutingResult = cascade.execute_typed(&ctx)?;  // same walk + `data_take` in one hop
 ```
 
 Canonical consumer: coral's `TierRegistry` (L1/L2/L3/L4 tier dispatch)

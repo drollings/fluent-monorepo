@@ -17,6 +17,7 @@ common-core = { path = "../common-core" }
 fluent-types = { path = "../types" }
 fluent-llm = { path = "../llm" }
 fluent-concept = { path = "../concept" }
+fluent-knowledge = { path = "../knowledge" }
 fluent-rdf = { path = "../rdf" }
 serde = { workspace = true }
 serde_json = { workspace = true }

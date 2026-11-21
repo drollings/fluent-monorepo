@@ -551,7 +551,8 @@ impl AudioSession {
             crate::s2s::ensure::invalidate_hint_cache(&self.config.endpoint);
             let status = response.status();
             let detail = common_core::runtime::block_on(response.text())
-                .map_or_default(|body| orator::truncate_tool_output(&body));
+                .map(|body| orator::truncate_tool_output(&body))
+                .unwrap_or_default();
             let hint = common_core::runtime::block_on(self.served_models_hint());
             return Err(S2sError::Backend(format!(
                 "HTTP {status} from {url} for model '{}'{}{}",

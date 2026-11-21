@@ -208,29 +208,14 @@ impl WorkUnit for L3GraphUnit {
     }
 }
 
-impl FieldAccess for L3GraphUnit {
-    fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
-        Err(FieldError::NotFound(
-            "L3GraphUnit has no configurable fields".into(),
-        ))
-    }
-    fn get_field(&self, _name: &str) -> Result<String, FieldError> {
-        Err(FieldError::NotFound(
-            "L3GraphUnit has no configurable fields".into(),
-        ))
-    }
-    fn field_names(&self) -> &'static [&'static str] {
-        &[]
-    }
-}
+impl_fieldless!(L3GraphUnit);
 
 impl Describable for L3GraphUnit {
     fn describe(&self) -> serde_json::Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {},
-            "required": []
-        })
+        let mut doc = describe_work_unit(self.name(), self.depends(), self.provides(), None);
+        // Keep the historical `type: object` envelope callers match on.
+        doc["type"] = serde_json::json!("object");
+        doc
     }
 }
 
@@ -287,29 +272,14 @@ impl WorkUnit for L4SemanticUnit {
     }
 }
 
-impl FieldAccess for L4SemanticUnit {
-    fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
-        Err(FieldError::NotFound(
-            "L4SemanticUnit has no configurable fields".into(),
-        ))
-    }
-    fn get_field(&self, _name: &str) -> Result<String, FieldError> {
-        Err(FieldError::NotFound(
-            "L4SemanticUnit has no configurable fields".into(),
-        ))
-    }
-    fn field_names(&self) -> &'static [&'static str] {
-        &[]
-    }
-}
+impl_fieldless!(L4SemanticUnit);
 
 impl Describable for L4SemanticUnit {
     fn describe(&self) -> serde_json::Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {},
-            "required": []
-        })
+        let mut doc = describe_work_unit(self.name(), self.depends(), self.provides(), None);
+        // Keep the historical `type: object` envelope callers match on.
+        doc["type"] = serde_json::json!("object");
+        doc
     }
 }
 
@@ -417,29 +387,14 @@ impl WorkUnit for L5FrontierUnit {
     }
 }
 
-impl FieldAccess for L5FrontierUnit {
-    fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
-        Err(FieldError::NotFound(
-            "L5FrontierUnit has no configurable fields".into(),
-        ))
-    }
-    fn get_field(&self, _name: &str) -> Result<String, FieldError> {
-        Err(FieldError::NotFound(
-            "L5FrontierUnit has no configurable fields".into(),
-        ))
-    }
-    fn field_names(&self) -> &'static [&'static str] {
-        &[]
-    }
-}
+impl_fieldless!(L5FrontierUnit);
 
 impl Describable for L5FrontierUnit {
     fn describe(&self) -> serde_json::Value {
-        serde_json::json!({
-            "type": "object",
-            "properties": {},
-            "required": []
-        })
+        let mut doc = describe_work_unit(self.name(), self.depends(), self.provides(), None);
+        // Keep the historical `type: object` envelope callers match on.
+        doc["type"] = serde_json::json!("object");
+        doc
     }
 }
 
@@ -503,12 +458,9 @@ impl TierRegistry {
             return Err(WorkError::execution_display("no tiers configured"));
         }
 
-        let output = self.cascade.execute_first_ok(&ctx)?;
-        // Exactly one deserialize hop — the tier serialized once via
-        // `WorkOutput::typed`, this consumes it back.
-        output
-            .data_take::<RoutingResult>()
-            .map_err(|e| WorkError::execution_display(e.to_string()))
+        // Single deserialize hop via the shared cascade helper: tiers
+        // serialize once with `WorkOutput::typed`, this consumes it back.
+        self.cascade.execute_typed::<RoutingResult>(&ctx)
     }
 }
 

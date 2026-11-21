@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use fluent_concept::mapper::PendingNode;
-use fluent_concept::yago;
 use fluent_db::error::DbError;
 use fluent_types::ContentNode;
 use fluent_types::NodeId;
@@ -97,15 +96,9 @@ impl BatchIngestor {
     ) -> Result<usize, IngestError> {
         let mut added = 0;
         for pn in pending_nodes {
-            if self.config.yago_whitelist_only {
-                let has_whitelisted = pn
-                    .types
-                    .iter()
-                    .any(|&type_id| yago::is_whitelisted_hash(type_id));
-                if !has_whitelisted {
-                    self.stats.triples_filtered += 1;
-                    continue;
-                }
+            if self.config.yago_whitelist_only && !pn.is_whitelisted() {
+                self.stats.triples_filtered += 1;
+                continue;
             }
             let cn = pn.to_content_node();
             added += 1;
@@ -173,11 +166,7 @@ impl BatchIngestor {
                     continue;
                 }
                 if let Ok(Some(quad)) = guidance_rdf::nquads::NQuadsParser::parse_line(line) {
-                    let triple = guidance_rdf::parser::Triple {
-                        subject: quad.subject,
-                        predicate: quad.predicate,
-                        object: quad.object,
-                    };
+                    let triple = quad.into_triple();
                     if mapper.process_triple(&triple).is_err() {
                         self.stats.errors_skipped += 1;
                         continue;

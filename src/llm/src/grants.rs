@@ -248,7 +248,8 @@ impl RemoteEmbeddingAuthorizationStore {
         let lock_path = path.with_file_name(format!(
             "{}.lock",
             path.file_name()
-                .map_or_default(|name| name.to_string_lossy().into_owned())
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default()
         ));
         let mut lock = acquire_artifact_cache_lock(
             &lock_path,
@@ -349,13 +350,14 @@ impl Document {
             workspace_roots: grant
                 .get("workspaceRoots")
                 .and_then(serde_json::Value::as_array)
-                .map_or_default(|roots| {
+                .map(|roots| {
                     roots
                         .iter()
                         .filter_map(serde_json::Value::as_str)
                         .map(PathBuf::from)
                         .collect()
-                }),
+                })
+                .unwrap_or_default(),
             workspace_fingerprint: field("workspaceFingerprint")?,
             provider: field("provider")?,
             model: field("model")?,
