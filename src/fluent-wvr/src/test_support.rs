@@ -336,12 +336,10 @@ pub struct ConstrainedHost {
 impl FieldAccess for ConstrainedHost {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         if name == "port" {
-            let v: u16 = value
-                .parse()
-                .map_err(|_| FieldError::Parse {
-                    field: "port".to_string(),
-                    reason: format!("invalid u16 for 'port': {value}"),
-                })?;
+            let v: u16 = value.parse().map_err(|_| FieldError::Parse {
+                field: "port".to_string(),
+                reason: format!("invalid u16 for 'port': {value}"),
+            })?;
             if v > 1024 {
                 return Err(FieldError::Constraint {
                     field: "port".to_string(),

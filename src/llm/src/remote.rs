@@ -131,6 +131,17 @@ struct ResolvedRemoteConfig {
     timeout: Duration,
 }
 
+/// Shared transport parts for remote providers (one home so text and VL
+/// constructors cannot drift): pooled client plus cloned extra headers.
+fn remote_shared_parts(
+    options: &RemoteTextOptions,
+) -> (reqwest::Client, std::collections::HashMap<String, String>) {
+    (
+        common_core::http::shared_http_client().clone(),
+        options.extra_headers.clone(),
+    )
+}
+
 fn resolve_remote_config(
     spec: &RemoteTextSpec,
     options: &RemoteTextOptions,
@@ -190,6 +201,7 @@ struct RemoteTextCore {
 impl RemoteTextCore {
     fn new(spec: RemoteTextSpec, options: &RemoteTextOptions) -> Result<Self, EmbeddingError> {
         let config = resolve_remote_config(&spec, options)?;
+        let (client, extra_headers) = remote_shared_parts(options);
         Ok(Self {
             spec_model: spec.model,
             reference: spec.reference,
@@ -198,12 +210,9 @@ impl RemoteTextCore {
             max_input_tokens: spec.max_input_tokens,
             api_key: config.api_key,
             endpoint: config.endpoint,
-            extra_headers: options.extra_headers.clone(),
+            extra_headers,
             timeout: config.timeout,
-            // The workspace's shared pooled client (connection reuse across the
-            // embedding fleet); the per-request `.timeout(...)` in `post`
-            // overrides the shared client's 30s envelope with the model's.
-            client: common_core::http::shared_http_client().clone(),
+            client,
         })
     }
 
@@ -618,6 +627,7 @@ impl RemoteVlEmbedding {
             }
         };
         validate_endpoint_vl(&endpoint, spec.reference)?;
+        let (client, extra_headers) = remote_shared_parts(options);
         Ok(Self {
             reference: spec.reference,
             model: spec.model,
@@ -626,12 +636,9 @@ impl RemoteVlEmbedding {
             max_image_bytes: spec.max_image_bytes,
             api_key,
             endpoint,
-            extra_headers: options.extra_headers.clone(),
+            extra_headers,
             timeout: options.timeout.unwrap_or(DEFAULT_REMOTE_EMBEDDING_TIMEOUT),
-            // The workspace's shared pooled client (connection reuse across the
-            // embedding fleet); the per-request `.timeout(...)` in `post`
-            // overrides the shared client's 30s envelope with the model's.
-            client: common_core::http::shared_http_client().clone(),
+            client,
         })
     }
 

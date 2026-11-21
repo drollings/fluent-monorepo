@@ -23,7 +23,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -109,6 +109,10 @@ pub struct CreditedFeedWorker<Item: Send + 'static> {
     credit: CreditSender,
     credit_receiver: CreditReceiver,
     draining: AtomicBool,
+    /// Items skipped by the lossy `enqueue` path (full or closed). The
+    /// credit-gated `enqueue_with_credit` path never increments this;
+    /// stragglers there block instead of dropping.
+    dropped: AtomicU64,
 }
 
 impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
@@ -143,6 +147,7 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
             credit,
             credit_receiver,
             draining: AtomicBool::new(false),
+            dropped: AtomicU64::new(0),
         }
     }
 
@@ -158,26 +163,62 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
     /// Enqueue an item non-blocking. On a full feed it skips with a debug log
     /// — the credit-gated `enqueue_with_credit` path and the next boot
     /// backfill cover the stragglers. No-op after [`Self::drain`].
+    /// Loss is observable via [`Self::dropped_count`]; use
+    /// [`Self::try_enqueue`] to observe it per call or
+    /// [`Self::enqueue_wait`] for backpressure instead of loss.
     pub fn enqueue(&self, item: Item) {
+        if self.try_enqueue(item).is_err() {
+            // Counted inside `try_enqueue`; log shape preserved.
+        }
+    }
+
+    /// Non-blocking enqueue with per-call loss signal: `Ok(())` when the
+    /// item entered the feed, `Err(item)` when it was skipped (full or
+    /// closed). Skips increment [`Self::dropped_count`].
+    pub fn try_enqueue(&self, item: Item) -> Result<(), Item> {
         let sender = lock(&self.sender);
         let Some(sender) = sender.as_ref() else {
-            return;
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(
+                target: "fluent_concurrency.feed",
+                "feed closed - skipping enqueue",
+            );
+            return Err(item);
         };
         match sender.try_send(item) {
-            Ok(()) => {}
-            Err(mpsc::error::TrySendError::Full(_)) => {
+            Ok(()) => Ok(()),
+            Err(mpsc::error::TrySendError::Full(item)) => {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
                 tracing::debug!(
                     target: "fluent_concurrency.feed",
                     "feed full - skipping enqueue",
                 );
+                Err(item)
             }
-            Err(mpsc::error::TrySendError::Closed(_)) => {
+            Err(mpsc::error::TrySendError::Closed(item)) => {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
                 tracing::warn!(
                     target: "fluent_concurrency.feed",
                     "feed closed - skipping enqueue",
                 );
+                Err(item)
             }
         }
+    }
+
+    /// Backpressure enqueue (no credit gate): waits for feed capacity.
+    /// Never drops; `Err(FeedError::FeedClosed)` when drained.
+    pub async fn enqueue_wait(&self, item: Item) -> Result<(), FeedError> {
+        let sender = lock(&self.sender).clone().ok_or(FeedError::FeedClosed)?;
+        sender.send(item).await.map_err(|_| FeedError::FeedClosed)
+    }
+
+    /// Items skipped by the lossy [`Self::enqueue`]/[`Self::try_enqueue`]
+    /// path (full or closed). Never incremented by `enqueue_with_credit`
+    /// or `enqueue_wait`, which block instead of dropping.
+    #[must_use]
+    pub fn dropped_count(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
     }
 
     /// Enqueue an item with chain backpressure: acquires a credit token

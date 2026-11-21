@@ -25,22 +25,22 @@ pub trait Runtime: Send + Sync + 'static {
 
 /// A no-op runtime for contexts where `spawn` and `sleep` are never called.
 ///
-/// `spawn` asserts a tokio context, drops the caller's future, and spawns an
-/// empty task instead. Outside a tokio runtime it panics with a message
-/// directing the caller to provide a real `Runtime`. `sleep` returns
-/// immediately. This runtime is intended for testing or initialization code
-/// that doesn't actually need async execution.
+/// `spawn` requires a tokio context and spawns the caller's future
+/// unchanged (no work is dropped). Outside a tokio runtime it panics with
+/// a message directing the caller to provide a real `Runtime`. `sleep`
+/// returns immediately. This runtime is intended for testing or
+/// initialization code that doesn't actually need async execution.
 pub struct NoopRuntime;
 
 impl Runtime for NoopRuntime {
-    fn spawn(&self, _future: Pin<Box<dyn Future<Output = ()> + Send>>) -> JoinHandle<()> {
+    fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) -> JoinHandle<()> {
         assert!(
             tokio::runtime::Handle::try_current().is_ok(),
             "NoopRuntime::spawn called outside a tokio runtime. \
              Either supply a real Runtime (e.g. via WorkContext with rt: tokio_runtime()) \
              or use NoopRuntime only for dry-run / init code paths."
         );
-        tokio::spawn(async {})
+        tokio::spawn(future)
     }
 
     fn sleep(&self, _duration: Duration) -> Pin<Box<dyn Future<Output = ()> + Send>> {

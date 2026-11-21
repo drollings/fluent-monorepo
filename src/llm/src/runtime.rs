@@ -27,11 +27,9 @@
 //! - **Two budgets, one loop.** VRAM (llama) and CPU RAM (onnx) are different
 //!   memory pools; the engine carries both budgets and checks the over-budget
 //!   condition per-pool inside one pass, preserving today's exact thresholds.
-//! - **`last_used` is pool-native.** The llama fork reports last use in
-//!   **seconds**; the onnx registry in **milliseconds**. A `LlmResidencyRow`
-//!   keeps the runtime's native unit so the engine's ordering and the onnx
-//!   idle-release rule (`idle_ms >= idle_seconds * 1000`) stay exact with zero
-//!   unit conversion.
+//! - **`last_used` is pool-native.** The llama fork reports seconds,
+//!   the onnx registry milliseconds. `LastUsed` keeps the native unit
+//!   so ordering and idle-release stay exact with no conversion.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -164,13 +162,21 @@ impl std::fmt::Display for ResidencyState {
     }
 }
 
+/// Pool-native last use: seconds for llama, ms for onnx (see below).
+/// `LastUsed` keeps the native unit so ordering stays exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LastUsed {
+    LlamaSecs(u64),
+    OnnxMs(u64),
+    Never,
+}
+
 /// One row of a weights instance's residency view — the trait-object form of
 /// `InstanceInfo` (llama) / `ResidencyReportEntry` + pool context (onnx).
 ///
-/// `last_used` is **pool-native**: seconds for `runtime: Llama` (the fork's
-/// `/instances` clock), milliseconds for `runtime: Onnx` (the registry's
-/// `last_used_ms` clock). The engine keeps each fleet's unit so its ordering
-/// and idle-release rules stay exact with zero conversion.
+/// `last_used` is **pool-native**: seconds for `runtime: Llama`, ms for
+/// `runtime: Onnx`. Prefer `last_used()` below; read the raw field only
+/// when already branched on `runtime`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LlmResidencyRow {
     /// Public `<model_key>:<context_name>` identifier.
@@ -207,10 +213,7 @@ pub struct LlmResidencyRow {
 }
 
 impl LlmResidencyRow {
-    /// Last use for llama rows in seconds (the fork's `/instances`
-    /// clock). `None` for onnx rows and never-used contexts: read the
-    /// native `last_used` field directly only when the caller already
-    /// branched on `runtime`.
+    /// Last use for llama rows in seconds. `None` for onnx/never-used.
     #[must_use]
     pub fn last_used_llama_secs(&self) -> Option<u64> {
         if self.runtime == LlmRuntime::Llama && self.last_used >= 0 {
@@ -220,15 +223,23 @@ impl LlmResidencyRow {
         }
     }
 
-    /// Last use for onnx rows in milliseconds (the registry's
-    /// `last_used_ms` clock). `None` for llama rows and never-used
-    /// contexts.
+    /// Last use for onnx rows in ms. `None` for llama/never-used.
     #[must_use]
     pub fn last_used_onnx_ms(&self) -> Option<u64> {
         if self.runtime == LlmRuntime::Onnx && self.last_used > 0 {
             Some(self.last_used as u64)
         } else {
             None
+        }
+    }
+
+    /// Typed last-use (prefers explicit `Never` over sentinel ints).
+    #[must_use]
+    pub fn last_used(&self) -> LastUsed {
+        match self.runtime {
+            LlmRuntime::Llama if self.last_used >= 0 => LastUsed::LlamaSecs(self.last_used as u64),
+            LlmRuntime::Onnx if self.last_used > 0 => LastUsed::OnnxMs(self.last_used as u64),
+            _ => LastUsed::Never,
         }
     }
 }

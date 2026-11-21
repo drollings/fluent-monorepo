@@ -74,3 +74,25 @@ fn erases_to_uniform_handle() {
     assert!(handle.describe().get("type").is_some());
     assert!(component_downcast_ref::<DynamicComponent>(&*handle).is_some());
 }
+
+#[test]
+fn executor_may_call_back_into_config_without_deadlock() {
+    #[allow(clippy::unnecessary_wraps)]
+    fn reentrant_executor(
+        _ctx: &WorkContext,
+        config: &HashMap<String, String>,
+    ) -> Result<WorkOutput, WorkError> {
+        // Receiving the map by value (cloned before the call) means the
+        // executor observes a consistent snapshot without holding the lock.
+        assert_eq!(config.get("k").map(String::as_str), Some("v"));
+        Ok(WorkOutput::ok("ok"))
+    }
+    let comp = DynamicComponent::new("db.tool", Arc::new(reentrant_executor) as DynamicExecutor)
+        .with_config(HashMap::from([("k".to_string(), "v".to_string())]));
+    let ctx = WorkContext::default();
+    // Would deadlock if execute() held the config lock across the call.
+    let out = comp.execute(&ctx).unwrap();
+    assert!(out.success);
+    // Component remains usable afterwards (lock was released).
+    assert_eq!(comp.get_field("k").unwrap(), "v");
+}

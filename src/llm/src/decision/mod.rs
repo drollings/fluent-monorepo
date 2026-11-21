@@ -33,8 +33,8 @@ pub use bridge::{
 };
 pub use bulk::{
     aggregate_rotations, bulk_filter, bulk_rerank, bulk_route, decide_aggregated, decide_all,
-    decide_all_with_pool, filter_noul, rank_score, rotation_agreement, route_choice,
-    route_hierarchical, DecidePool,
+    decide_all_default, decide_all_with_pool, filter_noul, rank_score, rotation_agreement,
+    route_choice, route_hierarchical, DecidePool,
 };
 pub use cache::{CacheKeyInput, DecisionCache};
 pub use canary::{canary_signature, canary_suite, verify_canary, CanaryCase, CanaryDrift};

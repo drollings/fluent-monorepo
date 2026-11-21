@@ -338,3 +338,38 @@ fn feed_worker_new_panics_on_zero_queue_capacity() {
     }))
     .is_err());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn lossy_paths_are_counted_and_explicit_alternatives_exist() {
+    let worker = Arc::new(CreditedFeedWorker::new(
+        runtime(),
+        FeedConfig {
+            queue_capacity: 1,
+            credit_limit: 1,
+            credit_more_after: 1,
+            poll_interval_ms: 5,
+            batch_size: 1,
+            max_concurrent: 1,
+        },
+        move |_: usize| async move {},
+    ));
+    assert_eq!(worker.dropped_count(), 0);
+    // Fill the single slot, then force drops without starting the drain loop.
+    worker.enqueue(1);
+    assert!(worker.try_enqueue(2).is_err());
+    worker.enqueue(3);
+    assert_eq!(worker.dropped_count(), 2);
+    // Backpressure path never drops: succeeds once capacity frees.
+    let handle = worker.start();
+    worker
+        .enqueue_wait(10)
+        .await
+        .expect("wait enqueues without loss");
+    assert_eq!(
+        worker.dropped_count(),
+        2,
+        "wait path must not increment drops"
+    );
+    worker.drain();
+    handle.await.expect("drain completes");
+}

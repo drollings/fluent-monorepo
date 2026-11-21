@@ -34,11 +34,6 @@ use crate::runtime::{LlmContext, LlmWeights};
 // capability, all false by default); the struct stays a plain data bag.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-/// ─── Capabilities / readiness ───────────────────────────────────────────────
-/// What a backend can do. All flags default to false; each backend adapter
-/// reports the flags its transport actually honors.
-/// Capability flags are the intentional shape here (one bool per transport
-/// capability, all false by default); the struct stays a plain data bag.
 pub struct BackendCaps {
     /// Serves named context windows with per-context KV state.
     pub named_contexts: bool,
@@ -517,8 +512,46 @@ pub struct RegexPiiDetector;
 
 impl PiiSpanDetector for RegexPiiDetector {
     fn detect(&self, text: &str) -> Result<Vec<PiiSpan>, PiiError> {
+        ScopedRegexPiiDetector::locked().detect(text)
+    }
+}
+
+/// PII detector over an explicit [`PatternSet`]. `RegexPiiDetector` is the
+/// locked-baseline alias; use `ScopedRegexPiiDetector::all()` to opt into
+/// the wider net. Additive: no existing call site changes behavior.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScopedRegexPiiDetector {
+    set: crate::pii_patterns::PatternSet,
+}
+
+impl ScopedRegexPiiDetector {
+    /// Locked 5-pattern baseline (same output as `RegexPiiDetector`).
+    #[must_use]
+    pub fn locked() -> Self {
+        Self {
+            set: crate::pii_patterns::PatternSet::Locked,
+        }
+    }
+
+    /// Full 12-pattern set (explicit wider-net opt-in).
+    #[must_use]
+    pub fn all() -> Self {
+        Self {
+            set: crate::pii_patterns::PatternSet::All,
+        }
+    }
+
+    /// Explicit table selection.
+    #[must_use]
+    pub fn for_set(set: crate::pii_patterns::PatternSet) -> Self {
+        Self { set }
+    }
+}
+
+impl PiiSpanDetector for ScopedRegexPiiDetector {
+    fn detect(&self, text: &str) -> Result<Vec<PiiSpan>, PiiError> {
         let mut spans = Vec::new();
-        for pattern in crate::pii_patterns::pii_patterns() {
+        for pattern in crate::pii_patterns::pii_patterns_for(self.set) {
             for m in pattern.regex.find_iter(text) {
                 spans.push(PiiSpan::with_label(m.start(), m.end(), pattern.name, 1.0));
             }

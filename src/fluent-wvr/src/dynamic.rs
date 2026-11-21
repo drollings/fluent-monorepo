@@ -135,11 +135,10 @@ impl WorkUnit for DynamicComponent {
     }
 
     fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
-        // Holds the config lock across the executor call so the map is not
-        // cloned per execution; the executor must not call back into
-        // `set_field`/`config` on this component (it receives `&self` only
-        // through the shared handle, which cannot re-lock here).
-        let cfg = common_core::sync::lock(&self.fields);
+        // Clone the config under the lock, then drop the guard before
+        // running the executor: the executor may call back into
+        // `config()`/`get_field`, which re-locks the same mutex.
+        let cfg = self.config();
         (self.executor)(ctx, &cfg)
     }
 }

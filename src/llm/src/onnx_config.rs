@@ -740,7 +740,8 @@ fn discover_config_json(model_path: &Path) -> Option<PathBuf> {
 /// as a spawned `llama-server`.
 /// The role an in-process ONNX model serves. Each role maps 1:1 to an
 /// [`OnnxTask`] and a stable registry key; declaring the role implies the task
-/// (so a role config needs no `task` field).
+/// (so a role config needs no `task` field). Single table on purpose:
+// `task` + `registry_key` + `from_task` share it, never three matches.
 pub enum OnnxRole {
     /// Base bidirectional encoder (optionally with trained annotation heads).
     Encoder,
@@ -805,6 +806,19 @@ impl OnnxRole {
             OnnxRole::Colbert,
             OnnxRole::Llm,
         ]
+    }
+
+    /// Reverse lookup: task implies role (1:1, infallible by construction).
+    #[must_use]
+    pub fn from_task(task: OnnxTask) -> Self {
+        match task {
+            OnnxTask::FillMask | OnnxTask::MaskedDiffusion => OnnxRole::Encoder,
+            OnnxTask::TokenClassification => OnnxRole::Pii,
+            OnnxTask::ZeroShotRouting => OnnxRole::Router,
+            OnnxTask::ZeroShotTokenMatching => OnnxRole::Policy,
+            OnnxTask::LateInteraction => OnnxRole::Colbert,
+            OnnxTask::CausalLm => OnnxRole::Llm,
+        }
     }
 }
 

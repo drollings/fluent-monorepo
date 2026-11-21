@@ -63,3 +63,39 @@ fn twelve_vs_five_exposure_gap_is_deliberate() {
     assert!(IPV6_RE.is_match("2001:0db8:85a3:0000:0000:8a2e:0370:7334"));
     assert!(IPV4_RE.is_match("192.168.1.1"));
 }
+
+#[test]
+fn pattern_set_selection_is_explicit_and_additive() {
+    use crate::pii_patterns::{pii_patterns_for, PatternSet};
+    let locked = pii_patterns_for(PatternSet::Locked);
+    assert_eq!(locked.len(), 5);
+    assert!(locked.iter().all(|p| p.locked));
+    let all = pii_patterns_for(PatternSet::All);
+    assert_eq!(all.len(), 12);
+    assert_eq!(all.iter().filter(|p| p.locked).count(), 5);
+    // Default stays locked: existing detector behavior frozen.
+    assert_eq!(pii_patterns_for(PatternSet::default()).len(), 5);
+}
+
+#[test]
+fn scoped_detector_locked_matches_legacy_and_all_widens() {
+    use crate::{PiiSpanDetector, RegexPiiDetector, ScopedRegexPiiDetector};
+    let legacy = RegexPiiDetector
+        .detect("contact test@example.com")
+        .expect("detect");
+    let locked = ScopedRegexPiiDetector::locked()
+        .detect("contact test@example.com")
+        .expect("detect");
+    assert_eq!(legacy.len(), locked.len());
+    // Wider net catches a bearer token the locked baseline ignores.
+    let text = "auth Bearer abcdefgh1234 and test@example.com";
+    let locked_spans = ScopedRegexPiiDetector::locked()
+        .detect(text)
+        .expect("detect");
+    let all_spans = ScopedRegexPiiDetector::all().detect(text).expect("detect");
+    assert!(all_spans.len() >= locked_spans.len());
+    assert!(
+        all_spans.len() > locked_spans.len(),
+        "all-set must widen on bearer token"
+    );
+}

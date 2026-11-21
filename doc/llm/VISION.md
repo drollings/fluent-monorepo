@@ -47,7 +47,9 @@ that a decision made in one crate means the same thing in every other crate.
 
 1. **Correctness before cleverness.** Every LLM output is untrusted input:
    decode strictly, fall back to an explicit degraded prior, and never let a
-   parse failure become a silent wrong answer.
+   parse failure become a silent wrong answer. No request-path panics:
+   slot/state invariants are `debug_assert` plus typed `Unavailable`/`RequestFailed`,
+   short keep-masks fail toward redaction, and `LastUsed` keeps pool-native units explicit.
 2. **Cheapest sufficient inference.** Prefer rules, caches, and small local
    models; escalate to remote models only through explicit grants and budgets.
    Latency and token budgets are first-class, not afterthoughts.
@@ -57,7 +59,10 @@ that a decision made in one crate means the same thing in every other crate.
 4. **Shared, not copied.** When two crates need the same thing (retry,
    hashing, eviction math, calibration sweeps, boundary repair), it lives in
    `common-core`, `fluent-wvr`, or `fluent-concurrency` — `fluent-llm`
-   composes those primitives instead of forking them.
+   composes those primitives instead of forking them. Inside the crate the
+   same rule holds: one `ollama_body`/`ollama_url`, one `remote_shared_parts`,
+   one `extract_host`, one `fallback_allowed`, one `LastUsed`, one `LOD_CUTOFFS` —
+   twin stanzas are factored, not copied.
 5. **Boundary discipline.** Domain crates (router, coral, guidance) depend on
    `fluent-llm`; it never depends on them. The crate compiles and tests with
    no router, no coral, no guidance in the graph.

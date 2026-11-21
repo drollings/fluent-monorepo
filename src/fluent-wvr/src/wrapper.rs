@@ -30,27 +30,26 @@ where
     F: Fn() -> Result<T, E>,
 {
     debug_assert!(max_attempts >= 1);
-    let mut attempts = 0;
-    loop {
-        attempts += 1;
-        match f() {
-            Ok(v) => {
-                return Ok(RetryResult {
-                    result: v,
-                    attempts,
-                })
-            }
-            Err(e) => {
-                if attempts >= max_attempts {
-                    return Err(e);
-                }
-                std::thread::sleep(Duration::from_millis(common_core::retry::backoff_ms(
-                    base_ms,
-                    attempts as u32,
-                    100,
-                )));
-            }
-        }
+    // Single loop home: delegate to the verdict variant with no fail-fast
+    // class and always-retryable errors, counting attempts via the hook.
+    let mut seen = 0u32;
+    let outcome = retry_call_verdict(
+        max_attempts.max(1) as u32,
+        base_ms,
+        100,
+        |_: &E| false,
+        |_: &E| true,
+        |attempt, _, _| {
+            seen = attempt;
+        },
+        f,
+    );
+    match outcome {
+        Ok(value) => Ok(RetryResult {
+            result: value,
+            attempts: seen.max(1) as usize,
+        }),
+        Err(e) => Err(e),
     }
 }
 

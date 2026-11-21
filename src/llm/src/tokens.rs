@@ -238,28 +238,6 @@ impl AtomicTokenBudget {
 /// assert_eq!(budget.remaining(0), 1000 - tokens);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// ── Token Budget (mutable, per-request) ─────────────────────────────
-/// A remaining token budget that can be checked and consumed.
-///
-/// Single-threaded, `&mut` form: the caller owns the count and mutates it
-/// directly. For shared ownership across threads/tasks use
-/// [`AtomicTokenBudget`] instead (interior mutability via atomics, `&`
-/// methods). The two never interconvert: pick one per call path.
-/// Useful for truncating prompts or responses to fit within LLM context windows.
-///
-/// # Examples
-///
-/// ```
-/// use fluent_llm::tokens::{TokenBudget, estimate_tokens};
-///
-/// let mut budget = TokenBudget(1000);
-/// let text = "This is a test prompt.";
-/// let tokens = estimate_tokens(text);
-///
-/// assert!(budget.fits(tokens));
-/// assert!(budget.consume(tokens));
-/// assert_eq!(budget.remaining(0), 1000 - tokens);
-/// ```
 pub struct TokenBudget(pub u64);
 
 impl TokenBudget {
@@ -327,8 +305,6 @@ pub fn truncate_middle(text: &str, head_chars: usize, tail_chars: usize, marker:
 
 /// Configuration for sentence-boundary-aware document chunking.
 #[derive(Debug, Clone)]
-/// ── Sentence-boundary-aware document chunking ────────────────────────
-/// Configuration for sentence-boundary-aware document chunking.
 pub struct ChunkConfig {
     /// Maximum tokens allowed per chunk (estimated).
     pub max_tokens: u64,

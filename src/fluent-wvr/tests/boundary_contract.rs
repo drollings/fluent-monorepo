@@ -216,9 +216,9 @@ impl FieldAccess for Spy {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         self.seen.lock().expect("spy lock").push(name.to_string());
         if name == "port" {
-            let parsed: u16 = value
-                .parse()
-                .map_err(|_| FieldError::parse("port", format!("invalid u16 for 'port': {value}")))?;
+            let parsed: u16 = value.parse().map_err(|_| {
+                FieldError::parse("port", format!("invalid u16 for 'port': {value}"))
+            })?;
             if !(1..=100).contains(&parsed) {
                 return Err(FieldError::constraint("port", "value above maximum 100"));
             }

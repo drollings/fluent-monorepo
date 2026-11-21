@@ -55,6 +55,21 @@ impl ExecutionPlan {
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
     }
+
+    /// Resolve the planned bit indices back to registry targets, skipping
+    /// stale indices (registry changed since resolve). This keeps the plan
+    /// a plain value while letting executors compose it without per-entry
+    /// `get_by_bit_index` boilerplate at every call site.
+    #[must_use]
+    pub fn targets<'r>(
+        &self,
+        registry: &'r crate::target::TargetRegistry,
+    ) -> Vec<&'r crate::target::Target> {
+        self.order
+            .iter()
+            .filter_map(|bit| registry.get_by_bit_index(*bit))
+            .collect()
+    }
 }
 
 /// Provider-selection policy for the resolver.
@@ -92,6 +107,19 @@ pub struct DependencyResolver<'a> {
 }
 
 impl<'a> DependencyResolver<'a> {
+    /// Single home for seed→bit conversion (both `resolve` paths share it).
+    fn seed_bits(&self, target_names: &[&str]) -> Result<Vec<usize>, ResolverError> {
+        target_names
+            .iter()
+            .map(|name| {
+                self.registry
+                    .get(name)
+                    .map(|t| t.id as usize)
+                    .ok_or_else(|| ResolverError::TargetNotFound((*name).to_string()))
+            })
+            .collect()
+    }
+
     pub fn new(registry: &'a TargetRegistry) -> Self {
         Self {
             registry,
@@ -130,16 +158,7 @@ impl<'a> DependencyResolver<'a> {
             });
         }
 
-        let seed_bits: Result<Vec<usize>, ResolverError> = target_names
-            .iter()
-            .map(|name| {
-                self.registry
-                    .get(name)
-                    .map(|t| t.id as usize)
-                    .ok_or_else(|| ResolverError::TargetNotFound(name.to_string()))
-            })
-            .collect();
-        let seed_bits = seed_bits?;
+        let seed_bits = self.seed_bits(target_names)?;
 
         match self.selection {
             ProviderSelection::All => self.resolve_all(seed_bits),
@@ -218,16 +237,7 @@ impl<'a> DependencyResolver<'a> {
             }
         }
         let refs: Vec<&str> = rewritten.iter().map(String::as_str).collect();
-        let seed_bits: Result<Vec<usize>, ResolverError> = refs
-            .iter()
-            .map(|name| {
-                self.registry
-                    .get(name)
-                    .map(|t| t.id as usize)
-                    .ok_or_else(|| ResolverError::TargetNotFound((*name).to_string()))
-            })
-            .collect();
-        let seed_bits = seed_bits?;
+        let seed_bits = self.seed_bits(&refs)?;
         match self.selection {
             ProviderSelection::All => self.resolve_all_with(seed_bits, &excluded),
             ProviderSelection::NarrowOne => {

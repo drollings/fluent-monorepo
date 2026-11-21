@@ -113,7 +113,10 @@ where
                         // Tripped breaker short-circuits without sending; the
                         // walk continues to the static fallback.
                         breaker.check()?;
-                        let factory = factory.expect("model rung runs once");
+                        let Some(factory) = factory else {
+                            debug_assert!(false, "model rung runs once");
+                            return Ok(None);
+                        };
                         match factory().await {
                             Ok(decision) => {
                                 breaker.record_success();
@@ -138,7 +141,13 @@ where
                             }
                         }
                     }
-                    Rung::Fallback => Ok(Some(fallback.expect("fallback rung runs once"))),
+                    Rung::Fallback => {
+                        let Some(fallback) = fallback else {
+                            debug_assert!(false, "fallback rung runs once");
+                            return Ok(None);
+                        };
+                        Ok(Some(fallback))
+                    }
                 }
             }
         },

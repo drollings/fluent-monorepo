@@ -29,6 +29,8 @@ use crate::embeddings::{
 };
 
 /// Compute device selection for local embedding.
+// Config vocabulary; `GpuSelection` below is the runtime counterpart.
+// Kept as distinct types so config parsing never aliases runtime state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Device {
     Auto,
@@ -467,7 +469,10 @@ async fn embed_shaped(
     ensure_model(provider, state, on_progress).await?;
     let target = effective_parallelism(provider, state, texts.len());
     ensure_contexts(provider, state, target).await?;
-    let model = state.model.as_ref().expect("model ensured above");
+    let Some(model) = state.model.as_ref() else {
+        debug_assert!(false, "model present after ensure_model");
+        return Err(EmbeddingError::RequestFailed("gguf model missing".into()));
+    };
     let mut truncated = Vec::new();
     let mut safe = Vec::with_capacity(texts.len());
     for (index, text) in texts.iter().enumerate() {
@@ -535,7 +540,10 @@ async fn ensure_model(
             );
             state.using_cpu_fallback = true;
             dispose_loaded_runtime(state).await;
-            let model_path = state.model_path.clone().expect("path resolved above");
+            let Some(model_path) = state.model_path.clone() else {
+                debug_assert!(false, "path resolved before retry");
+                return Err(EmbeddingError::RequestFailed("gguf path missing".into()));
+            };
             ensure_llama(provider, state, &reporter).await?;
             load_model_into_state(provider, state, &model_path).await?;
             reporter.finish();
@@ -551,7 +559,10 @@ fn load_model_into_state<'a>(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), EmbeddingError>> + Send + 'a>> {
     Box::pin(async move {
         let offloaded = offload_disabled(provider, state);
-        let llama = state.llama.as_mut().expect("llama ensured above");
+        let Some(llama) = state.llama.as_mut() else {
+            debug_assert!(false, "llama present after ensure_llama");
+            return Err(EmbeddingError::RequestFailed("llama missing".into()));
+        };
         let gpu_layers = if offloaded { Some(0) } else { None };
         let model = llama.load_model(model_path, gpu_layers).await?;
         state.model = Some(model);
@@ -570,7 +581,12 @@ async fn ensure_llama(
     ensure_module(provider, state).await?;
     // The module lives in state; take it out briefly so the fallback loader
     // can borrow module and state disjointly.
-    let module = state.module.take().expect("module ensured above");
+    let Some(module) = state.module.take() else {
+        debug_assert!(false, "module present after ensure_module");
+        return Err(EmbeddingError::RequestFailed(
+            "runtime module missing".into(),
+        ));
+    };
     let result = load_llama_with_fallback(provider, module.as_ref(), state, reporter).await;
     match result {
         Ok(llama) => {
@@ -677,7 +693,9 @@ fn resolve_parallelism(provider: &GgufEmbedding, state: &LoadedState) -> usize {
     if offload_disabled(provider, state) {
         return 1;
     }
-    let llama = state.llama.as_ref().expect("llama ensured above");
+    let Some(llama) = state.llama.as_ref() else {
+        return 1;
+    };
     if !llama.uses_gpu() {
         return 1;
     }
@@ -727,7 +745,10 @@ async fn create_contexts(
     while state.contexts.len() < target {
         // Disjoint field borrows: the model for creation, the vec for push.
         let context = {
-            let model = state.model.as_ref().expect("model ensured above");
+            let Some(model) = state.model.as_ref() else {
+                debug_assert!(false, "model present during fan-out");
+                return Err(EmbeddingError::RequestFailed("gguf model missing".into()));
+            };
             model
                 .create_embedding_context(&GgufContextOptions {
                     context_size: provider.spec.context_size,
@@ -942,14 +963,35 @@ fn validate_gguf_file(path: &Path, model_uri: &str) -> Result<(), EmbeddingError
     let failed = |message: String| {
         EmbeddingError::RequestFailed(format!("llama.cpp embedding failed: {message}"))
     };
-    let bytes = std::fs::read(path).map_err(|error| failed(error.to_string()))?;
-    let sniff = &bytes[..bytes.len().min(512)];
+    // Header-only sniff: read at most 512 bytes plus the file length, never
+    // the whole model into RAM. Full-file `std::fs::read` here stalled the
+    // async executor on multi-GB weights.
+    let (sniff, size_kb) = (|| {
+        use std::io::Read as _;
+        let metadata = path.metadata().ok()?;
+        let mut file = std::fs::File::open(path).ok()?;
+        let mut sniff = vec![0u8; 512.min(metadata.len() as usize)];
+        let mut read = 0usize;
+        while read < sniff.len() {
+            match file.read(&mut sniff[read..]) {
+                Ok(0) => break,
+                Ok(n) => read += n,
+                Err(_) => return None,
+            }
+        }
+        sniff.truncate(read);
+        Some((sniff, metadata.len() / 1024))
+    })()
+    .ok_or_else(|| {
+        failed(format!(
+            "cannot inspect local embedding model (model={model_uri})"
+        ))
+    })?;
     if sniff.len() >= 4 && sniff[..4] == GGUF_MAGIC {
         return Ok(());
     }
-    let text = String::from_utf8_lossy(sniff).to_lowercase();
+    let text = String::from_utf8_lossy(&sniff).to_lowercase();
     let is_html = text.contains("<!doctype") || text.contains("<html");
-    let size_kb = path.metadata().map_or(0, |metadata| metadata.len() / 1024);
     let _ = std::fs::remove_file(path);
     if is_html {
         return Err(failed(format!(
@@ -1013,5 +1055,33 @@ impl EmbeddingProvider for GgufEmbedding {
             },
             result.truncated,
         ))
+    }
+}
+
+#[cfg(test)]
+mod header_sniff_tests {
+    use super::validate_gguf_file;
+
+    #[test]
+    fn header_sniff_accepts_gguf_without_reading_whole_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("model.gguf");
+        // 1 MiB of trailing zeros after a valid header: the old full-file
+        // `std::fs::read` paid the whole MiB; the sniff reads 512 B.
+        let mut bytes = vec![0u8; 1024 * 1024];
+        bytes[0..4].copy_from_slice(b"GGUF");
+        std::fs::write(&path, &bytes).expect("write");
+        validate_gguf_file(&path, "test/gguf").expect("valid header passes");
+        assert!(path.exists(), "valid file must be kept");
+    }
+
+    #[test]
+    fn header_sniff_rejects_html_and_removes_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("model.gguf");
+        std::fs::write(&path, b"<!doctype html><html></html>").expect("write");
+        let err = validate_gguf_file(&path, "test/gguf").expect_err("html must fail");
+        assert!(err.to_string().contains("HTML"), "got: {err}");
+        assert!(!path.exists(), "bad download must be removed");
     }
 }

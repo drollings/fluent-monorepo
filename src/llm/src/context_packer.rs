@@ -11,6 +11,10 @@ pub struct ContextPacker {
     budget: TokenBudget,
 }
 
+/// LOD distance cutoffs (graph-distance units): index is the LOD level.
+// Tuned thresholds, not derived constants — change only with golden updates.
+const LOD_CUTOFFS: [f64; 5] = [1.0, 2.0, 3.0, 4.0, 5.0];
+
 impl ContextPacker {
     pub fn new(max_tokens: u64) -> Self {
         Self {
@@ -29,24 +33,15 @@ impl ContextPacker {
 
     /// Select the appropriate LOD level based on graph distance.
     /// Closer nodes get more detailed LOD (lower index).
+    /// System and query bypass the budget (only context truncates).
     pub fn select_lod_by_distance(graph_distance: f64, avg_degree: f64) -> u8 {
         let effective_distance = graph_distance / (1.0 + avg_degree / (avg_degree + 1.0));
-        if effective_distance < 1.0 {
-            return 0;
+        for (level, cutoff) in LOD_CUTOFFS.iter().enumerate() {
+            if effective_distance < *cutoff {
+                return level as u8;
+            }
         }
-        if effective_distance < 2.0 {
-            return 1;
-        }
-        if effective_distance < 3.0 {
-            return 2;
-        }
-        if effective_distance < 4.0 {
-            return 3;
-        }
-        if effective_distance < 5.0 {
-            return 4;
-        }
-        5
+        LOD_CUTOFFS.len() as u8
     }
 
     pub fn pack_context(

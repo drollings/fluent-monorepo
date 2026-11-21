@@ -73,8 +73,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   (`new/new_with_limit/with_adapter/adapter`; dedup+shard cache fan-out);
   `do_http_post_async/do_http_post/parse_float_array` (private helpers) +
   `parse_ollama_response[_batch]/parse_openai_response[_batch]/
-  create_embedding_provider`. Multi-provider god-module: Ollama and OpenAI
-  sync/async bodies differ only in body/URL.
+  create_embedding_provider`. Ollama bodies share ollama_body/ollama_url; OpenAI shares request_body/embeddings_url.
 - `remote.rs` — Remote OpenAI-compatible text/VL embeddings behind
   `EmbeddingProvider`: `RemoteTextOptions` (api_key/endpoint/extra_headers/
   timeout: Option<Duration>); `RemoteImageFormat` + `parse`; `EmbedContent`
@@ -86,11 +85,10 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   `RemoteVlEmbedding::new(reference, options)` (`embed_contents`);
   internals `RemoteTextCore/RemoteTextSpec/RemoteVlSpec/
   resolve_remote_config/parse_text_vectors/read_provider_error/
-  retry_after_ms/validate_vl_contents/base64_encode` (hand-rolled base64).
+  retry_after_ms/validate_vl_contents/base64_encode` + remote_shared_parts (one client/headers home).
 - `catalog.rs` — Static single source of truth. `EmbeddingBackend`
   (`LlamaCpp/Model2Vec/TransformersJs/Remote`); `ArtifactMirror/
-  ArtifactSources/PinnedArtifact/CatalogEntry` (26-field sparse struct, each
-  backend uses a disjoint subset); `EMBEDDING_MODEL_CATALOG` (14 rows),
+  ArtifactSources/PinnedArtifact/CatalogEntry` (sparse per-backend fields; always reference/backend/model/dimension/metric/artifacts/batch); `EMBEDDING_MODEL_CATALOG` (14 rows),
   `DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT/
   DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT/DEFAULT_LOCAL_EMBEDDING`;
   `list_embedding_models/get_embedding_model_catalog_entry`.
@@ -110,10 +108,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   GgufResolvedArtifacts/GgufModelOptions/GgufEmbedResult/GgufDependencies/
   ProductionGgufResolver/UnboundGgufRuntime`; seams `GgufEmbeddingContext/
   GgufModel/GgufLlamaInstance/GgufRuntimeModule/GgufRuntimeLoader/
-  GgufArtifactResolver`; `GgufEmbedding` (`new/
-  with_parallelism_override/prepare/embed_texts/dispose` + `EmbeddingProvider`
-  impl). Single `Mutex<LoadedState>` serializes concurrent embeds
-  (singleflight by design); GPU→CPU fallback checked at three layers.
+  GgufArtifactResolver`; `GgufEmbedding` (`new/with_parallelism_override/prepare/embed_texts/dispose` + `EmbeddingProvider` impl). Single `Mutex<LoadedState>` serializes embeds (singleflight); state-machine misses are typed RequestFailed with debug_assert, never expect; GPU→CPU fallback at three layers.
 - `decomposer.rs` — `Decomposer` trait (`decompose`); `DecomposerConfig
   (llm/max_subtasks/max_depth)`; `LocalDecomposer` (`new/decompose_into`;
   LLM JSON-array plan, fallback `[task]`). Uses strict `from_str` array
@@ -129,7 +124,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   validate`); `OnnxRole (Encoder/Pii/Router/Policy/Colbert/Llm)` +
   `task/registry_key/suggested_quantization/all`; `OnnxInstanceProfile
   (apply_max_ctx)`; `OnnxRoleConfig (to_onnx_config; `timeout/idle_timeout: Duration`, serde `*_ms` keys); `OnnxFleetConfig
-  (is_empty/iter/get/has)`. `OnnxTask`/`OnnxRole` overlap 1:1.
+  (is_empty/iter/get/has)`. `OnnxRole::task/from_task` 1:1 with `OnnxTask`.
 - `onnx_session.rs` — ort-free registry + injectable loader. `SessionHandle`
   (`new/downcast_ref/downcast_arc` over `Arc<dyn Any>`);
   `SessionLoader` trait (`load`); `OrtSessionRegistry` (`new/register/
@@ -167,8 +162,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   start` over `fluent_wvr::runtime::Runtime`). Four-phase cycle
   (expire → idle-release → per-pool evict → unload-empty) composes
   `common_core::cache::{eviction_order, evict_until_fit}` and
-  `retry::capped_backoff_ms`. Two `last_used` units (s/ms) deliberately
-  unconverted — read the accounting code before touching.
+  `retry::capped_backoff_ms`. Typed LastUsed (LlamaSecs/OnnxMs/Never); raw i64 kept for serde.
 
 ### Decision stack (`decision/`)
 
@@ -227,11 +221,12 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `decision/bulk.rs` — Fan-out (~750 lines). `decide_all
   (client/questions/cap/queue_capacity/abort)` (validate-then-fan-out via
   `ResultPool`, order-preserving; backend batch path or `OwnedJob` pool);
-  `aggregate_rotations/rotation_agreement/decide_aggregated` (mass-sum merge,
-  degraded-sticky); `route_hierarchical` (chunked tournament over max
-  options); `filter_noul/route_choice/rank_score` (kind-checked wrappers);
-  `bulk_filter/bulk_rerank/bulk_route` (pure post-processors over
-  `decide_verdict`). `decide_all` takes explicit `cap`/`queue_capacity` (no built-in default; callers typically pass `cap = items.len()`); `DecidePool` + `decide_all_with_pool` provide the caller-owned pool variant.
+  `decide_all_default` (`cap=len`, `queue=2*len`); `finalize` fail-closed per
+  index (`Unavailable` slot, never panic); `aggregate_rotations/rotation_agreement/decide_aggregated`
+  (mass-sum merge, degraded-sticky); `route_hierarchical` (chunked tournament
+  over max options); `filter_noul/route_choice/rank_score` (kind-checked
+  wrappers); `bulk_filter/bulk_rerank/bulk_route` (pure post-processors over
+  `decide_verdict`). `DecidePool` + `decide_all_with_pool` provide the caller-owned pool variant.
 - `decision/breaker.rs` — `DecisionBreaker (new/with_runtime/is_open/check/record_*)` +
   `record_transport_failure/record_permanent/record_success`
   (consecutive-`Unavailable` trip, cooldown, single half-open trial;
@@ -304,12 +299,12 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `tokens.rs` — `estimate_tokens/estimate_tokens_floor/estimate_tokens_with/
   estimate_chars_for_tokens`; `AtomicTokenBudget (reserve/release/remaining)`;
   `TokenBudget::truncate_to_budget` (ratio-based char cut + `"..."`, not
-  token-accurate); `truncate_middle` (documented overlap footgun);
-  `ChunkConfig/chunk_document/split_into_sentences/build_overlap`.
+  token-accurate); `truncate_middle` (overlap duplicates by design, pinned);
+  `ChunkConfig/chunk_document/split_into_sentences/build_overlap` (overlap
+  clamped below max so progress is guaranteed).
 - `context_packer.rs` — `ContextPacker (new/max_tokens/estimate_tokens/
   select_lod_by_distance/pack_context/ffd_pack)` over `tokens`. System/query
-  bypass the budget (only context truncates); distance thresholds are magic
-  numbers.
+  bypass the budget (only context truncates); LOD levels from `LOD_CUTOFFS`.
 - `parse.rs` — `JsonParseError (NoJson/Serde)`; `strip_json_fence/
   extract_first_json_value/repair_json/close_open_containers/
   drop_incomplete_tail/parse_json_response/parse_typed/parse_rerank_output`
@@ -357,15 +352,19 @@ Facade `decision/mod.rs` re-exports all submodules.
   `PiiLabelParseError`. Mirrors `ChatRole` closed-vocab pattern.
 - `pii_calibration.rs` — Doc-only module; behavior lives in
   `tests/pii_calibration.rs`.
-- `artifact.rs` — Largest module (~1900 lines): `SourceKind
+- `artifact.rs` — Largest module: `SourceKind
   (HuggingFace/ModelScope)`; `ModelArtifactSource/ModelArtifact/
-  ModelArtifactDownloadProgress/ResolvedModelArtifacts`; `FailureKind/
-  ArtifactDownloadError/ArtifactError/ArtifactFetchResponse/ArtifactFetchError`;
+  ModelArtifactDownloadProgress/ResolvedModelArtifacts`;
+  `ArtifactFetchResponse/ArtifactFetchError`;
   `ArtifactBody/ArtifactFetcher/ReqwestArtifactFetcher/ArtifactTimeouts/
   ResolveArtifactsOptions`; `model_artifact_url/snapshot_fingerprint/
   snapshot_marker_path/snapshot_lock_path`; `DownloadProgressReporter/
-  EmbeddingProgress`. Resolution + hashing + fallback + progress in one file;
+  EmbeddingProgress`. Error taxonomy lives in `artifact_error.rs`
+  (`FailureKind/ArtifactDownloadError/ArtifactError`, re-exported here).
+  Resolution + hashing + fallback + progress in one file;
   storage seam is the injected `ArtifactFetcher`.
+- `artifact_error.rs` — Single home for `fallback_allowed` + resolution
+  errors; `artifact.rs` re-exports it so `fluent_llm::artifact::*` paths hold.
 - `artifact_lock.rs` — `LockOptions` (poll 250ms/stale 10m/heartbeat 30s);
   `LockError (Io/NotOwned)`; `ArtifactCacheLock
   (touch/assert_owned/release)`; `acquire_artifact_cache_lock` (async poll +
@@ -383,8 +382,8 @@ Facade `decision/mod.rs` re-exports all submodules.
   invalidate_key_raw/invalidate_all)` over the `CacheBackend` trait
   (`MemoryBackend` bounded LRU; key is
   `"{model}:{sha256(request_json)}"`). TTL-lazy reads, `set` best-effort;
-  `invalidate_all` on the memory backend is a no-op (full clears need a
-  backend that implements eviction).
+  `invalidate_all` clears the LRU directly; loader is `unreachable`
+  (write-through backend never loads).
 
 ## Key flows (where to start reading)
 

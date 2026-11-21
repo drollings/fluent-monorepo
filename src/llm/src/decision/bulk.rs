@@ -139,12 +139,17 @@ fn render_requests(client: &LlmClient, questions: &[Question<'_>]) -> Rendered {
 }
 
 /// Collect pre-filled outcomes into the dense per-index result vector.
+// `render_requests` sizes `outcomes` to the input length, so `None`
+// here is a caller bug: fail closed per index, never panic.
 fn finalize(
     outcomes: Vec<Option<Result<Decision, DecisionError>>>,
 ) -> Vec<Result<Decision, DecisionError>> {
     outcomes
         .into_iter()
-        .map(|slot| slot.expect("every index filled"))
+        .map(|slot| {
+            debug_assert!(slot.is_some(), "every index filled");
+            slot.unwrap_or_else(|| Err(DecisionError::Unavailable("missing decision slot".into())))
+        })
         .collect()
 }
 
@@ -189,7 +194,11 @@ async fn fan_out_pool(
     let mut slots = order.into_iter();
     let results = pool.submit_all(jobs, abort).await;
     for result in results {
-        outcomes[slots.next().expect("slot per result")] = Some(result.map_err(pool_error));
+        let Some(slot) = slots.next() else {
+            debug_assert!(false, "slots match results");
+            break;
+        };
+        outcomes[slot] = Some(result.map_err(pool_error));
     }
     finalize(outcomes)
 }
@@ -338,6 +347,17 @@ pub async fn decide_all(
         pool.shutdown().await;
         out
     }
+}
+
+/// Default-cap `decide_all`: `cap = len`, `queue = 2*len`.
+// Prefers the simple call; use `decide_all` only to bound the pool.
+pub async fn decide_all_default(
+    client: &LlmClient,
+    questions: &[Question<'_>],
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    let cap = questions.len().max(1);
+    decide_all(client, questions, cap, cap.saturating_mul(2), abort).await
 }
 
 /// Merge per-rotation decisions by summing label masses and renormalizing.
@@ -604,7 +624,11 @@ pub async fn route_hierarchical(
         if winners.len() == 1 {
             // Single chunk: the round decision stands (also the small-set
             // path — one send, no extra round).
-            return Ok(winners.into_iter().next().expect("one chunk, one winner"));
+            let Some(winner) = winners.into_iter().next() else {
+                debug_assert!(false, "single chunk yields one winner");
+                return Err(DecisionError::Unavailable("empty tournament round".into()));
+            };
+            return Ok(winner);
         }
         round = winners.into_iter().map(|w| w.label).collect();
     }
@@ -739,7 +763,7 @@ pub async fn route_choice(
         .await
         .into_iter()
         .next()
-        .expect("one question in, one outcome out")
+        .unwrap_or_else(|| Err(DecisionError::Unavailable("empty decide_all".into())))
         .map(|d| d.label)
 }
 

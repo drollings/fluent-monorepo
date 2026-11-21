@@ -5,6 +5,7 @@
 
 pub mod anonymize;
 pub mod artifact;
+pub mod artifact_error;
 pub mod artifact_lock;
 pub mod backend;
 pub mod cache;
@@ -12,6 +13,8 @@ pub mod catalog;
 pub mod client;
 pub mod constants;
 pub mod context_packer;
+pub mod cursor;
+pub mod dag_match;
 pub mod decision;
 pub mod decomposer;
 pub mod embeddings;
@@ -21,6 +24,8 @@ pub mod gguf;
 pub mod grants;
 pub mod http_class;
 pub mod llm_queue;
+pub mod match_;
+pub mod metadata;
 pub mod onnx_config;
 pub mod onnx_error;
 pub mod onnx_session;
@@ -31,15 +36,19 @@ pub mod pii_label;
 pub mod pii_patterns;
 pub mod prompt;
 pub mod protocol;
+pub mod purpose;
 pub mod remote;
 pub mod resolution;
 pub mod roles;
 pub mod runtime;
 pub mod sse;
+pub mod supervised;
+pub mod surface;
 pub mod telemetry;
 pub mod testutil;
 pub mod thinking;
 pub mod tokens;
+pub mod tool;
 pub mod url;
 
 // Re-export the LLM protocol + queue types from the owned `protocol` module
@@ -75,8 +84,8 @@ pub use backend::{
     BackendCaps, BackendError, BackendLoader, ContextProfile, EntityLinkScorer, InferenceBackend,
     InferenceCapability, InferenceRegistry, NamedContexts, OverlayContribution, OverlayError,
     PiiError, PiiSpan, PiiSpanDetector, Readiness, RegexPiiDetector, Residual, ResidualKind,
-    ResidualOverlay, RouteLabel, WellKnownBackend, WellKnownBackendParseError,
-    DEFAULT_CONTEXT_GROUP,
+    ResidualOverlay, RouteLabel, ScopedRegexPiiDetector, WellKnownBackend,
+    WellKnownBackendParseError, DEFAULT_CONTEXT_GROUP,
 };
 pub use catalog::{
     get_embedding_model_catalog_entry, list_embedding_models, ArtifactMirror, ArtifactSources,

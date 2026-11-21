@@ -8,6 +8,9 @@ edition.workspace = true
 [dependencies]
 common-core = { path = "../common-core", features = ["http", "test-util"] }
 fluent-concurrency = { path = "../fluent-concurrency" }
+fluent-dag = { path = "../dag" }
+bitvec = { workspace = true }
+internment = { workspace = true, features = ["arc"] }
 fluent-db = { path = "../db" }
 fluent-wvr = { path = "../fluent-wvr" }
 serde = { workspace = true }

@@ -59,3 +59,21 @@ fn noop_runtime_now_returns_instant() {
     let b = rt.now();
     assert!(b >= a);
 }
+
+#[tokio::test]
+async fn noop_runtime_spawn_runs_caller_future() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let rt = NoopRuntime;
+    let ran = Arc::new(AtomicBool::new(false));
+    let moved = Arc::clone(&ran);
+    rt.spawn(Box::pin(async move {
+        moved.store(true, Ordering::SeqCst);
+    }))
+    .await
+    .expect("spawned future completes");
+    assert!(
+        ran.load(Ordering::SeqCst),
+        "caller's future must run, not be dropped"
+    );
+}

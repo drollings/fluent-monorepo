@@ -34,14 +34,15 @@ impl FieldAccess for Verdict {
                 Ok(())
             }
             "coherence" => {
-                self.coherence = fluent_wvr::coerce::parse_number(&value)
-                    .ok_or_else(|| FieldError::parse("coherence", format!("invalid f64: {value}")))?;
+                self.coherence = fluent_wvr::coerce::parse_number(&value).ok_or_else(|| {
+                    FieldError::parse("coherence", format!("invalid f64: {value}"))
+                })?;
                 Ok(())
             }
             "complexity" => {
-                self.complexity = fluent_wvr::coerce::parse_number(&value)
-                    .ok_or_else(|| FieldError::parse("complexity", format!("invalid u8: {value}")))?
-                    as u8;
+                self.complexity = fluent_wvr::coerce::parse_number(&value).ok_or_else(|| {
+                    FieldError::parse("complexity", format!("invalid u8: {value}"))
+                })? as u8;
                 Ok(())
             }
             "reason" => {

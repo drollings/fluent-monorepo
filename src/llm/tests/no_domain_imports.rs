@@ -2,8 +2,10 @@
 //!
 //! Compile-time + source-level assertion that `fluent-llm` (and
 //! `common-core`) never import domain crates:
-//! `router | coral | guidance | types | dag | db | concept | rdf |
+//! `router | coral | guidance | types | db | concept | rdf |
 //!  spacy | wasm_ipc` (plus their Cargo package-name spellings).
+//! The DAG resolver seam is the one shared-graph exception: plans are
+//! ordered by the shared resolver, never by a local copy.
 //! Implemented as a source grep-test over `src/llm/src` +
 //! `src/common-core/src` so a future `use router::…` fails this test
 //! without needing trybuild. Mirrors `bin/llm-boundary-check.sh` check 2.
@@ -19,7 +21,6 @@ const FORBIDDEN: &[&str] = &[
     "guidance_core",
     "fluent_concept",
     "fluent_types",
-    "fluent_dag",
     "fluent_db",
     "fluent_router",
     "concept",

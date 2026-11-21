@@ -54,7 +54,7 @@ impl MemoryBackend {
                     CachedResponse,
                     std::convert::Infallible,
                 >::try_new(capacity, |_| {
-                    panic!("MemoryBackend is write-through; load never runs")
+                    unreachable!("write-through backend never loads")
                 })?,
             },
         )

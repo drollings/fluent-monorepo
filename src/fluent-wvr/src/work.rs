@@ -53,10 +53,7 @@ pub enum WorkError {
     #[error("dependency not satisfied: {0}")]
     Dependency(String),
     #[error("timeout after {duration:?} ({unit})")]
-    Timeout {
-        duration: Duration,
-        unit: String,
-    },
+    Timeout { duration: Duration, unit: String },
 }
 
 impl WorkError {
@@ -337,8 +334,9 @@ impl WorkContext {
         let value = self.structured_ref(key).ok_or_else(|| {
             WorkError::execution_display(format!("structured metadata key not found: {key}"))
         })?;
-        T::deserialize(value)
-            .map_err(|e| WorkError::execution_display(format!("structured metadata key {key:?}: {e}")))
+        T::deserialize(value).map_err(|e| {
+            WorkError::execution_display(format!("structured metadata key {key:?}: {e}"))
+        })
     }
 
     /// Write a structured value by key, serializing a typed value.

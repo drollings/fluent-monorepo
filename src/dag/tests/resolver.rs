@@ -890,3 +890,14 @@ fn test_plan_order_determinism_golden() {
     assert_eq!(lima_plan.order, vec![9, 10, 11]);
     assert_eq!(lima_plan.target_names.join("|"), "juliet|kilo|lima");
 }
+
+#[test]
+fn execution_plan_targets_resolves_without_caller_boilerplate() {
+    let targets = crate::tests::common::linear_chain();
+    let reg = make_registry(targets);
+    let resolver = DependencyResolver::new(&reg);
+    let plan = resolver.resolve(&["build"]).expect("resolves");
+    let resolved = plan.targets(&reg);
+    assert_eq!(resolved.len(), plan.len());
+    assert!(resolved.iter().any(|t| &*t.name == "build"));
+}

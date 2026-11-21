@@ -54,6 +54,31 @@ use crate::pii_label::PiiLabel;
 pub struct PiiPattern {
     pub name: PiiLabel,
     pub regex: &'static LazyLock<Regex>,
+    /// True for the 5-pattern locked baseline consumed by
+    /// `RegexPiiDetector`. New detectors opt into the full set via
+    /// `PatternSet::All`; the default never widens silently.
+    pub locked: bool,
+}
+
+/// Which PII table a detector consumes. Additive only: `Locked` is the
+/// historical 5-pattern baseline, `All` the full 12-pattern set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PatternSet {
+    /// Locked 5-pattern baseline (pre-filter default; behavior frozen).
+    #[default]
+    Locked,
+    /// Full 12-pattern set (explicit opt-in to the wider net).
+    All,
+}
+
+/// Select a pattern table explicitly instead of calling `pii_patterns()`
+/// vs `pii_patterns_all()` by name.
+#[must_use]
+pub fn pii_patterns_for(set: PatternSet) -> &'static [PiiPattern] {
+    match set {
+        PatternSet::Locked => pii_patterns(),
+        PatternSet::All => pii_patterns_all(),
+    }
 }
 
 pub fn pii_patterns() -> &'static [PiiPattern] {
@@ -61,22 +86,27 @@ pub fn pii_patterns() -> &'static [PiiPattern] {
         PiiPattern {
             name: PiiLabel::Ssn,
             regex: &SSN_US_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::CardNumber,
             regex: &CREDIT_CARD_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::Email,
             regex: &EMAIL_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::Phone,
             regex: &PHONE_US_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::ApiKey,
             regex: &API_KEY_RE,
+            locked: true,
         },
     ];
     PATTERNS
@@ -94,50 +124,62 @@ pub fn pii_patterns_all() -> &'static [PiiPattern] {
         PiiPattern {
             name: PiiLabel::Ssn,
             regex: &SSN_US_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::CardNumber,
             regex: &CREDIT_CARD_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::Email,
             regex: &EMAIL_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::Phone,
             regex: &PHONE_US_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::ApiKey,
             regex: &API_KEY_RE,
+            locked: true,
         },
         PiiPattern {
             name: PiiLabel::NinoUk,
             regex: &NINO_UK_RE,
+            locked: false,
         },
         PiiPattern {
             name: PiiLabel::SinCa,
             regex: &SIN_CA_RE,
+            locked: false,
         },
         PiiPattern {
             name: PiiLabel::Bearer,
             regex: &BEARER_RE,
+            locked: false,
         },
         PiiPattern {
             name: PiiLabel::AwsKey,
             regex: &AWS_KEY_RE,
+            locked: false,
         },
         PiiPattern {
             name: PiiLabel::GenericApiKey,
             regex: &GENERIC_API_KEY_RE,
+            locked: false,
         },
         PiiPattern {
             name: PiiLabel::Ipv6,
             regex: &IPV6_RE,
+            locked: false,
         },
         PiiPattern {
             name: PiiLabel::Ipv4,
             regex: &IPV4_RE,
+            locked: false,
         },
     ];
     ALL

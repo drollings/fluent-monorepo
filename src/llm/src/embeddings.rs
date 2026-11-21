@@ -242,16 +242,24 @@ impl OllamaEmbedding {
         self
     }
 
+    fn ollama_url(&self) -> String {
+        format!("{}/api/embed", self.base_url.trim_end_matches('/'))
+    }
+
+    #[allow(clippy::needless_pass_by_value)]
+    fn ollama_body(input: serde_json::Value, model: &str) -> serde_json::Value {
+        serde_json::json!({
+            "model": model,
+            "input": input,
+        })
+    }
+
     pub fn embed_raw(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        let body = serde_json::json!({
-            "model": self.model,
-            "input": text,
-        });
-        let url = format!("{}/api/embed", self.base_url.trim_end_matches('/'));
-        let resp_bytes = do_http_post(&self.client, &url, &body, None)?;
+        let body = Self::ollama_body(serde_json::json!(text), &self.model);
+        let resp_bytes = do_http_post(&self.client, &self.ollama_url(), &body, None)?;
         parse_ollama_response(&resp_bytes)
     }
 }
@@ -275,12 +283,8 @@ impl EmbeddingProvider for OllamaEmbedding {
             .iter()
             .map(|t| serde_json::Value::String(t.to_string()))
             .collect();
-        let body = serde_json::json!({
-            "model": self.model,
-            "input": inputs,
-        });
-        let url = format!("{}/api/embed", self.base_url.trim_end_matches('/'));
-        let resp_bytes = do_http_post(&self.client, &url, &body, None)?;
+        let body = Self::ollama_body(serde_json::Value::Array(inputs), &self.model);
+        let resp_bytes = do_http_post(&self.client, &self.ollama_url(), &body, None)?;
         parse_ollama_batch_response(&resp_bytes)
     }
 
@@ -288,12 +292,8 @@ impl EmbeddingProvider for OllamaEmbedding {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        let body = serde_json::json!({
-            "model": self.model,
-            "input": text,
-        });
-        let url = format!("{}/api/embed", self.base_url.trim_end_matches('/'));
-        let resp_bytes = do_http_post_async(&self.client, &url, &body, None).await?;
+        let body = Self::ollama_body(serde_json::json!(text), &self.model);
+        let resp_bytes = do_http_post_async(&self.client, &self.ollama_url(), &body, None).await?;
         parse_ollama_response(&resp_bytes)
     }
 
@@ -302,12 +302,8 @@ impl EmbeddingProvider for OllamaEmbedding {
             .iter()
             .map(|t| serde_json::Value::String(t.to_string()))
             .collect();
-        let body = serde_json::json!({
-            "model": self.model,
-            "input": inputs,
-        });
-        let url = format!("{}/api/embed", self.base_url.trim_end_matches('/'));
-        let resp_bytes = do_http_post_async(&self.client, &url, &body, None).await?;
+        let body = Self::ollama_body(serde_json::Value::Array(inputs), &self.model);
+        let resp_bytes = do_http_post_async(&self.client, &self.ollama_url(), &body, None).await?;
         parse_ollama_batch_response(&resp_bytes)
     }
 }
