@@ -123,6 +123,6 @@ fn empty_view_assembles_empty() {
         None,
         &LodSpec::full(),
     );
-    assert!(out.node_plan.is_empty());
-    assert!(out.body.is_empty());
+    assert!(out.node_plan.is_empty(), "expected empty");
+    assert!(out.body.is_empty(), "expected empty");
 }

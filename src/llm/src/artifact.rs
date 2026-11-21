@@ -1491,8 +1491,7 @@ async fn replace_on_windows(
         "{}..replaced-{}-{}",
         destination
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+            .map_or_default(|name| name.to_string_lossy().into_owned()),
         std::process::id(),
         now_ms()
     ));
@@ -1700,8 +1699,7 @@ fn partial_path(destination: &Path) -> PathBuf {
         "{}..part-{}-{}",
         destination
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+            .map_or_default(|name| name.to_string_lossy().into_owned()),
         std::process::id(),
         now_ms()
     ))

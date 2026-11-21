@@ -298,7 +298,7 @@ fn hold_merges_passing_set_before_holding() {
     let nonempty = |cell: &std::path::Path| cell.read_dir().is_ok_and(|mut d| d.next().is_some());
     let outcome = hold_for_review(dir.path(), &patches, &nonempty, &nonempty);
     assert_eq!(outcome.held.len(), 2);
-    assert!(outcome.failed.is_empty());
+    assert!(outcome.failed.is_empty(), "expected empty");
     assert_eq!(outcome.merged, Bisect::Clean);
 }
 
@@ -359,7 +359,7 @@ fn hold_interaction_fails_the_set_without_blame() {
         std::fs::read_dir(cell).map_or(true, |entries| entries.count() < 2)
     };
     let outcome = hold_for_review(dir.path(), &patches, &permissive, &at_most_one);
-    assert!(outcome.held.is_empty());
+    assert!(outcome.held.is_empty(), "expected empty");
     assert_eq!(outcome.failed.len(), 2);
     assert_eq!(outcome.merged, Bisect::Interaction);
 }

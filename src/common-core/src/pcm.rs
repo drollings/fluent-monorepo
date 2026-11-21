@@ -91,8 +91,10 @@ pub fn encode_i16_le(samples: &[f32], scale: Scale16, rounding: Rounding) -> Vec
 #[must_use]
 pub fn decode_i16_le(bytes: &[u8], scale: Scale16) -> Vec<f32> {
     bytes
-        .chunks_exact(2)
-        .map(|pair| i16_to_f32_sample(i16::from_le_bytes([pair[0], pair[1]]), scale))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16_to_f32_sample(i16::from_le_bytes(*pair), scale))
         .collect()
 }
 
@@ -112,8 +114,10 @@ pub fn encode_f32_le(samples: &[f32]) -> Vec<u8> {
 #[must_use]
 pub fn decode_f32_le(bytes: &[u8]) -> Vec<f32> {
     bytes
-        .chunks_exact(4)
-        .map(|quad| f32::from_le_bytes([quad[0], quad[1], quad[2], quad[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|quad| f32::from_le_bytes(*quad))
         .collect()
 }
 

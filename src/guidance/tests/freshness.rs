@@ -174,7 +174,7 @@ fn m12_mtime_skew_partition() {
         MtimeSkew::SourceNewer
     );
     assert_eq!(
-        mtime_skew(base, base + Duration::from_secs(60)),
+        mtime_skew(base, base + Duration::from_mins(1)),
         MtimeSkew::SourceNewer
     );
 }

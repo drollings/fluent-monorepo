@@ -210,10 +210,10 @@ fn test_priority_queue_fifo_after_mixed() {
 #[test]
 fn test_priority_queue_len_and_is_empty() {
     let mut pq = PriorityQueue::new();
-    assert!(pq.is_empty());
+    assert!(pq.is_empty(), "expected empty");
     assert_eq!(pq.len(), 0);
     pq.push("a", 0);
-    assert!(!pq.is_empty());
+    assert!(!pq.is_empty(), "expected non-empty");
     assert_eq!(pq.len(), 1);
     pq.push("b", 1);
     pq.push("c", -1);
@@ -259,7 +259,7 @@ fn test_priority_queue_drain() {
     assert_eq!(pq.len(), 3);
     let drained: Vec<(i32, &str)> = pq.drain().collect();
     assert_eq!(drained, vec![(1, "high"), (0, "a"), (0, "b")]);
-    assert!(pq.is_empty());
+    assert!(pq.is_empty(), "expected empty");
 }
 
 /// High-contention efficiency: verify that PriorityQueue::len is O(1)
@@ -274,7 +274,7 @@ fn test_high_contention_priority_queue_len() {
     for _ in 0..10000 {
         pq.pop();
     }
-    assert!(pq.is_empty());
+    assert!(pq.is_empty(), "expected empty");
     assert_eq!(pq.len(), 0);
 }
 
@@ -521,6 +521,6 @@ fn priority_queue_iter_drain_order_golden() {
     let got: Vec<(i32, &str)> = pq.drain().collect();
     assert_eq!(got, want);
     assert_eq!(pq.len(), 0);
-    assert!(pq.is_empty());
+    assert!(pq.is_empty(), "expected empty");
     assert_eq!(pq.pop(), None);
 }

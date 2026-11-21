@@ -178,8 +178,8 @@ async fn drops_ignored_file_events_before_creating_a_batch() {
     manager.start();
     backend.emit(&root, "node_modules/pkg/index.js", FileEventKind::Changed);
     tokio::time::sleep(Duration::from_millis(30)).await;
-    assert!(batches.lock().unwrap().is_empty());
-    assert!(pending.lock().unwrap().is_empty());
+    assert!(batches.lock().unwrap().is_empty(), "expected empty");
+    assert!(pending.lock().unwrap().is_empty(), "expected empty");
     backend.emit(&root, ".gitignore", FileEventKind::Changed);
     wait_for(|| batches.lock().unwrap().len() == 1).await;
     assert_eq!(

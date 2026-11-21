@@ -55,7 +55,7 @@ async fn text_model_sends_ordered_batches_and_validates_shapes() {
         .unwrap();
     assert_eq!(result.vectors[0][0], 1.0);
     assert_eq!(result.vectors[1][0], 2.0);
-    assert!(result.truncated.is_empty());
+    assert!(result.truncated.is_empty(), "expected empty");
     mock.assert();
 }
 

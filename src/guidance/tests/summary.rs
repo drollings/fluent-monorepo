@@ -664,7 +664,7 @@ fn module_blocks_carry_no_code() {
     let requests = build_summary_requests_with_code(None, &blocks, source);
     assert_eq!(requests.len(), 1);
     assert!(requests[0].code.is_empty(), "{:?}", requests[0].code);
-    assert!(requests[0].code_hash.is_empty());
+    assert!(requests[0].code_hash.is_empty(), "expected empty");
 }
 
 #[test]

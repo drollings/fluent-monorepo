@@ -36,7 +36,7 @@ fn fade_edges_hold() {
         .all(|sample| (*sample - 0.5).abs() < f32::EPSILON));
     let mut empty: Vec<f32> = Vec::new();
     apply_fade_out(&mut empty, 480);
-    assert!(empty.is_empty());
+    assert!(empty.is_empty(), "expected empty");
     let mut one = vec![0.5];
     apply_fade_out(&mut one, 1);
     assert!(one[0].abs() < f32::EPSILON);

@@ -51,7 +51,7 @@ fn delete_file_removes_fragments_and_record() {
     db.replace_file(&file("d.rs"), &[], &[]).expect("replace");
     db.delete_file("d.rs").expect("delete");
     assert!(db.get_file("d.rs").expect("get").is_none());
-    assert!(db.list_files().expect("list").is_empty());
+    assert!(db.list_files().expect("list").is_empty(), "expected empty");
 }
 
 #[test]

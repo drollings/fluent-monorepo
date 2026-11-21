@@ -628,7 +628,7 @@ async fn artifact_failures_do_not_enter_gpu_fallback() {
             calls.llama_gpus.is_empty(),
             "no runtime init on artifact failure"
         );
-        assert!(calls.model_loads.is_empty());
+        assert!(calls.model_loads.is_empty(), "expected empty");
     }
     model.dispose().await;
 }
@@ -659,8 +659,8 @@ async fn runtime_import_failures_do_not_enter_gpu_fallback() {
     {
         let calls = fix.calls.lock().unwrap();
         assert_eq!(calls.runtime_loads, 1);
-        assert!(calls.llama_gpus.is_empty());
-        assert!(calls.model_loads.is_empty());
+        assert!(calls.llama_gpus.is_empty(), "expected empty");
+        assert!(calls.model_loads.is_empty(), "expected empty");
     }
     model.dispose().await;
 }

@@ -45,8 +45,8 @@ fn exact_single_match() {
     )];
     let b = bind_entities(&[dep], &entities);
     assert!(b.satisfied.contains("entity:report:issue-1"));
-    assert!(b.unmatched.is_empty());
-    assert!(b.ambiguous.is_empty());
+    assert!(b.unmatched.is_empty(), "expected empty");
+    assert!(b.ambiguous.is_empty(), "expected empty");
     assert_eq!(b.entity_map["report"][0].id, "issue-1");
 }
 
@@ -170,7 +170,7 @@ fn missing_required_goes_unmatched() {
     let entities = vec![entity("e1", "report", serde_json::json!({}))];
     let b = bind_entities(&[dep], &entities);
     assert_eq!(b.unmatched, vec!["report".to_string()]);
-    assert!(b.satisfied.is_empty());
+    assert!(b.satisfied.is_empty(), "expected empty");
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn two_matches_are_ambiguous() {
     let b = bind_entities(&[dep], &entities);
     assert_eq!(b.ambiguous.len(), 1);
     assert_eq!(b.ambiguous[0].candidates.len(), 2);
-    assert!(b.satisfied.is_empty());
+    assert!(b.satisfied.is_empty(), "expected empty");
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn optional_missing_is_skipped() {
     let entities = vec![entity("e1", "report", serde_json::json!({}))];
     let b = bind_entities(&[dep], &entities);
     assert!(b.unmatched.is_empty(), "optional dep must be skipped");
-    assert!(b.satisfied.is_empty());
+    assert!(b.satisfied.is_empty(), "expected empty");
 }
 
 #[test]
@@ -255,8 +255,8 @@ fn zero_match_capability_is_unmatched() {
     // instead of silently binding to nothing.
     let b = bind_entities(&[capability("spell_check")], &[]);
     assert_eq!(b.unmatched, vec!["spell_check".to_string()]);
-    assert!(b.satisfied.is_empty());
-    assert!(b.ambiguous.is_empty());
+    assert!(b.satisfied.is_empty(), "expected empty");
+    assert!(b.ambiguous.is_empty(), "expected empty");
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn matched_capability_leaves_unmatched_empty() {
         serde_json::json!({"provides": ["spell_check"]}),
     )];
     let b = bind_entities(&[capability("spell_check")], &entities);
-    assert!(b.unmatched.is_empty());
+    assert!(b.unmatched.is_empty(), "expected empty");
     assert!(b.satisfied.contains("entity:agent:agent1"));
 }
 
@@ -366,7 +366,7 @@ fn any_of_alternative_matches() {
 #[test]
 fn parse_entities_from_ctx_reads_metadata() {
     let mut ctx = WorkContext::default();
-    assert!(parse_entities_from_ctx(&ctx).is_empty());
+    assert!(parse_entities_from_ctx(&ctx).is_empty(), "expected empty");
     let entities = vec![entity("e1", "report", serde_json::json!({"title": "T"}))];
     assert!(ctx.try_set_structured(ENTITIES_META_KEY, &entities));
     let parsed = parse_entities_from_ctx(&ctx);
@@ -379,7 +379,7 @@ fn parse_entities_from_ctx_ignores_garbage() {
     let mut ctx = WorkContext::default();
     ctx.structured
         .insert(ENTITIES_META_KEY.into(), serde_json::json!([{"id": 1}]));
-    assert!(parse_entities_from_ctx(&ctx).is_empty());
+    assert!(parse_entities_from_ctx(&ctx).is_empty(), "expected empty");
 }
 
 #[test]

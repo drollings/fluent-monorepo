@@ -42,5 +42,5 @@ fn unsupported_rule_fails_closed_and_unruled_derives_nothing() {
     let bare = InferenceEngine::new();
     let ab = build_triple("A", RDFS_SUBCLASS_OF, "B");
     let bc = build_triple("B", RDFS_SUBCLASS_OF, "C");
-    assert!(bare.infer(&[ab, bc]).unwrap().is_empty());
+    assert!(bare.infer(&[ab, bc]).unwrap().is_empty(), "expected empty");
 }

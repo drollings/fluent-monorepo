@@ -6,7 +6,7 @@ fn empty_index_is_not_built() {
     let idx = HnswIndex::new();
     assert!(!idx.is_built());
     assert_eq!(idx.len(), 0);
-    assert!(idx.search(&[1.0, 0.0], 5).is_empty());
+    assert!(idx.search(&[1.0, 0.0], 5).is_empty(), "expected empty");
 }
 
 #[test]

@@ -152,7 +152,7 @@ fn gpu_leaves_round_trip_and_reject_garbage() {
 
 #[test]
 fn gpu_llm_args_stay_empty_on_cpu_and_pair_on_opt_in() {
-    assert!(gpu_llm_args(false).is_empty());
+    assert!(gpu_llm_args(false).is_empty(), "expected empty");
     assert_eq!(
         gpu_llm_args(true),
         vec![

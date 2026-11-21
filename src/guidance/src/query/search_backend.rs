@@ -457,7 +457,7 @@ mod tests {
         let stages = IdentifierBackend
             .search("helloWorld", &doc, &ctx_with_filter(&noop_filter()))
             .expect("search");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
     }
 
     #[test]
@@ -468,7 +468,7 @@ mod tests {
         let stages = IdentifierBackend
             .search("helloWorld", &doc, &ctx_with_filter(&noop_filter()))
             .expect("search");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
         // An unrelated identifier yields NoResults (no WordIndex in ctx).
         assert!(matches!(
             IdentifierBackend.search("zzz", &doc, &ctx_with_filter(&noop_filter())),
@@ -485,7 +485,7 @@ mod tests {
         let stages = KeywordBackend
             .search("hello world", &doc, &ctx_with_filter(&noop_filter()))
             .expect("search");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
         assert!(matches!(
             KeywordBackend.search("zzzzz", &doc, &ctx_with_filter(&noop_filter())),
             Err(QueryEngineError::NoResults)
@@ -554,7 +554,7 @@ mod tests {
             .search("add things", &make_test_doc(), &ctx_with_filter(&filter))
             .expect("search");
         // Only the member scoring >= 0.5 survives.
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
     }
 
     #[test]
@@ -792,7 +792,7 @@ mod tests {
         let stages = FilePathBackend
             .search("test.zig", &doc, &ctx_with_filter(&noop_filter()))
             .expect("search");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
         assert!(matches!(
             FilePathBackend.search("nonexistent", &doc, &ctx_with_filter(&noop_filter())),
             Err(QueryEngineError::NoResults)
@@ -807,7 +807,7 @@ mod tests {
         let stages = GeneralBackend
             .search("hello", &doc, &ctx_with_filter(&noop_filter()))
             .expect("search");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
         assert!(matches!(
             GeneralBackend.search("qqqq", &doc, &ctx_with_filter(&noop_filter())),
             Err(QueryEngineError::NoResults)

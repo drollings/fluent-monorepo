@@ -231,7 +231,7 @@ fn report_carries_efficiency_sections_with_ledger_compat() {
     let loaded = LoopReport::load_ledger(&path).expect("old ledgers load");
     assert_eq!(loaded.reprocessed_clean, 0);
     assert_eq!(loaded.model_calls_avoided, 0);
-    assert!(loaded.decision_modes.is_empty());
+    assert!(loaded.decision_modes.is_empty(), "expected empty");
     assert!(loaded.render().contains("decision modes: unmeasured"));
 }
 

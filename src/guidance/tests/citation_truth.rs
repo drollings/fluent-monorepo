@@ -74,7 +74,7 @@ fn no_envelope_claim_with_null_citation() {
     let answer = format!("Sync reprocesses stale files ({stable}).");
     let manifest = vec![("[C1]".to_string(), stable.clone())];
     let claims = crate::read::claims::bind_claims(&answer, &manifest);
-    assert!(!claims.is_empty());
+    assert!(!claims.is_empty(), "expected non-empty");
     assert!(
         claims.iter().all(|c| c.citation.is_some()),
         "stable text binds: {claims:?}"

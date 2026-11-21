@@ -96,7 +96,7 @@ fn fuse_is_the_default_plan() {
     let params = args(serde_json::json!({"query": "needle"})).unwrap();
     let plans = build_explain_plans(&params);
     assert_eq!(plans.len(), 1);
-    assert!(!plans[0].routes.is_empty());
+    assert!(!plans[0].routes.is_empty(), "expected non-empty");
 }
 
 #[test]

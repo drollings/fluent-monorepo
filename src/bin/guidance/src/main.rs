@@ -5086,7 +5086,7 @@ mod tests {
     fn test_cli_help() {
         let mut cmd = super::Cli::command();
         let help = cmd.render_help();
-        assert!(!help.to_string().is_empty());
+        assert!(!help.to_string().is_empty(), "expected non-empty");
     }
 
     #[test]

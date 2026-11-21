@@ -155,7 +155,7 @@ fn m2_evidence_sort_edge_matrix() {
     // Empty and single are fixed points.
     let mut empty: Vec<RecallEvidence> = Vec::new();
     sort_evidence(&mut empty);
-    assert!(empty.is_empty());
+    assert!(empty.is_empty(), "expected empty");
     let mut single = vec![ev("a", RecallPath::Fts, Some(1))];
     sort_evidence(&mut single);
     assert_eq!(ids(&single), vec!["a".to_string()]);
@@ -401,7 +401,7 @@ fn rrf_score_serializes_as_a_bare_number() {
 
 #[test]
 fn m6_fuse_empty_candidates_is_empty() {
-    assert!(fuse_candidates(Vec::new()).is_empty());
+    assert!(fuse_candidates(Vec::new()).is_empty(), "expected empty");
 }
 
 #[test]

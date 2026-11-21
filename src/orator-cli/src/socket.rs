@@ -461,7 +461,7 @@ pub fn call_socket_at(
 #[must_use]
 pub fn socket_timeout_for(method: &str) -> Duration {
     match method {
-        "VoiceEndpoint" | "Say" | "Ask" => Duration::from_secs(300),
+        "VoiceEndpoint" | "Say" | "Ask" => Duration::from_mins(5),
         _ => Duration::from_secs(10),
     }
 }

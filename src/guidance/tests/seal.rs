@@ -90,7 +90,7 @@ fn dirty_witness_sticks_with_findings() {
     let report = run_seal(&ctx_for(dir.path().to_path_buf(), matrix_stub(reports)));
     assert_eq!(report.exit, ExitCode::Stuck);
     assert!(!report.witness_clean);
-    assert!(!report.details.is_empty());
+    assert!(!report.details.is_empty(), "expected non-empty");
 }
 
 #[test]

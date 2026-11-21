@@ -279,10 +279,10 @@ fn batch_grammar_empty_and_single() {
     let vocab = TestVocab::from_list(&["[", "]"]);
     let g = BatchPromptGrammar::new(&[schema.clone(), schema], vocab.clone());
     assert_eq!(g.len(), 2);
-    assert!(!g.is_empty());
+    assert!(!g.is_empty(), "expected non-empty");
     let empty = BatchPromptGrammar::new(&[], vocab.clone());
     assert_eq!(empty.len(), 0);
-    assert!(empty.is_empty());
+    assert!(empty.is_empty(), "expected empty");
     // `[]` is a well-formed empty batch.
     let mut empty = empty;
     drive_accept(&mut empty, &vocab, &["[", "]"]);
@@ -293,7 +293,7 @@ fn tokens_for_literal_finds_exact_matches() {
     let vocab = TestVocab::from_list(&["{", "action", "run", "something_else"]);
     let ids = tokens_for_literal(&*vocab, vocab.tokens.len(), "action");
     assert_eq!(ids, vec![1]);
-    assert!(tokens_for_literal(&*vocab, vocab.tokens.len(), "missing").is_empty());
+    assert!(tokens_for_literal(&*vocab, vocab.tokens.len(), "missing").is_empty(), "expected empty");
 }
 
 #[test]

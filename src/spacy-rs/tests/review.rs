@@ -154,7 +154,7 @@ fn refine_reply_parses_without_old_value_or_entities() {
     assert_eq!(review.corrections.len(), 1);
     assert_eq!(review.corrections[0].field, CorrectionField::Dep);
     assert_eq!(review.corrections[0].old_value, "");
-    assert!(review.linked_entities.is_empty());
+    assert!(review.linked_entities.is_empty(), "expected empty");
     // An empty reply still parses (the refiner treats it as "nothing to change").
     ParseReview::parse_json("{}").expect("empty parse");
 }

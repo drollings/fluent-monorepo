@@ -253,6 +253,6 @@ mod tests {
         };
 
         let insertions = collect_comment_insertions(source, &doc, None);
-        assert!(insertions.is_empty());
+        assert!(insertions.is_empty(), "expected empty");
     }
 }

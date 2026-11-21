@@ -5,7 +5,7 @@ fn basic_index_and_search() {
     let mut wi = WordIndex::new();
     wi.index_file("test.txt", "hello world");
     let hits = wi.search("hello");
-    assert!(!hits.is_empty());
+    assert!(!hits.is_empty(), "expected non-empty");
     assert_eq!(wi.hit_path(hits[0]), "test.txt");
 }
 
@@ -21,7 +21,7 @@ fn search_prefix() {
     let mut wi = WordIndex::new();
     wi.index_file("a.txt", "hello world");
     let hits = wi.search_prefix("hel");
-    assert!(!hits.is_empty());
+    assert!(!hits.is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -29,5 +29,5 @@ fn remove_file() {
     let mut wi = WordIndex::new();
     wi.index_file("a.txt", "hello world");
     wi.remove_file("a.txt");
-    assert!(wi.search("hello").is_empty());
+    assert!(wi.search("hello").is_empty(), "expected empty");
 }

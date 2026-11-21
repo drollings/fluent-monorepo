@@ -12,7 +12,7 @@ fn test_register_and_contains() {
     assert!(g.contains(&"c"));
     assert!(!g.contains(&"z"));
     assert_eq!(g.len(), 3);
-    assert!(!g.is_empty());
+    assert!(!g.is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn test_dependents_of_no_dependents() {
     g.register(&"b", &[], &[]).unwrap();
 
     let deps = g.dependents_of(&"a");
-    assert!(deps.is_empty());
+    assert!(deps.is_empty(), "expected empty");
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn test_topo_sort_from_empty_roots() {
     g.register(&"a", &[], &["x"]).unwrap();
 
     let order = g.topo_sort_from(&[]).unwrap();
-    assert!(order.is_empty());
+    assert!(order.is_empty(), "expected empty");
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn test_topo_sort_self_loop_skipped() {
 fn test_topo_sort_empty_graph() {
     let g: DependencyGraph<&str> = DependencyGraph::new();
     let order = g.topo_sort().unwrap();
-    assert!(order.is_empty());
+    assert!(order.is_empty(), "expected empty");
 }
 
 #[test]
@@ -341,7 +341,7 @@ fn test_topo_sort_determinism_golden() {
 #[test]
 fn test_default_is_empty() {
     let g: DependencyGraph<&str> = DependencyGraph::default();
-    assert!(g.is_empty());
+    assert!(g.is_empty(), "expected empty");
     assert_eq!(g.len(), 0);
 }
 
@@ -370,7 +370,7 @@ fn test_unregister_drops_edges_both_directions() {
     assert_eq!(g.deps_of(&"b"), None);
     assert_eq!(g.provides_of(&"b"), None);
     // Forward reachability is gone: nothing depends through b anymore.
-    assert!(g.dependents_of(&"a").is_empty());
+    assert!(g.dependents_of(&"a").is_empty(), "expected empty");
     // Backward reachability is gone too: b no longer resolves c's dep.
     assert!(g.unresolved_deps().contains(&"y"));
     // Survivors keep their own rows untouched.
@@ -413,7 +413,7 @@ fn test_unregister_cycle_member_stays_answerable() {
     assert!(g.dependents_of(&"a").contains(&"b"));
 
     assert!(g.unregister(&"a"));
-    assert!(g.dependents_of(&"b").is_empty());
+    assert!(g.dependents_of(&"b").is_empty(), "expected empty");
     // Ordering over the remainder still works.
     assert_eq!(g.topo_sort().unwrap(), vec!["b"]);
 }
@@ -429,16 +429,16 @@ fn test_direct_dependents_is_single_hop() {
 
     assert_eq!(g.direct_dependents(&"a"), vec!["b", "d"]);
     assert_eq!(g.direct_dependents(&"b"), vec!["c"]);
-    assert!(g.direct_dependents(&"c").is_empty());
+    assert!(g.direct_dependents(&"c").is_empty(), "expected empty");
 }
 
 #[test]
 fn test_direct_dependents_absent_and_self() {
     let mut g: DependencyGraph<&str> = DependencyGraph::new();
     g.register(&"a", &["x"], &["x"]).unwrap();
-    assert!(g.direct_dependents(&"missing").is_empty());
+    assert!(g.direct_dependents(&"missing").is_empty(), "expected empty");
     // Self-loop: the node itself is never its own direct dependent.
-    assert!(g.direct_dependents(&"a").is_empty());
+    assert!(g.direct_dependents(&"a").is_empty(), "expected empty");
 }
 
 #[test]
@@ -447,5 +447,5 @@ fn test_direct_dependents_survive_unregister() {
     g.register(&"a", &[], &["x"]).unwrap();
     g.register(&"b", &["x"], &[]).unwrap();
     assert!(g.unregister(&"b"));
-    assert!(g.direct_dependents(&"a").is_empty());
+    assert!(g.direct_dependents(&"a").is_empty(), "expected empty");
 }

@@ -27,7 +27,7 @@ fn upsample_interpolates_linearly() {
 
 #[test]
 fn empty_input_yields_empty_output() {
-    assert!(resample_linear(&[], 48_000, 16_000).is_empty());
+    assert!(resample_linear(&[], 48_000, 16_000).is_empty(), "expected empty");
 }
 
 #[test]
@@ -35,6 +35,6 @@ fn rubato_chunk_round_trip_keeps_length_class() {
     let mut resampler = RubatoResampler::new(48_000, 16_000, 1024).expect("setup");
     let block = vec![0.25; 1024];
     let output = resampler.process(&block).expect("process");
-    assert!(!output.is_empty());
+    assert!(!output.is_empty(), "expected non-empty");
     assert!(output.len() < 1024);
 }

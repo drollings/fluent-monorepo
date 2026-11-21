@@ -556,7 +556,7 @@ fn m10_3_sse_arbitrary_splits_reassemble() {
     // No-newline chunk drains zero and preserves bytes (transport
     // completeness is never a verdict).
     let mut buf = Vec::new();
-    assert!(drain_sse_lines(&mut buf, "partial — 安".as_bytes()).is_empty());
+    assert!(drain_sse_lines(&mut buf, "partial — 安".as_bytes()).is_empty(), "expected empty");
     assert_eq!(buf, "partial — 安".as_bytes());
 }
 
@@ -598,7 +598,7 @@ fn mem_store() -> (MemCache, std::sync::Arc<MapBackend>) {
 fn m10_4_cache_identity_probes() {
     use std::time::Duration;
     let (store, backend) = mem_store();
-    let cache = ResponseCache::over_backend(backend, Some(Duration::from_secs(60)));
+    let cache = ResponseCache::over_backend(backend, Some(Duration::from_mins(1)));
     let req = r#"{"messages":[{"role":"user","content":"hi"}]}"#;
 
     // Fresh set hits with the stored value.

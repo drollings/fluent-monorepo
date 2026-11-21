@@ -34,7 +34,7 @@ fn short_text_is_one_window() {
 
 #[test]
 fn blank_text_yields_no_chunks() {
-    assert!(chunk_text("   \n  ", opts(100, 10)).is_empty());
+    assert!(chunk_text(" \n ", opts(100, 10)).is_empty(), "expected empty");
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn windows_respect_budget_and_overlap() {
     assert!(chunks.len() >= 2, "{}", chunks.len());
     for chunk in &chunks {
         assert!(utf16_len(&chunk.text) <= 140, "{chunk:?}");
-        assert!(!chunk.text.trim().is_empty());
+        assert!(!chunk.text.trim().is_empty(), "expected non-empty");
     }
     // Adjacent windows overlap (shared line).
     let first_lines: Vec<&str> = chunks[0].text.lines().collect();

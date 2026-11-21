@@ -222,5 +222,5 @@ async fn loopback_with_hook_sends_redacted() {
     assert_eq!(decision.label, "B");
     mock.assert_hits(1);
     // Localhost sends are not audited (no log spam on the trusted path).
-    assert!(audits.lock().expect("audit lock").is_empty());
+    assert!(audits.lock().expect("audit lock").is_empty(), "expected empty");
 }

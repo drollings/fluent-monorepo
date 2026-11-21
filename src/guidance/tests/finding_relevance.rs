@@ -126,6 +126,6 @@ fn shadow_records_log_without_filtering_or_reordering() {
 fn empty_findings_make_no_calls() {
     let backend = ScriptedDecideBackend::new(vec![]);
     let judge = FindingJudge::new(&backend, "decision".to_string(), std::time::Duration::from_secs(2));
-    assert!(judge.judge("q", &[]).is_empty());
-    assert!(backend.requests().is_empty());
+    assert!(judge.judge("q", &[]).is_empty(), "expected empty");
+    assert!(backend.requests().is_empty(), "expected empty");
 }

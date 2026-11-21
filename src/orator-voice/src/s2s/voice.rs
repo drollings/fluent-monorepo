@@ -29,7 +29,7 @@ pub const AUDIO_SERVER_ENV: &str = "LLAMA_AUDIO_SERVER";
 
 /// How long a fresh voice server has to answer its readiness probe
 /// (a gigabyte of weights loads before the first accept).
-pub const VOICE_BOOT_TIMEOUT: Duration = Duration::from_secs(240);
+pub const VOICE_BOOT_TIMEOUT: Duration = Duration::from_mins(4);
 
 /// Managed home holding the voice-server binary plus its libraries
 /// (kept together: the binary finds its `.so` siblings by runpath).

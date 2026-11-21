@@ -148,7 +148,7 @@ async fn judge_accepts_first_pass_no_rewind_no_interview() {
     let result = route.execute(&ctx("question")).await.unwrap();
     assert_eq!(result.blue_answer, "candidate answer");
     assert!(!result.rewound);
-    assert!(result.interview_questions.is_empty());
+    assert!(result.interview_questions.is_empty(), "expected empty");
     assert!(!result.frontier_escalation);
     assert!(matches!(result.judge_verdict, JudgeVerdict::Accept));
 }
@@ -164,7 +164,7 @@ async fn judge_rejects_then_accepts_rewinds() {
     assert!(result.rewound, "material rejection must rewind");
     assert_eq!(result.blue_answer, "second candidate answer");
     assert!(matches!(result.judge_verdict, JudgeVerdict::Accept));
-    assert!(result.interview_questions.is_empty());
+    assert!(result.interview_questions.is_empty(), "expected empty");
 }
 
 #[tokio::test]
@@ -177,7 +177,7 @@ async fn judge_rejects_both_passes_interviews() {
     let result = route.execute(&ctx).await.unwrap();
     assert!(result.rewound);
     assert_eq!(result.blue_answer, "second candidate answer");
-    assert!(!result.interview_questions.is_empty());
+    assert!(!result.interview_questions.is_empty(), "expected non-empty");
     assert!(result.interview_questions.len() <= 3, "bounded interview");
     assert!(
         !result.frontier_escalation,

@@ -25,7 +25,7 @@ fn create_unknown_provider() {
 fn noop_embedding_returns_empty() {
     let p = NoopEmbedding::new(768);
     let vec = p.embed("hello").unwrap();
-    assert!(vec.is_empty());
+    assert!(vec.is_empty(), "expected empty");
 }
 
 #[test]
@@ -34,7 +34,7 @@ fn noop_embed_batch() {
     let batch = p.embed_batch(&[]).unwrap();
     assert_eq!(batch.count, 0);
     assert_eq!(batch.dims, 0);
-    assert!(batch.flat.is_empty());
+    assert!(batch.flat.is_empty(), "expected empty");
 
     let batch = p.embed_batch(&["a"]).unwrap();
     assert_eq!(batch.count, 1);
@@ -173,7 +173,7 @@ fn content_hash_deterministic_and_model_sensitive() {
 fn empty_text_returns_empty_skip_http() {
     let p = OllamaEmbedding::new(None, Some("http://localhost:11434"), 768).unwrap();
     let vec = p.embed("").unwrap();
-    assert!(vec.is_empty());
+    assert!(vec.is_empty(), "expected empty");
 }
 
 #[test]
@@ -327,7 +327,7 @@ fn parse_ollama_batch_empty() {
     let batch = parse_ollama_batch_response(json).unwrap();
     assert_eq!(batch.count, 0);
     assert_eq!(batch.dims, 0);
-    assert!(batch.flat.is_empty());
+    assert!(batch.flat.is_empty(), "expected empty");
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn parse_openai_batch_empty() {
     let batch = parse_openai_batch_response(json).unwrap();
     assert_eq!(batch.count, 0);
     assert_eq!(batch.dims, 0);
-    assert!(batch.flat.is_empty());
+    assert!(batch.flat.is_empty(), "expected empty");
 }
 
 #[tokio::test]
@@ -406,14 +406,14 @@ fn ollama_default_constructor() {
 async fn ollama_embed_async_empty_text() {
     let p = OllamaEmbedding::new(None, Some("http://localhost:11434"), 3).unwrap();
     let vec = p.embed_async("").await.unwrap();
-    assert!(vec.is_empty());
+    assert!(vec.is_empty(), "expected empty");
 }
 
 #[tokio::test]
 async fn noop_embed_async_delegates() {
     let p = NoopEmbedding::new(768);
     let vec = p.embed_async("hello").await.unwrap();
-    assert!(vec.is_empty());
+    assert!(vec.is_empty(), "expected empty");
 }
 
 #[tokio::test]

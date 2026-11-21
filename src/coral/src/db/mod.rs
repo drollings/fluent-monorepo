@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(found[0].name.as_str(), "tokenizer");
 
         let not_found = lib.find_wasm_tools_by_capability("embed").expect("find");
-        assert!(not_found.is_empty());
+        assert!(not_found.is_empty(), "expected empty");
     }
 
     #[test]
@@ -466,7 +466,7 @@ mod tests {
         assert!(map.contains_key("gamma"));
         assert!(!map.contains_key("missing"));
         let empty = lib.find_node_ids_by_names(&[]).expect("empty");
-        assert!(empty.is_empty());
+        assert!(empty.is_empty(), "expected empty");
     }
 
     #[test]

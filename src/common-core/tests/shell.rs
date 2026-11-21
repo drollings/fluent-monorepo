@@ -63,8 +63,8 @@ fn add_unique_path_with_empty_project_root() {
 #[test]
 fn shell_cmd_returns_valid_pair() {
     let (prog, arg) = shell_cmd();
-    assert!(!prog.is_empty());
-    assert!(!arg.is_empty());
+    assert!(!prog.is_empty(), "expected non-empty");
+    assert!(!arg.is_empty(), "expected non-empty");
     if cfg!(target_os = "windows") {
         assert_eq!(prog, "cmd");
         assert_eq!(arg, "/C");
@@ -78,7 +78,7 @@ fn shell_cmd_returns_valid_pair() {
 fn run_capture_true() {
     let result = run_capture(&["true"]).unwrap();
     assert!(result.success);
-    assert!(result.stderr.is_empty());
+    assert!(result.stderr.is_empty(), "expected empty");
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn run_capture_with_env_empty_argv() {
     let out =
         run_capture_with_env(&[], &[("A".to_string(), "b".to_string())]).expect("never spawns");
     assert!(!out.success);
-    assert!(out.stdout.is_empty());
+    assert!(out.stdout.is_empty(), "expected empty");
 }
 
 #[test]

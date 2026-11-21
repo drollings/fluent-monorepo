@@ -126,7 +126,7 @@ fn symbol_query_normalizes_dotted_and_terminal_forms() {
         normalize_symbol_query("engine.gen_scoped"),
         vec!["engine.gen_scoped".to_string(), "gen_scoped".to_string()]
     );
-    assert!(normalize_symbol_query("  ").is_empty());
+    assert!(normalize_symbol_query(" ").is_empty(), "expected empty");
     assert_eq!(
         normalize_symbol_query("\"quoted\""),
         vec!["quoted".to_string()]
@@ -148,8 +148,8 @@ fn exact_lookup_lists_homonyms_and_empty_unknowns() {
     // narrowing — tiers on the rows/edges stay authoritative.
     let dotted = store.exact_symbols("a.dispatch");
     assert_eq!(dotted, sites, "{dotted:?}");
-    assert!(store.exact_symbols("no_such_symbol").is_empty());
-    assert!(store.exact_symbols("").is_empty());
+    assert!(store.exact_symbols("no_such_symbol").is_empty(), "expected empty");
+    assert!(store.exact_symbols("").is_empty(), "expected empty");
 }
 
 #[test]
@@ -185,8 +185,8 @@ fn callers_expand_homonyms_with_tiers() {
     let dotted = plane.callers("engine.dispatch");
     assert_eq!(dotted, callers);
     // Unknown symbols are honest empty, never lexical junk.
-    assert!(plane.callers("no_such_symbol").is_empty());
-    assert!(plane.callers("").is_empty());
+    assert!(plane.callers("no_such_symbol").is_empty(), "expected empty");
+    assert!(plane.callers("").is_empty(), "expected empty");
 }
 
 fn two_crate_db() -> crate::query::search_db::GuidanceSearchDb {
@@ -286,11 +286,9 @@ fn scoped_planes_narrow_homonyms_to_the_named_crate() {
     // A scope naming no definition reads as empty: the engine falls
     // back to the unscoped planes, never to nothing.
     let nowhere = vec!["src/nope".to_string()];
-    assert!(plane
-        .callers_in_scope("duet", CallerFilter::default(), &nowhere)
-        .is_empty());
-    assert!(plane.callees_in_scope("duet", &nowhere).is_empty());
-    assert!(plane.dependents_in_scope("duet", &nowhere).is_empty());
+    assert!(plane .callers_in_scope("duet", CallerFilter::default(), &nowhere).is_empty(), "expected empty");
+    assert!(plane.callees_in_scope("duet", &nowhere).is_empty(), "expected empty");
+    assert!(plane.dependents_in_scope("duet", &nowhere).is_empty(), "expected empty");
 }
 
 #[test]
@@ -310,7 +308,7 @@ fn callees_come_from_definition_sites() {
         vec!["dispatch"],
         "same-file calls list at their definition site: {helper_callees:?}"
     );
-    assert!(plane.callees("no_such_symbol").is_empty());
+    assert!(plane.callees("no_such_symbol").is_empty(), "expected empty");
 }
 
 #[test]
@@ -326,7 +324,7 @@ fn dependents_cover_callers_and_definitions() {
         dependents.contains(&"/repo/src/b.rs".to_string()),
         "{dependents:?}"
     );
-    assert!(plane.dependents("no_such_symbol").is_empty());
+    assert!(plane.dependents("no_such_symbol").is_empty(), "expected empty");
 }
 
 #[test]

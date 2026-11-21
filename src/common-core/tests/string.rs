@@ -625,9 +625,9 @@ fn cjk_bigrams_expand_runs_without_dictionary() {
         cjk_bigrams("日本語テスト"),
         vec!["日本", "本語", "語テ", "テス", "スト"]
     );
-    assert!(cjk_bigrams("hello").is_empty());
+    assert!(cjk_bigrams("hello").is_empty(), "expected empty");
     assert_eq!(cjk_bigrams("a日本b"), vec!["日本"]);
-    assert!(cjk_bigrams("日").is_empty());
+    assert!(cjk_bigrams("日").is_empty(), "expected empty");
 }
 
 #[test]

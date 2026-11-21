@@ -74,7 +74,7 @@ fn core_split_with_max_cut() {
             (10, "d".to_string())
         ]
     );
-    assert!(split_long_units("", 5, max_cut).is_empty());
+    assert!(split_long_units("", 5, max_cut).is_empty(), "expected empty");
     let parts: Vec<(usize, &str)> = split_long_units("h\u{e9}llo", 3, max_cut);
     assert_eq!(
         parts

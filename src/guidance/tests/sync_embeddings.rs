@@ -256,7 +256,7 @@ fn backfill_embeds_units_and_records_skips_with_reasons() {
         .expect("fn status");
     assert_eq!(ready.status, "ready");
     assert_eq!(ready.embedder, "stub:4");
-    assert!(ready.reason.is_empty());
+    assert!(ready.reason.is_empty(), "expected empty");
     let skipped = statuses
         .iter()
         .find(|row| row.fragment_id == "whole")
@@ -310,7 +310,7 @@ fn changed_inputs_reembed_and_terminal_failures_wait() {
         .embedding_status_for_ids(&["fn".to_string()])
         .expect("status");
     assert_eq!(failed_status[0].status, "failed");
-    assert!(!failed_status[0].reason.is_empty());
+    assert!(!failed_status[0].reason.is_empty(), "expected non-empty");
     let calls = provider.calls();
     let report = backfill_fragment_embeddings(&db, Some(&provider), &options).expect("wait");
     assert_eq!(report.failed, 0, "{report:?}");
@@ -348,10 +348,7 @@ fn no_embedder_records_nothing() {
     assert!(report.backend_missing, "{report:?}");
     assert_eq!(report.embedded, 0, "{report:?}");
     assert_eq!(db.embedded_fragment_count().expect("count"), 0);
-    assert!(db
-        .embedding_status_for_ids(&["fn".to_string()])
-        .expect("status")
-        .is_empty());
+    assert!(db .embedding_status_for_ids(&["fn".to_string()]) .expect("status").is_empty(), "expected empty");
 }
 
 /// M1.4 characterization: `embed_input_for_row` collapses

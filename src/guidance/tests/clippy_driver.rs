@@ -20,7 +20,7 @@ fn parses_messages_and_skips_noise() {
     );
     assert_eq!(report.diagnostics[0].file.as_deref(), Some("src/a.rs"));
     assert_eq!(report.diagnostics[1].level, "error");
-    assert!(report.diagnostics[1].suggestions.is_empty());
+    assert!(report.diagnostics[1].suggestions.is_empty(), "expected empty");
     assert_eq!(report.diagnostics[0].suggestions.len(), 1);
 }
 
@@ -65,7 +65,7 @@ fn argv_carries_target_dir_jobs_and_nice() {
     let (argv, env) = crate::clippy::clippy_command(Path::new("/pkg"), &ctx);
     assert_eq!(argv[0], "cargo");
     assert!(!argv.contains(&"--target-dir".to_string()));
-    assert!(env.is_empty());
+    assert!(env.is_empty(), "expected empty");
 }
 
 const CHILDREN_FIXTURE: &str = r#"{"reason": "compiler-message", "message": {"message": "this borrow is needless", "code": {"code": "clippy::needless_borrow"}, "level": "warning", "spans": [{"file_name": "src/main.rs", "byte_start": 120, "byte_end": 122, "line_start": 7}], "children": [{"message": "change this to", "level": "note", "spans": [{"file_name": "src/main.rs", "byte_start": 120, "byte_end": 122, "suggested_replacement": "r", "suggestion_applicability": "MachineApplicable"}]}]}}"#;

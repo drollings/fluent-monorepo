@@ -149,7 +149,7 @@ fn polling_observes_changes_promptly() {
         "mid-deadline change observed"
     );
     assert!(
-        started.elapsed() < Duration::from_millis(1000),
+        started.elapsed() < Duration::from_secs(1),
         "polling returns promptly, never burns the deadline"
     );
 }

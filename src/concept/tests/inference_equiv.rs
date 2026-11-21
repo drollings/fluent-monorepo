@@ -99,7 +99,7 @@ fn equiv_non_subclass_predicates_ignored() {
         triple("A", other, "C"),
     ];
     let got = derived_set(&engine().infer(&base).unwrap());
-    assert!(got.is_empty());
+    assert!(got.is_empty(), "expected empty");
 }
 
 #[test]

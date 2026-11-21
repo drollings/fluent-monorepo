@@ -42,7 +42,7 @@ fn exact_query_carries_cited_task_certified_envelope() {
     let envelope = AnswerEnvelope::from_stages(&class, "word_index", stages);
     assert_eq!(envelope.intent, QueryIntent::SingleIdentifier);
     assert_eq!(envelope.citations, vec!["src/test.zig:1".to_string()]);
-    assert!(envelope.gaps.is_empty());
+    assert!(envelope.gaps.is_empty(), "expected empty");
     assert!(envelope.is_answerable());
     assert_eq!(envelope.confidence.axis, ConfidenceAxis::TaskCertified);
     assert!(envelope.resolution.contains("word_index"));
@@ -76,7 +76,7 @@ fn missing_symbol_reports_no_results_and_stays_producer_only() {
         .any(|gap| gap.starts_with("no results")));
     assert!(!envelope.is_answerable());
     assert_eq!(envelope.confidence.axis, ConfidenceAxis::ProducerOrderOnly);
-    assert!(envelope.citations.is_empty());
+    assert!(envelope.citations.is_empty(), "expected empty");
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn ungrounded_prose_withholds_synthesis() {
         .any(|gap| gap.starts_with("synthesis withheld")));
     assert!(!envelope.is_answerable());
     assert_eq!(envelope.citations, Vec::<String>::new());
-    assert!(citations_of(&[]).is_empty());
+    assert!(citations_of(&[]).is_empty(), "expected empty");
     assert_eq!(
         gaps_of(&[], false),
         vec!["no results for query (none found in covered index)".to_string()]
@@ -107,7 +107,7 @@ fn budget_fit_preserves_rank_order_and_bounds_tokens() {
     assert_eq!(all.len(), 3);
     assert_eq!(all[0].source, "src/a.rs");
     let none = fit_stages_to_budget(&stages, 0);
-    assert!(none.is_empty());
+    assert!(none.is_empty(), "expected empty");
     let one = fit_stages_to_budget(&stages, 3);
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].source, "src/a.rs");

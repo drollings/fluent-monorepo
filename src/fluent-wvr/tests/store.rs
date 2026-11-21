@@ -42,7 +42,7 @@ fn store_overwrite_and_remove() {
     assert!(store.remove("x"));
     assert!(!store.contains_key("x"));
     assert!(!store.remove("x"));
-    assert!(store.is_empty());
+    assert!(store.is_empty(), "fresh store holds nothing");
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn store_clear_empties_through_shared_refs() {
     store.set("k", 1_u8);
     let cloned = store.clone();
     store.clear();
-    assert!(store.is_empty());
+    assert!(store.is_empty(), "fresh store holds nothing");
     assert!(cloned.is_empty(), "clear is visible through clones");
 }
 

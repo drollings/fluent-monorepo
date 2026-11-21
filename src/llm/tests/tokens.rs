@@ -221,14 +221,14 @@ fn chunk_latin_splits() {
 fn chunk_cjk_terminators() {
     let text = "こんにちは。さようなら！元気ですか？はい、元気です。";
     let chunks = chunk_document(text, &ChunkConfig::new(10, 2));
-    assert!(!chunks.is_empty());
+    assert!(!chunks.is_empty(), "expected non-empty");
 }
 
 #[test]
 fn chunk_cjk_fullwidth_terminators() {
     let text = "わかりました！本当ですか？そうです。";
     let chunks = chunk_document(text, &ChunkConfig::new(10, 2));
-    assert!(!chunks.is_empty());
+    assert!(!chunks.is_empty(), "expected non-empty");
 }
 
 #[test]

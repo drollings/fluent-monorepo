@@ -98,9 +98,9 @@ fn uniform_marks_cover_and_order() {
 
 #[test]
 fn empty_text_yields_no_marks() {
-    assert!(uniform_marks("   ", 2400, KOKORO_SAMPLE_RATE).is_empty());
-    assert!(uniform_marks("hi", 0, KOKORO_SAMPLE_RATE).is_empty());
-    assert!(uniform_marks("hi", 2400, 0).is_empty());
+    assert!(uniform_marks(" ", 2400, KOKORO_SAMPLE_RATE).is_empty(), "expected empty");
+    assert!(uniform_marks("hi", 0, KOKORO_SAMPLE_RATE).is_empty(), "expected empty");
+    assert!(uniform_marks("hi", 2400, 0).is_empty(), "expected empty");
 }
 
 #[test]

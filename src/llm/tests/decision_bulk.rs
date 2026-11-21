@@ -395,7 +395,7 @@ fn filter_route_fail_closed_on_invalid_thresholds() {
         false,
     )
     .expect("canned")];
-    assert!(bulk_filter(&bad, &decisions).is_empty());
+    assert!(bulk_filter(&bad, &decisions).is_empty(), "expected empty");
     assert!(bulk_route(&bad, &decisions).is_none());
 }
 

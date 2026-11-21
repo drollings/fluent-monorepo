@@ -65,14 +65,14 @@ fn control_no_newline_drains_zero_and_preserves_bytes() {
     let lines = drain_sse_lines(&mut buf, b"\n");
     assert_eq!(lines.len(), 1);
     assert_eq!(lines[0], "partial tail — no newline 安");
-    assert!(buf.is_empty());
+    assert!(buf.is_empty(), "expected empty");
 }
 
 #[test]
 fn control_empty_chunk_drains_nothing() {
     let mut buf = Vec::new();
-    assert!(drain_sse_lines(&mut buf, b"").is_empty());
-    assert!(buf.is_empty());
+    assert!(drain_sse_lines(&mut buf, b"").is_empty(), "expected empty");
+    assert!(buf.is_empty(), "expected empty");
     let lines = drain_sse_lines(&mut buf, b"data: x\n");
     assert_eq!(lines, vec!["data: x"]);
 }

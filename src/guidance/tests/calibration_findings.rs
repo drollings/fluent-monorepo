@@ -173,7 +173,7 @@ fn high_confidence_wrong_verdict_stays_shadow() {
     // order and content: labels alone move nothing.
     let rendered: Vec<&String> = findings.iter().map(|(id, _)| id).collect();
     assert_eq!(rendered, vec!["f1", "f2"]);
-    assert!(!verdicts[0].label.as_str().is_empty());
+    assert!(!verdicts[0].label.as_str().is_empty(), "expected non-empty");
 }
 
 #[test]

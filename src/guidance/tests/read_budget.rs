@@ -106,7 +106,7 @@ fn enforcement_truncates_over_budget_text() {
     let cut = enforce_budget(&text, 10);
     assert!(cut.len() < text.len(), "over-budget truncates");
     assert!(cut.ends_with("..."), "{cut:?}");
-    assert!(enforce_budget(&text, 0).is_empty());
+    assert!(enforce_budget(&text, 0).is_empty(), "expected empty");
     assert_eq!(tokens_for(""), 0);
     assert!(tokens_for("hello world") > 0);
     assert!(tokens_for(&text) > tokens_for("hello world"));

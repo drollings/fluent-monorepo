@@ -57,7 +57,7 @@ fn strings_persist_across_restart() {
         let doc = pipe
             .process_sync("The cat sat on the mat.", None)
             .expect("process");
-        assert!(!doc.is_empty());
+        assert!(!doc.is_empty(), "expected non-empty");
         pipe.persist_strings(&strings_path).expect("persist");
     }
 
@@ -67,7 +67,7 @@ fn strings_persist_across_restart() {
     let doc = pipe
         .process_sync("The cat sat on the mat.", None)
         .expect("process");
-    assert!(!doc.is_empty());
+    assert!(!doc.is_empty(), "expected non-empty");
     let store = pipe.vocab().strings();
     assert!(
         store.contains("cat"),
@@ -1270,7 +1270,7 @@ fn refine_focus_empty_for_confident_base() {
         ..RefinePolicy::default()
     };
     let focus = refine_focus(&base, &signal_with_ids(None, None, None), policy);
-    assert!(focus.is_empty());
+    assert!(focus.is_empty(), "expected empty");
 }
 
 // ── M2.1: focus derivation includes unresolved-routing tokens ──
@@ -3491,7 +3491,7 @@ async fn parse_view_is_first_of_parse_views() {
     let bad = AnnotationResult::new(AnnotationSet::default(), AnnotationSource::ArcEager);
     let (signal, interlingua, collisions) = parse_view(&doc, &bad, &rule, None);
     let (all, all_collisions) = parse_views(&doc, &bad, &rule, None);
-    assert!(all.is_empty());
+    assert!(all.is_empty(), "expected empty");
     assert_eq!(collisions, all_collisions);
     assert_eq!(signal, default_routing_signal());
     assert_eq!(interlingua, default_interlingua_signal());
@@ -3689,7 +3689,7 @@ fn unresolved_fraction_exactly_at_threshold_does_not_fire() {
         RefineReason::NoTrigger
     );
     assert!(!should_refine(&base, &signal, &quiet_routing(), policy));
-    assert!(refine_focus(&base, &signal, policy).is_empty());
+    assert!(refine_focus(&base, &signal, policy).is_empty(), "expected empty");
 }
 
 #[test]
@@ -3722,7 +3722,7 @@ fn unresolved_fraction_below_threshold_does_not_fire() {
         refine_reason(&base, &signal, &quiet_routing(), policy),
         RefineReason::NoTrigger
     );
-    assert!(refine_focus(&base, &signal, policy).is_empty());
+    assert!(refine_focus(&base, &signal, policy).is_empty(), "expected empty");
 }
 
 #[test]
@@ -3734,7 +3734,7 @@ fn unresolved_fraction_empty_token_ids_never_fire() {
         refine_reason(&base, &signal, &quiet_routing(), policy),
         RefineReason::NoTrigger
     );
-    assert!(refine_focus(&base, &signal, policy).is_empty());
+    assert!(refine_focus(&base, &signal, policy).is_empty(), "expected empty");
 }
 
 #[test]

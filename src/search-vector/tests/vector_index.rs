@@ -60,8 +60,8 @@ fn vector_index_brute_force_vs_hnsw_recall() {
 fn vector_index_empty_search_returns_empty() {
     let brute = BruteForceStore::new();
     let hnsw = HnswVectorIndex::new();
-    assert!(brute.search(&[1.0, 0.0], 5).is_empty());
-    assert!(hnsw.search(&[1.0, 0.0], 5).is_empty());
+    assert!(brute.search(&[1.0, 0.0], 5).is_empty(), "expected empty");
+    assert!(hnsw.search(&[1.0, 0.0], 5).is_empty(), "expected empty");
 }
 
 #[ignore = "heavy (~1s): 1k-node corpus + 50-query control sweep; run via `make test-heavy`"]

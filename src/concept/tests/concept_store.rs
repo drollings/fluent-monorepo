@@ -58,15 +58,13 @@ fn parent_only_nodes_are_registered() {
     let h = TaxonomyHierarchy::from_edges(&[(child, parent)]).expect("edges");
     assert!(h.contains(parent), "a parent-only node is still queryable");
     assert!(h.is_subclass(child, parent));
-    assert!(h.ancestors(parent).is_empty());
+    assert!(h.ancestors(parent).is_empty(), "expected empty");
 }
 
 #[test]
 fn unknown_id_has_no_ancestors() {
     let h = TaxonomyHierarchy::from_edges(&chain_edges()).expect("edges");
-    assert!(h
-        .ancestors(cid(InterlinguaNamespace::YagoClass, 999))
-        .is_empty());
+    assert!(h .ancestors(cid(InterlinguaNamespace::YagoClass, 999)).is_empty(), "expected empty");
     assert!(!h.is_subclass(
         cid(InterlinguaNamespace::YagoClass, 999),
         cid(InterlinguaNamespace::YagoClass, 1)

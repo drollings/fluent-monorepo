@@ -332,7 +332,7 @@ fn parse_adjudicator_output_tolerates_fences() {
     .unwrap();
     assert_eq!(out.chart.as_deref(), Some("bug_triage"));
     assert_eq!(out.fit, AdjudicatorFit::Exact);
-    assert!(out.gaps.is_empty());
+    assert!(out.gaps.is_empty(), "expected empty");
 }
 
 #[test]
@@ -470,7 +470,7 @@ fn ambiguous_dep_falls_back_to_deterministic_tie_break() {
         .expect("selection");
     assert_eq!(m.fit, ChartFit::Exact);
     let bindings = m.bindings.as_ref().expect("bindings present");
-    assert!(bindings.ambiguous.is_empty());
+    assert!(bindings.ambiguous.is_empty(), "expected empty");
     assert_eq!(
         bindings.entity_map["report"][0].id, "issue-42",
         "lexicographic tie-break picks the smaller id"
@@ -487,7 +487,7 @@ fn ambiguous_dep_resolved_without_llm_backend() {
         .expect("selection");
     assert_eq!(m.fit, ChartFit::Exact);
     let bindings = m.bindings.as_ref().expect("bindings present");
-    assert!(bindings.ambiguous.is_empty());
+    assert!(bindings.ambiguous.is_empty(), "expected empty");
     assert_eq!(bindings.entity_map["report"][0].id, "issue-42");
 }
 

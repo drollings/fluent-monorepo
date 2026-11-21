@@ -573,7 +573,7 @@ mod tests {
         let engine = QueryEngine::new();
         let doc = make_test_doc();
         let stages = engine.explain("helloWorld", &doc).expect("explain");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
         assert!(stages.iter().any(|s| s.content.contains("helloWorld")));
     }
 
@@ -582,7 +582,7 @@ mod tests {
         let engine = QueryEngine::new();
         let doc = make_test_doc();
         let stages = engine.explain("add numbers", &doc).expect("explain");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
     }
 
     #[test]
@@ -590,7 +590,7 @@ mod tests {
         let engine = QueryEngine::new();
         let doc = make_test_doc();
         let stages = engine.explain("hello", &doc).expect("explain");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
     }
 
     #[test]
@@ -700,7 +700,7 @@ mod tests {
         let res = engine
             .dispatch_with_filter("helloWorld", &doc, &engine.llm_filter)
             .expect("should win");
-        assert!(!res.is_empty());
+        assert!(!res.is_empty(), "expected non-empty");
         assert_eq!(
             calls_primary.load(Ordering::SeqCst),
             1,
@@ -736,7 +736,7 @@ mod tests {
         let res = engine
             .dispatch_with_filter("helloWorld", &doc, &engine.llm_filter)
             .expect("fallback should succeed");
-        assert!(!res.is_empty());
+        assert!(!res.is_empty(), "expected non-empty");
         assert_eq!(calls_first.load(Ordering::SeqCst), 1);
         assert_eq!(calls_second.load(Ordering::SeqCst), 1);
     }
@@ -784,7 +784,7 @@ mod tests {
         let res = engine
             .dispatch_with_filter("helloWorld", &doc, &engine.llm_filter)
             .expect("should win");
-        assert!(!res.is_empty());
+        assert!(!res.is_empty(), "expected non-empty");
         assert_eq!(
             calls.load(Ordering::SeqCst),
             1,
@@ -801,7 +801,7 @@ mod tests {
         let stages = engine
             .explain_no_llm("hello", &doc)
             .expect("no_llm degrade");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
         // A conceptual query with Noop should degrade: Noop returns 0.1 for non-matches,
         // so ConceptBackend will filter to empty -> falls through to other tiers or NoResults
         // but must not call real LLM
@@ -828,7 +828,7 @@ mod tests {
         let stages = engine
             .vector_explain("helloWorld", &[0.1, 0.2, 0.3], &db, &doc, 5)
             .expect("vector_explain");
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
         // Empty result case
         let empty_db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db2");
         let res = engine.vector_explain("zzzz", &[0.9, 0.9, 0.9], &empty_db, &doc, 5);

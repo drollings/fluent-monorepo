@@ -69,7 +69,7 @@ fn registry_unregister_removes_backend() {
     let removed = registry.unregister("stub");
     assert!(removed.is_some());
     assert!(registry.route_chat("model-a", None).is_none());
-    assert!(registry.is_empty());
+    assert!(registry.is_empty(), "expected empty");
 }
 
 // ─── Defaults ────────────────────────────────────────────────────────────────

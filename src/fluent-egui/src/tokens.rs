@@ -214,7 +214,7 @@ impl FieldAccess for MaterialTokens {
                 let parsed: f64 = value.parse().map_err(|_| {
                     FieldError::parse("contrast", format!("invalid f64 for 'contrast': {value}"))
                 })?;
-                if !parsed.is_finite() || parsed < -1.0 || parsed > 1.0 {
+                if !(-1.0..=1.0).contains(&parsed) {
                     return Err(FieldError::constraint("contrast", "must sit within [-1, 1]"));
                 }
                 self.contrast = parsed;

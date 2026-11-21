@@ -28,7 +28,7 @@ fn gate_edge_cases() {
     let kept = relevance_gate(&[("edge", 0.5)], 0.5);
     assert_eq!(kept, vec!["edge".to_string()]);
     let kept: Vec<String> = relevance_gate(&[], 0.5);
-    assert!(kept.is_empty());
+    assert!(kept.is_empty(), "expected empty");
 }
 
 #[test]

@@ -132,7 +132,7 @@ pub(crate) fn run_audio_turn<T>(
     // skips further supervised boots once billed time is spent.
     // Endpoint, model tag, bundle paths, and turn tunables all ride
     // the loaded `s2s` section (default port 8080).
-    const CHAIN_BUDGET: std::time::Duration = std::time::Duration::from_secs(600);
+    const CHAIN_BUDGET: std::time::Duration = std::time::Duration::from_mins(10);
     let chain_start = std::time::Instant::now();
     let base = s2s_base_url(s2s);
     let model = s2s.model.clone();

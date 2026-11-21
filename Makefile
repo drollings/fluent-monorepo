@@ -166,15 +166,24 @@ explain: $(GUIDANCE_DB) ## Explain a module, function, or concept  make explain 
 
 RUST_SRC_FILES := $(shell find $(RUST_SRC_DIR) -type f -name '*.rs' -not -name '.#*' -not -name '#*#' -not -name '*~' 2>/dev/null)
 
+# ort-sys 2.0.0-rc.13 `copy-dylibs` assumes <profile>/build/{examples,deps}
+# (and {examples,deps}) exist under the target dir and panics otherwise;
+# cargo only creates them when compiling examples, so the FIRST build on a
+# fresh target dir (CI, fresh clones) fails without this. Idempotent.
+TARGET_DIR := target
+.PHONY: cargo-dirs
+cargo-dirs: ## Create target-dir subdirs ort-sys assumes (fresh clones/CI need this once)
+	$(Q)mkdir -p $(TARGET_DIR)/debug/build/examples $(TARGET_DIR)/debug/build/deps $(TARGET_DIR)/debug/examples $(TARGET_DIR)/debug/deps $(TARGET_DIR)/release/build/examples $(TARGET_DIR)/release/build/deps $(TARGET_DIR)/release/examples $(TARGET_DIR)/release/deps
+
 # ── Binary ───────────────────────────────────────────────────────────────────
 
 CARGO_BIN := target/debug/$(TARGET_BIN)
 
-$(CARGO_BIN): $(RUST_SRC_FILES)
+$(CARGO_BIN): cargo-dirs $(RUST_SRC_FILES)
 	$(Q)echo "Building guidance"
 	$(Q)cargo build --bin guidance
 
-$(CORAL_ROUTER_BIN): $(RUST_SRC_FILES)
+$(CORAL_ROUTER_BIN): cargo-dirs $(RUST_SRC_FILES)
 	$(Q)echo "Building coral-router $(if $(ROUTER_FEATURES),with features: $(ROUTER_FEATURES), (ort-free default))"
 	$(Q)cargo build --bin coral-router $(ROUTER_FEATURE_ARGS)
 
@@ -432,14 +441,14 @@ define component-gates
 .PHONY: $(1)-format $(1)-lint $(1)-smoke $(1)-test $(1)-soak
 $(1)-format: ## Format the $(1) component (rustfmt, write)
 	$(Q)bin/gate-run.sh $(1)-format fmt -- cargo fmt $(addprefix -p ,$($(1)_PKGS))
-$(1)-lint: ## clippy -D warnings for the $(1) component
+$(1)-lint: cargo-dirs ## clippy -D warnings for the $(1) component
 	$(Q)bin/gate-run.sh $(1)-lint lint -- cargo clippy $(addprefix -p ,$($(1)_PKGS)) --all-targets $($(1)_ARGS) -- -D warnings
-$(1)-smoke: ## FAST gate for $(1): all-target type-check + unit tests
+$(1)-smoke: cargo-dirs ## FAST gate for $(1): all-target type-check + unit tests
 	$(Q)bin/gate-run.sh $(1)-smoke check build -- cargo check $(addprefix -p ,$($(1)_PKGS)) --all-targets $($(1)_ARGS)
 	$(Q)bin/gate-run.sh $(1)-smoke test unit -- cargo test --quiet $(addprefix -p ,$($(1)_PKGS)) --lib --bins $($(1)_ARGS)
-$(1)-test: ## REGULAR gate for $(1): full hermetic suite
+$(1)-test: cargo-dirs ## REGULAR gate for $(1): full hermetic suite
 	$(Q)bin/gate-run.sh $(1)-test test -- cargo test --quiet $(addprefix -p ,$($(1)_PKGS)) $($(1)_ARGS)
-$(1)-soak: ## SLOW gate for $(1): ignored heavy tests
+$(1)-soak: cargo-dirs ## SLOW gate for $(1): ignored heavy tests
 	$(Q)bin/gate-run.sh $(1)-soak test -- cargo test --quiet $(addprefix -p ,$($(1)_PKGS)) $($(1)_ARGS) -- --ignored
 endef
 $(foreach c,$(COMPONENT_NAMES),$(eval $(call component-gates,$(c))))
@@ -502,6 +511,24 @@ test-live: ## Run ALL live-AI tests (the ONLY real-inference pathway); skips cle
 		cargo test -p "$${pkg}" --features "$${features}" --test live -- --ignored || exit 1; \
 	done
 
+# ── CI Entrypoint ─────────────────────────────────────────────────────────────
+# The mock/live boundary: everything below runs with NO endpoints and NO
+# credentials. Hermetic tests dial nothing but their own `httpmock`
+# servers on ephemeral loopback ports; refused-loopback sentinels
+# (`127.0.0.1:1`, `:9`) fail closed even if the room has a live gateway
+# on 8080. Live-AI (`test-live`, end-user only) is never part of CI: every
+# live target is `required-features = ["live-ai"]` (or an inner
+# `#![cfg(feature)]` gate) plus `#[ignore]`, so hermetic gates cannot
+# compile or run it, and `soak`'s `-- --ignored` cannot reach it.
+
+.PHONY: ci
+ci: cargo-dirs ## CI entrypoint (hermetic only, no endpoints): clippy + full suite + router-mock + guards. Live-AI stays end-user-only via `test-live`.
+	$(Q)cargo clippy --workspace --all-targets -- -D warnings
+	$(Q)cargo test --workspace
+	$(Q)cargo test -p fluent-router config_route_tests
+	$(Q)bin/live-ai-guard.sh
+	$(Q)bin/vector-check.sh
+
 # ── Standard Targets ──────────────────────────────────────────────────────────
 # Repo-wide rigor levels. They mirror the per-component matrix above but span
 # the whole workspace; AGENTS.md "Build-Test Loop" governs when to run each:
@@ -515,20 +542,20 @@ test-live: ## Run ALL live-AI tests (the ONLY real-inference pathway); skips cle
 # `--quiet` (one character per test) so the captured log stays small.
 
 .PHONY: smoke
-smoke: ## Repo-wide FAST gate (workflow end): all-target type-check + unit tests
+smoke: cargo-dirs ## Repo-wide FAST gate (workflow end): all-target type-check + unit tests
 	$(Q)bin/gate-run.sh smoke check build -- cargo check --workspace --all-targets
 	$(Q)bin/gate-run.sh smoke test unit -- cargo test --quiet --workspace --lib --bins
 
 .PHONY: test
-test: ## Repo-wide REGULAR gate (user command before commit): full hermetic suite
+test: cargo-dirs ## Repo-wide REGULAR gate (user command before commit): full hermetic suite
 	$(Q)bin/gate-run.sh test test -- cargo test --quiet --workspace
 
 .PHONY: soak
-soak: ## Repo-wide SLOW gate: `#[ignore]`d heavy tests across the workspace
+soak: cargo-dirs ## Repo-wide SLOW gate: `#[ignore]`d heavy tests across the workspace
 	$(Q)bin/gate-run.sh soak test -- cargo test --quiet --workspace -- --ignored
 
 .PHONY: lint
-lint: lint-vector ## Static gate: clippy across the workspace on all targets
+lint: lint-vector cargo-dirs ## Static gate: clippy across the workspace on all targets
 	$(Q)bin/gate-run.sh lint lint -- cargo clippy --workspace --all-targets -- -D warnings
 
 .PHONY: lint-vector

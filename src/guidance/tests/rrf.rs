@@ -6,9 +6,9 @@ use super::*;
 
 #[test]
 fn rrf_empty_inputs_yield_empty() {
-    assert!(rrf_fuse(&[], 60.0).is_empty());
-    assert!(rrf_fuse(&[Vec::new()], 60.0).is_empty());
-    assert!(rrf_fuse(&[Vec::new(), Vec::new()], 60.0).is_empty());
+    assert!(rrf_fuse(&[], 60.0).is_empty(), "expected empty");
+    assert!(rrf_fuse(&[Vec::new()], 60.0).is_empty(), "expected empty");
+    assert!(rrf_fuse(&[Vec::new(), Vec::new()], 60.0).is_empty(), "expected empty");
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn score_postings_sums_duplicates_per_id() {
 
 #[test]
 fn score_postings_empty_is_empty() {
-    assert!(score_postings(Vec::new(), 60.0).is_empty());
+    assert!(score_postings(Vec::new(), 60.0).is_empty(), "expected empty");
 }
 
 #[test]

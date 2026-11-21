@@ -109,5 +109,5 @@ fn nearest_respects_min_score() {
         .unwrap();
     // Orthogonal query → cosine 0 < 0.75 → no hit
     let hits = store.nearest_verified(&[0.0, 1.0, 0.0], 3, 0.75);
-    assert!(hits.is_empty());
+    assert!(hits.is_empty(), "expected empty");
 }

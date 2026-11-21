@@ -173,14 +173,7 @@ fn lifecycle_index_search_refresh_drop_rebuild() {
     )
     .expect("drop");
     assert_eq!(stats.files_deleted, 1, "{stats:?}");
-    assert!(db
-        .search_fts(
-            "GoodNeedle",
-            10,
-            &crate::query::search_db::FragmentFilter::default()
-        )
-        .expect("search")
-        .is_empty());
+    assert!(db .search_fts( "GoodNeedle", 10, &crate::query::search_db::FragmentFilter::default() ) .expect("search").is_empty(), "expected empty");
 
     // Drop the whole workspace index.
     write(root, "good.ts", "export const GoodNeedle = 3;\n");
@@ -195,15 +188,8 @@ fn lifecycle_index_search_refresh_drop_rebuild() {
     )
     .expect("re-index");
     db.drop_index().expect("drop");
-    assert!(db.list_files().expect("list").is_empty());
-    assert!(db
-        .search_fts(
-            "GoodNeedle",
-            10,
-            &crate::query::search_db::FragmentFilter::default()
-        )
-        .expect("search")
-        .is_empty());
+    assert!(db.list_files().expect("list").is_empty(), "expected empty");
+    assert!(db .search_fts( "GoodNeedle", 10, &crate::query::search_db::FragmentFilter::default() ) .expect("search").is_empty(), "expected empty");
 
     // Rebuild re-adds everything.
     write(root, "good.ts", "export const GoodNeedle = 3;\n");
@@ -339,7 +325,7 @@ fn embedding_status_unavailable_marks_without_failing_file() {
             .expect("row")
             .embedded
     );
-    assert!(db.failed_file_ids().expect("failed").is_empty());
+    assert!(db.failed_file_ids().expect("failed").is_empty(), "expected empty");
 }
 
 #[test]
@@ -392,22 +378,8 @@ fn per_file_isolation_keeps_siblings() {
         &AtomicBool::new(false),
         &mut |_| {},
     );
-    assert!(!db
-        .search_fts(
-            "OkOne",
-            10,
-            &crate::query::search_db::FragmentFilter::default()
-        )
-        .expect("search")
-        .is_empty());
-    assert!(!db
-        .search_fts(
-            "OkTwo",
-            10,
-            &crate::query::search_db::FragmentFilter::default()
-        )
-        .expect("search")
-        .is_empty());
+    assert!(!db .search_fts( "OkOne", 10, &crate::query::search_db::FragmentFilter::default() ) .expect("search").is_empty(), "expected non-empty");
+    assert!(!db .search_fts( "OkTwo", 10, &crate::query::search_db::FragmentFilter::default() ) .expect("search").is_empty(), "expected non-empty");
 }
 
 #[test]

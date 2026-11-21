@@ -42,7 +42,7 @@ fn from_model_entry_strips_declaration_only_params() {
     assert_eq!(rt.retry_count, 2);
     assert_eq!(rt.retry_base_interval_s, 1);
     assert!(rt.stream);
-    assert_eq!(rt.idle_timeout, std::time::Duration::from_millis(8000));
+    assert_eq!(rt.idle_timeout, std::time::Duration::from_secs(8));
     assert_eq!(rt.total_timeout, std::time::Duration::from_secs(40));
 }
 
@@ -204,7 +204,7 @@ fn routing_target_typed_preferred_over_json() {
         retry_count: 1,
         retry_base_interval_s: 1,
         stream: true,
-        idle_timeout: std::time::Duration::from_millis(8000),
+        idle_timeout: std::time::Duration::from_secs(8),
         total_timeout: std::time::Duration::from_secs(30),
         api_key: None,
         fallbacks: vec![],
@@ -223,7 +223,7 @@ fn routing_target_typed_preferred_over_json() {
         retry_count: 1,
         retry_base_interval_s: 1,
         stream: true,
-        idle_timeout: std::time::Duration::from_millis(8000),
+        idle_timeout: std::time::Duration::from_secs(8),
         total_timeout: std::time::Duration::from_secs(30),
         api_key: None,
         fallbacks: vec![],

@@ -19,7 +19,7 @@ fn hard_reject_filter(name: &str, pattern: &str) -> Box<dyn Filter> {
 #[test]
 fn empty_engine_returns_none() {
     let engine = DeterministicFilterEngine::new();
-    assert!(engine.is_empty());
+    assert!(engine.is_empty(), "expected empty");
     assert!(engine
         .evaluate(&FilterContext::pipeline("anything".into()))
         .is_none());

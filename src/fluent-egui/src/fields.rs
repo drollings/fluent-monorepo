@@ -187,7 +187,7 @@ pub fn schema_fields(schema: &serde_json::Value) -> Vec<SchemaField> {
     schema
         .get("properties")
         .and_then(serde_json::Value::as_object)
-        .map(|properties| {
+        .map_or_default(|properties| {
             properties
                 .iter()
                 .map(|(name, hint)| SchemaField {
@@ -229,7 +229,6 @@ pub fn schema_fields(schema: &serde_json::Value) -> Vec<SchemaField> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// A Pine display string (`x-group`, `x-inline`, `x-tooltip`): surrounding

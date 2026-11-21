@@ -198,7 +198,7 @@ fn sustained_duplex_throughput_keeps_order() {
     }
     let total = began.elapsed();
     assert!(
-        total < Duration::from_secs(60),
+        total < Duration::from_mins(1),
         "sustained throughput stays banded: {total:?}"
     );
     assert_eq!(texts.len(), turns);
@@ -307,7 +307,7 @@ fn long_session_memory_ceiling_holds() {
         "long session stays banded: {growth} bytes growth"
     );
     assert!(
-        began.elapsed() < Duration::from_secs(60),
+        began.elapsed() < Duration::from_mins(1),
         "loop stays banded"
     );
     render(&log, "memory");

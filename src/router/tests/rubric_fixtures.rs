@@ -244,11 +244,11 @@ fn test_scorer_field_names_empty() {
         stub_client(r#"{"score":0.5,"accepted":false,"reason":"test","summary":"test"}"#),
         0.7,
     );
-    assert!(scorer.field_names().is_empty());
+    assert!(scorer.field_names().is_empty(), "expected empty");
 }
 
 #[test]
 fn test_summarizer_field_names_empty() {
     let summarizer = Summarizer::new(stub_client("test"), 50);
-    assert!(summarizer.field_names().is_empty());
+    assert!(summarizer.field_names().is_empty(), "expected empty");
 }

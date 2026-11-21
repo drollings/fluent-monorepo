@@ -9,7 +9,7 @@ fn test_work_context_default() {
     let ctx = WorkContext::default();
     assert!(!ctx.dry_run);
     assert_eq!(ctx.timeout, std::time::Duration::from_secs(30));
-    assert!(ctx.outputs.is_empty());
+    assert!(ctx.outputs.is_empty(), "no outputs queued");
 }
 
 #[test]

@@ -199,7 +199,7 @@ impl ThresholdSet {
     /// Check bounds (`[0,1]`) and ordering (`act >= review`).
     pub fn validate(&self) -> Result<(), ThresholdError> {
         for (name, v) in [("act", self.act), ("review", self.review)] {
-            if !v.is_finite() || v < 0.0 || v > 1.0 {
+            if !(0.0..=1.0).contains(&v) {
                 return Err(ThresholdError::OutOfRange { name, value: v });
             }
         }

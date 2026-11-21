@@ -20,7 +20,7 @@ fn role_empty_models_rides_last_sentinel() {
     // A role declaring no `models` list dispatches through the `last`
     // availability sentinel instead of resolving to nothing.
     let empty = role_from(serde_json::json!({}));
-    assert!(empty.models.is_empty());
+    assert!(empty.models.is_empty(), "no declared models");
     assert_eq!(empty.effective_models(), vec!["last".to_string()]);
     assert!(empty.escalation.is_none());
 }
@@ -77,7 +77,7 @@ fn role_models_round_trip() {
 #[test]
 fn ladder_defaults() {
     let ladder = EscalationLadderConfig::default();
-    assert!(ladder.modes.is_empty());
+    assert!(ladder.modes.is_empty(), "expected empty");
     assert!(ladder.frontier.is_none());
     assert_eq!(ladder.classifier_parallel, 3);
 }
@@ -86,7 +86,7 @@ fn ladder_defaults() {
 fn ladder_missing_fields_default() {
     let ladder: EscalationLadderConfig =
         serde_json::from_str(r#"{"frontier": {"endpoint": "u", "model": "m"}}"#).unwrap();
-    assert!(ladder.modes.is_empty());
+    assert!(ladder.modes.is_empty(), "expected empty");
     assert_eq!(ladder.classifier_parallel, 3, "unset parallel defaults");
     assert!(ladder.decomposer_model.is_none());
 }

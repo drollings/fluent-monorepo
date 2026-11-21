@@ -63,7 +63,7 @@ async fn allow_with_token() {
             );
             // knn_search: brute force over embeddings.
             let hits = KnowledgeStore::knn_search(&*store, &[0.0; 4], 3).unwrap();
-            assert!(hits.is_empty());
+            assert!(hits.is_empty(), "expected empty");
         })
         .await;
 }

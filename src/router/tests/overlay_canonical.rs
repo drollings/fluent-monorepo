@@ -59,7 +59,7 @@ fn from_json_rejects_malformed_document() {
 #[test]
 fn empty_table_is_identity() {
     let t = CanonicalFormTable::empty();
-    assert!(t.is_empty());
+    assert!(t.is_empty(), "expected empty");
     assert_eq!(t.canonical("anything"), "anything");
 }
 

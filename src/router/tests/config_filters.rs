@@ -11,7 +11,7 @@ fn pattern_entry_serde_defaults() {
     assert_eq!(e.outcome, FilterOutcome::HardReject);
     assert_eq!(e.filter_action, None);
     assert_eq!(e.confidence_gate, ConfidenceGate::None);
-    assert!(e.scope.is_empty());
+    assert!(e.scope.is_empty(), "expected empty");
     assert_eq!(e.error_message, None);
 }
 
@@ -50,7 +50,7 @@ fn reject_patterns_serde_round_trip() {
     assert_eq!(commands.handlers["help"], "h");
     // commands/patterns optional -> defaults.
     let empty: RejectPatterns = serde_json::from_str("{}").expect("empty");
-    assert!(empty.patterns.is_empty());
+    assert!(empty.patterns.is_empty(), "expected empty");
     assert!(empty.commands.is_none());
 }
 

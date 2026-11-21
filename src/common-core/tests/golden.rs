@@ -15,7 +15,7 @@ fn golden_placeholder() {
 fn identical_series_match() {
     let report = compare_series(&some(&[1.0, 2.0, 3.0]), &some(&[1.0, 2.0, 3.0]), 1e-9);
     assert!(report.matches);
-    assert!(report.mismatches.is_empty());
+    assert!(report.mismatches.is_empty(), "expected empty");
     assert_eq!(report.compared, 3);
 }
 

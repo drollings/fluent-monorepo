@@ -823,7 +823,7 @@ async fn chart_executes_in_topo_order_with_preamble_and_prior_output() {
 
     // Topo order: reproduce - root_cause - fix_plan (3 completed targets).
     assert_eq!(summary.completed.len(), 3);
-    assert!(summary.failed.is_empty());
+    assert!(summary.failed.is_empty(), "expected empty");
     assert!(summary.accepted);
     let reasons: Vec<&str> = summary
         .completed

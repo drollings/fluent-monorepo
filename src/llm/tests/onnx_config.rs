@@ -314,7 +314,7 @@ fn role_config_task_is_injected_from_role() {
         no_sleep: true,
         sleep_idle_seconds: Some(30),
         total_timeout: std::time::Duration::from_secs(90),
-        idle_timeout: std::time::Duration::from_millis(0),
+        idle_timeout: std::time::Duration::from_hours(0),
         params: None,
         instances: None,
         model: OnnxConfig::new()
@@ -343,7 +343,7 @@ fn role_serde_round_trip_defaults_task_and_lifecycle() {
         "task defaults when omitted"
     );
     assert!(cfg.pinned);
-    assert_eq!(cfg.total_timeout, std::time::Duration::from_millis(120000));
+    assert_eq!(cfg.total_timeout, std::time::Duration::from_mins(2));
     assert!(!cfg.no_sleep);
     assert_eq!(cfg.sleep_idle_seconds, None);
     let back: OnnxRoleConfig = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
@@ -357,8 +357,8 @@ fn fleet_iter_yields_only_configured_roles() {
             pinned: true,
             no_sleep: false,
             sleep_idle_seconds: None,
-            total_timeout: std::time::Duration::from_millis(0),
-            idle_timeout: std::time::Duration::from_millis(0),
+            total_timeout: std::time::Duration::from_hours(0),
+            idle_timeout: std::time::Duration::from_hours(0),
             params: None,
             instances: None,
             model: OnnxConfig::new()
@@ -373,8 +373,8 @@ fn fleet_iter_yields_only_configured_roles() {
             pinned: false,
             no_sleep: false,
             sleep_idle_seconds: None,
-            total_timeout: std::time::Duration::from_millis(0),
-            idle_timeout: std::time::Duration::from_millis(0),
+            total_timeout: std::time::Duration::from_hours(0),
+            idle_timeout: std::time::Duration::from_hours(0),
             params: None,
             instances: None,
             model: OnnxConfig::new()
@@ -386,8 +386,8 @@ fn fleet_iter_yields_only_configured_roles() {
             pinned: true,
             no_sleep: false,
             sleep_idle_seconds: Some(30),
-            total_timeout: std::time::Duration::from_millis(120000),
-            idle_timeout: std::time::Duration::from_millis(0),
+            total_timeout: std::time::Duration::from_mins(2),
+            idle_timeout: std::time::Duration::from_hours(0),
             params: None,
             instances: None,
             model: OnnxConfig::new()
@@ -397,7 +397,7 @@ fn fleet_iter_yields_only_configured_roles() {
                 .build(),
         }),
     };
-    assert!(!fleet.is_empty());
+    assert!(!fleet.is_empty(), "expected non-empty");
     let keys: Vec<OnnxRole> = fleet.iter().map(|(r, _)| r).collect();
     assert_eq!(
         keys,
@@ -408,7 +408,7 @@ fn fleet_iter_yields_only_configured_roles() {
     assert!(fleet.has(OnnxRole::Llm));
 
     let empty = OnnxFleetConfig::default();
-    assert!(empty.is_empty());
+    assert!(empty.is_empty(), "expected empty");
     assert_eq!(empty.iter().count(), 0);
 }
 

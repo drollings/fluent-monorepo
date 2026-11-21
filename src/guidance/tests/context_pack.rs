@@ -42,6 +42,6 @@ fn packs_are_deterministic() {
 fn zero_budget_drops_everything() {
     let items = vec![item("a", "alpha")];
     let pack = pack_context(&items, 0);
-    assert!(pack.items.is_empty());
+    assert!(pack.items.is_empty(), "expected empty");
     assert_eq!(pack.dropped, 1);
 }

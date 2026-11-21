@@ -44,8 +44,8 @@ fn empty_dir_yields_empty_store() {
     let dir = TempDir::new().unwrap();
     let store = ChartStore::new(None);
     store.load_dir(dir.path()).unwrap();
-    assert!(store.is_empty());
-    assert!(store.list().is_empty());
+    assert!(store.is_empty(), "expected empty");
+    assert!(store.list().is_empty(), "expected empty");
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn missing_dir_yields_empty_store() {
     let missing = std::path::Path::new("/nonexistent/charts/dir");
     let store = ChartStore::new(None);
     store.load_dir(missing).unwrap();
-    assert!(store.is_empty());
+    assert!(store.is_empty(), "expected empty");
 }
 
 #[test]

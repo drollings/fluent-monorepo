@@ -165,7 +165,7 @@ impl ArtifactFetcher for StubMirror {
             )),
             Some(StubBehavior::Cancelled) => Err(ArtifactFetchError::Cancelled),
             Some(StubBehavior::Hang) => {
-                tokio::time::sleep(Duration::from_secs(3600)).await;
+                tokio::time::sleep(Duration::from_hours(1)).await;
                 unreachable!("header deadline must fire first")
             }
             None => Err(ArtifactFetchError::Network(format!(
@@ -391,7 +391,7 @@ async fn does_not_trust_a_marker_after_same_size_mutation() {
     };
     // Seed run: cache already valid, so the mirror is never touched.
     resolve_model_artifacts(&seed).await.unwrap();
-    assert!(mirror.calls().is_empty());
+    assert!(mirror.calls().is_empty(), "expected empty");
 
     // Same-size in-place mutation invalidates the completion marker: the
     // file no longer matches the pinned bytes, so it must re-download.
@@ -1131,7 +1131,7 @@ async fn rejects_unsafe_local_mappings_before_the_network() {
         ),
         "escaping mapping must fail validation, got {error:?}"
     );
-    assert!(mirror.calls().is_empty());
+    assert!(mirror.calls().is_empty(), "expected empty");
 }
 
 // ---------------------------------------------------------------------------

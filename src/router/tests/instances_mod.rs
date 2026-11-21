@@ -1700,7 +1700,7 @@ fn build_instance_managers_is_empty_without_instances() {
     }))
     .unwrap();
     let pool = build_instance_managers(&config, None).expect("no managers");
-    assert!(pool.is_empty());
+    assert!(pool.is_empty(), "expected empty");
 }
 
 // -- plain (no-instance-grammar) model footprint --------------------------

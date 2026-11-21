@@ -1,5 +1,12 @@
 name: CI
 
+# Hermetic only: no endpoints, no credentials. The mock/live boundary is
+# enforced by construction — live tests are `required-features =
+# ["live-ai"]` (or inner `#![cfg(feature)]`) plus `#[ignore]`, so none of
+# the jobs below can compile or run them, and `soak`'s `-- --ignored`
+# cannot reach them either. Live-AI is end-user only via `make test-live`.
+# Local equivalent of this pipeline: `make ci`.
+
 on:
   push:
     branches: [main]
@@ -14,6 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: |
+          mkdir -p target/debug/build/examples target/debug/build/deps target/debug/examples target/debug/deps target/release/build/examples target/release/build/deps
+          # ort-sys copy-dylibs assumes these exist; cargo only creates them
+          # when compiling examples, so a fresh target dir fails without this.
       - uses: actions-rust-lang/setup-rust-toolchain@v1
       - run: cargo clippy --workspace -- -D warnings
 
@@ -21,6 +32,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: |
+          mkdir -p target/debug/build/examples target/debug/build/deps target/debug/examples target/debug/deps target/release/build/examples target/release/build/deps
+          # ort-sys copy-dylibs assumes these exist; cargo only creates them
+          # when compiling examples, so a fresh target dir fails without this.
       - uses: actions-rust-lang/setup-rust-toolchain@v1
       - run: cargo test --workspace
 
@@ -30,6 +45,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: |
+          mkdir -p target/debug/build/examples target/debug/build/deps target/debug/examples target/debug/deps target/release/build/examples target/release/build/deps
+          # ort-sys copy-dylibs assumes these exist; cargo only creates them
+          # when compiling examples, so a fresh target dir fails without this.
       - uses: actions-rust-lang/setup-rust-toolchain@v1
       - run: cargo test -p fluent-router config_route_tests
 

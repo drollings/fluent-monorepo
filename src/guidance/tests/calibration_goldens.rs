@@ -52,7 +52,7 @@ fn triage_corpus_controls_agree_and_discriminate() {
         static_only,
     );
     assert_eq!(report.total, gold.cases.len());
-    assert!(!report.classes.is_empty());
+    assert!(!report.classes.is_empty(), "expected non-empty");
     assert!(
         (report.accuracy - 1.0).abs() > f64::EPSILON,
         "a parroting table must not ace the corpus"

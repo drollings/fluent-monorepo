@@ -11,7 +11,7 @@ fn entries_carry_repos_and_files() {
     assert!(entries.len() >= 4);
     for entry in &entries {
         assert_eq!(entry.kind, ModelKind::Whisper);
-        assert!(!entry.repo.is_empty());
+        assert!(!entry.repo.is_empty(), "expected non-empty");
         assert!(entry.file.starts_with("ggml-"));
     }
 }

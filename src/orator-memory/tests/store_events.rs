@@ -158,10 +158,7 @@ fn session_replay_is_a_filtered_view_not_a_second_store() {
     );
     assert!(s1.iter().all(|event| event.session == "s1"));
     // Unknown sessions replay empty (the export refusal path), never an error.
-    assert!(log
-        .replay_session("nope", 0, 100)
-        .expect("replay")
-        .is_empty());
+    assert!(log .replay_session("nope", 0, 100) .expect("replay").is_empty(), "expected empty");
 }
 
 #[test]

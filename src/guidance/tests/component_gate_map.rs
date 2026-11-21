@@ -143,10 +143,10 @@ fn scope_names_crate_mentions_without_guessing() {
     );
     // Nothing named: no scope instead of a guess. Recall stays
     // unscoped rather than filtering on a hallucinated crate.
-    assert!(scope_packages_for_query("which crate owns calibration").is_empty());
-    assert!(scope_packages_for_query("how does sync decide what to reprocess").is_empty());
+    assert!(scope_packages_for_query("which crate owns calibration").is_empty(), "expected empty");
+    assert!(scope_packages_for_query("how does sync decide what to reprocess").is_empty(), "expected empty");
     // Control-shaped nonsense stays silent.
-    assert!(scope_packages_for_query("files in crate qqqNoSuchCrate").is_empty());
+    assert!(scope_packages_for_query("files in crate qqqNoSuchCrate").is_empty(), "expected empty");
     // At most two packages, strongest first; ties keep table order
     // (common-core heads the table; `router` exactly names src/router's
     // directory, so fluent-router outranks guidance-core by position).

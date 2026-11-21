@@ -17,7 +17,7 @@ async fn stream_answer_wait_returns_after_finalize() {
     let answer = StreamAnswer::new();
     let waiter = answer.clone();
     let task =
-        tokio::spawn(async move { waiter.wait(std::time::Duration::from_millis(2000)).await });
+        tokio::spawn(async move { waiter.wait(std::time::Duration::from_secs(2)).await });
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     answer.finalize("done".into());
     assert_eq!(

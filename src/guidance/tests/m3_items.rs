@@ -179,7 +179,7 @@ fn parse_stamps_normalized_match_hashes() {
     let doc = parser
         .parse_file(std::path::Path::new("m.rs"), source)
         .expect("rust parses");
-    assert!(!doc.members.is_empty());
+    assert!(!doc.members.is_empty(), "expected non-empty");
     for member in &doc.members {
         let sig = member.signature.as_deref().unwrap_or("");
         assert_eq!(

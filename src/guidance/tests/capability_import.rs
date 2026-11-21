@@ -203,8 +203,5 @@ fn removed_cards_leave_the_index() {
     let report = import_capability_corpus(dir.path(), &project_config(), &db).expect("re-import");
     assert_eq!(report.removed, 1, "{report:?}");
     assert_eq!(db.capability_ready_count().expect("count"), 1);
-    assert!(db
-        .capabilities_for_ids(&["doc/guide.md#guide-detail".to_string()])
-        .expect("rows")
-        .is_empty());
+    assert!(db .capabilities_for_ids(&["doc/guide.md#guide-detail".to_string()]) .expect("rows").is_empty(), "expected empty");
 }

@@ -466,7 +466,7 @@ fn m5e_rrf_fusion_golden_and_stability() {
     assert!(!fused.iter().any(|(id, _, _)| *id == 99));
     let empty: Vec<(f64, (i64, &str))> =
         search_vector::math::rrf_merge(Vec::new(), Vec::new(), 60.0);
-    assert!(empty.is_empty());
+    assert!(empty.is_empty(), "rrf over nothing stays empty");
 }
 
 #[test]

@@ -144,7 +144,7 @@ fn find_hierarchical_skips_directories() {
 #[test]
 fn home_or_dot_never_fails() {
     let home = home_or_dot();
-    assert!(!home.as_os_str().is_empty());
+    assert!(!home.as_os_str().is_empty(), "expected non-empty");
 }
 
 #[test]

@@ -53,7 +53,7 @@ fn per_step_streaming_composes_to_whole() {
     let mut stepped = PcmCodec::new();
     let mut codes = Vec::new();
     let mut back = Vec::new();
-    for chunk in pcm.chunks_exact(480) {
+    for chunk in pcm.as_chunks::<480>().0 {
         codes.extend_from_slice(&stepped.encode_step(chunk));
         let step_codes = stepped.encode_step(chunk);
         back.extend_from_slice(&stepped.decode_step(&step_codes));
@@ -104,8 +104,8 @@ fn step_latency_stays_far_inside_the_frame_quantum() {
 #[test]
 fn empty_steps_are_silent_no_ops() {
     let mut codec = PcmCodec::new();
-    assert!(codec.encode_step(&[]).is_empty());
-    assert!(codec.decode_step(&[]).is_empty());
+    assert!(codec.encode_step(&[]).is_empty(), "expected empty");
+    assert!(codec.decode_step(&[]).is_empty(), "expected empty");
 }
 
 /// M1-S1 characterization: exact scalar contract of the i16 LE wire

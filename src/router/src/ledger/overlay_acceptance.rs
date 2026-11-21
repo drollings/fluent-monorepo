@@ -220,7 +220,7 @@ async fn overlays_derive_from_lod0_not_other_overlays() {
         .expect("derive")
         .expect("annotation");
     let emb = store.embedding_for(id).expect("derive").expect("embedding");
-    assert!(!emb.is_empty());
+    assert!(!emb.is_empty(), "expected non-empty");
 
     // The spacy primary signal's sentence is exactly LOD0 — never an overlay.
     assert_eq!(
@@ -366,7 +366,7 @@ async fn boot_backfill_is_idempotent() {
 
     // The boot backfill query (what a second boot's `start` would run) sees no
     // node needing an overlay — running it twice derives nothing new.
-    assert!(store.node_ids_needing_overlays().is_empty());
+    assert!(store.node_ids_needing_overlays().is_empty(), "expected empty");
     let worker2 = OverlayWorker::new(
         Arc::clone(&store),
         worker_config(),

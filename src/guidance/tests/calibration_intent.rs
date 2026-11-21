@@ -76,7 +76,7 @@ fn exact_controls_never_reach_a_model() {
         "how does guidance sync decide what to reprocess"
     ));
     assert!(model_callable("callers of gen_scoped"));
-    assert!(backend.requests().is_empty());
+    assert!(backend.requests().is_empty(), "expected empty");
 }
 
 #[test]

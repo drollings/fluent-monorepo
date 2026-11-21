@@ -275,8 +275,8 @@ fn empty_doc_yields_no_frames() {
     let store = Arc::new(InMemoryConceptStore::new());
     let ex = extractor(&store);
     let analysis = ex.extract(&Doc::new(vocab()), None);
-    assert!(analysis.frames.is_empty());
-    assert!(analysis.ambiguities.is_empty());
+    assert!(analysis.frames.is_empty(), "expected empty");
+    assert!(analysis.ambiguities.is_empty(), "expected empty");
 }
 
 #[test]

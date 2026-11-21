@@ -51,7 +51,7 @@ fn claimed_rows_are_leased_not_visible() {
     assert_eq!(first.len(), 1);
     // Still within the lease: a second claimant gets nothing.
     let second = store.outbox_claim(10, 60_000, 2_000).unwrap();
-    assert!(second.is_empty());
+    assert!(second.is_empty(), "expected empty");
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn concurrent_claimants_never_share_a_row() {
         let store = SqliteStore::open(&path).unwrap();
         store
             .with_conn(|conn| {
-                conn.busy_timeout(std::time::Duration::from_millis(5_000))
+                conn.busy_timeout(std::time::Duration::from_secs(5))
                     .map_err(crate::error::DbError::from)
             })
             .unwrap();
@@ -188,7 +188,7 @@ fn outbox_claim_calibration() {
     }
     // Control: still leased, so an immediate re-claim fires nothing.
     let leased = store.outbox_claim(100, 60_000, 2_000).unwrap();
-    assert!(leased.is_empty());
+    assert!(leased.is_empty(), "expected empty");
     for _ in 0..5 {
         cases.push(Case {
             fired: false,

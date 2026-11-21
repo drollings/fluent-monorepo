@@ -27,7 +27,7 @@ fn short_tails_merge() {
 #[test]
 fn mic_channel_shortcuts_to_user() {
     let segments = segment(Channel::Mic, 48_000);
-    assert!(!segments.is_empty());
+    assert!(!segments.is_empty(), "expected non-empty");
     assert!(segments.iter().all(super::Segment::is_user_channel));
     assert!(segments
         .iter()
@@ -36,5 +36,5 @@ fn mic_channel_shortcuts_to_user() {
 
 #[test]
 fn empty_audio_segments_nothing() {
-    assert!(segment(Channel::Sys, 0).is_empty());
+    assert!(segment(Channel::Sys, 0).is_empty(), "expected empty");
 }

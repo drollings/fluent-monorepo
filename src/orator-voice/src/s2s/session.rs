@@ -81,7 +81,7 @@ fn is_loading_body(status: reqwest::StatusCode, body: &str) -> bool {
 /// races the abort signal for prompt cancellation, which the shared
 /// helper deliberately does not do.
 fn sleep_abort_aware(abort: &StreamAbort, duration: std::time::Duration) -> bool {
-    let waited = std::time::Duration::from_millis(0);
+    let waited = std::time::Duration::from_hours(0);
     let mut waited = waited;
     let step = std::time::Duration::from_millis(100);
     while waited < duration {
@@ -127,7 +127,7 @@ fn post_until_loaded(
                 .post(url)
                 .header("Authorization", "Bearer dummy")
                 .json(body)
-                .timeout(std::time::Duration::from_secs(120))
+                .timeout(std::time::Duration::from_mins(2))
                 .send()
                 .await
         })
@@ -186,7 +186,7 @@ fn rebuild_reply(
             .post(url)
             .header("Authorization", "Bearer dummy")
             .json(body)
-            .timeout(std::time::Duration::from_secs(120))
+            .timeout(std::time::Duration::from_mins(2))
             .send()
             .await
     })
@@ -551,8 +551,7 @@ impl AudioSession {
             crate::s2s::ensure::invalidate_hint_cache(&self.config.endpoint);
             let status = response.status();
             let detail = common_core::runtime::block_on(response.text())
-                .map(|body| orator::truncate_tool_output(&body))
-                .unwrap_or_default();
+                .map_or_default(|body| orator::truncate_tool_output(&body));
             let hint = common_core::runtime::block_on(self.served_models_hint());
             return Err(S2sError::Backend(format!(
                 "HTTP {status} from {url} for model '{}'{}{}",

@@ -216,7 +216,7 @@ fn role_entry_deserializes_flat_fields() {
     assert_eq!(role.max_parallel, Some(2));
 
     let bare: RoleEntry = serde_json::from_value(serde_json::json!({})).expect("bare role");
-    assert!(bare.models.is_empty());
+    assert!(bare.models.is_empty(), "expected empty");
     assert!(bare.max_parallel.is_none());
 
     let back: RoleEntry = serde_json::from_str(&serde_json::to_string(&role).expect("serialize"))
@@ -279,7 +279,7 @@ fn role_members_expand_to_bound_models_in_order() {
         vec!["big", "tiny", "last", "tiny", "any", "unknown-key"],
     );
     assert_eq!(c.role_dispatch_members("smart"), vec!["big"]);
-    assert!(c.role_dispatch_members("missing").is_empty());
+    assert!(c.role_dispatch_members("missing").is_empty(), "expected empty");
 }
 
 #[test]
@@ -304,7 +304,7 @@ fn unlisted_roles_ride_last_sentinel() {
     // a declared-but-empty role rides `["last"]` (see
     // `RoleEntry::effective_models`).
     let c = sample_config();
-    assert!(c.role_dispatch_members("missing").is_empty());
+    assert!(c.role_dispatch_members("missing").is_empty(), "expected empty");
     let bare: RoleEntry = serde_json::from_value(serde_json::json!({})).expect("bare role");
     assert_eq!(bare.effective_models(), vec!["last".to_string()]);
 }

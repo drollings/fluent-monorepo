@@ -115,7 +115,7 @@ fn save_and_load_or_empty_roundtrip() {
 fn load_or_empty_missing_file_is_empty() {
     let dir = tempfile::tempdir().expect("tmpdir");
     let store = StringStore::load_or_empty(&dir.path().join("absent.json"));
-    assert!(store.is_empty());
+    assert!(store.is_empty(), "expected empty");
 }
 
 #[test]

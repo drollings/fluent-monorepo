@@ -149,7 +149,7 @@ cargo test --workspace
    with a `skip`-not-fail policy when the env contract is absent (use
    `std::env::var` guard + early `return`, never panic).
 3. Live tests run **only** via `make test-live` (or `make <crate>-test-live`).
-   They are excluded from `make test`, `make test-router`, `make router-mock`,
+   They are excluded from `make ci`, `make test`, `make test-router`, `make router-mock`,
    `make pre-commit`, and `.github/workflows/ci.yml`.
 4. **Hermeticity is the default and must be preserved.** Any new mock-backed
    test that could accidentally dial the network must use unreachable/refused
@@ -163,6 +163,13 @@ cargo test --workspace
 ---
 
 ## 5. Makefile / CI contract
+
+`make ci` is the CI entrypoint (clippy + full hermetic suite + router-mock +
+guards) and the recommended first command on a fresh clone: it pre-creates
+the target-dir subdirs that ort-sys 2.0.0-rc.13 `copy-dylibs` assumes
+(`target/<profile>/build/{examples,deps}`), which cargo only creates when
+compiling examples — without them the first build on a fresh target dir
+fails inside the ort-sys build script.
 
 ### Rigor levels (per component and repo-wide)
 
@@ -208,6 +215,7 @@ Read the log instead of re-running the gate.
 | `make router-mock` | `cargo test -p fluent-router config_route_tests` | Hermetic; config-synced. |
 | `make test-router-all` | `test-router` + `cargo test -p coral-context --features hnsw-bench -- --ignored` | Benchmark only, no AI. `router-test-all` is an alias. |
 | `make test-<shorthand>` | Tier-0/1/2 suite of one crate | Hermetic; no AI. Canonical form is `<component>-test`. |
+| `make ci` | clippy + hermetic suite + router-mock + guards | CI entrypoint; never live-AI. |
 | `make test-live` | live-ai crates with `--features live-ai --test live -- --ignored` | **The only pathway that runs real inference.** Skips cleanly when the env contract is absent. |
 | `make <crate>-test-live` | One crate's live-ai tests (e.g. `router-test-live`) | Same skip-not-fail policy. |
 | `make test-heavy` | curated `#[ignore]` sets | The curated subset of repo-wide `soak`. |

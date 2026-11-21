@@ -54,7 +54,7 @@ fn lemma_backend_matches_inflections_without_a_pipeline() {
     let stages = backend
         .search("runs", &make_test_doc(), &test_context(&filter))
         .expect("search");
-    assert!(!stages.is_empty());
+    assert!(!stages.is_empty(), "expected non-empty");
     assert_eq!(stages[0].source, "src/a.ts");
 }
 
@@ -89,7 +89,7 @@ fn lemma_backend_collapses_inflections_with_spacy() {
             &test_context(&filter),
         )
         .expect("search");
-    assert!(!stages.is_empty());
+    assert!(!stages.is_empty(), "expected non-empty");
     assert_eq!(stages[0].source, "src/a.ts");
 }
 

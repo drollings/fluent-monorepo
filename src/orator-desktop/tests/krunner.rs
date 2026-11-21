@@ -17,7 +17,7 @@ fn orator_prefix_parses_with_offers() {
 #[test]
 fn bare_prefix_offers_sessions_only() {
     let query = parse_query("orator").expect("parses");
-    assert!(query.question.is_empty());
+    assert!(query.question.is_empty(), "expected empty");
     assert!(!query
         .offers
         .iter()

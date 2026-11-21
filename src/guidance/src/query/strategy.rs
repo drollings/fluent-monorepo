@@ -337,7 +337,7 @@ mod tests {
     fn test_fsm_intake_detects_identifiers() {
         let mut engine = FsmEngine::new();
         let qc = engine.intake("helloWorld foo_bar");
-        assert!(!qc.detected_identifiers.is_empty());
+        assert!(!qc.detected_identifiers.is_empty(), "expected non-empty");
         assert!(qc.detected_identifiers.contains(&"helloWorld".to_string()));
     }
 
@@ -345,7 +345,7 @@ mod tests {
     fn test_fsm_intake_detects_file_paths() {
         let mut engine = FsmEngine::new();
         let qc = engine.intake("src/main.zig");
-        assert!(!qc.detected_file_paths.is_empty());
+        assert!(!qc.detected_file_paths.is_empty(), "expected non-empty");
     }
 
     #[test]

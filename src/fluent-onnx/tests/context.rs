@@ -97,7 +97,7 @@ async fn kv_cache_round_trips_a_past_state() {
     assert!(list[0].size > 0, "snapshot size reflects the tensors");
 
     kv.delete("resume").await.expect("delete");
-    assert!(kv.list().await.is_empty());
+    assert!(kv.list().await.is_empty(), "expected empty");
 }
 
 #[test]

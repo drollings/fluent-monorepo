@@ -82,7 +82,7 @@ pub enum ProviderSelection {
 /// // ... register targets ...
 /// let resolver = DependencyResolver::new(&registry);
 /// let plan = resolver.resolve(&["build".into()]).unwrap();
-/// assert!(!plan.is_empty());
+/// assert_ne!(plan, Vec::new());
 /// ```
 pub struct DependencyResolver<'a> {
     registry: &'a TargetRegistry,

@@ -91,7 +91,7 @@ fn control_corpus_never_auto_applies() {
     );
     let thresholds = triage_spec().thresholds();
     let findings = corpus["findings"].as_array().expect("findings");
-    assert!(!findings.is_empty());
+    assert!(!findings.is_empty(), "expected non-empty");
     let mut controls = 0;
     for finding in findings {
         if !finding["control"].as_bool().unwrap_or(false) {

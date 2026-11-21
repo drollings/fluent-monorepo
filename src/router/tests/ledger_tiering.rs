@@ -99,7 +99,7 @@ async fn at_most_once_under_concurrent_views() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let node = store.snapshot(id).unwrap();
-    assert!(!node.lod[4].is_empty());
+    assert!(!node.lod[4].is_empty(), "expected non-empty");
     assert_eq!(
         backend.calls(),
         1,

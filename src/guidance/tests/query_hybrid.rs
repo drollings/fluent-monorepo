@@ -51,7 +51,7 @@ fn indexed_workspace_answers_symbol_search() {
     let stages = engine
         .hybrid_explain("FirstWorkflowSymbol", &storage, None, None, 5)
         .expect("hybrid");
-    assert!(!stages.is_empty());
+    assert!(!stages.is_empty(), "expected non-empty");
     assert!(stages.iter().any(|stage| stage.source == "src/example.ts"));
     // Trace provenance rides on every hybrid stage.
     assert!(stages.iter().all(|stage| stage.trace.is_some()));
@@ -98,7 +98,7 @@ fn uncitable_code_hits_never_reach_render() {
         trace: None,
     };
     // File range → no line → Code stage dropped (G-1.ground).
-    assert!(stages_from_hits(std::slice::from_ref(&hit)).is_empty());
+    assert!(stages_from_hits(std::slice::from_ref(&hit)).is_empty(), "expected empty");
 }
 
 #[test]
@@ -117,12 +117,12 @@ fn stages_carry_provenance_vocabulary() {
     let storage = GuidanceDbStorage::new(&db);
     let plan = plan_from_query("FirstWorkflowSymbol", QueryIntent::SingleIdentifier, 5);
     let output = run_recall(&plan, &storage, None, None).expect("recall");
-    assert!(!output.hits.is_empty());
+    assert!(!output.hits.is_empty(), "expected non-empty");
     let stages = stages_from_hits(&output.hits);
     let trace = stages[0].trace.as_ref().expect("trace");
     assert_eq!(trace.matched_by, "fts");
     assert_eq!(trace.rank, 1);
-    assert!(!trace.recall.is_empty());
+    assert!(!trace.recall.is_empty(), "expected non-empty");
     assert!(output
         .timings
         .iter()

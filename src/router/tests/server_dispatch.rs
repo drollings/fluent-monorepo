@@ -15,7 +15,7 @@ fn base_target() -> RoutingTarget {
         retry_count: 0,
         retry_base_interval_s: 1,
         stream: true,
-        idle_timeout: std::time::Duration::from_millis(5000),
+        idle_timeout: std::time::Duration::from_secs(5),
         total_timeout: std::time::Duration::from_secs(30),
         api_key: None,
         fallbacks: vec![],

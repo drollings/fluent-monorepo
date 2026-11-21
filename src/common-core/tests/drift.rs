@@ -64,5 +64,5 @@ fn generate_follow_ups_no_follow_ups_when_resolved() {
     let needed = BitVec::repeat(false, 2);
     let available = BitVec::repeat(false, 2);
     let follow_ups = drift.generate_follow_ups(&needed, &available);
-    assert!(follow_ups.is_empty());
+    assert!(follow_ups.is_empty(), "expected empty");
 }

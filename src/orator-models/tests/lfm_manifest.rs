@@ -28,7 +28,7 @@ fn verify_reports_missing_instead_of_passing() {
     let layout = expected_layout();
     let error = verify_weights(home.path(), &layout.hf_bundle).expect_err("empty dir fails");
     assert_eq!(error.missing.len(), 5, "every bundle file missing");
-    assert!(error.empty.is_empty());
+    assert!(error.empty.is_empty(), "expected empty");
     assert_eq!(error.dir, home.path());
 }
 

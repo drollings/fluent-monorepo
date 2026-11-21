@@ -245,7 +245,7 @@ fn duplex_buffers_until_the_window_then_turns() {
         // four buffer): silence, no dial.
         for _ in 0..6 {
             let out = session.step(&frame).expect("buffers");
-            assert!(out.audio.samples.is_empty());
+            assert!(out.audio.samples.is_empty(), "expected empty");
             assert!(!out.end_of_turn);
         }
         mock.assert_hits(0);
@@ -701,7 +701,7 @@ fn silence_emits_no_turn_and_no_dial() {
         // Twenty seconds of silence: no turn, no HTTP.
         for _ in 0..1000 {
             let out = session.step(&silent_frame()).expect("silence buffers");
-            assert!(out.audio.samples.is_empty());
+            assert!(out.audio.samples.is_empty(), "expected empty");
             assert!(!out.end_of_turn);
         }
         mock.assert_hits(0);
@@ -727,7 +727,7 @@ fn max_window_force_commits_a_long_turn() {
         // latches: buffering, no dial.
         for _ in 0..6 {
             let out = session.step(&hot_frame()).expect("buffers");
-            assert!(out.audio.samples.is_empty());
+            assert!(out.audio.samples.is_empty(), "expected empty");
             assert!(!out.end_of_turn);
         }
         mock.assert_hits(0);
@@ -808,7 +808,7 @@ fn retired_epoch_frames_drop_with_a_counter() {
         // Old-epoch audio never submits: silence stays silent, no dial.
         for _ in 0..20 {
             let out = session.step(&silent_frame()).expect("drops, never errors");
-            assert!(out.audio.samples.is_empty());
+            assert!(out.audio.samples.is_empty(), "expected empty");
         }
     });
 }
@@ -842,7 +842,7 @@ fn echo_reference_never_opens_a_turn() {
         // Loud server-audio frames on the Reply channel: echo, not user.
         for _ in 0..20 {
             let out = session.step(&reply_frame(true)).expect("echo never errors");
-            assert!(out.audio.samples.is_empty());
+            assert!(out.audio.samples.is_empty(), "expected empty");
             assert!(!out.end_of_turn);
         }
         mock.assert_hits(0);

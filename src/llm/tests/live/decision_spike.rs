@@ -309,7 +309,7 @@ fn spike_score_shape() {
         content_of(&body),
         top_tokens(&body)
     );
-    assert!(!content_of(&body).trim().is_empty());
+    assert!(!content_of(&body).trim().is_empty(), "expected non-empty");
 }
 
 #[test]

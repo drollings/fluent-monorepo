@@ -36,7 +36,7 @@ fn split_identifier_pascal_case() {
 #[test]
 fn split_identifier_short_returns_empty() {
     let parts = split_identifier("a");
-    assert!(parts.is_empty());
+    assert!(parts.is_empty(), "expected empty");
 }
 
 #[test]

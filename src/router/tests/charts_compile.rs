@@ -76,7 +76,7 @@ fn linear_chart_compiles_with_dep_edges() {
     assert_eq!(targets.len(), 3);
     assert_eq!(order, vec!["reproduce", "root_cause", "fix_plan"]);
 
-    assert!(targets[0].upstream_ids.is_empty());
+    assert!(targets[0].upstream_ids.is_empty(), "expected empty");
     assert_eq!(targets[1].upstream_ids, vec!["reproduce".to_string()]);
     // Capability root_cause → edge to root_cause; entity dep → no edge.
     assert_eq!(targets[2].upstream_ids, vec!["root_cause".to_string()]);
@@ -204,7 +204,7 @@ fn optional_entity_dep_unbound_compiles_without_edge() {
     let (targets, order) =
         compile_chart_stages(&chart, &[], &test_backend(), &test_limiter()).expect("compiles");
     assert_eq!(targets.len(), 1);
-    assert!(targets[0].upstream_ids.is_empty());
+    assert!(targets[0].upstream_ids.is_empty(), "expected empty");
     assert_eq!(order, vec!["t".to_string()]);
 }
 
@@ -256,7 +256,7 @@ async fn compiled_stages_feed_chart_execution_plan() {
     };
     let summary = plan.execute(&ctx, &opts).await.expect("executes");
     assert_eq!(summary.completed.len(), 2);
-    assert!(summary.failed.is_empty());
+    assert!(summary.failed.is_empty(), "expected empty");
     assert!(summary.accepted);
     assert_eq!(summary.final_output, Some(serde_json::json!({"out": "b"})));
 }

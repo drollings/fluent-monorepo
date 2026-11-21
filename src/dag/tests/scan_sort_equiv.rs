@@ -295,7 +295,7 @@ fn find_providers_width_mismatch_is_strict() {
     let reg = build_registry(&mut rng, 8, 6);
     let mut wide = BitVec::repeat(false, 7);
     wide.set(6, true);
-    assert!(reg.find_providers(&wide).is_empty());
+    assert!(reg.find_providers(&wide).is_empty(), "expected empty");
     // A wide requirement whose in-range bits are satisfiable still matches
     // (only the out-of-range bit disqualifies when set).
     let wide_ok = BitVec::repeat(false, 7);

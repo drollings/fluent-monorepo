@@ -104,7 +104,7 @@ fn test_narrow_one_empty_input() {
     let caps = CapabilityInterner::new();
     let resolver = DependencyResolver::with_narrowing(&reg, &caps);
     let plan = resolver.resolve(&[]).expect("empty input");
-    assert!(plan.is_empty());
+    assert!(plan.is_empty(), "expected empty");
 }
 
 #[test]
@@ -597,7 +597,7 @@ fn test_empty_resolve() {
     let plan = resolver
         .resolve(&[])
         .expect("empty resolve on empty registry");
-    assert!(plan.is_empty());
+    assert!(plan.is_empty(), "expected empty");
 }
 
 #[test]

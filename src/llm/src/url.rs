@@ -92,10 +92,7 @@ pub fn is_private_ip(host: &str) -> bool {
         }
     }
     let lower = h.to_lowercase();
-    if lower.starts_with("fc") || lower.starts_with("fd") || lower.starts_with("fe80") {
-        return true;
-    }
-    false
+    lower.starts_with("fc") || lower.starts_with("fd") || lower.starts_with("fe80")
 }
 
 /// Extract the host from a URL (`scheme://host[:port][/path]` → `host`).

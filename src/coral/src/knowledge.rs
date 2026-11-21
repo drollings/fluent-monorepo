@@ -90,7 +90,7 @@ mod tests {
     fn deny_without_token() {
         let lib = lib();
         assert!(KnowledgeStore::get_node(&lib, NodeId::from_int(1)).is_none());
-        assert!(KnowledgeStore::get_session_nodes(&lib, "s", 10).is_empty());
+        assert!(KnowledgeStore::get_session_nodes(&lib, "s", 10).is_empty(), "expected empty");
         let node = make_node("n", "test");
         assert!(matches!(
             KnowledgeStore::insert_node(&lib, &node),

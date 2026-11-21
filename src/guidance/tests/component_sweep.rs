@@ -174,7 +174,7 @@ fn sweep_end_to_end_backdates_only_consumers() {
             .write(true)
             .open(sidecars.path().join(format!("{name}.json")))
             .expect("open")
-            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60))
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_mins(1))
             .expect("touch");
     }
     let after = ComponentVector::current_with(&policy, &inputs_with("p2", "lint", "tc", "emb"));

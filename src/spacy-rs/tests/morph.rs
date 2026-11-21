@@ -14,8 +14,8 @@ fn feats_to_dict_roundtrip() {
     assert_eq!(dict.get("Case").map(String::as_str), Some("Acc,Nom"));
     assert_eq!(dict.get("Number").map(String::as_str), Some("Sing"));
     // empty / placeholder
-    assert!(Morphology::feats_to_dict("").is_empty());
-    assert!(Morphology::feats_to_dict("_").is_empty());
+    assert!(Morphology::feats_to_dict("").is_empty(), "expected empty");
+    assert!(Morphology::feats_to_dict("_").is_empty(), "expected empty");
 }
 
 #[test]

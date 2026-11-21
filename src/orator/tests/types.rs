@@ -39,7 +39,7 @@ fn media_time_orders() {
 fn frame_shares_samples_without_copying() {
     let frame = Frame::new(Channel::Mic, vec![0.0; 320], 16_000).expect("valid rate builds");
     assert_eq!(frame.len(), 320);
-    assert!(!frame.is_empty());
+    assert!(!frame.is_empty(), "expected non-empty");
     let clone = frame.clone();
     assert!(Arc::ptr_eq(&frame.samples, &clone.samples));
     assert_eq!(frame.channel, Channel::Mic);
@@ -52,7 +52,7 @@ fn frame_rejects_a_zero_sample_rate() {
     assert!(error.to_string().contains('0'));
     // Valid rates still build with identical shape.
     let frame = Frame::new(Channel::Mic, vec![], 16_000).expect("valid rate builds");
-    assert!(frame.is_empty());
+    assert!(frame.is_empty(), "expected empty");
     assert_eq!(frame.sample_rate, 16_000);
 }
 

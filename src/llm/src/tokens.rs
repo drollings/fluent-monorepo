@@ -202,7 +202,7 @@ impl AtomicTokenBudget {
     /// The release is clamped so usage never goes below zero.
     pub fn release(&self, tokens: u64) {
         self.used
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |u| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |u| {
                 Some(u.saturating_sub(tokens))
             })
             .ok();

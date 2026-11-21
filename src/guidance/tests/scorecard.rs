@@ -125,7 +125,7 @@ fn fast_tier_passes_on_fixtures() {
     }
     let card = super::score_metrics(&first, &None);
     assert_eq!(card.exit_code, 0);
-    assert!(card.regressions.is_empty());
+    assert!(card.regressions.is_empty(), "expected empty");
 }
 
 #[test]

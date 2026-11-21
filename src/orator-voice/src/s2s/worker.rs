@@ -21,7 +21,7 @@ use orator::AudioBundle;
 /// How long one synthesis may run (GPU inference is slow to load).
 /// Fits under the CLI chain budget (300 s < 600 s `CHAIN_BUDGET` in
 /// `orator-cli`): the vocoder never outlives the turn that owns it.
-pub const TTS_TIMEOUT: Duration = Duration::from_secs(300);
+pub const TTS_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// Env var overriding the `llama-tts` binary path.
 pub const LLAMA_TTS_ENV: &str = "LLAMA_TTS";

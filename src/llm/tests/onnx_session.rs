@@ -90,7 +90,7 @@ fn unknown_model_returns_none() {
     assert!(registry.ensure_loaded("nope").unwrap().is_none());
     assert_eq!(registry.config("nope"), None);
     assert!(!registry.refuses_unload("nope"));
-    assert!(registry.model_keys().is_empty());
+    assert!(registry.model_keys().is_empty(), "expected empty");
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn typed_accessors_exist_per_task() {
     keys.sort();
     assert_eq!(keys, vec!["pii", "router"]);
     assert_eq!(registry.len(), 2);
-    assert!(!registry.is_empty());
+    assert!(!registry.is_empty(), "expected non-empty");
 }
 
 // ── M0: registry residency parity ──

@@ -52,7 +52,7 @@ fn empty_segments_yield_no_words() {
         end_cs: 10,
         no_speech: 0.0,
     };
-    assert!(split_segment_words(&segment).is_empty());
+    assert!(split_segment_words(&segment).is_empty(), "expected empty");
 }
 
 #[test]

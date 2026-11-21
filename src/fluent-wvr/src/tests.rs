@@ -824,7 +824,7 @@ impl_fieldless!(FieldlessUnit);
 #[test]
 fn impl_fieldless_produces_fieldless_no_ops() {
     let unit = FieldlessUnit;
-    assert!(unit.field_names().is_empty());
+    assert!(unit.field_names().is_empty(), "unit names no fields");
     let err = unit.get_field("anything").unwrap_err();
     match err {
         FieldError::NotFound(msg) => {
@@ -866,7 +866,7 @@ fn impl_fieldless_generic_arm_works() {
     let wrapped = GenericFieldlessWrapper {
         inner: FieldlessUnit,
     };
-    assert!(wrapped.field_names().is_empty());
+    assert!(wrapped.field_names().is_empty(), "wrapped names no fields");
     assert!(wrapped.get_field("x").is_err());
 }
 

@@ -175,10 +175,7 @@ fn content_mutation_clears_stamp() {
         .expect("promote");
     assert_eq!(stamped.len(), 1);
     // Untouched text verifies clean.
-    assert!(promotion
-        .verify(&mut doc, node, &s)
-        .expect("verify")
-        .is_empty());
+    assert!(promotion .verify(&mut doc, node, &s) .expect("verify").is_empty(), "expected empty");
     // Mutating the token text invalidates: cleared, reported, row deleted.
     doc.token_mut(2).lexeme = doc.token(0).lexeme.clone();
     let cleared = promotion.verify(&mut doc, node, &s).expect("verify");

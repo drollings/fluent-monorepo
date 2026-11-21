@@ -136,7 +136,7 @@ fn old_packet_json_still_deserializes_with_defaults() {
     });
     let packet: EscalationPacket = serde_json::from_value(legacy).expect("old journals must load");
     assert_eq!(packet.owner, "");
-    assert!(packet.attempts.is_empty());
+    assert!(packet.attempts.is_empty(), "expected empty");
     let packet = packet.normalize();
     assert_eq!(packet.state, "escalated");
     assert!(packet.needed.contains("revised fix"), "{}", packet.needed);

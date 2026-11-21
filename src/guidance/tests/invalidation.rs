@@ -54,7 +54,7 @@ fn macro_files_widen_to_their_root() {
     let widened = crate::invalidation::macro_expansion(&scanned, &["r/a.rs".to_string()]);
     assert_eq!(widened, vec!["r/b.rs".to_string()]);
     let empty = crate::invalidation::macro_expansion(&scanned, &["s/c.rs".to_string()]);
-    assert!(empty.is_empty());
+    assert!(empty.is_empty(), "expected empty");
 }
 
 fn gate_entity(name: &str, scope: &str, signature: &str) -> crate::search_types::EntityFragment {
@@ -112,7 +112,7 @@ fn sig_gate_equivalent_on_body_only_edit() {
         "use file_a::alpha".to_string(),
         None,
     )];
-    assert!(dependents_of(&edges, &[]).is_empty());
+    assert!(dependents_of(&edges, &[]).is_empty(), "expected empty");
 }
 
 #[test]
@@ -196,5 +196,5 @@ fn sig_gate_window_count_shift_stops_firing() {
         dependents_of(&edges, &["src/file_a.rs".to_string()]),
         vec!["importer.rs".to_string()]
     );
-    assert!(dependents_of(&edges, &[]).is_empty());
+    assert!(dependents_of(&edges, &[]).is_empty(), "expected empty");
 }

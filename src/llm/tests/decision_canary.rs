@@ -21,9 +21,9 @@ fn suite_shape_pinned() {
     let suite = canary_suite();
     assert_eq!(suite.len(), 2);
     for case in &suite {
-        assert!(!case.prompt.is_empty());
+        assert!(!case.prompt.is_empty(), "expected non-empty");
         assert!(case.options.len() >= 2);
-        assert!(!case.expected.is_empty());
+        assert!(!case.expected.is_empty(), "expected non-empty");
     }
 }
 

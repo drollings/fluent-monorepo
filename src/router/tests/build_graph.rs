@@ -117,7 +117,7 @@ fn onnx_fleet_schema_parses_without_onnx_crate() {
             }
         }))
         .expect("fleet schema parses");
-    assert!(!fleet.is_empty());
+    assert!(!fleet.is_empty(), "expected non-empty");
     assert!(fleet.encoder.is_some());
     assert!(fleet.llm.is_none());
 }

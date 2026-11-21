@@ -157,8 +157,8 @@ async fn linear_chart_completes_in_order() {
     assert_eq!(summary.completed.len(), 2);
     assert_eq!(summary.completed[0].reason, "chart target 'a' completed");
     assert_eq!(summary.completed[1].reason, "chart target 'b' completed");
-    assert!(summary.failed.is_empty());
-    assert!(summary.cancelled.is_empty());
+    assert!(summary.failed.is_empty(), "expected empty");
+    assert!(summary.cancelled.is_empty(), "expected empty");
     assert!(summary.accepted);
     assert_eq!(
         summary.final_output,
@@ -304,8 +304,8 @@ async fn batch_retry_recovers_a_transient_target_failure() {
         2,
         "a recovers via SupervisedBatch retry, then b runs"
     );
-    assert!(summary.failed.is_empty());
-    assert!(summary.cancelled.is_empty());
+    assert!(summary.failed.is_empty(), "expected empty");
+    assert!(summary.cancelled.is_empty(), "expected empty");
     assert!(summary.accepted);
 }
 
@@ -356,7 +356,7 @@ async fn rubric_pass_promotes_output() {
         .await
         .expect("runs");
     assert_eq!(summary.completed.len(), 2, "probe + after both promote");
-    assert!(summary.failed.is_empty());
+    assert!(summary.failed.is_empty(), "expected empty");
     assert!(summary.accepted);
 }
 
@@ -538,8 +538,8 @@ async fn golden_rubric_gated_seed_chart_runs_through_batch() {
         eprintln!("FAILED summary: {summary:#?}");
         panic!("seed chart did not complete 3 targets");
     }
-    assert!(summary.failed.is_empty());
-    assert!(summary.cancelled.is_empty());
+    assert!(summary.failed.is_empty(), "expected empty");
+    assert!(summary.cancelled.is_empty(), "expected empty");
     assert!(summary.accepted, "rubric-gated chart accepted");
     assert_eq!(summary.audit.len(), 3);
     for entry in &summary.audit {
@@ -714,7 +714,7 @@ async fn gated_stage_succeeds_only_with_inherited_caps() {
         1,
         "gated stage ran with caller caps"
     );
-    assert!(summary.failed.is_empty());
+    assert!(summary.failed.is_empty(), "expected empty");
 }
 
 /// The explicit unprivileged opt-out still denies the gated stage even

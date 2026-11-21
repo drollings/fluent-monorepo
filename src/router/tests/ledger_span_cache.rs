@@ -64,7 +64,7 @@ fn span_cache_hex_is_fixed_width() {
 fn in_memory_double_roundtrips() {
     // The hermetic double moved with the trait (M2b): same contract, no sqlite.
     let cache = InMemorySpanCache::new();
-    assert!(cache.is_empty());
+    assert!(cache.is_empty(), "expected empty");
     let key = 42u64;
     assert!(cache.get(key).is_none());
     cache.put(key, corr());
@@ -72,10 +72,10 @@ fn in_memory_double_roundtrips() {
     assert_eq!(cache.len(), 1);
     cache.invalidate(key);
     assert!(cache.get(key).is_none());
-    assert!(cache.is_empty());
+    assert!(cache.is_empty(), "expected empty");
     // Key 0 is never stored.
     cache.put(0, corr());
-    assert!(cache.is_empty());
+    assert!(cache.is_empty(), "expected empty");
 }
 
 #[test]

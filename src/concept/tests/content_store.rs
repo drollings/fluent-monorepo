@@ -55,7 +55,7 @@ fn session_ids_in_insertion_order() {
     let c = store.insert(node("c", "s1"));
     assert_eq!(store.session_node_ids("s1"), vec![a, c]);
     assert_eq!(store.session_node_ids("s2"), vec![b]);
-    assert!(store.session_node_ids("nope").is_empty());
+    assert!(store.session_node_ids("nope").is_empty(), "expected empty");
     assert!(store.snapshot(NodeId::from_int(999)).is_none());
 }
 

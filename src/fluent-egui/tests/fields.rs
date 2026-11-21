@@ -133,14 +133,14 @@ fn an_enum_list_lifts_a_select_and_a_malformed_one_falls_back_to_text() {
             FieldKind::Text,
             "a malformed list degrades: {bad}"
         );
-        assert!(lifted[0].options.is_empty());
+        assert!(lifted[0].options.is_empty(), "expected empty");
     }
 }
 
 #[test]
 fn an_untyped_or_empty_schema_yields_no_fields() {
-    assert!(schema_fields(&serde_json::json!({})).is_empty());
-    assert!(schema_fields(&serde_json::json!({"properties": {}})).is_empty());
+    assert!(schema_fields(&serde_json::json!({})).is_empty(), "expected empty");
+    assert!(schema_fields(&serde_json::json!({"properties": {}})).is_empty(), "expected empty");
     // An unknown type renders as text rather than disappearing: the field
     // is still editable, and its own write contract still applies.
     let lifted = schema_fields(&serde_json::json!({"properties": {

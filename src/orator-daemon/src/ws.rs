@@ -36,7 +36,7 @@ pub const WS_INACTIVITY_TIMEOUT: Duration = Duration::from_secs(10);
 pub const WS_PING_EVERY: Duration = Duration::from_secs(5);
 /// Connection lifetime cap (production default; see [`WsTuning`]).
 /// Zero disables.
-pub const WS_CONNECTION_CAP: Duration = Duration::from_secs(360);
+pub const WS_CONNECTION_CAP: Duration = Duration::from_mins(6);
 /// Watchdog poll for the accept loop (shutdown/stop checks).
 pub const WS_WATCHDOG_POLL: Duration = Duration::from_millis(500);
 /// Per-message send bound, mirroring the socket 5 s timeouts.

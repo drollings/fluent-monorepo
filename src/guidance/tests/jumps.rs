@@ -21,7 +21,7 @@ fn router_text() -> &'static str {
 #[test]
 fn jumps_attribute_chunks_to_owning_crates() {
     let jumps = derive_jumps_for_doc("doc/guidance/ARCHITECTURE.md", architecture_sync_text());
-    assert!(!jumps.is_empty());
+    assert!(!jumps.is_empty(), "expected non-empty");
     assert!(jumps.iter().all(|jump| jump.crate_name == "guidance-core"));
     let terms: BTreeSet<&str> = jumps
         .iter()
@@ -44,7 +44,7 @@ fn root_docs_fall_back_to_meta_never_a_guess() {
         "README.md",
         "# Root\n\nMember projects: Fluent WVR, Fluent Concurrency.\n",
     );
-    assert!(!jumps.is_empty());
+    assert!(!jumps.is_empty(), "expected non-empty");
     assert!(jumps.iter().all(|jump| jump.crate_name == "unknown"));
     assert!(jumps.iter().all(|jump| jump.domain == "meta"));
 }

@@ -211,7 +211,7 @@ fn explain_assembles_sections_in_order_without_a_model() {
     );
     assert!(answer.coverage.is_some());
     assert!(answer.tokens_used > 0);
-    assert!(!answer.sections.is_empty());
+    assert!(!answer.sections.is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn explain_synthesizes_support_gated_answers() {
     let rendered = crate::read::render::render_answer(&answer);
     assert!(rendered.contains("### Answer"), "{rendered}");
     assert!(rendered.contains("[unverified]"), "{rendered}");
-    assert!(!answer.claims.is_empty());
+    assert!(!answer.claims.is_empty(), "expected non-empty");
     // Evidence-only when the model declines. A fresh index holds no
     // cached answer, so the decline degrades to evidence-only.
     let (dir, db) = explain_fixture();
@@ -272,7 +272,7 @@ fn explain_synthesizes_support_gated_answers() {
         Some(&synth),
     );
     assert!(!crate::read::render::render_answer(&answer).contains("### Answer"));
-    assert!(answer.claims.is_empty());
+    assert!(answer.claims.is_empty(), "expected empty");
 }
 
 #[test]

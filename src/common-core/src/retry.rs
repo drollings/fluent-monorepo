@@ -84,7 +84,7 @@
 //!     let mut script = vec![false].into_iter();
 //!     let mut sleeps = Vec::new();
 //!     assert_eq!(drive(&stop, &wake, &mut script, &mut sleeps).await, "aborted");
-//!     assert!(sleeps.is_empty());
+//!     assert_eq!(sleeps, Vec::new());
 //! }
 //! ```
 

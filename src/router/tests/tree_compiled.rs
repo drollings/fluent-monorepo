@@ -11,8 +11,7 @@ use crate::config::filters::FilterOutcome;
 fn old_on_the_fly(patterns: &[String], text: &str) -> bool {
     patterns.iter().any(|p| {
         regex::Regex::new(p)
-            .ok()
-            .is_some_and(|re| re.is_match(text))
+            .is_ok_and(|re| re.is_match(text))
     })
 }
 

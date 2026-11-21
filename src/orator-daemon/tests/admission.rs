@@ -142,7 +142,7 @@ fn serial_depth_predicts_breach_on_the_measured_quantum() {
     lane.turn();
     let quantum = began.elapsed();
     assert!(
-        (Duration::from_millis(400)..Duration::from_millis(2000)).contains(&quantum),
+        (Duration::from_millis(400)..Duration::from_secs(2)).contains(&quantum),
         "measured quantum anchors the model: {quantum:?}"
     );
     let quantum_ms = quantum.as_millis() as u64;
@@ -333,7 +333,7 @@ fn two_consecutive_backend_turns_eject_and_fail_fast() {
     let server = failing_audio_server();
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     for _ in 0..2 {
         let error = owner
@@ -364,7 +364,7 @@ fn transient_failure_then_success_never_ejects() {
     let voiced = voiced_audio_server();
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     owner
         .say_via(&failing.base_url(), "hello", None)
@@ -396,7 +396,7 @@ fn recovered_endpoint_re_enters_through_the_probe() {
     });
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     for _ in 0..2 {
         let _ = owner.say_via(&server.base_url(), "hello", None);
@@ -426,7 +426,7 @@ fn text_only_voiceless_turns_never_eject() {
     });
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     for _ in 0..3 {
         let error = owner

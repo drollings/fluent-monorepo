@@ -193,7 +193,7 @@ async fn failing_scorer_is_fail_open() {
         .await
         .expect("submit");
     worker.drain().await;
-    assert!(s.for_node(node).expect("q").is_empty());
+    assert!(s.for_node(node).expect("q").is_empty(), "expected empty");
 }
 
 #[tokio::test]

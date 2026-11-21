@@ -654,7 +654,7 @@ mod tests {
         let output = "The function is at main.rs:42 and does X";
         let result = verify_citations(output, &stages);
         assert!(result.is_grounded());
-        assert!(result.unverified_citations.is_empty());
+        assert!(result.unverified_citations.is_empty(), "expected empty");
     }
 
     #[test]
@@ -674,7 +674,7 @@ mod tests {
         let output = "This function does something interesting.";
         let result = verify_citations(output, &stages);
         assert!(result.is_grounded());
-        assert!(result.verified_citations.is_empty());
+        assert!(result.verified_citations.is_empty(), "expected empty");
     }
 
     #[test]
@@ -722,7 +722,7 @@ mod tests {
         let stages = vec![make_code_stage("src/main.rs", 42)];
         let result = verify_citations("see main.rs:99", &stages);
         assert!(!result.is_grounded(), "wrong line must not verify");
-        assert!(result.verified_citations.is_empty());
+        assert!(result.verified_citations.is_empty(), "expected empty");
         assert_eq!(result.unverified_citations, vec!["main.rs:99".to_string()]);
     }
 
@@ -731,7 +731,7 @@ mod tests {
         let stages = vec![make_code_stage("src/main.rs", 42)];
         let result = verify_citations("see other.rs:42", &stages);
         assert!(!result.is_grounded(), "wrong file must not verify");
-        assert!(result.verified_citations.is_empty());
+        assert!(result.verified_citations.is_empty(), "expected empty");
     }
 
     #[test]
@@ -740,8 +740,8 @@ mod tests {
         // nothing to verify — vacuous grounding with empty citation lists.
         let stages = vec![make_code_stage("Makefile", 42)];
         let result = verify_citations("See Makefile:42", &stages);
-        assert!(result.verified_citations.is_empty());
-        assert!(result.unverified_citations.is_empty());
+        assert!(result.verified_citations.is_empty(), "expected empty");
+        assert!(result.unverified_citations.is_empty(), "expected empty");
     }
 
     #[test]
@@ -751,7 +751,7 @@ mod tests {
         let stages = vec![make_code_stage("src\\main.rs", 7)];
         let result = verify_citations("see main.rs:7", &stages);
         assert!(!result.is_grounded());
-        assert!(result.verified_citations.is_empty());
+        assert!(result.verified_citations.is_empty(), "expected empty");
     }
 
     #[test]

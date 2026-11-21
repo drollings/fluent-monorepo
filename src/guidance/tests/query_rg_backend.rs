@@ -143,8 +143,8 @@ fn rg_context_defaults_to_empty() {
     write_context_tree(dir.path());
     let hits = with_caps(|| backend_for(dir.path()).search("CtxNeedle", 10)).expect("search");
     assert_eq!(hits.len(), 1);
-    assert!(hits[0].context_before.is_empty());
-    assert!(hits[0].context_after.is_empty());
+    assert!(hits[0].context_before.is_empty(), "expected empty");
+    assert!(hits[0].context_after.is_empty(), "expected empty");
 }
 
 #[test]

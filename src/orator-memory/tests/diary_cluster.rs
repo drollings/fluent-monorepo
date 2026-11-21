@@ -20,7 +20,7 @@ fn two_voices_separate_and_one_unites() {
     assert_ne!(labels[0], labels[2]);
     let single = vec![voice_a(), voice_a(), voice_a()];
     assert_eq!(cluster(&single, &config), vec![0, 0, 0]);
-    assert!(cluster(&[], &config).is_empty());
+    assert!(cluster(&[], &config).is_empty(), "expected empty");
 }
 
 #[test]

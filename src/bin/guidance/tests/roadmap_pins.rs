@@ -121,7 +121,7 @@ fn envelope_json_carries_machine_handoff_shape() {
     assert!(value["route"].is_string(), "{value}");
     assert!(value["intent"].is_string(), "{value}");
     assert!(value["gaps"].is_array(), "{value}");
-    assert!(!value["gaps"].as_array().expect("gaps").is_empty());
+    assert!(!value["gaps"].as_array().expect("gaps").is_empty(), "expected non-empty");
     assert_eq!(
         value["confidence"]["axis"],
         serde_json::json!("ProducerOrderOnly")
@@ -145,7 +145,7 @@ fn doc_judge_corpus_is_valid() {
     for entry in corpus["control_group"].as_array().expect("control group") {
         controls.insert(entry.as_str().expect("str").to_string());
     }
-    assert!(!controls.is_empty());
+    assert!(!controls.is_empty(), "expected non-empty");
     for case in corpus["cases"].as_array().expect("cases") {
         let id = case["id"].as_str().expect("id");
         let paragraphs = case["paragraphs"].as_array().expect("paragraphs");

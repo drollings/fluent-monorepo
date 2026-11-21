@@ -64,7 +64,7 @@ fn parse_leaves_entity_ids_unstamped_by_default() {
 #[test]
 fn high_score_distinct_entity_stamps_and_moves_the_signal() {
     let mut doc = paris_doc();
-    assert!(concept_set(&doc).is_empty());
+    assert!(concept_set(&doc).is_empty(), "expected empty");
     let out = stamp_gated(
         &mut doc,
         &gate(),
@@ -214,7 +214,7 @@ fn content_mutation_invalidates_stamp_by_keying() {
         _ => panic!("must stamp"),
     };
     // Untouched text verifies clean.
-    assert!(verify_stamps(&mut doc, &[stamped]).is_empty());
+    assert!(verify_stamps(&mut doc, &[stamped]).is_empty(), "expected empty");
     assert_eq!(doc.token(2).interlingua_entity_id, Some(ent(0x6)));
     // Mutating the token text invalidates: cleared and reported.
     doc.token_mut(2).lexeme = doc.token(0).lexeme.clone();

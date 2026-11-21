@@ -71,7 +71,7 @@ fn query_rows_empty_maps_to_empty_vec() {
     let rows = store
         .query_rows("SELECT id FROM t", &[], |row| row.get::<_, i64>(0))
         .unwrap();
-    assert!(rows.is_empty());
+    assert!(rows.is_empty(), "expected empty");
 }
 
 #[tokio::test]

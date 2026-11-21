@@ -60,7 +60,7 @@ fn cache_empty_focus_never_cached() {
     assert_eq!(span_key(&doc, &[]), 0);
     let (seam, map) = test_seam();
     seam.put(0, vec![]);
-    assert!(map.lock().expect("lock").is_empty());
+    assert!(map.lock().expect("lock").is_empty(), "expected empty");
 }
 
 #[test]

@@ -71,7 +71,7 @@ fn opus_packets_decode_back_to_audio() {
         opus::Decoder::new(ARCHIVE_SAMPLE_RATE, opus::Channels::Mono).expect("decoder");
     let input = sine_block(FRAME_SAMPLES);
     let packet = encoder.encode_vec_float(&input, 4000).expect("encode");
-    assert!(!packet.is_empty());
+    assert!(!packet.is_empty(), "expected non-empty");
     let mut output = vec![0.0f32; FRAME_SAMPLES * 3];
     let decoded = decoder
         .decode_float(&packet, &mut output, false)

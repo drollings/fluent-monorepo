@@ -109,7 +109,7 @@ fn subject_and_qualifiers_on_intransitive() {
     assert_eq!(s.subject.as_deref(), Some("dog"));
     assert_eq!(s.qualifiers, vec!["will", "not"]);
     assert!(s.direct_object.is_none());
-    assert!(s.arguments.is_empty());
+    assert!(s.arguments.is_empty(), "expected empty");
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn star_parse_degrades_to_predicate_and_dependents() {
     assert_eq!(s.predicate, "report");
     assert!(s.subject.is_none());
     assert!(s.direct_object.is_none());
-    assert!(s.arguments.is_empty());
+    assert!(s.arguments.is_empty(), "expected empty");
     assert_eq!(s.dependents.len(), 3, "star parse flattens every non-root");
     assert!(s.dependents.contains(&"show".to_string()));
     assert!(s.dependents.contains(&"me".to_string()));
@@ -155,7 +155,7 @@ fn multi_sentence_doc_yields_one_signal_per_sentence() {
 #[test]
 fn empty_doc_yields_no_signals() {
     let doc = Doc::new(vocab());
-    assert!(extract_routing_signals(&doc).is_empty());
+    assert!(extract_routing_signals(&doc).is_empty(), "expected empty");
 }
 
 #[test]
@@ -292,9 +292,9 @@ fn unattached_doc_falls_back_to_token_zero_with_empty_roles() {
         s.indirect_object.is_none(),
         "dep 0 is not an indirect object"
     );
-    assert!(s.modifiers.is_empty());
-    assert!(s.qualifiers.is_empty());
-    assert!(s.arguments.is_empty());
+    assert!(s.modifiers.is_empty(), "expected empty");
+    assert!(s.qualifiers.is_empty(), "expected empty");
+    assert!(s.arguments.is_empty(), "expected empty");
     assert_eq!(s.dependents.len(), 1, "the non-root token is a residual");
 }
 

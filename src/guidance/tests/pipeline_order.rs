@@ -101,5 +101,5 @@ fn lite_index_parses_without_building() {
     let mut parser = crate::ast_parser::AstParser::new();
     let items = lite_index(&[dir.path().join("a.rs")], &mut parser);
     assert_eq!(items.len(), 1);
-    assert!(!items[0].content_hash.is_empty());
+    assert!(!items[0].content_hash.is_empty(), "expected non-empty");
 }

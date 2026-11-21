@@ -48,12 +48,12 @@ fn interned_session_and_role_indices_return_correct_sets() {
     assert_eq!(sess_a[0].request_id.as_deref(), Some("r2"));
     assert_eq!(sess_a[1].request_id.as_deref(), Some("r1"));
     assert_eq!(store.get_session_nodes("sess-b", 10).unwrap().len(), 1);
-    assert!(store.get_session_nodes("absent", 10).unwrap().is_empty());
+    assert!(store.get_session_nodes("absent", 10).unwrap().is_empty(), "expected empty");
 
     // role index (interned): all recorded requests carry role "user".
     let user_ids = store.nodes_for_role("user");
     assert_eq!(user_ids.len(), 3);
-    assert!(store.nodes_for_role("assistant").is_empty());
+    assert!(store.nodes_for_role("assistant").is_empty(), "expected empty");
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn ephemeral_store_needs_no_durable() {
     let store = ContentNodeStore::ephemeral();
     let id = store.record_request("s", "r1", "x").unwrap();
     assert!(store.get_node(id).is_some());
-    assert!(store.get_session_entries("s", 10).unwrap().is_empty());
+    assert!(store.get_session_entries("s", 10).unwrap().is_empty(), "expected empty");
 }
 
 #[test]
@@ -186,7 +186,7 @@ fn session_node_ids_returns_ids_without_node_clones() {
 
     let ids = store.session_node_ids("sess");
     assert_eq!(ids, vec![id1, id2], "insertion order, ids only");
-    assert!(store.session_node_ids("absent").is_empty());
+    assert!(store.session_node_ids("absent").is_empty(), "expected empty");
 }
 
 #[test]
@@ -750,7 +750,7 @@ fn hnsw_must_not_fire_control_distance_gt_04() {
     }
     // Query orthogonal (+Y) → cosine 0 → distance 1.0
     let hits = store.knn_search(&[0.0, 1.0, 0.0, 0.0], 1);
-    assert!(!hits.is_empty());
+    assert!(!hits.is_empty(), "expected non-empty");
     assert!(
         hits[0].distance > 0.4,
         "dissimilar query must stay >0.4 distance"

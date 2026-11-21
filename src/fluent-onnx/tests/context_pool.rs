@@ -23,7 +23,7 @@ fn head0_markers(past: &crate::context::PastState, layer: usize) -> Vec<f32> {
 fn ensure_context_creates_on_demand_and_is_idempotent() {
     let session = session_with_stub(42);
     let pool = OnnxContextPool::new(session, "onnx/llm");
-    assert!(pool.is_empty());
+    assert!(pool.is_empty(), "expected empty");
 
     let a1 = pool.ensure_context("scratch", profile(64));
     let a2 = pool.ensure_context("scratch", profile(64));

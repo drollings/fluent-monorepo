@@ -87,7 +87,7 @@ fn orator_audio_envelope_vectors() {
         .all(|sample| (*sample - 0.5).abs() < f32::EPSILON));
     let mut empty: Vec<f32> = Vec::new();
     apply_fade_out(&mut empty, 480);
-    assert!(empty.is_empty());
+    assert!(empty.is_empty(), "expected empty");
     // A single-sample fade zeroes exactly the last sample.
     let mut one = vec![0.5];
     apply_fade_out(&mut one, 1);

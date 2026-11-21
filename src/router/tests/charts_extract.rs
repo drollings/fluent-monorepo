@@ -224,7 +224,7 @@ fn extractor_record_success_swallows_extraction_failure() {
     let store = Arc::new(ChartStore::new(None));
     let extractor = WorkflowExtractor::new(store.clone()).enabled(true);
     extractor.record_success("!!!", "user: !!!", "claude-4", "some answer", true);
-    assert!(store.is_empty());
+    assert!(store.is_empty(), "expected empty");
 }
 
 // ── Extraction scope (frontier-assisted only by default) ────────

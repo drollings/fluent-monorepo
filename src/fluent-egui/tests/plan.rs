@@ -77,7 +77,7 @@ fn failing_a_node_dirties_only_transitive_dependents() {
 #[test]
 fn identical_recompute_keeps_the_revision() {
     let mut cache = PaneCache::new();
-    assert!(cache.is_empty());
+    assert!(cache.is_empty(), "expected empty");
     let key = cache_key("ribbon", 42);
     let first = cache.publish(key, vec![Some(1.0), None, Some(3.0)]);
     let second = cache.publish(key, vec![Some(1.0), None, Some(3.0)]);

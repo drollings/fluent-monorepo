@@ -79,7 +79,7 @@ fn torn_frames_count_as_dropped_not_audio() {
     let mut out = Vec::new();
     let dropped = CpalBackend::collapse_to_mono(&[] as &[f32], |sample| sample, 2, &mut out);
     assert_eq!(dropped, 0);
-    assert!(out.is_empty());
+    assert!(out.is_empty(), "expected empty");
 }
 
 #[test]

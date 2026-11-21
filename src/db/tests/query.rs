@@ -56,7 +56,7 @@ fn query_rows_empty_when_no_rows() {
     conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY)")
         .unwrap();
     let rows = query_rows(&conn, "SELECT id FROM t", [], |row| row.get::<_, i64>(0)).unwrap();
-    assert!(rows.is_empty());
+    assert!(rows.is_empty(), "expected empty");
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn query_rows_from_iter_empty_iterator_matches_nothing() {
         Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
     })
     .unwrap();
-    assert!(rows.is_empty());
+    assert!(rows.is_empty(), "expected empty");
 }
 
 #[test]

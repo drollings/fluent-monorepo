@@ -23,7 +23,7 @@ fn empty_segments_embed_to_empty() {
         script: vec![vec![1.0; TEST_DIMS]],
     });
     let vectors = batch_embed(seam, &[], 2).expect("empty batch succeeds");
-    assert!(vectors.is_empty());
+    assert!(vectors.is_empty(), "expected empty");
 }
 
 #[test]

@@ -411,7 +411,7 @@ impl LlmClient {
     ///
     /// # let client = LlmClient::new("http://127.0.0.1:8080", "model");
     /// let outcomes = block_on(client.decide_batch_requests(Vec::new(), None));
-    /// assert!(outcomes.is_empty());
+    /// assert_eq!(outcomes, Vec::new());
     /// ```
     pub async fn decide_batch_requests(
         &self,
@@ -689,8 +689,7 @@ async fn post_chat_json_async(
             let snippet = response
                 .text()
                 .await
-                .map(|t| common_core::string::truncate_chars(t.trim(), 500))
-                .unwrap_or_default();
+                .map_or_default(|t| common_core::string::truncate_chars(t.trim(), 500));
             return Err(LlmError::Api(if snippet.is_empty() {
                 format!("HTTP {status}")
             } else {

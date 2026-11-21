@@ -432,8 +432,8 @@ fn rerank_skips_rrf_order_when_no_edge_touches_candidates() {
         harvest_input("/repo/b.py", "python", "def beta():\n    pass\n"),
     ];
     let graph = GraphIndex::build(&files, &["/repo".to_string()]).expect("build");
-    assert!(graph.call_edges().is_empty());
-    assert!(graph.import_edges().is_empty());
+    assert!(graph.call_edges().is_empty(), "expected empty");
+    assert!(graph.import_edges().is_empty(), "expected empty");
     let signals = GraphQuerySignals {
         predicate: vec!["find".to_string()],
         roles: vec!["beta".to_string()],
@@ -502,8 +502,8 @@ fn m13_signals_from_routing_lower_dedup_order() {
     );
     // Empty input yields empty signals (never a construction failure).
     let empty = signals_from_routing(&[]);
-    assert!(empty.predicate.is_empty());
-    assert!(empty.roles.is_empty());
+    assert!(empty.predicate.is_empty(), "expected empty");
+    assert!(empty.roles.is_empty(), "expected empty");
 }
 
 fn m13_candidate(
@@ -621,7 +621,7 @@ fn m6_rerank_empty_is_noop() {
     };
     let mut candidates: Vec<crate::query::fusion::RecallCandidate> = Vec::new();
     graph.rerank(&mut candidates, &signals);
-    assert!(candidates.is_empty());
+    assert!(candidates.is_empty(), "expected empty");
 }
 
 #[test]
@@ -788,8 +788,8 @@ fn hydrated_graph_equals_harvested_graph() {
         .map(|(p, f, t)| harvest_input(p, f, t))
         .collect();
     let harvested = GraphIndex::build(&inputs, &roots).expect("harvested build");
-    assert!(!harvested.import_edges().is_empty());
-    assert!(!harvested.call_edges().is_empty());
+    assert!(!harvested.import_edges().is_empty(), "expected non-empty");
+    assert!(!harvested.call_edges().is_empty(), "expected non-empty");
 
     let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
     let mut parser = AstParser::new();
@@ -908,7 +908,7 @@ fn shallow_expansion_imports_only_fires_with_provenance() {
         harvest_input("/repo/base.rs", "rust", "pub fn foundation() {}\n"),
     ];
     let graph = GraphIndex::build(&files, &["/repo".to_string()]).expect("build");
-    assert!(graph.call_edges().is_empty());
+    assert!(graph.call_edges().is_empty(), "expected empty");
     let edges = graph.expand_shallow(&["/repo/base.rs".to_string()]);
     assert_eq!(edges.len(), 1);
     let edge = &edges[0];
@@ -927,7 +927,7 @@ fn shallow_expansion_calls_only_fires_with_provenance() {
         harvest_input("/repo/callee.rs", "rust", "pub fn inner() {}\n"),
     ];
     let graph = GraphIndex::build(&files, &["/repo".to_string()]).expect("build");
-    assert!(graph.import_edges().is_empty());
+    assert!(graph.import_edges().is_empty(), "expected empty");
     let edges = graph.expand_shallow(&["/repo/callee.rs".to_string()]);
     assert_eq!(edges.len(), 1);
     let edge = &edges[0];
@@ -978,10 +978,8 @@ fn shallow_expansion_without_edges_is_empty() {
         "pub fn alone() {}\n",
     )];
     let graph = GraphIndex::build(&files, &["/repo".to_string()]).expect("build");
-    assert!(graph
-        .expand_shallow(&["/repo/solo.rs".to_string()])
-        .is_empty());
-    assert!(graph.expand_shallow(&[]).is_empty());
+    assert!(graph .expand_shallow(&["/repo/solo.rs".to_string()]).is_empty(), "expected empty");
+    assert!(graph.expand_shallow(&[]).is_empty(), "expected empty");
     // Unresolved specifiers name no file and contribute nothing.
     let files = vec![harvest_input(
         "/repo/u.rs",
@@ -989,8 +987,8 @@ fn shallow_expansion_without_edges_is_empty() {
         "use nowhere::thing;\nfn f() {}\n",
     )];
     let graph = GraphIndex::build(&files, &["/repo".to_string()]).expect("build");
-    assert!(!graph.import_edges().is_empty());
-    assert!(graph.expand_shallow(&["/repo/u.rs".to_string()]).is_empty());
+    assert!(!graph.import_edges().is_empty(), "expected non-empty");
+    assert!(graph.expand_shallow(&["/repo/u.rs".to_string()]).is_empty(), "expected empty");
 }
 
 // M1.1 characterization: `normalize_separators` + `probe_path` pinned verbatim
@@ -1187,11 +1185,11 @@ fn tests_touching_names_exact_recorded_refs() {
         vec!["/repo/tests/test_t.rs".to_string()]
     );
     // Nothing names `other_b`: absent, never invented.
-    assert!(graph.tests_touching("other_b").is_empty());
+    assert!(graph.tests_touching("other_b").is_empty(), "expected empty");
     // Token substrings never match: `target` is not a callee.
-    assert!(graph.tests_touching("target").is_empty());
+    assert!(graph.tests_touching("target").is_empty(), "expected empty");
     // Empty names never match.
-    assert!(graph.tests_touching("").is_empty());
+    assert!(graph.tests_touching("").is_empty(), "expected empty");
 }
 
 #[test]

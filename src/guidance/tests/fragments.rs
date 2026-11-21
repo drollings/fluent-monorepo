@@ -153,7 +153,7 @@ fn fts_finds_symbol_text() {
     let hits = db
         .search_fts("AlphaSymbol", 10, &FragmentFilter::default())
         .expect("search");
-    assert!(!hits.is_empty());
+    assert!(!hits.is_empty(), "expected non-empty");
     assert!(hits.iter().any(|h| h.id == "entity-a"));
 }
 
@@ -191,55 +191,37 @@ fn fts_respects_filter_pushdown() {
         file_ids: Some(vec!["file-missing".to_string()]),
         ..Default::default()
     };
-    assert!(db
-        .search_fts("AlphaSymbol", 10, &filter)
-        .expect("search")
-        .is_empty());
+    assert!(db .search_fts("AlphaSymbol", 10, &filter) .expect("search").is_empty(), "expected empty");
     // Right file → hits.
     let filter = FragmentFilter {
         file_ids: Some(vec!["file-a".to_string()]),
         ..Default::default()
     };
-    assert!(!db
-        .search_fts("AlphaSymbol", 10, &filter)
-        .expect("search")
-        .is_empty());
+    assert!(!db .search_fts("AlphaSymbol", 10, &filter) .expect("search").is_empty(), "expected non-empty");
     // Symbol-name allow-list.
     let filter = FragmentFilter {
         symbol_names: vec!["Nope".to_string()],
         ..Default::default()
     };
-    assert!(db
-        .search_fts("AlphaSymbol", 10, &filter)
-        .expect("search")
-        .is_empty());
+    assert!(db .search_fts("AlphaSymbol", 10, &filter) .expect("search").is_empty(), "expected empty");
     // Symbol-type allow-list.
     let filter = FragmentFilter {
         symbol_types: vec!["class".to_string()],
         ..Default::default()
     };
-    assert!(db
-        .search_fts("AlphaSymbol", 10, &filter)
-        .expect("search")
-        .is_empty());
+    assert!(db .search_fts("AlphaSymbol", 10, &filter) .expect("search").is_empty(), "expected empty");
     // mtime window excludes file-a (mtime 100).
     let filter = FragmentFilter {
         modified_after: Some(200),
         ..Default::default()
     };
-    assert!(db
-        .search_fts("AlphaSymbol", 10, &filter)
-        .expect("search")
-        .is_empty());
+    assert!(db .search_fts("AlphaSymbol", 10, &filter) .expect("search").is_empty(), "expected empty");
     let filter = FragmentFilter {
         modified_after: Some(50),
         modified_before: Some(250),
         ..Default::default()
     };
-    assert!(!db
-        .search_fts("AlphaSymbol", 10, &filter)
-        .expect("search")
-        .is_empty());
+    assert!(!db .search_fts("AlphaSymbol", 10, &filter) .expect("search").is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -258,10 +240,7 @@ fn upsert_replaces_file_fragments_and_fts_rows() {
     )
     .expect("re-upsert");
     let filter = FragmentFilter::default();
-    assert!(db
-        .search_fts("AlphaSymbol", 10, &filter)
-        .expect("search")
-        .is_empty());
+    assert!(db .search_fts("AlphaSymbol", 10, &filter) .expect("search").is_empty(), "expected empty");
     let hits = db.search_fts("BetaSymbol", 10, &filter).expect("search");
     assert_eq!(hits.len(), 1);
 }
@@ -294,7 +273,7 @@ fn lemmas_round_trip_per_fragment() {
     let ids = db
         .fragments_for_lemmas(&["alpha".to_string()], 10)
         .expect("lookup");
-    assert!(ids.is_empty());
+    assert!(ids.is_empty(), "expected empty");
 }
 
 #[test]

@@ -63,13 +63,13 @@ fn i16_framing_round_trips_and_drops_partial_tails() {
         Scale16::Symmetric32767,
     );
     assert_eq!(back, vec![0.0, 1.0, -1.0]);
-    assert!(decode_i16_le(&[], Scale16::Symmetric32767).is_empty());
-    assert!(decode_i16_le(&[0x01], Scale16::Symmetric32767).is_empty());
+    assert!(decode_i16_le(&[], Scale16::Symmetric32767).is_empty(), "expected empty");
+    assert!(decode_i16_le(&[0x01], Scale16::Symmetric32767).is_empty(), "expected empty");
     assert_eq!(
         decode_i16_le(&[0xFF, 0x7F, 0x01], Scale16::Symmetric32767).len(),
         1
     );
-    assert!(encode_i16_le(&[], Scale16::Symmetric32767, Nearest).is_empty());
+    assert!(encode_i16_le(&[], Scale16::Symmetric32767, Nearest).is_empty(), "expected empty");
 }
 
 #[test]
@@ -77,8 +77,8 @@ fn f32_framing_round_trips_and_drops_partial_tails() {
     let samples = vec![0.0f32, 1.0, -1.0, 0.25];
     let back = decode_f32_le(&encode_f32_le(&samples));
     assert_eq!(back, samples);
-    assert!(decode_f32_le(&[]).is_empty());
-    assert!(decode_f32_le(&[0, 1, 2]).is_empty());
+    assert!(decode_f32_le(&[]).is_empty(), "expected empty");
+    assert!(decode_f32_le(&[0, 1, 2]).is_empty(), "expected empty");
     assert_eq!(decode_f32_le(&[0, 0, 128, 63, 9]).len(), 1);
 }
 
@@ -194,7 +194,7 @@ fn extend_mono_from_interleaved_covers_channel_shapes() {
         extend_mono_from_interleaved(std::iter::empty::<f32>(), 2, |x| x, &mut out),
         0
     );
-    assert!(out.is_empty());
+    assert!(out.is_empty(), "expected empty");
 
     // Mono and zero channels pass every converted input through.
     let mut out = Vec::new();
@@ -262,7 +262,7 @@ fn extend_mono_from_interleaved_discards_partial_frames() {
         extend_mono_from_interleaved([7.0f32], 4, |x| x, &mut out),
         1
     );
-    assert!(out.is_empty());
+    assert!(out.is_empty(), "expected empty");
 
     // Converters run per item, including a scaling conversion.
     let mut out = Vec::new();

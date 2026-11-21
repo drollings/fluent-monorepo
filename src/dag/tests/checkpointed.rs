@@ -92,11 +92,11 @@ fn step_ids_and_count() {
     let g = graph();
     assert_eq!(g.step_ids(), &["a", "b", "c"]);
     assert_eq!(g.step_count(), 3);
-    assert!(!g.is_empty());
+    assert!(!g.is_empty(), "expected non-empty");
 }
 
 #[test]
 fn default_is_empty() {
     let g: CheckpointedStepGraph<&'static str, &'static str> = Default::default();
-    assert!(g.is_empty());
+    assert!(g.is_empty(), "expected empty");
 }

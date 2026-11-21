@@ -96,7 +96,7 @@ fn target_builder_with_defaults() {
         .provides(BitVec::new())
         .build();
     assert!(!t.essential);
-    assert!(t.command.is_empty());
+    assert!(t.command.is_empty(), "expected empty");
 }
 
 #[test]

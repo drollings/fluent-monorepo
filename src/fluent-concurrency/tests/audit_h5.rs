@@ -195,9 +195,9 @@ async fn h5_busy_loop_blocks_sibling_characterization() {
         flag: Arc::clone(&fast_done),
     });
     let mut c1 = WorkContext::for_unit(&*busy, CapabilitySet::new());
-    c1.timeout = std::time::Duration::from_millis(5_000);
+    c1.timeout = std::time::Duration::from_secs(5);
     let mut c2 = WorkContext::for_unit(&*fast, CapabilitySet::new());
-    c2.timeout = std::time::Duration::from_millis(5_000);
+    c2.timeout = std::time::Duration::from_secs(5);
     batch.register_with_context(busy, c1).unwrap();
     batch.register_with_context(fast, c2).unwrap();
     let start = Instant::now();
@@ -362,11 +362,11 @@ async fn m3_quick_body_completes_promptly() {
         finished: Arc::clone(&finished),
         calls: Arc::new(AtomicUsize::new(0)),
     });
-    let (summary, elapsed) = timeout_summary(unit, std::time::Duration::from_millis(5_000), 0).await;
+    let (summary, elapsed) = timeout_summary(unit, std::time::Duration::from_secs(5), 0).await;
     assert_eq!(summary.completed.len(), 1);
     assert_eq!(summary.cancelled.len(), 0);
     assert!(
-        elapsed < Duration::from_millis(1_000),
+        elapsed < Duration::from_secs(1),
         "no artificial delay; elapsed={elapsed:?}"
     );
     assert!(finished.load(Ordering::SeqCst));
@@ -491,7 +491,7 @@ async fn m3_current_thread_quick_body_completes() {
     let rt = fluent_concurrency::tokio_runtime();
     let mut batch = fluent_concurrency::batch::SupervisedBatch::new(rt, CapabilitySet::new());
     let mut ctx = WorkContext::for_unit(&*unit, CapabilitySet::new());
-    ctx.timeout = std::time::Duration::from_millis(5_000);
+    ctx.timeout = std::time::Duration::from_secs(5);
     ctx.max_retries = 0;
     batch.register_with_context(unit, ctx).unwrap();
     let summary = batch.await;
@@ -554,9 +554,9 @@ async fn m3_fast_sibling_completes_while_sibling_blocks() {
     let rt = fluent_concurrency::tokio_runtime();
     let mut batch = fluent_concurrency::batch::SupervisedBatch::new(rt, CapabilitySet::new());
     let mut c1 = WorkContext::for_unit(&*slow, CapabilitySet::new());
-    c1.timeout = std::time::Duration::from_millis(5_000);
+    c1.timeout = std::time::Duration::from_secs(5);
     let mut c2 = WorkContext::for_unit(&*fast, CapabilitySet::new());
-    c2.timeout = std::time::Duration::from_millis(5_000);
+    c2.timeout = std::time::Duration::from_secs(5);
     batch.register_with_context(slow, c1).unwrap();
     batch.register_with_context(fast, c2).unwrap();
     let summary = batch.await;
@@ -594,7 +594,7 @@ async fn m3_retry_runs_bounded_attempts_then_fails_once() {
         config,
     );
     let mut ctx = WorkContext::for_unit(&*unit, CapabilitySet::new());
-    ctx.timeout = std::time::Duration::from_millis(10_000);
+    ctx.timeout = std::time::Duration::from_secs(10);
     ctx.max_retries = 2;
     batch.register_with_context(unit, ctx).unwrap();
     let summary = batch.await;

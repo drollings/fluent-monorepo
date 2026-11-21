@@ -286,7 +286,7 @@ pub async fn speedtest(
 ) -> CliResult {
     let base = router_base_url(api_url, config_path);
     let client = Client::builder()
-        .timeout(Duration::from_secs(600))
+        .timeout(Duration::from_mins(10))
         .build()?;
     let config = load_config(config_path);
 

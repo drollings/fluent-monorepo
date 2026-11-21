@@ -235,13 +235,13 @@ fn bundle_presence_tracks_the_filesystem() {
         tokenizer: dir.path().join("t.gguf"),
     };
     assert!(full.present());
-    assert!(full.missing().is_empty());
+    assert!(full.missing().is_empty(), "expected empty");
     // Legacy companions are optional: LFM3 voices from backbone +
     // projector alone, so dropping them never un-presents the bundle.
     std::fs::remove_file(dir.path().join("v.gguf")).expect("remove");
     std::fs::remove_file(dir.path().join("t.gguf")).expect("remove");
     assert!(full.present());
-    assert!(full.missing().is_empty());
+    assert!(full.missing().is_empty(), "expected empty");
     assert_eq!(full.missing_optional().len(), 2);
     // Required components still gate presence.
     std::fs::remove_file(dir.path().join("m.gguf")).expect("remove");
@@ -324,8 +324,8 @@ fn defaults_match_the_documented_values() {
 
     // The socket is the only listener unless configured.
     let daemon = DaemonConfig::default();
-    assert!(daemon.ws_listen.is_empty());
-    assert!(daemon.ws_token.is_empty());
+    assert!(daemon.ws_listen.is_empty(), "expected empty");
+    assert!(daemon.ws_token.is_empty(), "expected empty");
     // The admission bound ships calibrated, not open-ended.
     assert_eq!(daemon.admission_max, 2);
 
@@ -381,7 +381,7 @@ fn root_default_composes_the_leaves() {
         root.vad.hangover_frames,
         VadConfig::default().hangover_frames
     );
-    assert!(root.daemon.ws_listen.is_empty());
+    assert!(root.daemon.ws_listen.is_empty(), "expected empty");
 }
 
 #[test]
@@ -414,8 +414,8 @@ fn daemon_listen_round_trips_and_old_files_stay_socket_only() {
     std::fs::write(&path, r#"{"tts": {"backend": "kokoro", "voice": "brass"}}"#)
         .expect("write fixture");
     let loaded: OratorConfig = common_core::config::load_json(&path).expect("old schema loads");
-    assert!(loaded.daemon.ws_listen.is_empty());
-    assert!(loaded.daemon.ws_token.is_empty());
+    assert!(loaded.daemon.ws_listen.is_empty(), "expected empty");
+    assert!(loaded.daemon.ws_token.is_empty(), "expected empty");
     // A file written before the bound existed loads calibrated, never zero.
     assert_eq!(loaded.daemon.admission_max, 2);
 }
@@ -564,7 +564,7 @@ fn removed_audio_keys_are_detected_by_name() {
     // Clean configs pass silently.
     let clean = dir.path().join("clean.json");
     std::fs::write(&clean, r#"{"audio": {"backend": "cpal"}}"#).expect("writes");
-    assert!(removed_audio_keys(&clean).is_empty());
+    assert!(removed_audio_keys(&clean).is_empty(), "expected empty");
     // Removed keys are named, never silently absorbed.
     let legacy = dir.path().join("legacy.json");
     std::fs::write(
@@ -579,7 +579,7 @@ fn removed_audio_keys_are_detected_by_name() {
         vec!["echo_cancel".to_string(), "system_source".to_string()]
     );
     // Missing files are not removals (defaults apply).
-    assert!(removed_audio_keys(&dir.path().join("absent.json")).is_empty());
+    assert!(removed_audio_keys(&dir.path().join("absent.json")).is_empty(), "expected empty");
 }
 
 #[test]

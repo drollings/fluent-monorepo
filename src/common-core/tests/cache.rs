@@ -60,7 +60,7 @@ fn load_cache_insert_overrides_and_get_returns_clone() {
     let cache = make_load_cache(Arc::new(Mutex::new(0)));
     cache.insert("a".to_string(), "manual".to_string());
     assert_eq!(cache.get::<str>("a"), Some("manual".to_string()));
-    assert!(!cache.get_or_load("a".to_string()).unwrap().is_empty());
+    assert!(!cache.get_or_load("a".to_string()).unwrap().is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -113,10 +113,10 @@ fn load_cache_zero_capacity_rejected() {
 fn load_cache_capacity_and_len() {
     let cache = make_load_cache(Arc::new(Mutex::new(0)));
     assert_eq!(cache.capacity(), 10);
-    assert!(cache.is_empty());
+    assert!(cache.is_empty(), "expected empty");
     cache.insert("a".to_string(), "1".to_string());
     assert_eq!(cache.len(), 1);
-    assert!(!cache.is_empty());
+    assert!(!cache.is_empty(), "expected non-empty");
 }
 
 // ─── Weighted-LRU eviction engine tests ─────────────────────────────
@@ -246,7 +246,7 @@ fn arc_load_cache_hit_is_arc_clone_not_vec_clone() {
     assert_eq!(a.len(), 768);
     assert_eq!(cache.len(), 1);
     assert_eq!(cache.capacity(), 10);
-    assert!(!cache.is_empty());
+    assert!(!cache.is_empty(), "expected non-empty");
 }
 
 #[test]

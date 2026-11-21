@@ -197,8 +197,8 @@ fn upos_error_carries_normalized_text() {
 #[test]
 fn dep_label_set_empty_string_parses_empty() {
     let set: DepLabelSet = "".parse().expect("empty parses");
-    assert!(set.is_empty());
+    assert!(set.is_empty(), "expected empty");
     assert_eq!(set.to_string(), "");
     let set: DepLabelSet = "  , ,".parse().expect("blank parses");
-    assert!(set.is_empty());
+    assert!(set.is_empty(), "expected empty");
 }

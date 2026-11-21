@@ -265,7 +265,7 @@ fn moved_fuzzy_search_filters_nonpositive() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].span, Span { start: 0, end: 5 });
     // k == 0 → empty.
-    assert!(idx.search("QUERY", 0).is_empty());
+    assert!(idx.search("QUERY", 0).is_empty(), "expected empty");
     // k larger than region count → capped at the positive survivors.
     assert_eq!(idx.search("QUERY", 100).len(), 1);
     // Unembeddable query → empty.
@@ -273,7 +273,7 @@ fn moved_fuzzy_search_filters_nonpositive() {
         q: None,
         region_embs: vec![],
     }));
-    assert!(dead.search("QUERY", 5).is_empty());
+    assert!(dead.search("QUERY", 5).is_empty(), "expected empty");
 }
 
 #[test]

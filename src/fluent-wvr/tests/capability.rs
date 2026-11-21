@@ -62,10 +62,10 @@ fn capability_set_iter_yields_correct_count() {
 #[test]
 fn capability_set_len_and_is_empty() {
     let mut caps = CapabilitySet::new();
-    assert!(caps.is_empty());
+    assert!(caps.is_empty(), "no capabilities granted");
     assert_eq!(caps.len(), 0);
     caps = caps.with(NetCapability);
-    assert!(!caps.is_empty());
+    assert!(!caps.is_empty(), "grant lands");
     assert_eq!(caps.len(), 1);
 }
 

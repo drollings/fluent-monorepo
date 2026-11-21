@@ -22,11 +22,8 @@ fn regex_detector_reports_pattern_matches_with_offsets() {
 
 #[test]
 fn regex_detector_empty_text_yields_nothing() {
-    assert!(RegexPiiDetector.detect("").unwrap().is_empty());
-    assert!(RegexPiiDetector
-        .detect("nothing sensitive here")
-        .unwrap()
-        .is_empty());
+    assert!(RegexPiiDetector.detect("").unwrap().is_empty(), "expected empty");
+    assert!(RegexPiiDetector .detect("nothing sensitive here") .unwrap().is_empty(), "expected empty");
 }
 
 /// Detection parity between the two table consumers (M12): the shared

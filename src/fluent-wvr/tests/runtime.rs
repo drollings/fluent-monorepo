@@ -35,7 +35,7 @@ fn noop_runtime_spawn_panics_outside_tokio_with_clear_message() {
 async fn noop_runtime_sleep_returns_immediately() {
     let rt = NoopRuntime;
     let start = std::time::Instant::now();
-    rt.sleep(Duration::from_secs(3600)).await;
+    rt.sleep(Duration::from_hours(1)).await;
     // A one-hour sleep must return without waiting (the elapsed time is a
     // tiny fraction of the requested duration).
     assert!(

@@ -50,7 +50,7 @@ fn merge_preserves_existing_summaries() {
     let existing = doc_with_summaries();
     let mut fresh = crate::tests::common::make_test_doc_hello();
     assert!(fresh.summary.is_none());
-    assert!(fresh.summaries.is_empty());
+    assert!(fresh.summaries.is_empty(), "expected empty");
     merge_doc(&existing, &mut fresh);
     assert!(fresh.summary.is_some(), "file summary must survive");
     assert_eq!(fresh.summaries.len(), 2, "node summaries must survive");
@@ -102,7 +102,7 @@ fn old_sidecars_parse_without_summaries() {
     assert!(!raw.contains("\"summaries\""), "{raw}");
     let loaded = load_guidance(&path).expect("load").expect("doc");
     assert!(loaded.summary.is_none());
-    assert!(loaded.summaries.is_empty());
+    assert!(loaded.summaries.is_empty(), "expected empty");
 }
 
 #[test]

@@ -9,8 +9,8 @@ fn mapped(original: &str, anonymized: &str) -> HashMap<String, String> {
 
 #[test]
 fn identical_texts_yield_empty_map() {
-    assert!(mapped("hello world", "hello world").is_empty());
-    assert!(mapped("", "").is_empty());
+    assert!(mapped("hello world", "hello world").is_empty(), "expected empty");
+    assert!(mapped("", "").is_empty(), "expected empty");
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn overlong_bracket_span_is_not_a_placeholder() {
     let long = format!("[{}]", "x".repeat(64));
     assert!(long.len() > 64);
     let map = mapped(&format!("v {long} w"), &format!("v {long} w"));
-    assert!(map.is_empty());
+    assert!(map.is_empty(), "expected empty");
 }
 
 #[test]

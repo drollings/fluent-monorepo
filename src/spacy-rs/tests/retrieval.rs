@@ -56,5 +56,5 @@ fn lemma_grep_skips_tokens_without_a_resolved_lemma() {
     doc.push_back("show", false).expect("push");
     // lemma hash left 0 → strings.get(0) resolves to "", which cannot equal
     // the query, so the token is skipped rather than falsely matched.
-    assert!(lemma_grep(&doc, "show").is_empty());
+    assert!(lemma_grep(&doc, "show").is_empty(), "expected empty");
 }

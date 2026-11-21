@@ -49,7 +49,7 @@ fn sections_nest_with_breadcrumbs() {
     let headings = scan_headings(&lines);
     let sections = build_sections(&headings, &lines);
     assert_eq!(sections.len(), 3, "{sections:?}");
-    assert!(sections[0].breadcrumb.is_empty());
+    assert!(sections[0].breadcrumb.is_empty(), "expected empty");
     assert_eq!(sections[1].breadcrumb, vec!["A".to_string()]);
     assert_eq!(sections[1].start_index, 2);
     assert_eq!(sections[1].end_index, 3);
@@ -116,9 +116,7 @@ fn oversize_sections_emit_outline_major_plus_windows() {
 fn non_markdown_source_yields_nothing() {
     let mut src = source("# x");
     src.format = "text".to_string();
-    assert!(extract_markdown_fragments(&src, opts(100, 10))
-        .expect("extract")
-        .is_empty());
+    assert!(extract_markdown_fragments(&src, opts(100, 10)) .expect("extract").is_empty(), "expected empty");
 }
 
 /// M1.1 characterization: `byte_offset_for_units` edge table.

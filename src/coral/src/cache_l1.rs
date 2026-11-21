@@ -114,7 +114,7 @@ mod tests {
     #[test]
     fn test_l1_cache_empty() {
         let cache = L1Cache::new();
-        assert!(cache.is_empty());
+        assert!(cache.is_empty(), "expected empty");
     }
 
     #[test]

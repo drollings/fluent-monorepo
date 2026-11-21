@@ -83,7 +83,7 @@ fn unbound_sentences_bind_to_nothing_today() {
         "Sync reprocesses stale files. See nothing else.",
         &manifest,
     );
-    assert!(!claims.is_empty());
+    assert!(!claims.is_empty(), "expected non-empty");
     assert!(
         claims.iter().all(|c| c.citation.is_none()),
         "no sentence names the citation today: {claims:?}"

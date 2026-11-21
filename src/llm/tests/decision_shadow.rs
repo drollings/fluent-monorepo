@@ -131,7 +131,7 @@ fn inner_error_propagates_without_logging() {
     let log = Arc::new(ShadowLog::new());
     let shadowed = shadow_adapter(inner, Arc::clone(&log), outcome());
     assert!(shadowed.execute(&WorkContext::default()).is_err());
-    assert!(log.is_empty());
+    assert!(log.is_empty(), "expected empty");
 }
 
 #[test]

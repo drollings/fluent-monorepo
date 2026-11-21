@@ -2032,8 +2032,7 @@ impl RuleAnnotator {
                     let norm = text.to_ascii_lowercase();
                     genesis
                         .get_ner(&norm)
-                        .map(|t| t.to_string())
-                        .unwrap_or_default()
+                        .map_or_default(|t| t.to_string())
                 } else {
                     String::new()
                 };

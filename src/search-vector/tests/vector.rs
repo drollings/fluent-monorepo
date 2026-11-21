@@ -85,7 +85,7 @@ fn knn_brute_force_skips_mismatched_dimensions() {
 fn knn_brute_force_empty_query_returns_empty() {
     let candidates = [(1u32, vec![1.0])];
     let results = knn_brute_force(&[], candidates.iter().map(|(id, e)| (*id, e.as_slice())), 5);
-    assert!(results.is_empty());
+    assert!(results.is_empty(), "expected empty");
 }
 
 #[test]
@@ -97,14 +97,14 @@ fn knn_brute_force_zero_k_returns_empty() {
         candidates.iter().map(|(id, e)| (*id, e.as_slice())),
         0,
     );
-    assert!(results.is_empty());
+    assert!(results.is_empty(), "expected empty");
 }
 
 #[test]
 fn knn_brute_force_empty_candidates() {
     let query = vec![1.0, 0.0];
     let results: Vec<(u32, f32)> = knn_brute_force(&query, std::iter::empty(), 5);
-    assert!(results.is_empty());
+    assert!(results.is_empty(), "expected empty");
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn scored_hits_maps_scores_preserving_ids_and_order() {
     assert!((clamped[0].1 - 0.75).abs() < 1e-6);
     assert_eq!(clamped[1].1, 0.0);
 
-    assert!(scored_hits(Vec::<(i64, f32)>::new(), distance_to_similarity).is_empty());
+    assert!(scored_hits(Vec::<(i64, f32)>::new(), distance_to_similarity).is_empty(), "expected empty");
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn rrf_merge_deduplicates() {
 #[test]
 fn rrf_merge_empty_inputs() {
     let merged: Vec<(f64, &str)> = rrf_merge(Vec::new(), Vec::new(), 60.0);
-    assert!(merged.is_empty());
+    assert!(merged.is_empty(), "expected empty");
 }
 
 #[test]

@@ -211,8 +211,7 @@ impl LedgerPromptAssembler {
             let node = store.snapshot(*id);
             let name = node
                 .as_ref()
-                .map(|n| n.name.to_string())
-                .unwrap_or_default();
+                .map_or_default(|n| n.name.to_string());
             let role = node
                 .as_ref()
                 .and_then(|n| n.role.clone())

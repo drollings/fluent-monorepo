@@ -482,10 +482,10 @@ fn cascade_empty_returns_descriptive_error() {
 #[test]
 fn cascade_len_and_is_empty() {
     let mut cascade = ComponentCascade::new();
-    assert!(cascade.is_empty());
+    assert!(cascade.is_empty(), "fresh cascade holds nothing");
     cascade.push(ok_unit("a"));
     assert_eq!(cascade.len(), 1);
-    assert!(!cascade.is_empty());
+    assert!(!cascade.is_empty(), "push lands");
 }
 
 #[test]

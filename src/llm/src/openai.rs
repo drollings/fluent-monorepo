@@ -275,7 +275,7 @@ pub fn normalize_response_with_id(response: &serde_json::Value, id: &str) -> ser
     let choices: Vec<serde_json::Value> = response
         .get("choices")
         .and_then(Value::as_array)
-        .map(|arr| {
+        .map_or_default(|arr| {
             arr.iter()
                 .map(|c| {
                     let message = c.get("message").cloned().unwrap_or(Value::Null);
@@ -289,8 +289,7 @@ pub fn normalize_response_with_id(response: &serde_json::Value, id: &str) -> ser
                     })
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
 
     let usage = response.get("usage").cloned().unwrap_or(Value::Null);
     serde_json::json!({
@@ -331,11 +330,10 @@ pub fn error_response(message: &str, error_type: &str) -> serde_json::Value {
 pub fn model_ids(body: &Value) -> Vec<String> {
     body.get("data")
         .and_then(Value::as_array)
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .filter_map(|entry| entry.get("id")?.as_str().map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
 }

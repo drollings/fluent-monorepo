@@ -31,8 +31,7 @@ pub fn format_csv(rows: &[serde_json::Value], fieldnames: Option<&[&str]>) -> St
         Some(names) => names.to_vec(),
         None => rows[0]
             .as_object()
-            .map(|obj| obj.keys().map(String::as_str).collect())
-            .unwrap_or_default(),
+            .map_or_default(|obj| obj.keys().map(String::as_str).collect()),
     };
     let mut out = String::new();
     out.push_str(
@@ -48,12 +47,11 @@ pub fn format_csv(rows: &[serde_json::Value], fieldnames: Option<&[&str]>) -> St
             .iter()
             .map(|k| {
                 row.get(k)
-                    .map(|v| match v {
+                    .map_or_default(|v| match v {
                         serde_json::Value::String(s) => csv_escape(s),
                         serde_json::Value::Null => String::new(),
                         other => csv_escape(&other.to_string()),
                     })
-                    .unwrap_or_default()
             })
             .collect();
         out.push_str(&vals.join(","));
@@ -196,11 +194,10 @@ impl Table {
             for col in &self.columns {
                 let val = row
                     .get(&col.key)
-                    .map(|v| match v {
+                    .map_or_default(|v| match v {
                         serde_json::Value::String(s) => s.clone(),
                         _ => v.to_string(),
-                    })
-                    .unwrap_or_default();
+                    });
                 let w = col.effective_width();
                 if col.align_left {
                     let _ = write!(out, " {val:<w$}");

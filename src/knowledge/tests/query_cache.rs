@@ -4,7 +4,7 @@ use fluent_wvr_testutil::tempdir;
 fn setup() -> (QueryCache, std::path::PathBuf) {
     let dir = tempdir();
     let db_path = dir.path().join("cache.db");
-    let cache = QueryCache::new(&db_path, std::time::Duration::from_secs(3600)).unwrap();
+    let cache = QueryCache::new(&db_path, std::time::Duration::from_hours(1)).unwrap();
     (cache, dir.keep())
 }
 
@@ -21,7 +21,7 @@ fn stats_work() {
     let (cache, _dir) = setup();
     let (count, ttl, _expired) = cache.stats().unwrap();
     assert_eq!(count, 0);
-    assert_eq!(ttl, std::time::Duration::from_secs(3600));
+    assert_eq!(ttl, std::time::Duration::from_hours(1));
     cache.put("q", "r").unwrap();
     let (count, _, _) = cache.stats().unwrap();
     assert_eq!(count, 1);
@@ -39,7 +39,7 @@ fn clear_works() {
 fn lru_eviction_works() {
     let dir = tempdir();
     let db_path = dir.path().join("cache.db");
-    let cache = QueryCache::with_max_entries(&db_path, std::time::Duration::from_secs(3600), 3).unwrap();
+    let cache = QueryCache::with_max_entries(&db_path, std::time::Duration::from_hours(1), 3).unwrap();
 
     cache.put("q1", "r1").unwrap();
     cache.put("q2", "r2").unwrap();

@@ -7,7 +7,7 @@ use crate::RootScope;
 #[test]
 fn empty_tree_builds_and_drains() {
     let mut root = RootScope::build();
-    assert!(root.is_empty());
+    assert!(root.is_empty(), "expected empty");
     common_core::runtime::block_on_shared(async move {
         root.shutdown(Duration::from_secs(1)).await;
     });

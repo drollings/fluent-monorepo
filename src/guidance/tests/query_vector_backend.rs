@@ -97,7 +97,7 @@ fn vector_backend_ranks_by_embedding_similarity() {
     let stages = backend
         .search("alpha query", &make_test_doc(), &ctx)
         .expect("search");
-    assert!(!stages.is_empty());
+    assert!(!stages.is_empty(), "expected non-empty");
     assert_eq!(stages[0].source, "src/a.ts");
 }
 

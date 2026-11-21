@@ -35,7 +35,7 @@ fn trait_is_dispatchable_through_dyn() {
     assert!(k.get_node(NodeId::from_int(1)).is_some());
     assert!(k.get_node(NodeId::from_int(2)).is_none());
     assert_eq!(k.get_session_nodes("s", 10).len(), 1);
-    assert!(k.get_session_nodes("other", 10).is_empty());
+    assert!(k.get_session_nodes("other", 10).is_empty(), "expected empty");
 }
 
 #[test]

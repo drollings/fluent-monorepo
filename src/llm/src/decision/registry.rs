@@ -270,7 +270,7 @@ impl CalibrationStatus {
 /// use std::path::PathBuf;
 ///
 /// let registry = CalibrationRegistry::empty();
-/// assert!(registry.entries.is_empty());
+/// assert_eq!(registry.entries, Vec::new());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CalibrationRegistry {

@@ -103,8 +103,7 @@ fn engine() -> fluent_router::stages::tree::ClassificationEngine {
 fn baseline_filter_match(patterns: &[String], text: &str) -> bool {
     patterns.iter().any(|pattern| {
         regex::Regex::new(pattern)
-            .ok()
-            .is_some_and(|re| re.is_match(text))
+            .is_ok_and(|re| re.is_match(text))
     })
 }
 

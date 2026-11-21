@@ -23,7 +23,7 @@ fn hierarchy_pins_cycle_and_unknown() {
     let h = TaxonomyHierarchy::from_edges(&[(a, b), (b, a)]).expect("edges");
     let _ = h.ancestors(a);
     assert!(h.contains(a) && h.contains(b));
-    assert!(h.ancestors(cid(999)).is_empty());
+    assert!(h.ancestors(cid(999)).is_empty(), "expected empty");
 }
 
 #[test]
@@ -73,8 +73,8 @@ fn canonical_table_pins_first_wins_and_identity() {
     assert_eq!(t.canonical("runs"), "run");
     assert_eq!(t.canonical("unknown"), "unknown");
     assert_eq!(t.len(), 1);
-    assert!(!t.is_empty());
-    assert!(crate::canonical::CanonicalFormTable::empty().is_empty());
+    assert!(!t.is_empty(), "expected non-empty");
+    assert!(crate::canonical::CanonicalFormTable::empty().is_empty(), "expected empty");
 }
 
 #[test]

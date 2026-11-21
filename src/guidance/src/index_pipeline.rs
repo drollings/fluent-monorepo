@@ -477,8 +477,7 @@ where
                 if bytes_changed.contains(&file.id)
                     && common_core::io::read_to_string_err(Path::new(&file.absolute_path))
                         .as_deref()
-                        .ok()
-                        .is_some_and(crate::invalidation::defines_macros)
+                        .is_ok_and(crate::invalidation::defines_macros)
                 {
                     macro_moved.push(file.absolute_path.clone());
                 }

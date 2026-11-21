@@ -454,7 +454,7 @@ fn routes_view_treeless_config_is_empty() {
     // view (and fails validation). Unknown top-level keys such as the old
     // flat `routes` map never reach this check — deny rejects them at parse.
     let cfg: RouterConfig = serde_json::from_str(r#"{"default_route": "local"}"#).unwrap();
-    assert!(cfg.routes_view().is_empty());
+    assert!(cfg.routes_view().is_empty(), "expected empty");
     assert!(cfg.validate_flat_tree_coherence().is_err());
 }
 
@@ -978,7 +978,7 @@ fn default_role_absent_yields_struct_defaults() {
     assert_eq!(fleet.num_ctx, 16384);
     assert_eq!(fleet.batch_size, 4096);
     assert_eq!(fleet.n_gpu_layers, 999);
-    assert!(fleet.sampling.is_empty());
+    assert!(fleet.sampling.is_empty(), "expected empty");
 }
 
 #[test]

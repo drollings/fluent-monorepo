@@ -83,7 +83,7 @@ const VERBLESS_PARSE: &str = r#"[
 
 #[test]
 fn empty_doc_yields_no_sentence_roles() {
-    assert!(sentence_roles(&Doc::new(vocab())).is_empty());
+    assert!(sentence_roles(&Doc::new(vocab())).is_empty(), "expected empty");
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn transitive_slots_match_routing_and_triple() {
     let r = &roles[0];
     assert_eq!(r.span, (0, 4));
     assert_eq!(r.root, 0);
-    assert!(r.subjects.is_empty());
+    assert!(r.subjects.is_empty(), "expected empty");
     assert_eq!(r.direct_objects, vec![3]);
     assert_eq!(r.indirect_objects, vec![1]);
 
@@ -131,8 +131,8 @@ fn intransitive_subject_slot_and_frame_roles() {
     assert_eq!(r.span, (0, 4));
     assert_eq!(r.root, 2);
     assert_eq!(r.subjects, vec![1]);
-    assert!(r.direct_objects.is_empty());
-    assert!(r.indirect_objects.is_empty());
+    assert!(r.direct_objects.is_empty(), "expected empty");
+    assert!(r.indirect_objects.is_empty(), "expected empty");
 
     let (store, resolver) = resolver_for(&doc);
     let analysis = extract_frames(&doc, &resolver, store.as_ref(), None);
@@ -179,9 +179,9 @@ fn star_parse_keeps_empty_slots_with_populated_dependents() {
     let doc = star_doc(&["Show", "me", "the", "report"]);
     let roles = sentence_roles(&doc);
     assert_eq!(roles.len(), 1);
-    assert!(roles[0].subjects.is_empty());
-    assert!(roles[0].direct_objects.is_empty());
-    assert!(roles[0].indirect_objects.is_empty());
+    assert!(roles[0].subjects.is_empty(), "expected empty");
+    assert!(roles[0].direct_objects.is_empty(), "expected empty");
+    assert!(roles[0].indirect_objects.is_empty(), "expected empty");
 
     // The routing signal degrades gracefully: role slots empty, residual
     // dependents populated.
@@ -189,7 +189,7 @@ fn star_parse_keeps_empty_slots_with_populated_dependents() {
     assert_eq!(signals.len(), 1);
     assert!(signals[0].subject.is_none());
     assert!(signals[0].direct_object.is_none());
-    assert!(!signals[0].dependents.is_empty());
+    assert!(!signals[0].dependents.is_empty(), "expected non-empty");
 }
 
 #[test]

@@ -137,8 +137,8 @@ fn query_lemmas_filters_structural_toml_tokens() {
 
 #[test]
 fn query_lemmas_without_pipeline_empty_in_empty_out() {
-    assert!(query_lemmas(None, "").is_empty());
-    assert!(query_lemmas(None, "!!!").is_empty());
+    assert!(query_lemmas(None, "").is_empty(), "expected empty");
+    assert!(query_lemmas(None, "!!!").is_empty(), "expected empty");
 }
 
 fn comment_block(text: &str) -> crate::ast_parser::CommentBlock {
@@ -184,9 +184,9 @@ fn comment_block_lemmas_dedupe_across_blocks() {
 
 #[test]
 fn comment_block_lemmas_empty_in_empty_out() {
-    assert!(lemmas_for_comment_blocks(&[], None).is_empty());
-    assert!(lemmas_for_comment_blocks(&[comment_block("")], None).is_empty());
-    assert!(lemmas_for_comment_blocks(&[comment_block("!!!")], None).is_empty());
+    assert!(lemmas_for_comment_blocks(&[], None).is_empty(), "expected empty");
+    assert!(lemmas_for_comment_blocks(&[comment_block("")], None).is_empty(), "expected empty");
+    assert!(lemmas_for_comment_blocks(&[comment_block("!!!")], None).is_empty(), "expected empty");
 }
 
 #[test]

@@ -12,7 +12,7 @@ fn lower_dedup_push_collapses_case_variants_and_empties() {
 
 #[test]
 fn split_tokens_edges() {
-    assert!(split_tokens("").is_empty());
+    assert!(split_tokens("").is_empty(), "expected empty");
     assert_eq!(
         split_tokens("Foo.Bar"),
         vec!["foo".to_string(), "bar".to_string()]
@@ -37,13 +37,13 @@ fn split_tokens_edges() {
 
 #[test]
 fn symbol_names_edges() {
-    assert!(symbol_names("").is_empty());
+    assert!(symbol_names("").is_empty(), "expected empty");
     assert_eq!(
         symbol_names("foo bar foo"),
         vec!["foo".to_string(), "bar".to_string()]
     );
     assert_eq!(symbol_names("~temp"), vec!["~temp".to_string()]);
-    assert!(symbol_names("a:b:c").is_empty());
+    assert!(symbol_names("a:b:c").is_empty(), "expected empty");
     assert_eq!(symbol_names("café"), vec!["caf".to_string()]);
 }
 

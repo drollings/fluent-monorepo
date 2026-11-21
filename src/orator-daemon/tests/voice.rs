@@ -18,7 +18,7 @@ fn disabled_owner_names_its_remedy() {
 fn unresolvable_binary_fails_fast() {
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/llama-liquid-audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     let started = std::time::Instant::now();
     let error = common_core::runtime::block_on_shared(owner.ensure())
@@ -60,7 +60,7 @@ fn idle_supervisor_is_stopped_and_reaped() {
             "http://127.0.0.1:9".to_string(),
         ));
         state.last_used = std::time::Instant::now()
-            .checked_sub(Duration::from_secs(3600))
+            .checked_sub(Duration::from_hours(1))
             .expect("stale timestamp");
     }
     {
@@ -149,7 +149,7 @@ fn shutdown_waits_boundedly_for_an_in_flight_boot() {
 
 fn stale(state: &mut crate::voice::VoiceState) {
     state.last_used = std::time::Instant::now()
-        .checked_sub(Duration::from_secs(3600))
+        .checked_sub(Duration::from_hours(1))
         .expect("stale timestamp");
 }
 
@@ -285,7 +285,7 @@ fn voice_error_kinds_stay_distinct_across_the_boundary() {
 fn overflow_counts_toward_ejection_like_backend() {
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     // Over-bound is server misbehavior, not a responsive turn: two in a
     // row eject the same way two transport failures do.
@@ -315,7 +315,7 @@ fn boot_contention_stays_a_contention_kind() {
 fn ejected_probe_success_drops_the_same_child() {
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     {
         let mut state = common_core::sync::lock(&owner.state);

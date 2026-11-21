@@ -564,7 +564,7 @@ mod tests {
         let (url, model, is_thinking) = resolve_model_url(&config, "default");
         assert_eq!(model, "default");
         assert!(!is_thinking);
-        assert!(url.is_empty());
+        assert!(url.is_empty(), "expected empty");
     }
 
     #[test]
@@ -699,8 +699,8 @@ mod tests {
     fn test_project_config_default_builder() {
         let config = ProjectConfig::builder().build();
         assert_eq!(config.guidance_dir, PathBuf::from(".guidance"));
-        assert!(config.providers.is_empty());
-        assert!(config.src_dirs.is_empty());
+        assert!(config.providers.is_empty(), "expected empty");
+        assert!(config.src_dirs.is_empty(), "expected empty");
     }
 
     #[test]

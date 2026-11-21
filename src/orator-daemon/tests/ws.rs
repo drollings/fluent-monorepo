@@ -315,12 +315,12 @@ fn tuning_defaults_pin_the_moshi_numbers() {
     };
     assert_eq!(WS_PING_EVERY, std::time::Duration::from_secs(5));
     assert_eq!(WS_INACTIVITY_TIMEOUT, std::time::Duration::from_secs(10));
-    assert_eq!(WS_CONNECTION_CAP, std::time::Duration::from_secs(360));
+    assert_eq!(WS_CONNECTION_CAP, std::time::Duration::from_mins(6));
     assert_eq!(WS_WATCHDOG_POLL, std::time::Duration::from_millis(500));
     let tuning = WsTuning::from_config(&orator::config::DaemonConfig::default());
     assert_eq!(tuning.ping_every, std::time::Duration::from_secs(5));
     assert_eq!(tuning.inactivity, std::time::Duration::from_secs(10));
-    assert_eq!(tuning.cap, Some(std::time::Duration::from_secs(360)));
+    assert_eq!(tuning.cap, Some(std::time::Duration::from_mins(6)));
     // Ping clamps to the silence bound so a call always gets a
     // keepalive first; zero cap disables.
     let config = orator::config::DaemonConfig {
@@ -351,7 +351,7 @@ fn lifetime_cap_closes_old_connections() {
                 TOKEN,
                 voice,
                 WsTuning {
-                    inactivity: std::time::Duration::from_secs(60),
+                    inactivity: std::time::Duration::from_mins(1),
                     ping_every: std::time::Duration::from_millis(50),
                     cap: Some(std::time::Duration::from_millis(300)),
                 },

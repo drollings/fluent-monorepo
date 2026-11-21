@@ -48,7 +48,7 @@ fn read_gguf_metadata_is_empty_for_garbage() {
     let dir = tempfile::tempdir().unwrap();
     let gguf = dir.path().join("bad.gguf");
     std::fs::write(&gguf, b"not a gguf file at all").unwrap();
-    assert!(read_gguf_metadata(&gguf).is_empty());
+    assert!(read_gguf_metadata(&gguf).is_empty(), "expected empty");
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn resolve_model_matches_name_tag_and_library_fallback() {
     write_gguf(&model_dir.join("q4_k_m.gguf"), "llama", 15);
 
     let entries = list_gguf_entries(dir.path());
-    assert!(!entries.is_empty());
+    assert!(!entries.is_empty(), "expected non-empty");
     let resolved = resolve_model(dir.path(), "code").expect("resolves code");
     assert_eq!(resolved.name, "library/code");
     let tagged = resolve_model(dir.path(), "code:q4_k_m").expect("resolves tag");

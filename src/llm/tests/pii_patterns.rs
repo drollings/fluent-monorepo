@@ -6,7 +6,7 @@ fn patterns_table_has_expected_shape() {
     let names: Vec<&str> = patterns.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["ssn", "card_number", "email", "phone", "api_key"]);
     for p in patterns {
-        assert!(!p.regex.as_str().is_empty());
+        assert!(!p.regex.as_str().is_empty(), "expected non-empty");
         let compiled = Regex::new(p.regex.as_str()).expect("table regex compiles");
         assert_eq!(compiled.as_str(), p.regex.as_str());
     }

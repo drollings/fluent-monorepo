@@ -56,7 +56,7 @@ fn deserialize_bad_magic() {
 #[test]
 fn out_of_range_returns_empty() {
     let g = CsrGraph::new(2, vec![0, 1, 2], vec![1], None);
-    assert!(g.neighbors(99).is_empty());
+    assert!(g.neighbors(99).is_empty(), "expected empty");
     assert_eq!(g.degree(99), 0);
 }
 

@@ -49,8 +49,8 @@ fn citations_extract_in_order() {
         extract_seg_citations("see [seg-2] and [seg-10] now"),
         vec!["seg-2".to_string(), "seg-10".to_string()]
     );
-    assert!(extract_seg_citations("no citations here").is_empty());
-    assert!(extract_seg_citations("broken [seg-]").is_empty());
+    assert!(extract_seg_citations("no citations here").is_empty(), "expected empty");
+    assert!(extract_seg_citations("broken [seg-]").is_empty(), "expected empty");
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn dangling_citations_reject_the_note() {
 /// any citation against an empty registry dangles.
 #[test]
 fn citation_edges_pin_malformed_and_empty() {
-    assert!(extract_seg_citations("").is_empty());
+    assert!(extract_seg_citations("").is_empty(), "expected empty");
     assert!(
         extract_seg_citations("[seg-1").is_empty(),
         "unclosed extracts nothing"

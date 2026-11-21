@@ -13,7 +13,7 @@ fn one_f32() -> String {
 #[test]
 fn start_list_stop_lifecycle() {
     let owner = VoiceOwner::disabled();
-    assert!(owner.list_sessions().is_empty());
+    assert!(owner.list_sessions().is_empty(), "expected empty");
     let first = owner.start_session("assistant").expect("start");
     let second = owner.start_session("dictation").expect("start");
     assert_ne!(first, second);
@@ -24,7 +24,7 @@ fn start_list_stop_lifecycle() {
     owner.stop_session(&first).expect("stop");
     assert_eq!(owner.list_sessions(), vec![second.clone()]);
     owner.stop_session(&second).expect("stop");
-    assert!(owner.list_sessions().is_empty());
+    assert!(owner.list_sessions().is_empty(), "expected empty");
     owner.shutdown();
 }
 
@@ -73,7 +73,7 @@ fn stop_without_id_needs_exactly_one_session() {
         .expect_err("empty with none live must fail");
     let first = owner.start_session("assistant").expect("start");
     owner.stop_session("").expect("single live session stops");
-    assert!(owner.list_sessions().is_empty());
+    assert!(owner.list_sessions().is_empty(), "expected empty");
     let _ = owner.start_session("assistant").expect("start");
     let _ = owner.start_session("assistant").expect("start");
     owner
@@ -520,7 +520,7 @@ fn stop_drops_the_entry_and_second_stop_fails_closed() {
     owner
         .stop_session(&id)
         .expect("stop fires its abort and drops the entry");
-    assert!(owner.list_sessions().is_empty());
+    assert!(owner.list_sessions().is_empty(), "expected empty");
     let error = owner
         .stop_session(&id)
         .expect_err("dropped sessions stay unknown");

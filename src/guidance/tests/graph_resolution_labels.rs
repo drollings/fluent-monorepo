@@ -78,7 +78,7 @@ fn undefined_callee_labels_unresolved() {
     let (resolution, files) = edge_resolution(&graph, "ghost");
     assert_eq!(resolution, ResolutionMethod::Unresolved);
     assert!(!resolution.is_unique());
-    assert!(files.is_empty());
+    assert!(files.is_empty(), "expected empty");
 }
 
 #[test]

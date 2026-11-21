@@ -58,7 +58,7 @@ fn generic_store_nodes_keyword_and_vector_search() {
     let hybrid = docs
         .hybrid_search("beta", Some(&[0.0, 1.0, 0.0, 0.0]), 2)
         .unwrap();
-    assert!(!hybrid.is_empty());
+    assert!(!hybrid.is_empty(), "expected non-empty");
     assert!(hybrid.iter().any(|r| r.id == b));
 
     // Rebuild keeps every embedded node retrievable.

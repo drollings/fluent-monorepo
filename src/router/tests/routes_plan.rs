@@ -285,7 +285,7 @@ async fn second_interview_failure_terminates_as_fresh_draft() {
         PlanSource::FreshDraft,
         "a second failure terminates the interview, never a second round of questions"
     );
-    assert!(round2.interview_questions.is_empty());
+    assert!(round2.interview_questions.is_empty(), "expected empty");
 }
 
 // -- Session context via the LedgerPromptAssembler --------------

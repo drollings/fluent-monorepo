@@ -11,7 +11,7 @@ fn build_and_search() {
     let mut idx = TrigramIndex::new();
     idx.build_from_content("hello.txt", "hello world");
     let hits = idx.search_bytes([b'h', b'e', b'l']);
-    assert!(!hits.is_empty());
+    assert!(!hits.is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -30,7 +30,7 @@ fn trigram_roundtrip() {
     let data = idx.serialize();
     let deser = TrigramIndex::deserialize(&data).unwrap();
     assert_eq!(deser.doc_count, 2);
-    assert!(!deser.search_bytes([b'h', b'e', b'l']).is_empty());
+    assert!(!deser.search_bytes([b'h', b'e', b'l']).is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn search_trigram_by_value() {
     idx.build_from_content("a.txt", "hello world");
     let tri = make_trigram(b'h', b'e', b'l');
     let hits = idx.search_trigram(tri);
-    assert!(!hits.is_empty());
+    assert!(!hits.is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn search_delegates_to_candidates() {
 fn candidates_short_query_returns_empty() {
     let idx = TrigramIndex::new();
     let docs = idx.candidates("ab");
-    assert!(docs.is_empty());
+    assert!(docs.is_empty(), "expected empty");
 }
 
 #[test]

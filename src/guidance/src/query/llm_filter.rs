@@ -201,7 +201,7 @@ mod tests {
         };
 
         let results = filter.filter_candidates("hello", &doc, 5).expect("filter");
-        assert!(!results.is_empty());
+        assert!(!results.is_empty(), "expected non-empty");
     }
 
     #[test]

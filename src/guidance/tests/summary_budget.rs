@@ -89,8 +89,8 @@ fn summary_budget_char_cap_chunks_packets() {
 #[test]
 fn summary_budget_code_only_files_yield_nothing() {
     let (packets, gaps) = plan_summary_packets(&[]);
-    assert!(packets.is_empty());
-    assert!(gaps.is_empty());
+    assert!(packets.is_empty(), "expected empty");
+    assert!(gaps.is_empty(), "expected empty");
 }
 
 #[test]

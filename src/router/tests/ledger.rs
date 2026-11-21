@@ -159,8 +159,8 @@ fn lod0_and_lod5_eager_at_creation() {
     assert_eq!(node.lod[0], "Hello world. This is a longer user message.");
     assert_eq!(node.lod[5], "Hello world.");
     // LOD1–4 stay empty until derived lazily.
-    assert!(node.lod[1].is_empty());
-    assert!(node.lod[4].is_empty());
+    assert!(node.lod[1].is_empty(), "expected empty");
+    assert!(node.lod[4].is_empty(), "expected empty");
     assert_eq!(node.active_lod, Some(LOD0_FULL_TEXT));
 }
 

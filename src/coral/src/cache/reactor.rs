@@ -686,7 +686,7 @@ mod tests {
     fn test_reactor_tier_registry_has_l3() {
         let lib = Arc::new(Library::open_in_memory().expect("db"));
         let reactor = make_reactor(lib);
-        assert!(!reactor.tier_registry.is_empty());
+        assert!(!reactor.tier_registry.is_empty(), "expected non-empty");
     }
 
     #[test]

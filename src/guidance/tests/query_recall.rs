@@ -435,8 +435,8 @@ fn short_circuits_empty_path_filters_with_no_file_reasons() {
     };
     let output = run_recall(&plan, &storage, Some(&FakeEmbedder), None).expect("recall");
     let calls = storage.calls.lock().expect("calls");
-    assert!(calls.fts.is_empty());
-    assert!(calls.vector.is_empty());
+    assert!(calls.fts.is_empty(), "expected empty");
+    assert!(calls.vector.is_empty(), "expected empty");
     assert_eq!(output.hits.len(), 1);
     let trace = output.hits[0].trace.as_ref().expect("trace");
     assert!(trace

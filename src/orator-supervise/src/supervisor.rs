@@ -320,7 +320,7 @@ impl Default for SupervisorConfig {
             health_probe: HealthProbe::GetHealth,
             vocoder: None,
             tts_speaker_file: None,
-            health_timeout: Duration::from_secs(120),
+            health_timeout: Duration::from_mins(2),
             liveness_poll: Duration::from_secs(30),
             liveness_failures: 3,
             max_restarts: 3,

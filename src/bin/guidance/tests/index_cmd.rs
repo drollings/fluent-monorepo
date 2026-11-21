@@ -346,7 +346,7 @@ fn affected_leaf_change_touches_only_itself() {
 #[test]
 fn affected_empty_seeds_is_empty() {
     let db = propagation_db();
-    assert!(affected_for_sync(&db, &[], &[], &roots()).is_empty());
+    assert!(affected_for_sync(&db, &[], &[], &roots()).is_empty(), "expected empty");
 }
 
 #[test]
@@ -360,7 +360,7 @@ fn ingest_reports_changed_and_purges_deleted() {
     let srcs = vec![dir.path().to_path_buf()];
     let first = ingest_workspace_fragments(&db_path, dir.path(), &srcs).expect("ingest");
     assert_eq!(first.changed.len(), 2);
-    assert!(first.deleted.is_empty());
+    assert!(first.deleted.is_empty(), "expected empty");
 
     std::fs::remove_file(dir.path().join("gone.rs")).expect("delete");
     let second = ingest_workspace_fragments(&db_path, dir.path(), &srcs).expect("ingest");

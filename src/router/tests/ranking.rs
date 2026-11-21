@@ -425,9 +425,9 @@ fn rank_candidates_empty_input_yields_empty() {
         Some(Arc::clone(&backend) as Arc<dyn ChatBackend>),
         &label_of,
     );
-    assert!(ranked.is_empty());
+    assert!(ranked.is_empty(), "expected empty");
     let ranked_nobackend = rank_candidates("query", &[], &*source, None, &label_of);
-    assert!(ranked_nobackend.is_empty());
+    assert!(ranked_nobackend.is_empty(), "expected empty");
 }
 
 #[test]

@@ -103,7 +103,7 @@ fn impl_fieldless_rejects_all_fields() {
         Err(FieldError::NotFound(_))
     ));
     assert!(matches!(f.get_field("x"), Err(FieldError::NotFound(_))));
-    assert!(f.field_names().is_empty());
+    assert!(f.field_names().is_empty(), "fieldless struct names nothing");
 }
 
 // A generic wrapper for the generic `impl_component!` arm.

@@ -148,7 +148,7 @@ fn resolve_doc_skips_uninterned_lemmas() {
     assert!(vocab.strings().get(uninterned).is_none());
 
     let notes = r.resolve_doc(&mut doc, None);
-    assert!(notes.is_empty());
+    assert!(notes.is_empty(), "expected empty");
     assert!(doc.token(0).interlingua_lemma_id.is_some());
     assert!(
         doc.token(1).interlingua_lemma_id.is_none(),

@@ -77,7 +77,10 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
     }
 
     /// Tries to submit a job without waiting. Returns `Err(Full)` if the queue is at capacity.
-    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
+    // `unknown_lints` first: `unused_async_trait_impl` exists only on newer
+    // clippy (older toolchains reject the unknown name under `-D warnings`,
+    // newer ones may fire it) — the allow must be version-proof.
+    #[allow(unknown_lints, clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn try_submit(&self, job: T) -> Result<(), PoolError> {
         self.queue.push(job)
     }

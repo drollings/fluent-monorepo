@@ -130,7 +130,7 @@ impl CloseWaker {
     fn bump_generation(&self) {
         let _ = self
             .generation
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |epoch| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |epoch| {
                 epoch.checked_add(1)
             });
     }

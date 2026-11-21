@@ -190,7 +190,7 @@ async fn metadata_only_cold_tier_degrades_gracefully() {
 
     let loaded = cold.load("test-model", None, "sess-meta").unwrap();
     // No server-owned store: the derived path is empty, never a crash.
-    assert!(loaded.file_path.as_os_str().is_empty());
+    assert!(loaded.file_path.as_os_str().is_empty(), "expected empty");
 }
 
 // -- Fork round-trip via the optional InstanceClient handle --------

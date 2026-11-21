@@ -18,7 +18,7 @@ fn rules_are_present_per_pos() {
     assert_eq!(b.rules("verb").len(), 8);
     assert_eq!(b.rules("punct").len(), 4);
     assert!(b.rules("noun").contains(&("ies", "y")));
-    assert!(b.rules("missing").is_empty());
+    assert!(b.rules("missing").is_empty(), "expected empty");
 }
 
 #[test]

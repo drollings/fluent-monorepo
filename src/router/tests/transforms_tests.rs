@@ -300,7 +300,7 @@ mod tests {
         let mut req = request_with("hi");
         req.messages.clear();
         let out = rewrite_text_messages(&req, |t| Ok(t.to_uppercase())).expect("empty passthrough");
-        assert!(out.messages.is_empty());
+        assert!(out.messages.is_empty(), "expected empty");
     }
 
     // ── No LLM calls in any test ──────────────────────────────────

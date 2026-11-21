@@ -117,8 +117,8 @@ fn lfm_tail_past_last_spacy_token_uses_overlap() {
 #[test]
 fn empty_inputs_align_to_empty() {
     let a = SpacyTokenAligner::align(&[], &[]);
-    assert!(a.lfm_to_spacy.is_empty());
-    assert!(a.spacy_to_lfm.is_empty());
+    assert!(a.lfm_to_spacy.is_empty(), "expected empty");
+    assert!(a.spacy_to_lfm.is_empty(), "expected empty");
 }
 
 #[test]

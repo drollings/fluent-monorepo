@@ -98,7 +98,7 @@ fn sync_twice_converges_to_zero_stale() {
     }
     let again = engine.status().expect("status");
     assert_eq!(again.stale_files, 0);
-    assert!(engine.stale_files().is_empty());
+    assert!(engine.stale_files().is_empty(), "expected empty");
 }
 
 #[test]

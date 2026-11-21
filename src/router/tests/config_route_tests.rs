@@ -49,9 +49,16 @@ use fluent_llm::client::ChatBackend;
 
 /// `env/coral-router.json` — the single source of truth. Resolved relative to
 /// the crate manifest (cargo runs tests with the package dir as CWD, so a
-/// plain relative path would be fragile across invocations).
+/// plain relative path would be fragile across invocations). Fresh clones
+/// and CI have no local `env/coral-router.json` (untracked local config),
+/// so fall back to the checked-in `.example`, which carries the same
+/// hermetic content (no secrets — only an `*_API_KEY` env-var name).
 fn config_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../env/coral-router.json")
+    let main = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../env/coral-router.json");
+    if main.is_file() {
+        return main;
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../env/coral-router.json.example")
 }
 
 /// `env/mock-transcripts.json` — the `--mock` binary's fixture.

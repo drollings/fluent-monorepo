@@ -94,7 +94,7 @@ fn duplicate_target_name_fails() {
 fn self_satisfying_capability_chain_passes() {
     // Capability deps reference another target's provides: no warning.
     let warnings = valid_chart().validate().unwrap();
-    assert!(warnings.is_empty());
+    assert!(warnings.is_empty(), "expected empty");
 }
 
 #[test]

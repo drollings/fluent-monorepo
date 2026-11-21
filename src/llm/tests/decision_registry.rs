@@ -13,7 +13,7 @@ fn seed_corpus_path() -> PathBuf {
 fn seed_corpus_loads_with_human_provenance_only() {
     let corpus = CalibrationRegistry::load_corpus(&seed_corpus_path()).expect("seed corpus");
     assert_eq!(corpus.point, "intent");
-    assert!(!corpus.cases.is_empty());
+    assert!(!corpus.cases.is_empty(), "expected non-empty");
     // Ground truth is never model output: every case carries a human-family
     // origin by type construction, pinned here against relabelling.
     for case in &corpus.cases {
@@ -76,7 +76,7 @@ fn unpinned_lookup_never_authorizes_rotated_dataset() {
     assert!(authorize_pinned(&registry, "intent", "fp-test", 1, "ds-v2").is_shadow_only());
 
     let plain = RegistryEntry::calibrate("intent", "fp-test", 1, &corpus, 0.5).expect("calibrate");
-    assert!(plain.dataset.is_empty());
+    assert!(plain.dataset.is_empty(), "expected empty");
     let mut registry2 = CalibrationRegistry::empty();
     registry2.upsert(plain);
     assert!(registry2.lookup_unpinned("intent", "fp-test", 1).is_some());

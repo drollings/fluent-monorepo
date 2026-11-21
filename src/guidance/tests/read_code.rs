@@ -92,7 +92,7 @@ fn fused_code_hits_normalize_to_findings() {
         );
         assert_eq!(finding.kind, crate::read::engine::FindingKind::Code);
         assert_eq!(finding.source.display(), "src/router/dispatch.rs");
-        assert!(!finding.provenance.is_empty());
+        assert!(!finding.provenance.is_empty(), "expected non-empty");
     }
 }
 
@@ -195,7 +195,7 @@ fn live_resolution_moves_ranges_with_edits() {
     edge.start_line = None;
     edge.end_line = None;
     let (kept, kept_stale, gaps) = resolve_live_findings(dir.path(), vec![edge]);
-    assert!(gaps.is_empty());
+    assert!(gaps.is_empty(), "expected empty");
     assert!(kept_stale.iter().all(|stale| !stale));
     assert!(kept[0].start_line.is_none());
 }

@@ -58,7 +58,7 @@ fn member_spans_survive_sidecar_round_trip() {
     let doc = parser
         .parse_file(std::path::Path::new("m.rs"), source)
         .expect("rust parses");
-    assert!(!doc.members.is_empty());
+    assert!(!doc.members.is_empty(), "expected non-empty");
     for member in &doc.members {
         assert!(member.span_start.is_some(), "span stamped");
         assert!(member.span_end.is_some(), "span stamped");
@@ -331,7 +331,7 @@ fn live_unstaged_claim_drops_with_gap() {
     let report = verify_citations_live("see other.rs:9", &stages, dir.path(), |_| {
         Some(lookup_full(body))
     });
-    assert!(report.citations.is_empty());
+    assert!(report.citations.is_empty(), "expected empty");
     assert_eq!(report.dropped, vec!["other.rs:9".to_string()]);
     assert!(report
         .gaps

@@ -40,7 +40,7 @@ fn router_request_optional_fields_default_none() {
     assert!(req.session_id.is_none());
     assert!(req.instance.is_none());
     assert!(req.snapshot.is_none());
-    assert!(req.metadata.is_empty());
+    assert!(req.metadata.is_empty(), "expected empty");
 }
 
 #[test]

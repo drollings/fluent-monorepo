@@ -182,7 +182,7 @@ fn impl_fieldless_rejects_all_fields() {
         Err(FieldError::NotFound(_))
     ));
     assert!(matches!(unit.get_field("x"), Err(FieldError::NotFound(_))));
-    assert!(unit.field_names().is_empty());
+    assert!(unit.field_names().is_empty(), "unit names no fields");
     // The type is still a full Component: it can be erased and downcast.
     let comp: Arc<dyn Component> = Arc::new(FieldlessUnit);
     assert!(fluent_wvr::component_downcast_ref::<FieldlessUnit>(&*comp).is_some());

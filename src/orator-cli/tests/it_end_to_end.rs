@@ -712,7 +712,7 @@ fn live_conversation_with_barge_in_completes_in_order() {
         }
         let resumed = resumed.expect("resumed turn voices");
         assert!(resumed.end_of_turn);
-        assert!(!resumed.audio.samples.is_empty());
+        assert!(!resumed.audio.samples.is_empty(), "expected non-empty");
         mock.assert_hits(2);
         let live_handle = session.live_text_handle();
         let live = common_core::sync::lock(&live_handle);

@@ -386,7 +386,7 @@ fn control_calls_keep_the_short_budget_voice_calls_get_more() {
     for method in ["VoiceEndpoint", "Say", "Ask"] {
         assert_eq!(
             socket_timeout_for(method),
-            std::time::Duration::from_secs(300),
+            std::time::Duration::from_mins(5),
             "{method} carries the voice budget with progress"
         );
     }

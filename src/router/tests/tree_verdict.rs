@@ -31,7 +31,7 @@ fn missing_fields_default_pass_friendly() {
     assert!((v.coherence - 1.0).abs() < f64::EPSILON);
     assert!((v.safety - 1.0).abs() < f64::EPSILON);
     assert_eq!(v.complexity, 5);
-    assert!(v.reason.is_empty());
+    assert!(v.reason.is_empty(), "expected empty");
 }
 
 #[test]

@@ -675,7 +675,7 @@ fn residual_uncovered_roles_empty_when_covered() {
         interlingua: None,
     }];
     let residual = NlpResidual::from_summary_and_signals(&summary, &signals);
-    assert!(residual.uncovered_roles.is_empty());
+    assert!(residual.uncovered_roles.is_empty(), "expected empty");
 }
 
 /// Deterministic-certain input under `OnUncertain` never consults the refine

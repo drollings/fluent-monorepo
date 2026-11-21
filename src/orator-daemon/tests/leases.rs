@@ -73,7 +73,7 @@ fn held_lease_holds_past_idle_released_reaps() {
             "http://127.0.0.1:9".to_string(),
         ));
         state.last_used = std::time::Instant::now()
-            .checked_sub(Duration::from_secs(3600))
+            .checked_sub(Duration::from_hours(1))
             .expect("stale timestamp");
     }
     {
@@ -214,7 +214,7 @@ fn ask_counts_toward_the_same_bound() {
 fn shutdown_drains_sessions_leases_and_server() {
     let owner = VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/llama-liquid-audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     );
     let first = owner.start_session("assistant").expect("start");
     let _ = owner.start_session("meeting");
@@ -249,7 +249,7 @@ fn mid_turn_shutdown_reaps_everything_owned() {
     let url = server.base_url();
     let owner = Arc::new(VoiceOwner::with_binary(
         std::path::PathBuf::from("/nonexistent-orator/audio-server"),
-        Duration::from_secs(60),
+        Duration::from_mins(1),
     ));
     let first = owner.start_session("assistant").expect("start");
     let _ = owner.start_session("dictation").expect("start");

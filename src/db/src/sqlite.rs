@@ -71,7 +71,7 @@ pub fn open_shared_in_memory(name: &str) -> Result<Connection> {
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_URI,
     )?;
-    conn.busy_timeout(Duration::from_millis(5000))?;
+    conn.busy_timeout(Duration::from_secs(5))?;
     Ok(conn)
 }
 

@@ -65,7 +65,7 @@ fn happy_path_yields_no_residuals() {
         &[signal("show me the report", Some(0.9))],
         Some(&confidence(spacy_rs::AnnotationSource::ArcEager, 0.9)),
     );
-    assert!(residuals.is_empty());
+    assert!(residuals.is_empty(), "expected empty");
 }
 
 #[test]

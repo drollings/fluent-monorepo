@@ -147,5 +147,5 @@ async fn remote_refusal_precedes_backend() {
     };
     let err = client.decide_async(&q).await.expect_err("refused");
     assert!(matches!(err, DecisionError::Rejected(_)));
-    assert!(backend.prompts().is_empty());
+    assert!(backend.prompts().is_empty(), "expected empty");
 }

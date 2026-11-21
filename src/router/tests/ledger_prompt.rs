@@ -194,8 +194,8 @@ fn empty_view_does_not_panic() {
         None,
         &LodSpec::full(),
     );
-    assert!(out.body.is_empty());
-    assert!(out.node_plan.is_empty());
+    assert!(out.body.is_empty(), "expected empty");
+    assert!(out.node_plan.is_empty(), "expected empty");
     assert_eq!(out.budget_used, 0);
 }
 
@@ -214,7 +214,7 @@ fn assembling_never_triggers_lod_derivation() {
         None,
         &LodSpec::full(),
     );
-    assert!(!out.body.is_empty());
+    assert!(!out.body.is_empty(), "expected non-empty");
     assert_eq!(
         calls, 0,
         "assembling a prompt must not trigger LOD derivation (tiers are pre-filled)"

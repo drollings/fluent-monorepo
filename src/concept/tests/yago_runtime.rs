@@ -50,5 +50,5 @@ fn view_loads_ttl_and_matches_loader_classes() {
     let dog = view.resolve_curie("yago:Dog").expect("dog");
     let animal = view.resolve_curie("yago:Animal").expect("animal");
     assert!(view.is_subclass_of(dog, animal));
-    assert!(!view.ancestors_of(dog).is_empty());
+    assert!(!view.ancestors_of(dog).is_empty(), "expected non-empty");
 }

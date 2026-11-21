@@ -113,5 +113,5 @@ fn live_qwen_text_embedding_structural() {
         assert_eq!(vector.len(), 1024);
         assert!(vector.iter().all(|value| value.is_finite()));
     }
-    assert!(result.truncated.is_empty());
+    assert!(result.truncated.is_empty(), "expected empty");
 }

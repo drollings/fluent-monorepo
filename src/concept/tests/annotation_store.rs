@@ -306,10 +306,7 @@ fn unstamped_write_rejected_and_writes_no_row() {
         .read(ContentHash::UNSTAMPED, "frame:x")
         .unwrap()
         .is_none());
-    assert!(store
-        .history(ContentHash::UNSTAMPED, "frame:x")
-        .unwrap()
-        .is_empty());
+    assert!(store .history(ContentHash::UNSTAMPED, "frame:x") .unwrap().is_empty(), "expected empty");
 }
 
 #[test]

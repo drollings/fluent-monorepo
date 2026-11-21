@@ -271,7 +271,7 @@ pub(crate) fn invalidate_hint_cache(base: &str) {
 const HINT_TTL: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[cfg(not(test))]
-const HINT_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+const HINT_TTL: std::time::Duration = std::time::Duration::from_mins(5);
 
 static HINT_CACHE: std::sync::LazyLock<HintCache> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));

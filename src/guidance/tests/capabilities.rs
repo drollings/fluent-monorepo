@@ -83,10 +83,7 @@ fn capability_fts_finds_brief_terms_only() {
     assert_eq!(hits[0].id, "a#index");
     let hits = db.search_capabilities("index", 10).expect("search");
     assert_eq!(hits.len(), 1, "predicate column participates: {hits:?}");
-    assert!(db
-        .search_capabilities("zzzz", 10)
-        .expect("search")
-        .is_empty());
+    assert!(db .search_capabilities("zzzz", 10) .expect("search").is_empty(), "expected empty");
 }
 
 #[test]
@@ -183,7 +180,7 @@ fn capability_ids_fetch_ready_rows_only() {
         .expect("read");
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].id, "a#one");
-    assert!(db.capabilities_for_ids(&[]).expect("read").is_empty());
+    assert!(db.capabilities_for_ids(&[]).expect("read").is_empty(), "expected empty");
 }
 
 #[test]
@@ -218,10 +215,7 @@ fn capability_lemmas_post_and_recall() {
         .capabilities_for_lemmas(&["fragment".to_string(), "summary".to_string()], 10)
         .expect("recall");
     assert_eq!(ids, vec!["a#two".to_string(), "a#one".to_string()]);
-    assert!(db
-        .capabilities_for_lemmas(&[], 10)
-        .expect("recall")
-        .is_empty());
+    assert!(db .capabilities_for_lemmas(&[], 10) .expect("recall").is_empty(), "expected empty");
 }
 
 #[test]
@@ -236,8 +230,5 @@ fn capability_lemmas_ignore_unknown_ids() {
         confidence: 1.0,
     }];
     assert_eq!(db.insert_capability_lemmas(&postings).expect("insert"), 1);
-    assert!(db
-        .capabilities_for_lemmas(&["fragment".to_string()], 10)
-        .expect("recall")
-        .is_empty());
+    assert!(db .capabilities_for_lemmas(&["fragment".to_string()], 10) .expect("recall").is_empty(), "expected empty");
 }

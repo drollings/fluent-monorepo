@@ -59,7 +59,7 @@ fn clean_rerun_does_zero_work() {
     );
     assert_eq!(second.passes, 0);
     assert!(second.stopped.is_none());
-    assert!(second.verified.is_empty());
+    assert!(second.verified.is_empty(), "expected empty");
 }
 
 #[test]
@@ -83,9 +83,9 @@ fn unconvergeable_work_escalates_to_a_fixpoint() {
         "escalation converges: {:?}",
         report.stopped
     );
-    assert!(report.verified.is_empty());
+    assert!(report.verified.is_empty(), "expected empty");
     assert_eq!(report.escalated.len(), 2);
-    assert!(!report.packets.is_empty());
+    assert!(!report.packets.is_empty(), "expected non-empty");
     assert!(report.render().contains("escalated"));
 }
 
@@ -208,7 +208,7 @@ fn terminal_verdict_escalates_dependents_with_owner() {
         "dependents never act"
     );
     assert_eq!(report.escalated.len(), 2);
-    assert!(!report.packets.is_empty());
+    assert!(!report.packets.is_empty(), "expected non-empty");
     assert!(report.render().contains("escalated"));
 }
 

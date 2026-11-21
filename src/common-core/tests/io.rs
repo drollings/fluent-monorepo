@@ -328,7 +328,7 @@ fn timestamp_is_resolved_rejects_absent_and_ms_aligned_stamps() {
 #[test]
 fn system_time_ns_is_zero_for_pre_epoch_times() {
     assert_eq!(
-        system_time_ns(UNIX_EPOCH - Duration::from_secs(60)),
+        system_time_ns(UNIX_EPOCH - Duration::from_mins(1)),
         0,
         "a pre-epoch stamp has no usable epoch offset"
     );

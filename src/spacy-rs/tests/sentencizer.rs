@@ -98,7 +98,7 @@ fn process_is_predict_then_attach() {
 fn empty_doc_predicts_empty() {
     let s = Sentencizer::new();
     let d = Doc::new(Arc::new(Vocab::new(LexiconConfig::default())));
-    assert!(s.predict(&d).is_empty());
+    assert!(s.predict(&d).is_empty(), "expected empty");
 }
 
 #[test]

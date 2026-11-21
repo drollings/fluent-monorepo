@@ -87,15 +87,15 @@ mod tests {
     #[test]
     fn init_produces_empty_snapshot() {
         let snap = FrozenSnapshot::new();
-        assert!(snap.memory.is_empty());
-        assert!(snap.skills.is_empty());
-        assert!(snap.context_files.is_empty());
+        assert!(snap.memory.is_empty(), "expected empty");
+        assert!(snap.skills.is_empty(), "expected empty");
+        assert!(snap.context_files.is_empty(), "expected empty");
     }
 
     #[test]
     fn format_for_system_prompt_empty() {
         let snap = FrozenSnapshot::new();
-        assert!(snap.format_for_system_prompt().is_empty());
+        assert!(snap.format_for_system_prompt().is_empty(), "expected empty");
     }
 
     #[test]
@@ -122,7 +122,7 @@ mod tests {
     #[test]
     fn load_skips_missing_files() {
         let snap = FrozenSnapshot::load(&[Path::new("/nonexistent/file.txt")]);
-        assert!(snap.context_files.is_empty());
+        assert!(snap.context_files.is_empty(), "expected empty");
     }
 
     #[test]

@@ -88,24 +88,24 @@ fn remove_returns_value_and_unregisters() {
     assert_eq!(reg.remove("k"), Some(42));
     assert!(reg.get("k").is_none());
     assert!(reg.remove("k").is_none());
-    assert!(reg.is_empty());
+    assert!(reg.is_empty(), "expected empty");
 }
 
 #[test]
 fn len_and_is_empty() {
     let mut reg = KeyedRegistry::new();
-    assert!(reg.is_empty());
+    assert!(reg.is_empty(), "expected empty");
     assert_eq!(reg.len(), 0);
     reg.insert("a".to_string(), 1);
     reg.insert("b".to_string(), 2);
     assert_eq!(reg.len(), 2);
-    assert!(!reg.is_empty());
+    assert!(!reg.is_empty(), "expected non-empty");
 }
 
 #[test]
 fn default_is_empty() {
     let reg: KeyedRegistry<&'static str, i32> = KeyedRegistry::default();
-    assert!(reg.is_empty());
+    assert!(reg.is_empty(), "expected empty");
 }
 
 #[test]
@@ -187,9 +187,9 @@ fn concurrent_keys_remove_len_is_empty() {
     assert_eq!(reg.remove(&"a".to_string()).map(|v| *v), Some(1));
     assert!(reg.get(&"a".to_string()).is_none());
     assert_eq!(reg.len(), 1);
-    assert!(!reg.is_empty());
+    assert!(!reg.is_empty(), "expected non-empty");
     reg.remove(&"b".to_string());
-    assert!(reg.is_empty());
+    assert!(reg.is_empty(), "expected empty");
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn concurrent_resolve_or_create_existing_is_reused() {
 #[test]
 fn concurrent_default_is_empty() {
     let reg: ConcurrentRegistry<&'static str, i32> = ConcurrentRegistry::default();
-    assert!(reg.is_empty());
+    assert!(reg.is_empty(), "expected empty");
 }
 
 #[test]

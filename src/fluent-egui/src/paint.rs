@@ -675,7 +675,7 @@ pub const ACTION_PILL_PX: f32 = 3.0;
 /// non-finite one) is not a blend, so the base stands untouched.
 #[must_use]
 pub fn state_layer(base: egui::Color32, overlay: egui::Color32, frac: f32) -> egui::Color32 {
-    if !frac.is_finite() || frac < 0.0 || frac > 1.0 {
+    if !(0.0..=1.0).contains(&frac) {
         return base;
     }
     let blend = |high: u8, low: u8| {

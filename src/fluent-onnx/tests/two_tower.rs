@@ -307,7 +307,7 @@ fn policy_hits_empty_matrix_yields_empty() {
         offsets: vec![],
         scores: vec![],
     };
-    assert!(policy_hits_from_matrix(&matrix, &["r".to_string()], 0.0).is_empty());
+    assert!(policy_hits_from_matrix(&matrix, &["r".to_string()], 0.0).is_empty(), "expected empty");
 }
 
 #[test]

@@ -78,7 +78,7 @@ fn fuse_plan_carries_trace_and_filters() {
         &["src/**".to_string()],
         &[CodeSymbolType::Function],
     );
-    assert!(!plan.routes.is_empty());
+    assert!(!plan.routes.is_empty(), "expected non-empty");
     assert_eq!(plan.limit, Some(7));
     assert!(plan.trace);
     assert_eq!(plan.prefer_symbol, Some(true));
@@ -539,7 +539,7 @@ fn anchor_files_dedupes_and_caps() {
         3,
         "distinct files only, order preserved"
     );
-    assert!(anchor_files(&[], 3).is_empty());
+    assert!(anchor_files(&[], 3).is_empty(), "expected empty");
 }
 
 fn context_edge(file: &str, anchor: &str) -> ContextEdge {
@@ -577,7 +577,7 @@ fn context_helper_degrades_to_empty_without_anchors() {
     // caller renders hits only.
     let db = GuidanceSearchDb::open_in_memory().expect("memory db");
     let lines = context_lines_for_hits(&[], &db, "/repo").expect("empty");
-    assert!(lines.is_empty());
+    assert!(lines.is_empty(), "expected empty");
 }
 
 #[test]
@@ -1015,7 +1015,7 @@ fn inside_trait_block(text: &str, name: &str) -> bool {
 }
 
 #[test]
-#[ignore]
+#[ignore = "manual measurement: set GUIDANCE_MEASURE_DB to a .guidance.db path; never runs in gates"]
 fn span_repo_sweep_classifies_unresolved() {
     use fluent_types::MemberType;
     use guidance_core::ast_parser::resolve_span;

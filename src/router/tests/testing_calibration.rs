@@ -3,10 +3,10 @@ use common_core::calibration::calibrate_threshold;
 
 #[test]
 fn control_groups_are_nonempty() {
-    assert!(!entity_link_must_not_fire().is_empty());
-    assert!(!entity_link_must_fire().is_empty());
-    assert!(!needs_disambiguation_must_not_fire().is_empty());
-    assert!(!needs_disambiguation_must_fire().is_empty());
+    assert!(!entity_link_must_not_fire().is_empty(), "expected non-empty");
+    assert!(!entity_link_must_fire().is_empty(), "expected non-empty");
+    assert!(!needs_disambiguation_must_not_fire().is_empty(), "expected non-empty");
+    assert!(!needs_disambiguation_must_fire().is_empty(), "expected non-empty");
 }
 
 #[test]

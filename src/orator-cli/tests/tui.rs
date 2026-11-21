@@ -734,10 +734,10 @@ fn voicing_suppression_moves_meter_without_buffering() {
 fn shed_drops_the_buffer_with_a_count_and_a_reset_gate() {
     let mut app = TuiApp::new(StubControl::default());
     hot_span(&mut app, 3);
-    assert!(!app.pending_utterance.is_empty());
+    assert!(!app.pending_utterance.is_empty(), "expected non-empty");
     let shed = app.shed_utterance();
     assert!(shed > 0, "echo tail has samples");
-    assert!(app.pending_utterance.is_empty());
+    assert!(app.pending_utterance.is_empty(), "expected empty");
     assert_eq!(app.pending_dropped, shed as u64, "shed samples count");
     assert!(!app.gate_speaking(), "reset closes the phantom span");
 }
@@ -748,7 +748,7 @@ fn barge_clears_the_buffer_and_unlatches_talk() {
     app.key(ctrl(KeyCode::Char('g')));
     app.key(ctrl(KeyCode::Char('t')));
     hot_span(&mut app, 3);
-    assert!(!app.pending_utterance.is_empty());
+    assert!(!app.pending_utterance.is_empty(), "expected non-empty");
     app.key(ctrl(KeyCode::Char('b')));
     assert!(app.pending_utterance.is_empty(), "barge sheds the cut");
     assert!(!app.state.talking, "barge unlatches talk");

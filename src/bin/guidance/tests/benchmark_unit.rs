@@ -267,7 +267,7 @@ fn tasks_file_parses_golden_shape_with_extras_ignored() {
     assert_eq!(tasks.len(), 2);
     assert_eq!(tasks[0].query, "where is fee defined");
     assert_eq!(tasks[0].relevant, vec!["mod_3.rs".to_string()]);
-    assert!(tasks[1].relevant.is_empty());
+    assert!(tasks[1].relevant.is_empty(), "expected empty");
     assert!(tasks[0].id.starts_with("EF2-"));
 }
 
@@ -385,14 +385,14 @@ fn eval_corpus_parses_without_leaking_paths() {
 #[test]
 fn tasks_file_rejects_missing_query() {
     assert!(parse_tasks_file("{\"id\": \"x\"}\n").is_err());
-    assert!(parse_tasks_file("").expect("empty").is_empty());
+    assert!(parse_tasks_file("").expect("empty").is_empty(), "expected empty");
 }
 
 #[test]
 fn grep_arm_returns_empty_without_tokens() {
     let (text, files) = grep_arm(&[], "/repo", &[], GREP_FILE_BUDGET);
-    assert!(text.is_empty());
-    assert!(files.is_empty());
+    assert!(text.is_empty(), "expected empty");
+    assert!(files.is_empty(), "expected empty");
 }
 
 #[test]
@@ -433,7 +433,7 @@ fn grep_arm_matches_targeted_vocabulary_only() {
     assert!(text.is_empty() && files.is_empty());
     // The vocabulary is the targeting: scaffolding never becomes a
     // token, so a scaffolding-only file can never match.
-    assert!(guidance_core::read::vocabulary::content_terms("the a an").is_empty());
+    assert!(guidance_core::read::vocabulary::content_terms("the a an").is_empty(), "expected empty");
     assert_eq!(
         guidance_core::read::vocabulary::content_terms("where is alpha_unique_fn defined"),
         vec![

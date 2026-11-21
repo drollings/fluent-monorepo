@@ -66,7 +66,7 @@ fn fts_backend_answers_from_the_index() {
     let stages = backend
         .search("AlphaSymbol", &make_test_doc(), &test_context(&filter))
         .expect("search");
-    assert!(!stages.is_empty());
+    assert!(!stages.is_empty(), "expected non-empty");
     assert!(stages.iter().all(|stage| stage.source == "src/a.ts"));
     assert!(stages
         .iter()

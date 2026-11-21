@@ -117,8 +117,7 @@ impl WordIndex {
         let lower = word.to_lowercase();
         self.index
             .get(&lower)
-            .map(|hits| hits.iter().collect())
-            .unwrap_or_default()
+            .map_or_default(|hits| hits.iter().collect())
     }
 
     pub fn search_prefix(&self, prefix: &str) -> Vec<&WordHit> {

@@ -22,7 +22,7 @@ async fn test_scope_close_drains_tasks() {
 #[tokio::test(start_paused = true)]
 async fn test_scope_new_is_empty() {
     let mut scope = Scope::new();
-    assert!(scope.is_empty());
+    assert!(scope.is_empty(), "expected empty");
     scope.close().await;
 }
 

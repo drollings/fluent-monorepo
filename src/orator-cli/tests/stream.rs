@@ -27,7 +27,7 @@ fn playback_overlaps_synthesis() {
         Ok(vec![index as f32; 8])
     };
     let play = move |samples: &[f32]| -> Result<(), String> {
-        assert!(!samples.is_empty());
+        assert!(!samples.is_empty(), "expected non-empty");
         common_core::sync::lock(&play_log).push(("play".to_string(), samples[0] as usize));
         Ok(())
     };

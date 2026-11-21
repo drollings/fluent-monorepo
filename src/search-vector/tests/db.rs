@@ -72,7 +72,7 @@ fn test_vector_search() {
 fn test_empty_search() {
     let db = make_db();
     let results = db.keyword_search("nonexistent").expect("search");
-    assert!(results.is_empty());
+    assert!(results.is_empty(), "expected empty");
 }
 
 #[test]
@@ -106,10 +106,7 @@ fn brute_force_order_truncation_and_tie_winner() {
         vec!["twin-a", "twin-b"]
     );
     // k == 0 → empty.
-    assert!(db
-        .bruteforce_vector_search(&near, 0)
-        .expect("search")
-        .is_empty());
+    assert!(db .bruteforce_vector_search(&near, 0) .expect("search").is_empty(), "expected empty");
 }
 
 #[test]
@@ -131,7 +128,7 @@ fn test_hybrid_search() {
     let results = db
         .hybrid_search("hello", Some(&emb), 5)
         .expect("hybrid search");
-    assert!(!results.is_empty());
+    assert!(!results.is_empty(), "expected non-empty");
 }
 
 fn recall_fixture_vec(i: usize, dim: usize) -> Vec<f32> {

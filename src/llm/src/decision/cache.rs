@@ -151,7 +151,7 @@ impl DecisionCache {
     /// let cache = DecisionCache::try_new(4).expect("capacity");
     /// assert!(cache.get("missing").is_none());
     /// assert_eq!(cache.len(), 0);
-    /// assert!(cache.is_empty());
+    /// assert_eq!(cache, Vec::new());
     /// ```
     #[must_use]
     pub fn get(&self, key: &str) -> Option<Decision> {

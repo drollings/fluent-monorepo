@@ -298,7 +298,7 @@ fn admit_top_partitions_by_tier_then_truncates() {
     // Never to zero: k=0 still admits the first row.
     assert_eq!(admit_top(&prior, &verdicts, 0), vec!["b".to_string()]);
     // Empty prior admits nothing.
-    assert!(admit_top(&Vec::new(), &verdicts, 5).is_empty());
+    assert!(admit_top(&Vec::new(), &verdicts, 5).is_empty(), "expected empty");
 }
 
 #[test]

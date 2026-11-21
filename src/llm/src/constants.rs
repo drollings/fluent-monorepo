@@ -22,7 +22,7 @@ pub const MAX_EMBEDDING_DIMENSIONS: usize = 4_096;
 
 /// Canonical per-dispatch wall-clock budget for a full LLM request.
 /// `RoutingTarget` (serde) and `ModelEntry` (serde) both read this constant.
-pub const DEFAULT_TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+pub const DEFAULT_TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
 /// Canonical per-chunk idle budget for a streaming LLM response.
 pub const DEFAULT_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Canonical base interval between retries (seconds).

@@ -94,7 +94,7 @@ fn empty_funnel_yields_empty_signals() {
     // Empty (or all-scaffolding) query: no pipeline call, no signals.
     let nlp = rule_pipeline();
     let funneled = funnel_terms("what are the", &alias_table(), None);
-    assert!(funneled.is_empty());
+    assert!(funneled.is_empty(), "expected empty");
     assert_eq!(
         funneled_query_signals(&funneled, Some(&nlp)),
         crate::graph_index::GraphQuerySignals::default()
@@ -116,7 +116,7 @@ fn overlap_counts_predicate_and_role_hits() {
         }
     );
     let miss = capability_overlap(&query, &["summarize".to_string()], &["comment".to_string()]);
-    assert!(miss.is_empty());
+    assert!(miss.is_empty(), "expected empty");
 }
 
 #[test]
@@ -209,7 +209,7 @@ fn rank_empty_predicate_never_head_matches() {
         }],
     );
     assert_eq!(ranked.len(), 1);
-    assert!(ranked[0].overlap.is_empty());
+    assert!(ranked[0].overlap.is_empty(), "expected empty");
     assert!(ranked[0].fts_score.abs() < f64::EPSILON);
     assert_eq!(ranked[0].rank, 1);
 }
@@ -326,5 +326,5 @@ fn rank_nan_fts_falls_back_to_id_order() {
         ranked.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
         vec!["a", "b", "c"]
     );
-    assert!(rank_briefs(&signals, &[]).is_empty());
+    assert!(rank_briefs(&signals, &[]).is_empty(), "expected empty");
 }

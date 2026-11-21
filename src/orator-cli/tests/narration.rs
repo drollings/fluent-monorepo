@@ -47,7 +47,7 @@ fn sentences_split_on_terminators() {
         split_sentences("No terminator here"),
         vec!["No terminator here".to_string()]
     );
-    assert!(split_sentences("   ").is_empty());
+    assert!(split_sentences(" ").is_empty(), "expected empty");
     assert_eq!(first_sentence_of("First. Second."), "First.");
     assert_eq!(last_sentence_of("First. Second."), "Second.");
     assert_eq!(first_sentence_of("Only one"), "Only one");

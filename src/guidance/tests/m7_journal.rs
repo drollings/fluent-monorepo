@@ -85,7 +85,7 @@ fn kill_at_any_point_never_loses_or_duplicates() {
     assert_eq!(first, second, "content-identical appends deduplicate");
     assert_eq!(read_journal(&journal).len(), 1);
     clear_intent(&dir.path().join("wal"), &record.id);
-    assert!(read_intents(&dir.path().join("wal")).is_empty());
+    assert!(read_intents(&dir.path().join("wal")).is_empty(), "expected empty");
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn reverted_drafts_leave_harvestable_records() {
     assert_eq!(record.context_diagnostics, diags);
     // Kept-edit journal stays clean of reverts, and reverts survive
     // a reload for harvesting.
-    assert!(read_journal(&journal).is_empty());
+    assert!(read_journal(&journal).is_empty(), "expected empty");
     let id = append_revert(&journal, &record.clone());
     assert_eq!(id, record.id, "content-identical appends deduplicate");
     assert_eq!(read_reverts(&journal).len(), 1);

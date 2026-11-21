@@ -48,7 +48,7 @@ fn members_come_from_the_root_manifest() {
         vec!["src/guidance".to_string(), "src/router".to_string()]
     );
     let empty = tempfile::tempdir().expect("tempdir");
-    assert!(workspace_members(empty.path()).is_empty());
+    assert!(workspace_members(empty.path()).is_empty(), "expected empty");
 }
 
 #[test]

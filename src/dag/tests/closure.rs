@@ -210,5 +210,5 @@ fn test_empty_seeds_returns_empty_set() {
         strict: true,
     };
     let result = transitive_closure(&ctx, std::iter::empty(), None, None).unwrap();
-    assert!(result.is_empty());
+    assert!(result.is_empty(), "expected empty");
 }

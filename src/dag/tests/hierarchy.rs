@@ -34,7 +34,7 @@ fn descendants_are_nearest_first() {
     let index = HierarchyIndex::from_edges([(2, 1), (3, 1), (4, 2)]);
     assert_eq!(index.descendants(&1), vec![2, 3, 4]);
     assert_eq!(index.descendants(&2), vec![4]);
-    assert!(index.descendants(&4).is_empty());
+    assert!(index.descendants(&4).is_empty(), "expected empty");
 }
 
 // ── Constructors ──
@@ -42,9 +42,9 @@ fn descendants_are_nearest_first() {
 #[test]
 fn empty_index() {
     let index: HierarchyIndex<i64> = HierarchyIndex::new();
-    assert!(index.is_empty());
+    assert!(index.is_empty(), "expected empty");
     assert_eq!(index.len(), 0);
-    assert!(index.ancestors(&1).is_empty());
+    assert!(index.ancestors(&1).is_empty(), "expected empty");
 }
 
 #[test]
@@ -52,16 +52,16 @@ fn parent_only_node_is_queryable() {
     let index = HierarchyIndex::from_edges([(10, 11)]);
     assert!(index.contains(&10) && index.contains(&11));
     assert!(index.is_subclass_of(&10, &11));
-    assert!(index.ancestors(&11).is_empty());
-    assert!(index.parents_of(&11).is_empty());
+    assert!(index.ancestors(&11).is_empty(), "expected empty");
+    assert!(index.parents_of(&11).is_empty(), "expected empty");
 }
 
 #[test]
 fn unknown_node_has_empty_closure() {
     let index = HierarchyIndex::from_edges([(1, 2)]);
     assert!(!index.contains(&99));
-    assert!(index.ancestors(&99).is_empty());
-    assert!(index.descendants(&99).is_empty());
+    assert!(index.ancestors(&99).is_empty(), "expected empty");
+    assert!(index.descendants(&99).is_empty(), "expected empty");
     assert!(!index.is_subclass_of(&99, &1));
     // Identity is still true for the unregistered node (store semantics).
     assert!(index.is_subclass_of(&99, &99));
@@ -76,7 +76,7 @@ fn from_parent_map_registers_isolated_key() {
     let index = HierarchyIndex::from_parent_map(parents);
     assert_eq!(index.ancestors(&3), vec![2, 1]);
     assert!(index.contains(&7));
-    assert!(index.ancestors(&7).is_empty());
+    assert!(index.ancestors(&7).is_empty(), "expected empty");
 }
 
 #[test]

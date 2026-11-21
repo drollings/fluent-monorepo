@@ -71,8 +71,7 @@ pub fn ensure_lod_eager(node: &mut ContentNode) {
         let role = node
             .role
             .as_ref()
-            .map(OriginRole::as_str)
-            .unwrap_or_default()
+            .map_or_default(OriginRole::as_str)
             .to_string();
         node.lod[LOD5_LABEL as usize] = derive_label(&role, &content);
     }

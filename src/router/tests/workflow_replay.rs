@@ -158,7 +158,7 @@ fn record_rejects_ungated_writes() {
         ),
         RecordOutcome::RejectedGate
     );
-    assert!(store.nearest(&emb_a(), 5).is_empty());
+    assert!(store.nearest(&emb_a(), 5).is_empty(), "expected empty");
 }
 
 #[test]
@@ -303,7 +303,7 @@ fn materialize_stamps_local_model_and_lod0_refs() {
         let claims: Vec<fluent_types::AnnotationClaim> =
             serde_json::from_value(meta.get("replay_claims").cloned().unwrap_or_default())
                 .expect("claims decode");
-        assert!(!claims.is_empty());
+        assert!(!claims.is_empty(), "expected non-empty");
         for claim in claims {
             assert!(
                 claim.tier <= fluent_types::ProvenanceTier::LocalModel,
@@ -461,7 +461,7 @@ fn recorder_is_noop_when_disabled() {
         Some("sess"),
     );
     assert_eq!(outcome, RecordOutcome::RejectedGate);
-    assert!(store.nearest(&emb_a(), 3).is_empty());
+    assert!(store.nearest(&emb_a(), 3).is_empty(), "expected empty");
 }
 
 #[test]
@@ -481,7 +481,7 @@ fn recorder_is_noop_when_write_gate_rejects() {
         Some("sess"),
     );
     assert_eq!(outcome, RecordOutcome::RejectedGate);
-    assert!(store.nearest(&emb_a(), 3).is_empty());
+    assert!(store.nearest(&emb_a(), 3).is_empty(), "expected empty");
 }
 
 #[test]
@@ -499,7 +499,7 @@ fn recorder_is_noop_without_embedder() {
         Some("sess"),
     );
     assert_eq!(outcome, RecordOutcome::RejectedGate);
-    assert!(store.nearest(&emb_a(), 3).is_empty());
+    assert!(store.nearest(&emb_a(), 3).is_empty(), "expected empty");
 }
 
 #[test]
@@ -576,7 +576,7 @@ fn task_value_gate_rejects_assembler_rejected_runs_despite_high_confidence() {
         Some("sess"),
     );
     assert_eq!(outcome, RecordOutcome::RejectedGate);
-    assert!(store.nearest(&emb_a(), 3).is_empty());
+    assert!(store.nearest(&emb_a(), 3).is_empty(), "expected empty");
 }
 
 #[test]
@@ -594,7 +594,7 @@ fn task_value_gate_rejects_doubtful_unreplayable_runs() {
         Some("sess"),
     );
     assert_eq!(outcome, RecordOutcome::RejectedGate);
-    assert!(store.nearest(&emb_a(), 3).is_empty());
+    assert!(store.nearest(&emb_a(), 3).is_empty(), "expected empty");
 }
 
 #[test]

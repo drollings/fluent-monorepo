@@ -497,8 +497,7 @@ impl OverlayLedger {
     #[must_use]
     pub fn from_value(value: &serde_json::Value) -> Self {
         serde_json::from_value::<Vec<OverlayState>>(value.clone())
-            .map(Self)
-            .unwrap_or_default()
+            .map_or_default(Self)
     }
 
     /// Encode back to a metadata value.
@@ -811,8 +810,7 @@ impl ContentNode {
         self.metadata
             .as_ref()
             .and_then(|m| m.get(OVERLAYS_META_KEY))
-            .map(OverlayLedger::from_value)
-            .unwrap_or_default()
+            .map_or_default(OverlayLedger::from_value)
     }
 
     /// Write a ledger back into `metadata["overlays"]` (allocates the

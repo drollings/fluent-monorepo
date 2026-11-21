@@ -64,7 +64,7 @@ fn unknown_concepts_pass_through_unfiltered() {
     assert_eq!(funneled.concepts.len(), 1);
     assert_eq!(funneled.concepts[0].term, "sprocket");
     assert!(!funneled.concepts[0].grounded);
-    assert!(!funneled.concepts[0].curies.is_empty());
+    assert!(!funneled.concepts[0].curies.is_empty(), "expected non-empty");
 }
 
 #[test]
@@ -108,12 +108,12 @@ fn scaffolding_never_reaches_symbols() {
 #[test]
 fn empty_query_funnels_to_empty() {
     let funneled = funnel_terms("", &alias_table(), None);
-    assert!(funneled.is_empty());
-    assert!(funneled.significant.is_empty());
-    assert!(funneled.expanded.is_empty());
-    assert!(funneled.concepts.is_empty());
-    assert!(funneled.symbols.is_empty());
-    assert!(funneled.stage_log().is_empty());
+    assert!(funneled.is_empty(), "expected empty");
+    assert!(funneled.significant.is_empty(), "expected empty");
+    assert!(funneled.expanded.is_empty(), "expected empty");
+    assert!(funneled.concepts.is_empty(), "expected empty");
+    assert!(funneled.symbols.is_empty(), "expected empty");
+    assert!(funneled.stage_log().is_empty(), "expected empty");
 }
 
 #[test]

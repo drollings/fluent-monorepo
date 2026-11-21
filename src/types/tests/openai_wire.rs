@@ -31,7 +31,7 @@ fn missing_optionals_default_none() {
     assert!(req.temperature.is_none());
     assert!(req.tools.is_none());
     assert!(req.instance.is_none());
-    assert!(req.metadata.is_empty());
+    assert!(req.metadata.is_empty(), "expected empty");
 }
 
 #[test]

@@ -89,7 +89,7 @@ fn response_cache_ttl_expiry_misses() {
     // Use a 0-second TTL so entries are immediately expired
     let cache = ResponseCache::over_backend(
         Arc::new(MapBackend { store: s_check.clone() }),
-        Some(std::time::Duration::from_secs(0)),
+        Some(std::time::Duration::from_hours(0)),
     );
     let _ = &s_store;
     let request_json = r#"{"model":"test"}"#;
@@ -151,7 +151,7 @@ fn control_expired_cross_model_and_unknown_must_miss() {
     let store: Store = Arc::new(Mutex::new(HashMap::new()));
     // Backdated entry under a real TTL: already expired at write time.
     let now = common_core::time::now_secs();
-    let ttl = std::time::Duration::from_secs(60);
+    let ttl = std::time::Duration::from_mins(1);
     let req = r#"{"model":"test"}"#;
     let stale_key = format!("gpt-4:{}", common_core::hash::sha256_hex(req.as_bytes()));
     store.lock().unwrap().insert(

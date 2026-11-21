@@ -29,7 +29,7 @@ fn test_single_candidate_returns_as_is() {
 #[test]
 fn test_empty_candidates_returns_empty() {
     let result = narrow_providers(vec![], &HashSet::new());
-    assert!(result.is_empty());
+    assert!(result.is_empty(), "expected empty");
 }
 
 #[test]

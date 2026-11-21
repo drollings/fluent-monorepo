@@ -19,5 +19,5 @@ fn recording_cannot_hide() {
 fn idle_state_is_empty() {
     let state = TrayState::idle();
     assert_eq!(state.status, TrayStatus::Idle);
-    assert!(state.reason.is_empty());
+    assert!(state.reason.is_empty(), "expected empty");
 }

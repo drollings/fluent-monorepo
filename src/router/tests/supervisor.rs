@@ -543,6 +543,10 @@ async fn liveness_never_restarts_during_shutdown() {
             .supervise(bin.clone(), Arc::new(build_shared_client())),
     );
     tokio::time::sleep(Duration::from_millis(200)).await;
+    // Bounded wait, not a fixed sleep: under parallel load (full-workspace
+    // `cargo test`, CI) 200ms is not always enough for the child to record
+    // its spawn, which flaked this assertion with count 0.
+    wait_for_spawn_count(&counter, 1, Duration::from_secs(8)).await;
     assert_eq!(spawn_count(&counter), 1, "server running");
 
     // Stop the server: the supervise task must exit without restarting

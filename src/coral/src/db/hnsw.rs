@@ -131,7 +131,7 @@ mod tests {
         // index (and a malformed probe) yields `Some(vec![])`, never `None`.
         let lib = lib();
         let hits = lib.hnsw_search(&[1.0, 0.0], 5).expect("unbuilt → Some");
-        assert!(hits.is_empty());
+        assert!(hits.is_empty(), "expected empty");
     }
 
     #[test]
@@ -143,7 +143,7 @@ mod tests {
         insert_embedded(&lib, "up", vec![0.0, 1.0]);
         lib.rebuild_hnsw().expect("rebuild");
         let hits = lib.hnsw_search(&[], 5).expect("empty query → Some");
-        assert!(hits.is_empty());
+        assert!(hits.is_empty(), "expected empty");
     }
 
     #[test]

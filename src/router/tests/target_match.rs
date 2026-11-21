@@ -40,7 +40,7 @@ fn model_entry(key: &str, intelligence: u8, cost: f64) -> ModelEntry {
         cost_cached_read: cost * 0.4,
         tok_s: 8.0,
         total_timeout: std::time::Duration::from_secs(40),
-        idle_timeout: std::time::Duration::from_millis(8_000),
+        idle_timeout: std::time::Duration::from_secs(8),
         stream: true,
         filter_thinking: true,
         retry_count: 0,

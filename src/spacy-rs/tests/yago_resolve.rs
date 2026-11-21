@@ -35,7 +35,7 @@ fn yago_resolve_metadata_and_describe_are_pinned() {
 fn yago_resolve_field_access_stays_fieldless() {
     let store: Arc<InMemoryConceptStore> = Arc::new(InMemoryConceptStore::new());
     let mut stage = YagoResolveStage::new(Arc::clone(&store) as Arc<dyn ConceptStore>);
-    assert!(stage.field_names().is_empty());
+    assert!(stage.field_names().is_empty(), "expected empty");
     assert!(stage.set_field("enabled", "true").is_err());
     assert!(stage.get_field("enabled").is_err());
 }

@@ -243,7 +243,7 @@ fn snapshots_persist_and_resume_without_redoing() {
     fresh
         .load_snapshot(&dir.path().join("absent.json"))
         .expect("missing snapshot is a fresh start");
-    assert!(fresh.ready().is_empty());
+    assert!(fresh.ready().is_empty(), "expected empty");
 }
 
 #[test]

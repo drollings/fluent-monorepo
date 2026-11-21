@@ -127,8 +127,7 @@ fn signal_for_sentence(doc: &Doc, roles: &SentenceRoles) -> RoutingSignal {
     let dep_of = |i: usize| -> String {
         strings
             .get(doc.token(i).dep)
-            .map(|s| s.to_string())
-            .unwrap_or_default()
+            .map_or_default(|s| s.to_string())
     };
 
     // Role slots from the shared walk: the last candidate wins (the

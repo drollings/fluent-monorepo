@@ -146,7 +146,7 @@ async fn boot_supervised(
         ..SupervisorConfig::default()
     };
     config.extra_args.extend(gpu_llm_args(endpoint.gpu));
-    config.health_timeout = std::time::Duration::from_secs(60);
+    config.health_timeout = std::time::Duration::from_mins(1);
     Supervisor::boot(config)
         .await
         .map_err(|error| AskFail::Error(error.to_string()))

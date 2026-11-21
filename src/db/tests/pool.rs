@@ -177,7 +177,7 @@ async fn query_rows_empty_maps_to_empty_vec() {
                 )
                 .await
                 .unwrap();
-            assert!(rows.is_empty());
+            assert!(rows.is_empty(), "expected empty");
         })
         .await;
 }

@@ -83,7 +83,7 @@ async fn empty_input_yields_empty_output() {
     let p = pool(2, 1);
     let outcomes = p.submit_all(Vec::new(), None).await;
     p.shutdown().await;
-    assert!(outcomes.is_empty());
+    assert!(outcomes.is_empty(), "expected empty");
 }
 
 #[tokio::test]

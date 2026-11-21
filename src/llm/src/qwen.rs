@@ -20,7 +20,7 @@ use crate::embeddings::{
     EmbeddingError, EmbeddingProvider,
 };
 
-const DEFAULT_REMOTE_EMBEDDING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const DEFAULT_REMOTE_EMBEDDING_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(1);
 const QWEN3_VL_MAX_IMAGE_COUNT: usize = 10;
 
 /// Construction options for Qwen providers.

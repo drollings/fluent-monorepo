@@ -97,7 +97,7 @@ fn concurrent_rebuild_never_mixes_generations() {
                     let Some(hits) = super::hnsw_lookup(&index_s, query, K) else {
                         continue; // empty index or retry-exhausted race: the brute-force path
                     };
-                    assert!(!hits.is_empty());
+                    assert!(!hits.is_empty(), "expected non-empty");
                     non_empty_s.fetch_add(1, Ordering::Relaxed);
                     let all_a = hits.iter().all(|(id, _)| (0..N as i64).contains(id));
                     let all_b = hits

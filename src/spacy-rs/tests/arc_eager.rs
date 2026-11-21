@@ -254,7 +254,7 @@ fn apply_shift_reduce_left_right_break() {
         move_type: ArcEagerMove::Break,
         label: 0,
     });
-    assert!(st.stack.is_empty());
+    assert!(st.stack.is_empty(), "expected empty");
     assert!(st.buffer.is_empty(), "Break consumed the boundary token");
 }
 

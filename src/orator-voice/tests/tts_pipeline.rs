@@ -57,7 +57,7 @@ fn first_step_holds_the_prebuffer_lead() {
     assert_eq!(*common_core::sync::lock(&seam.calls), 3);
     assert_eq!(chunk.sample_rate, crate::tts::kokoro::KOKORO_SAMPLE_RATE);
     assert!((PREBUFFER_SECS - 0.6).abs() < f32::EPSILON);
-    assert!(!chunk.marks.is_empty());
+    assert!(!chunk.marks.is_empty(), "expected non-empty");
 }
 
 #[test]

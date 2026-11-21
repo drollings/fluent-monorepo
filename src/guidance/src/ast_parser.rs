@@ -1778,7 +1778,7 @@ class MyClass:
     #[test]
     fn test_extract_line_numbers() {
         let doc = test_parse_helper("pub fn foo() void {}\n\npub fn bar() void {}", "foo.zig");
-        assert!(!doc.members.is_empty());
+        assert!(!doc.members.is_empty(), "expected non-empty");
     }
 
     #[test]

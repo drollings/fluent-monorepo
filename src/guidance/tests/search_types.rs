@@ -114,7 +114,7 @@ fn extract_symbol_names_skips_keyword_stoplist() {
         crate::query::tokens::symbol_names("class Foo"),
         vec!["Foo".to_string()]
     );
-    assert!(crate::query::tokens::symbol_names("find where explain").is_empty());
+    assert!(crate::query::tokens::symbol_names("find where explain").is_empty(), "expected empty");
 }
 
 #[test]
@@ -296,10 +296,10 @@ fn cjk_bigrams_expand_runs_without_dictionary() {
         vec!["日本", "本語", "語テ", "テス", "スト"]
     );
     // Non-CJK text breaks runs; single trailing chars emit nothing.
-    assert!(common_core::string::cjk_bigrams("hello").is_empty());
+    assert!(common_core::string::cjk_bigrams("hello").is_empty(), "expected empty");
     assert_eq!(common_core::string::cjk_bigrams("a日本b"), vec!["日本"]);
-    assert!(common_core::string::cjk_bigrams("日").is_empty());
-    assert!(common_core::string::cjk_bigrams("").is_empty());
+    assert!(common_core::string::cjk_bigrams("日").is_empty(), "expected empty");
+    assert!(common_core::string::cjk_bigrams("").is_empty(), "expected empty");
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn search_plan_value_types_carry_wire_shape() {
 #[test]
 fn m13_extract_symbol_names_edge_cases() {
     // Empty input yields nothing.
-    assert!(crate::query::tokens::symbol_names("").is_empty());
+    assert!(crate::query::tokens::symbol_names("").is_empty(), "expected empty");
     // First-seen order wins; repeats collapse.
     assert_eq!(
         crate::query::tokens::symbol_names("foo bar foo"),
@@ -335,7 +335,7 @@ fn m13_extract_symbol_names_edge_cases() {
         vec!["~temp".to_string()]
     );
     // Single colons fail token validation (only `::` splits).
-    assert!(crate::query::tokens::symbol_names("a:b:c").is_empty());
+    assert!(crate::query::tokens::symbol_names("a:b:c").is_empty(), "expected empty");
     // Non-ASCII bytes terminate the ASCII token scan.
     assert_eq!(
         crate::query::tokens::symbol_names("café"),
@@ -389,9 +389,9 @@ fn m13_symbol_name_from_token_edges() {
 
 #[test]
 fn m6_rrf_empty_inputs_yield_empty() {
-    assert!(rrf_fuse(&[], RRF_K).is_empty());
-    assert!(rrf_fuse(&[Vec::new()], RRF_K).is_empty());
-    assert!(rrf_fuse(&[Vec::new(), Vec::new()], RRF_K).is_empty());
+    assert!(rrf_fuse(&[], RRF_K).is_empty(), "expected empty");
+    assert!(rrf_fuse(&[Vec::new()], RRF_K).is_empty(), "expected empty");
+    assert!(rrf_fuse(&[Vec::new(), Vec::new()], RRF_K).is_empty(), "expected empty");
 }
 
 #[test]

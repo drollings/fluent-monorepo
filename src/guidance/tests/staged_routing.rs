@@ -62,5 +62,5 @@ fn missing_query_reports_an_honest_gap() {
     let doc = make_test_doc_hello();
     let envelope = engine.answer("noSuchThingAnywhere", &doc);
     assert!(!envelope.is_answerable());
-    assert!(!envelope.gaps.is_empty());
+    assert!(!envelope.gaps.is_empty(), "expected non-empty");
 }

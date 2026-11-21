@@ -170,7 +170,7 @@ mod tests {
         };
 
         let stages = Synthesizer::synthesize("hello", &doc, &["hello".to_string()]);
-        assert!(!stages.is_empty());
+        assert!(!stages.is_empty(), "expected non-empty");
 
         let has_code = stages.iter().any(|s| matches!(s.kind, StageKind::Code));
         assert!(has_code, "should have code stage");

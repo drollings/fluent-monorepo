@@ -304,8 +304,8 @@ fn primary_signal_none_when_no_signals() {
     let doc = Doc::new(vocab());
     let result = AnnotationResult::new(AnnotationSet::default(), AnnotationSource::RuleRung);
     let ann = NodeAnnotation::from_doc(&doc, &result, Vec::new());
-    assert!(ann.tokens.is_empty());
-    assert!(ann.signals.is_empty());
+    assert!(ann.tokens.is_empty(), "expected empty");
+    assert!(ann.signals.is_empty(), "expected empty");
     assert!(ann.primary_signal().is_none());
 }
 

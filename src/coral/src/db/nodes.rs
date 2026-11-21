@@ -380,7 +380,7 @@ impl super::Library {
 
         for (id, name, blob, caps_blob) in rows {
             if let Some(filter) = capability_filter {
-                let node_bv = caps_blob.as_deref().map(blob_to_bitvec).unwrap_or_default();
+                let node_bv = caps_blob.as_deref().map_or_default(blob_to_bitvec);
                 let overlap = node_bv.iter().zip(filter.iter()).any(|(a, b)| *a && *b);
                 if !overlap {
                     continue;
@@ -528,7 +528,7 @@ mod tests {
         assert_eq!(map.get("beta").copied(), Some(b));
         assert!(!map.contains_key("missing"));
         // Empty lookup is a no-op.
-        assert!(lib.find_node_ids_by_names(&[]).expect("empty").is_empty());
+        assert!(lib.find_node_ids_by_names(&[]).expect("empty").is_empty(), "expected empty");
     }
 
     #[test]
@@ -572,10 +572,7 @@ mod tests {
         let hits = lib.find_wasm_tools_by_capability("search").expect("find");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name.as_str(), "search");
-        assert!(lib
-            .find_wasm_tools_by_capability("nope")
-            .expect("find")
-            .is_empty());
+        assert!(lib .find_wasm_tools_by_capability("nope") .expect("find").is_empty(), "expected empty");
     }
 
     #[test]
@@ -684,7 +681,7 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].name.as_str(), "right");
         // Empty query vec -> no results.
-        assert!(lib.knn_search(&[], 5, None).expect("knn empty").is_empty());
+        assert!(lib.knn_search(&[], 5, None).expect("knn empty").is_empty(), "expected empty");
     }
 
     #[test]

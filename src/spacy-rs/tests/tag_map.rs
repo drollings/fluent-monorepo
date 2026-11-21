@@ -48,7 +48,7 @@ fn from_pairs_is_case_insensitive_on_pos() {
 #[test]
 fn insert_and_len() {
     let mut map = TagMap::default();
-    assert!(map.is_empty());
+    assert!(map.is_empty(), "expected empty");
     map.insert("NN", Upos::Noun);
     map.insert("NN", Upos::Propn); // overwrite
     assert_eq!(map.len(), 1);

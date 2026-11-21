@@ -35,8 +35,8 @@ fn extract_citation_at_inside_outside() {
 fn no_file_extension_ignored() {
     let text = "See Makefile:42";
     let cites = extract_citations(text);
-    assert!(cites.is_empty());
-    assert!(extract_citation_ranges(text).is_empty());
+    assert!(cites.is_empty(), "expected empty");
+    assert!(extract_citation_ranges(text).is_empty(), "expected empty");
 }
 
 #[test]

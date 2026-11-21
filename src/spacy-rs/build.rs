@@ -33,8 +33,8 @@ fn main() {
     let _dir_entries: Vec<Vec<u8>> = Vec::new();
     for k in &keys {
         let rules_bytes = encode_rules(&rules[*k]);
-        let index_bytes = index.get(*k).map(encode_index).unwrap_or_default();
-        let exc_bytes = exc.get(*k).map(encode_exc).unwrap_or_default();
+        let index_bytes = index.get(*k).map_or_default(encode_index);
+        let exc_bytes = exc.get(*k).map_or_default(encode_exc);
         let rules_off = off as u32;
         let rules_len = rules_bytes.len() as u32;
         let index_off = (off + rules_bytes.len()) as u32;

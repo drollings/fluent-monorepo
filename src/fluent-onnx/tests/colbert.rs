@@ -133,7 +133,7 @@ fn cached_colbert_update_existing_key() {
 #[test]
 fn cached_colbert_empty_initially() {
     let cache = CachedColbert::new(10);
-    assert!(cache.is_empty());
+    assert!(cache.is_empty(), "expected empty");
     assert_eq!(cache.len(), 0);
 }
 
@@ -179,7 +179,7 @@ fn strip_special_tokens_keeps_pad_masked() {
 fn entity_similarity_empty_index_returns_nothing() {
     let index = EntitySimilarityIndex::empty(0.5);
     let q: Vec<&[f32]> = vec![&[1.0, 0.0]];
-    assert!(index.lookup(&q).is_empty());
+    assert!(index.lookup(&q).is_empty(), "expected empty");
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn entity_similarity_lookup_below_threshold() {
     let index = EntitySimilarityIndex::new(entries, 0.99);
     let q: Vec<&[f32]> = vec![&[0.5, 0.87]];
     let hits = index.lookup(&q);
-    assert!(hits.is_empty());
+    assert!(hits.is_empty(), "expected empty");
 }
 
 #[test]
