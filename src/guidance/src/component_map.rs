@@ -186,9 +186,14 @@ const ENTRIES: &[Entry] = &[
         component: None,
     },
     Entry {
-        prefix: "src/wasm_ipc",
-        package: "fluent-wasm-ipc",
-        component: None,
+        prefix: "src/wasm-plugin",
+        package: "fluent-wasm-plugin",
+        component: Some("wasm-plugin"),
+    },
+    Entry {
+        prefix: "src/wasm-llm-tools",
+        package: "wasm-llm-tools",
+        component: Some("wasm-llm-tools"),
     },
     Entry {
         prefix: "src/vector-math",

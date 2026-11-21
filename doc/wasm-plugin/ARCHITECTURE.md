@@ -1,8 +1,7 @@
 # fluent-wasm-plugin — Architecture
 
 > Pointer to the crate root (`src/wasm-plugin/src/lib.rs`). Every type named
-> below exists in `src/wasm-plugin/src/` once its milestone lands; rows for
-> not-yet-existing modules describe the target layout, not the current tree.
+> below exists in `src/wasm-plugin/src/`.
 
 ## Module table
 

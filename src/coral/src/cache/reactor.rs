@@ -28,6 +28,76 @@ fn wrap_tier(
     Arc::new(Instrumented::with_metrics(adapted, name, hist))
 }
 
+/// Build the single L2 selection unit from every `query`-capable tool.
+/// Returns `None` when no tool has loadable bytes (L2 stays unregistered
+/// and the cascade falls through to L3, as before).
+fn build_l2_unit(
+    rt: Arc<dyn WasmRuntime>,
+    tools: &[WasmTool],
+    recall_k: usize,
+    embedder: Option<Arc<dyn fluent_llm::EmbeddingProvider>>,
+    selection_client: Option<fluent_llm::client::LlmClient>,
+) -> Option<L2WasmUnit> {
+    use fluent_llm::decision::FlowAsk;
+    use wasm_llm_tools::recall::ToolLibrary;
+    use wasm_llm_tools::selection::SelectionPolicy;
+
+    let mut library = ToolLibrary::open_in_memory().ok()?;
+    let mut artifacts = std::collections::HashMap::new();
+    for tool in tools {
+        let Ok(bytes) = rt.load_plugin_bytes(std::path::Path::new(&tool.path)) else {
+            tracing::warn!(tool = %tool.name, "skipping unloadable WASM tool");
+            continue;
+        };
+        let capabilities: Vec<String> = tool.capabilities.iter().map(ToString::to_string).collect();
+        // The Coral tool row carries no prose description, so the
+        // descriptor is derived from identity + capabilities. Queries
+        // sharing capability tokens recall; unrelated queries miss
+        // (fail-closed) and the cascade falls through to L3.
+        let description = format!(
+            "WASM tool {} capabilities {}",
+            tool.name,
+            capabilities.join(" ")
+        );
+        let embedding = embedder
+            .as_ref()
+            .and_then(|e| e.embed(&description).ok())
+            .filter(|v| !v.is_empty());
+        library
+            .register(
+                &fluent_types::ToolDescriptor {
+                    name: tool.name.to_string(),
+                    description,
+                    input_schema: serde_json::json!({"type": "object"}),
+                    tags: capabilities,
+                    version: 1,
+                },
+                embedding.as_deref(),
+            )
+            .ok()?;
+        artifacts.insert(tool.name.to_string(), bytes);
+    }
+    if artifacts.is_empty() {
+        return None;
+    }
+    let client = selection_client
+        .unwrap_or_else(|| fluent_llm::client::LlmClient::new("http://127.0.0.1:9", "stub"));
+    let mut selector = wasm_llm_tools::execution::SelectToolUnit::new(
+        Arc::new(library),
+        artifacts,
+        SelectionPolicy::new(FlowAsk::ask(0.5)),
+        client,
+        rt,
+        fluent_concurrency::tokio_runtime(),
+        CapabilitySet::new(),
+    )
+    .with_recall_k(recall_k);
+    if let Some(embedder) = embedder {
+        selector = selector.with_embedder(embedder);
+    }
+    Some(L2WasmUnit::new(selector))
+}
+
 #[derive(Builder)]
 pub struct QueueReactorCreateArgs {
     pub library: Arc<Library>,
@@ -60,6 +130,12 @@ pub struct QueueReactorCreateArgs {
     pub embedder: Option<Arc<dyn fluent_llm::EmbeddingProvider>>,
 
     pub wasm_runtime: Option<Arc<dyn WasmRuntime>>,
+
+    /// Decision transport for L2 tool selection. When `None` (default),
+    /// selection has no backend and always falls back to recall order —
+    /// deterministic, no model spend. Set it to enable calibrated
+    /// descent-plus-rerank selection.
+    pub selection_client: Option<fluent_llm::client::LlmClient>,
 
     #[builder(default = 16)]
     pub max_plugins: usize,
@@ -94,22 +170,29 @@ impl QueueReactor {
         let mut tiers: Vec<Arc<dyn Component>> = Vec::new();
         let mut histograms: Vec<Arc<LatencyHistogram>> = Vec::new();
 
-        // L2: WASM — create pool and register if runtime is available
+        // L2: WASM — selection-based single-tool execution. Every
+        // `query`-capable tool becomes a recall candidate; the gated
+        // descent-plus-rerank selection settles the winner (or falls back
+        // to recall order) and the winner runs as a single-node
+        // `wasm-plugin` workspace. One tier entry total, never one per
+        // tool: the old `take(1)` first-match loop is replaced by the
+        // selector. Without a `selection_client` the selector has no
+        // decision backend and deterministically uses recall order.
         let plugin_pool: Option<Arc<PluginPool>> = args
             .wasm_runtime
             .as_ref()
             .map(|rt| Arc::new(PluginPool::new(Arc::clone(rt), args.max_plugins)));
 
-        if let (Some(ref rt), Some(ref pool)) = (&args.wasm_runtime, &plugin_pool) {
+        if let Some(ref rt) = args.wasm_runtime {
             if let Ok(tools) = args.library.find_wasm_tools_by_capability("query") {
-                for tool in tools.into_iter().take(1) {
+                if let Some(unit) = build_l2_unit(
+                    Arc::clone(rt),
+                    &tools,
+                    args.knn_k,
+                    args.embedder.as_ref().map(Arc::clone),
+                    args.selection_client.clone(),
+                ) {
                     let hist = Arc::new(LatencyHistogram::new());
-                    let unit = L2WasmUnit::new(
-                        Arc::clone(rt),
-                        tool,
-                        Arc::clone(&args.library),
-                        Arc::clone(pool),
-                    );
                     tiers.push(wrap_tier(
                         Arc::new(unit),
                         "coral.l2.wasm",
@@ -242,6 +325,9 @@ impl QueueReactor {
                         query: query.to_string(),
                         result: merged_result,
                         tier: CacheTier::L4_5Decompose,
+                        selected_tool: None,
+                        selection_path: Vec::new(),
+                        selection_settled: false,
                     });
                     if let Err(e) = self.persist_solution(query, &result, depth) {
                         tracing::warn!(query = %query, error = %e, "persist_solution failed");
@@ -339,6 +425,178 @@ mod tests {
         QueueReactor::new(args)
     }
 
+    // End-to-end L2 adoption: two `query`-capable tools in the library,
+    // one reactor, one query recalling both. Scripted descent + rerank
+    // settle on beta, so the route must run beta's bytes and record the
+    // selection — never the old first-match alpha.
+    mod l2_adoption {
+        use super::*;
+        use fluent_llm::decision::{DecideBackend, Decision, ScriptedDecideBackend};
+        use std::collections::HashMap;
+        use std::sync::Mutex;
+
+        struct TableRuntime {
+            table: Mutex<HashMap<String, Vec<u8>>>,
+        }
+
+        impl WasmRuntime for TableRuntime {
+            fn load_plugin(
+                &self,
+                wasm_bytes: &[u8],
+            ) -> Result<Box<dyn crate::wasm_runtime::WasmPlugin>, crate::wasm_runtime::WasmError>
+            {
+                struct Marker(Vec<u8>);
+                impl crate::wasm_runtime::WasmPlugin for Marker {
+                    fn call(
+                        &mut self,
+                        _payload: &[u8],
+                    ) -> Result<Vec<u8>, crate::wasm_runtime::WasmError> {
+                        Ok(self.0.clone())
+                    }
+                }
+                let output = if wasm_bytes == b"alpha-bytes" {
+                    b"ran-alpha".to_vec()
+                } else if wasm_bytes == b"beta-bytes" {
+                    b"ran-beta".to_vec()
+                } else {
+                    wasm_bytes.to_vec()
+                };
+                Ok(Box::new(Marker(output)))
+            }
+
+            fn load_plugin_from_file(
+                &self,
+                path: &std::path::Path,
+            ) -> Result<Box<dyn crate::wasm_runtime::WasmPlugin>, crate::wasm_runtime::WasmError>
+            {
+                let bytes = self.load_plugin_bytes(path)?;
+                self.load_plugin(&bytes)
+            }
+
+            fn load_plugin_bytes(
+                &self,
+                path: &std::path::Path,
+            ) -> Result<Vec<u8>, crate::wasm_runtime::WasmError> {
+                self.table
+                    .lock()
+                    .unwrap()
+                    .get(&path.to_string_lossy().into_owned())
+                    .cloned()
+                    .ok_or_else(|| {
+                        crate::wasm_runtime::WasmError::PluginLoad(format!(
+                            "no bytes for {}",
+                            path.display()
+                        ))
+                    })
+            }
+        }
+
+        fn choice(label: &str, confidence: f64) -> Decision {
+            Decision::from_distribution(
+                label,
+                vec![
+                    (label.to_string(), confidence),
+                    ("other".to_string(), 1.0 - confidence),
+                ],
+                "m".into(),
+                1,
+                5,
+                false,
+            )
+            .expect("canned")
+        }
+
+        fn score(expected_top: &str, top_p: f64) -> Decision {
+            let rungs = ["1", "2", "3", "4", "5"];
+            let rest = (1.0 - top_p) / (rungs.len() - 1) as f64;
+            Decision::from_distribution(
+                expected_top,
+                rungs
+                    .iter()
+                    .map(|r| (r.to_string(), if *r == expected_top { top_p } else { rest }))
+                    .collect(),
+                "m".into(),
+                1,
+                5,
+                false,
+            )
+            .expect("canned")
+        }
+
+        fn insert_tool(lib: &Library, name: &str, path: &str) {
+            lib.insert_wasm_tool(&WasmTool {
+                name: name.into(),
+                path: path.into(),
+                capabilities: vec!["query".into()],
+            })
+            .expect("insert tool");
+        }
+
+        #[test]
+        fn reactor_routes_to_selected_tool() {
+            let lib = Arc::new(Library::open_in_memory().expect("db"));
+            insert_tool(&lib, "alpha", "/alpha.wasm");
+            insert_tool(&lib, "beta", "/beta.wasm");
+            let rt: Arc<dyn WasmRuntime> = Arc::new(TableRuntime {
+                table: Mutex::new(HashMap::from([
+                    ("/alpha.wasm".to_string(), b"alpha-bytes".to_vec()),
+                    ("/beta.wasm".to_string(), b"beta-bytes".to_vec()),
+                ])),
+            });
+            // Both derived descriptions share `wasm`, `tool`, and
+            // `query`, so this query recalls both in name order; the
+            // scripted backend settles on beta and rerank confirms it.
+            let backend: Arc<dyn DecideBackend> = Arc::new(ScriptedDecideBackend::new(vec![
+                Ok(choice("beta", 0.9)),
+                Ok(score("2", 0.9)),
+                Ok(score("5", 0.9)),
+            ]));
+            let mut client = fluent_llm::client::LlmClient::new("http://127.0.0.1:9", "stub");
+            client.decide_backend = Some(backend);
+            let args = QueueReactorCreateArgs::builder()
+                .library(Arc::clone(&lib))
+                .wasm_runtime(rt)
+                .selection_client(client)
+                .build();
+            let reactor = QueueReactor::new(args);
+            let result = reactor.route("wasm tool query").expect("L2 routes");
+            assert_eq!(result.tier, CacheTier::L2WasmWorkflow);
+            assert!(
+                result.result.contains("ran-beta"),
+                "must run the selected tool, got: {}",
+                result.result
+            );
+            assert_eq!(result.selected_tool.as_deref(), Some("beta"));
+            assert!(result.selection_settled);
+            assert!(!result.selection_path.is_empty());
+        }
+
+        #[test]
+        fn reactor_without_selection_client_uses_recall_order() {
+            let lib = Arc::new(Library::open_in_memory().expect("db"));
+            insert_tool(&lib, "alpha", "/alpha.wasm");
+            insert_tool(&lib, "beta", "/beta.wasm");
+            let rt: Arc<dyn WasmRuntime> = Arc::new(TableRuntime {
+                table: Mutex::new(HashMap::from([
+                    ("/alpha.wasm".to_string(), b"alpha-bytes".to_vec()),
+                    ("/beta.wasm".to_string(), b"beta-bytes".to_vec()),
+                ])),
+            });
+            let args = QueueReactorCreateArgs::builder()
+                .library(Arc::clone(&lib))
+                .wasm_runtime(rt)
+                .build();
+            let reactor = QueueReactor::new(args);
+            let result = reactor
+                .route("wasm tool query")
+                .expect("L2 fallback routes");
+            assert_eq!(result.tier, CacheTier::L2WasmWorkflow);
+            assert!(result.result.contains("ran-alpha"), "recall-order fallback");
+            assert_eq!(result.selected_tool.as_deref(), Some("alpha"));
+            assert!(!result.selection_settled);
+        }
+    }
+
     fn insert_node_with_embedding(lib: &Library, name: &str, embedding: Vec<f32>) {
         let node = ContentNode {
             lod: vec![format!("lod for {name}")],
@@ -357,6 +615,9 @@ mod tests {
             query: "cached_q".into(),
             result: "cached_result".into(),
             tier: CacheTier::L1Memory,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         reactor.l1_cache.set("cached_q".into(), cached);
 
@@ -459,11 +720,17 @@ mod tests {
             query: "subtask_alpha".into(),
             result: "result from subtask_alpha".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         let sub_beta = Arc::new(RoutingResult {
             query: "subtask_beta".into(),
             result: "result from subtask_beta".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
 
         let mut responses = HashMap::new();
@@ -508,11 +775,17 @@ mod tests {
             query: "sub_x".into(),
             result: "result_x".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         let sub_y_result = Arc::new(RoutingResult {
             query: "sub_y".into(),
             result: "result_y".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         reactor.set_l1("sub_x", &sub_x_result);
         reactor.set_l1("sub_y", &sub_y_result);
@@ -526,6 +799,9 @@ mod tests {
             query: "parent_q".into(),
             result: "result_x\n---\nresult_y".into(),
             tier: CacheTier::L4_5Decompose,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         reactor.set_l1("parent_q", &parent_result);
 
@@ -548,6 +824,9 @@ mod tests {
             query: "test".into(),
             result: "test_result".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         };
         let node_id = reactor
             .persist_solution("test", &result, 0)
@@ -580,6 +859,9 @@ mod tests {
             query: "subtask_q".into(),
             result: "subtask_result".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         };
 
         reactor
@@ -594,6 +876,9 @@ mod tests {
             query: "child_q".into(),
             result: "child_result".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         };
         reactor
             .persist_solution("child_q", &subtask_result, 1)
@@ -643,6 +928,9 @@ mod tests {
             query: "cached_subtask".into(),
             result: "subtask answer".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         reactor
             .l1_cache
@@ -660,6 +948,9 @@ mod tests {
             query: "new_query".into(),
             result: "new_result".into(),
             tier: CacheTier::L3Graph,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         reactor.set_l1("new_query", &new_result);
         let from_cache = reactor.l1_cache.get("new_query").expect("should be cached");

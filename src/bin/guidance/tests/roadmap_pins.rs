@@ -121,7 +121,10 @@ fn envelope_json_carries_machine_handoff_shape() {
     assert!(value["route"].is_string(), "{value}");
     assert!(value["intent"].is_string(), "{value}");
     assert!(value["gaps"].is_array(), "{value}");
-    assert!(!value["gaps"].as_array().expect("gaps").is_empty(), "expected non-empty");
+    assert!(
+        !value["gaps"].as_array().expect("gaps").is_empty(),
+        "expected non-empty"
+    );
     assert_eq!(
         value["confidence"]["axis"],
         serde_json::json!("ProducerOrderOnly")

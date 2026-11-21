@@ -1,0 +1,31 @@
+[package]
+autotests = false
+autobenches = false
+name = "wasm-llm-tools"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+common-core = { path = "../common-core" }
+fluent-db = { path = "../db" }
+fluent-llm = { path = "../llm" }
+fluent-types = { path = "../types" }
+fluent-wvr = { path = "../fluent-wvr" }
+fluent-knowledge = { path = "../knowledge" }
+search-vector = { path = "../search-vector" }
+vector-math = { path = "../vector-math" }
+fluent-wasm-plugin = { path = "../wasm-plugin" }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["full"] }
+fluent-concurrency = { path = "../fluent-concurrency" }
+fluent-wvr-testutil = { path = "../fluent-wvr-testutil" }
+
+[lints]
+workspace = true

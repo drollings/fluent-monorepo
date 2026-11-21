@@ -31,6 +31,19 @@ pub struct RoutingResult {
     pub query: String,
     pub result: String,
     pub tier: CacheTier,
+    /// Tool that produced an L2 result, if any. `None` on every other
+    /// tier. `Some` on L2 whether selection settled or fell back to
+    /// recall order — `selection_settled` distinguishes the two.
+    #[serde(default)]
+    pub selected_tool: Option<String>,
+    /// Audit path from the selection procedure (`L{level}:{label}` per
+    /// settled level). Empty on fallback and on non-L2 tiers.
+    #[serde(default)]
+    pub selection_path: Vec<String>,
+    /// True when descent and rerank agreed. False on recall-order
+    /// fallback and on every non-L2 tier.
+    #[serde(default)]
+    pub selection_settled: bool,
 }
 
 pub struct L1Cache {
@@ -88,6 +101,9 @@ mod tests {
             query: query.into(),
             result: format!("r_{query}"),
             tier: CacheTier::L1Memory,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         })
     }
 
@@ -98,6 +114,9 @@ mod tests {
             query: "hello".into(),
             result: "world".into(),
             tier: CacheTier::L1Memory,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         });
         cache.set("hello".into(), Arc::clone(&result));
         let cached = cache.get("hello").expect("should exist");

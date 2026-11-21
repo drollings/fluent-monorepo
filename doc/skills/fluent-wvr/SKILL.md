@@ -181,7 +181,7 @@ This interface is valid for **both compile-time and runtime assembly**:
 | Construction path | Resulting type | Interface |
 |---|---|---|
 | `bon::Builder` on a Rust struct | `Arc<dyn Component>` | Same |
-| WASM plugin loaded at runtime | `Arc<dyn Component>` (via `WasmComponent` bridge) | Same |
+| WASM plugin loaded at runtime | `Arc<dyn Component>` (via `WasmWorkUnit` bridge) | Same |
 | Database-driven config | `Arc<dyn Component>` (via `DynamicComponent`) | Same |
 | Newtype wrapper at registration | `Arc<dyn Component>` | Same |
 | `ComponentAdapter` at runtime | `Arc<dyn Component>` | Same |
@@ -222,7 +222,7 @@ Twelve patterns compose into a single coherent architecture.
 | **Trait-Based Reflection** | Schema defined in multiple places; runtime config by name | Zero — `serde` + `FieldAccess` derive | `fluent-wvr-macros/src/lib.rs` |
 | **Trait Composition** | Cross-cutting logic duplicated across handlers | Zero — newtype wrappers | `fluent-wvr/src/wrapper.rs` |
 | **Trait Objects** | Runtime polymorphism with branching in hot loops | One vtable pointer per `dyn Trait` | `llm/src/embeddings.rs` |
-| **Binary IPC** | Executing untrusted code across a WASM boundary | Memcpy + `#[repr(C, packed)]` | `wasm_ipc/src/lib.rs` |
+| **Binary IPC** | Executing untrusted code across a WASM boundary | Verified FlatBuffers decode, no `unsafe` | `src/wasm-plugin/src/ipc.rs` (`schema/wasm_ipc.fbs`, `src/wasm-plugin/src/gen/`) |
 | **Scoped Ownership** | Repeated malloc/free in batch processing | Zero — RAII scope drop | Throughout |
 | **Newtype Handles** | ID type confusion across module boundaries | Zero — same representation | `guidance-types/src/lib.rs` |
 | **Unit of Work** | Uniform orchestration of heterogeneous tasks | One trait impl per task | `fluent-wvr/src/traits.rs` (`WorkUnit`; `dag/src/wvr.rs` re-exports the trait surface for DAG integration) |
@@ -441,14 +441,15 @@ component.set_field("port", "9000")?;
 let shared: Arc<dyn Component> = Arc::new(component);
 
 // Pattern B: interior mutability inside the implementation
-pub struct WasmComponent {
+pub struct WasmWorkUnit {
     config: Mutex<HashMap<String, String>>,  // interior mutability
-    plugin: Mutex<extism::Plugin>,
+    plugin: Mutex<Box<dyn WasmPlugin>>,
 }
 
-impl FieldAccess for WasmComponent {
+impl FieldAccess for WasmWorkUnit {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
-        // self is &mut, but we could also offer a set_field_shared(&self, ...) variant
+        // self is &mut, but workspace-registered units also offer a
+        // set_config_shared(&self, ...) variant (same Mutex, shared path)
         self.config.lock().unwrap().insert(name.to_string(), value.to_string());
         Ok(())
     }
@@ -997,119 +998,70 @@ Adding `Serialize` to the `Component` trait would require every implementor to b
 
 ---
 
-## 7. Pattern 5 — Binary IPC (`#[repr(C, packed)]`)
+## 7. Pattern 5 — Binary IPC (verified FlatBuffers)
 
 **What problem this solves.** When you execute untrusted or dynamically loaded
 code (a WASM plugin), you cross a trust boundary: the guest cannot hand you a
 Rust `&[u8]` or a struct pointer. Every language solves this with a byte
 protocol — Python's `struct.pack`, C++'s `reinterpret_cast` (unsafe), Go's
-`encoding/binary`. Here the answer is an explicitly encoded, versioned,
-zero-copy message format: `#[repr(C, packed)]` removes padding, and you
-encode/decode with `to_le_bytes()`/`from_le_bytes()` — never `transmute`.
+`encoding/binary`. Here the answer is a versioned, self-describing FlatBuffers
+envelope that is *verified before it is trusted*: bounds-checked reads only,
+no `unsafe` in shipped code (the workspace's one remaining `unsafe` lives in
+an explicitly live-gated test harness), rejection with a reason instead of
+coerced almost-answers.
+
+The previous hand-packed `#[repr(C, packed)]` codec was retired: its
+soft-fail semantics (truncated buffers decoding to empty, zero checksums
+skipping validation) were pinned by probes and the schema moved to
+`schema/wasm_ipc.fbs` with golden byte vectors as the drift check.
 
 ### The problem
 
-When executing untrusted or dynamically loaded code (WASM tools), you need a safe, portable, zero-copy message format that works across the host/guest boundary.
+When executing untrusted or dynamically loaded code (WASM tools), you need a safe, portable message format that works across the host/guest boundary.
 
 ### The Rust solution
 
-`#[repr(C, packed)]` removes padding. Encode/decode explicitly with `to_le_bytes()` / `from_le_bytes()`. Validate magic and version before reading any other field. Never use `transmute`.
+FlatBuffers tables checked in under `src/wasm-plugin/src/gen/`, encoded and
+decoded through `src/wasm-plugin/src/ipc.rs`. Every decode verifies first
+(magic identifier, schema version, size cap, kind-consistent table), and
+`consumed_fuel` is reserved at 0 — guest-reported numbers are untrusted input.
 
-### Struct definitions in `wasm_ipc/src/lib.rs`
+### Schema excerpt (`schema/wasm_ipc.fbs`)
 
-```rust
-#[repr(C, packed)]
-#[derive(Debug, Clone, Copy)]
-pub struct BinaryHeader {
-    pub magic: [u8; 4],
-    pub version: u32,
-    pub payload_type: u32,
-    pub payload_size: u32,
-    pub checksum: u32,
-}
-
-#[repr(C, packed)]
-#[derive(Debug, Clone, Copy)]
-pub struct BinaryExecutionRequest {
-    pub header: BinaryHeader,
-    pub target_id: i64,
-    pub input_offset: u32,
-    pub input_len: u32,
-    pub flags: u32,
-}
-
-#[repr(C, packed)]
-#[derive(Debug, Clone, Copy)]
-pub struct BinaryExecutionResult {
-    pub header: BinaryHeader,
-    pub success: u32,
-    pub error_code: u32,
-    pub output_offset: u32,
-    pub output_len: u32,
-    pub provides_words_offset: u32,
-    pub provides_words_count: u32,
-}
+```flatbuffers
+table ExecuteRequest { target: long; input: [ubyte]; fuel: uint; deadline_ms: ulong; }
+table ExecuteResult { status: byte; output: [ubyte]; provides: [string]; consumed_fuel: ulong; }
+table ContentNode { id: long; lod: [string]; meta: [ubyte]; }
+table WiringNode { name: string; plugin_hash: [ubyte]; bytes: [ubyte]; }
+table WiringEdge { from: string; to: string; }
+table Wiring { generation: ulong; nodes: [WiringNode]; edges: [WiringEdge]; }
+// Root: Envelope { version, kind, request?, result?, node?, wiring? } —
+// only the sub-table matching kind may be present. Identifier "GRPH".
 ```
 
 ### Encoding and decoding
 
 ```rust
-pub fn encode_request(req: &BinaryExecutionRequest, input: &[u8]) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(
-        std::mem::size_of::<BinaryExecutionRequest>() + input.len()
-    );
-    buf.extend_from_slice(&req.header.magic);
-    buf.extend_from_slice(&req.header.version.to_le_bytes());
-    buf.extend_from_slice(&req.header.payload_type.to_le_bytes());
-    buf.extend_from_slice(&req.header.payload_size.to_le_bytes());
-    buf.extend_from_slice(&req.header.checksum.to_le_bytes());
-    buf.extend_from_slice(&req.target_id.to_le_bytes());
-    buf.extend_from_slice(&req.input_offset.to_le_bytes());
-    buf.extend_from_slice(&req.input_len.to_le_bytes());
-    buf.extend_from_slice(&req.flags.to_le_bytes());
-    buf.extend_from_slice(input);
-    buf
-}
+// Encode: build the table, finish the buffer. No manual offsets.
+let bytes = ipc::encode_request(&request)?;
 
-pub fn get_provides_bitset(
-    result: &BinaryExecutionResult,
-    payload: &[u8],
-) -> Result<BitVec, IpcError> {
-    // SAFETY: packed struct fields must be read with read_unaligned to avoid
-    // undefined behavior from misaligned access.
-    let count = unsafe {
-        std::ptr::addr_of!(result.provides_words_count).read_unaligned()
-    } as usize;
-    let offset = unsafe {
-        std::ptr::addr_of!(result.provides_words_offset).read_unaligned()
-    } as usize;
-
-    let mut bits = BitVec::with_capacity(count * 64);
-    for i in 0..count {
-        let start = offset + i * 8;
-        let word = u64::from_le_bytes(
-            payload[start..start + 8].try_into().map_err(|_| IpcError::BufferTooSmall)?
-        );
-        for bit in 0..64 { bits.push((word >> bit) & 1 == 1); }
-    }
-    Ok(bits)
-}
+// Decode: verify first, read only after the verifier passes.
+let decoded = ipc::decode(&bytes)?;  // rejects bad magic, version
+                                      // mismatch, oversize, truncated
 ```
 
 ### Rules
 
-1. **Always use `#[repr(C, packed)]`** for structs that cross the Extism boundary.
-2. **Always encode/decode explicitly** with `to_le_bytes()` / `from_le_bytes()`. Never `transmute`.
-3. **Validate magic and version** before reading any other field.
-4. **Offsets are absolute from buffer start**, never relative to struct end.
-5. **Variable-length data** is appended after the fixed header. The header contains `offset` and `len` fields.
-6. **Use `read_unaligned`** for packed struct field access — this is the only required `unsafe`.
+1. **Verify every decode** (magic, version, size cap) before reading any other field.
+2. **Never trust guest numbers.** Host-enforced fuel/time/capability only; `consumed_fuel` stays reserved.
+3. **No `unsafe`.** Bounds-checked slot reads in shipped code, never `transmute` or `read_unaligned`.
+4. **Golden vectors pin the wire.** Any schema or codec change must update `tests/ipc_goldens.rs` byte vectors plus all rejection cases.
+5. **One IPC story.** No second codec — route every host/guest boundary through this one.
 
 ### When to avoid
 
-- **Internal structs that never cross a boundary:** `#[repr(C, packed)]` prevents optimizations.
+- **Internal structs that never cross a boundary:** plain Rust types, no codec.
 - **Human-readable protocols:** Use JSON or text.
-- **When the schema changes frequently:** Use Protocol Buffers or FlatBuffers.
 
 ---
 
@@ -1305,60 +1257,73 @@ impl_component!(CommandUnit);
 
 ### Implementation: WASM plugin bridge
 
-The real `WasmComponent` (in `coral/src/wasm_runtime.rs`) uses field
-construction, not a `new(plugin, schema)` constructor. `WasmComponent`
-also implements `Component` via `impl_component!` (not via a blanket
-impl — there is no blanket impl).
+The real `WasmWorkUnit` (in `src/wasm-plugin/src/node.rs`) wraps one
+loaded plugin behind the uniform handle. It is built with
+`WasmWorkUnit::new(name, plugin)` plus `with_config`/`with_depends`/
+`with_provides` builders — never field construction. It implements
+`WorkUnit + FieldAccess + Describable + Component` (via
+`impl_component!`, not via a blanket impl — there is no blanket impl).
 
 ```rust
-pub struct WasmComponent {
-    name: ArcIntern<str>,
-    plugin: Mutex<extism::Plugin>,
+pub struct WasmWorkUnit {
+    name: String,
+    plugin: Mutex<Box<dyn WasmPlugin>>,
     config: Mutex<HashMap<String, String>>,
-    schema: serde_json::Value,            // loaded from plugin at init time
+    fuel: u64,            // declared budget, host-enforced downstream
+    deadline_ms: u64,     // feeds default_timeout, read by the executor
+    version: u32,
     depends: Vec<ArcIntern<str>>,
     provides: Vec<ArcIntern<str>>,
 }
 
-impl WorkUnit for WasmComponent {
+impl WorkUnit for WasmWorkUnit {
     fn name(&self) -> &str { &self.name }
     fn depends(&self) -> &[ArcIntern<str>] { &self.depends }
     fn provides(&self) -> &[ArcIntern<str>] { &self.provides }
 
-    fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
-        // Inputs flow through the `data` payload of `WorkOutput` or
-        // through a side-channel like `ctx.metadata`, not `ctx.input`.
-        let mut plugin = self.plugin.lock().unwrap();
-        let payload = ctx.metadata.get("input")
-            .and_then(|v| v.as_str().map(String::as_bytes))
-            .unwrap_or(&[]);
-        let result = plugin.call("execute", payload)
-            .map_err(WorkError::execution_display)?;
-        Ok(decode_output(&result)?)
+    fn execute(&self, _ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+        // The payload is the serialized config map (same convention the
+        // retired Coral WasmComponent used): the plugin decides what the
+        // keys mean. Dispatchers stage per-execution inputs (notably the
+        // query) with set_config_shared before snapshotting.
+        let payload = serde_json::to_vec(&*self.config.lock().unwrap())
+            .map_err(|e| WorkError::execution_display(format!("serialization: {e}")))?;
+        let result = self.plugin.lock().unwrap().call(&payload)
+            .map_err(|e| WorkError::execution_display(e.to_string()))?;
+        let data: serde_json::Value = serde_json::from_slice(&result)
+            .unwrap_or_else(|_| serde_json::Value::String(
+                String::from_utf8_lossy(&result).into_owned(),
+            ));
+        Ok(WorkOutput::ok_with_data(format!("{} executed", self.name), data))
+    }
+
+    fn default_timeout(&self) -> Duration {
+        Duration::from_millis(self.deadline_ms.max(1))
     }
 }
 
-impl FieldAccess for WasmComponent {
+impl FieldAccess for WasmWorkUnit {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
-        let mut plugin = self.plugin.lock().unwrap();
-        plugin.call("set_config", format!("{}={}", name, value).as_bytes())
-            .map_err(|e| FieldError::parse(
-                name, format!("wasm set_config failed for '{}': {}", name, e)
-            ))?;
-        self.config.lock().unwrap().insert(name.to_string(), value.to_string());
-        Ok(())
+        match name {
+            // fuel / deadline_ms reject zero; version accepts any u32.
+            "fuel" => { /* parse, nonzero, store */ Ok(()) }
+            "deadline_ms" => { /* parse, nonzero, store */ Ok(()) }
+            "version" => { /* parse, store */ Ok(()) }
+            _ => Err(FieldError::NotFound(format!("WasmWorkUnit has no field '{name}'"))),
+        }
     }
-    fn get_field(&self, name: &str) -> Result<String, FieldError> {
-        self.config.lock().unwrap().get(name).cloned()
-            .ok_or_else(|| FieldError::NotFound(name.into()))
-    }
-    fn field_names(&self) -> &'static [&'static str] { &[] }   // schema is dynamic
+    // get_field mirrors the three fields; field_names() lists them.
+    // ...
 }
 
-impl Describable for WasmComponent {
-    fn describe(&self) -> serde_json::Value { self.schema.clone() }
-}
-impl_component!(WasmComponent);
+/// Shared-ownership config staging for workspace-registered units (which
+/// live behind Arc, so &mut set_field cannot reach them):
+/// unit.set_config_shared(HashMap::from([("query".into(), q)])).
+```
+
+The unit declares budgets (`fuel`, `deadline_ms`) and the executor
+enforces them — the unit itself never watches the clock, so a unit that
+enforced its own timeout could not be composed under a supervisor.
 ```
 
 ### Database access under supervision (no `DbWorkUnit` — pruned)
@@ -1388,7 +1353,7 @@ registry.push(Arc::new(Instrumented::new(
     CommandUnit { /* … */ },
     "build",
 )));
-registry.push(Arc::new(WasmComponent { /* … */ }));
+registry.push(Arc::new(WasmWorkUnit::new("tool", plugin)));
 
 // The orchestrator sees one interface regardless of origin:
 for unit in &registry {
@@ -1651,7 +1616,8 @@ impl_component!(ComponentAdapter);   // <-- required, not a blanket impl
 use std::sync::Arc;
 use fluent_wvr::prelude::*;
 
-let wasm_unit: Arc<dyn Component> = Arc::new(WasmComponent { /* … */ });
+let wasm_unit: Arc<dyn Component> =
+    Arc::new(WasmWorkUnit::new("my_tool", plugin));
 
 let adapted = Arc::new(
     ComponentAdapter::new(wasm_unit)
@@ -1770,27 +1736,30 @@ let schema = handle.describe();
 ### Runtime assembly (WASM plugin)
 
 ```rust
-// 1. Load plugin and extract schema from the plugin itself
-let plugin = extism::Plugin::new(wasm_bytes)?;
-let schema_bytes = plugin.call("get_schema", &[])?;
-let schema: serde_json::Value = serde_json::from_slice(&schema_bytes)?;
+use fluent_wasm_plugin::{graph::WasmWorkspace, node::WasmWorkUnit};
+use std::sync::Arc;
 
-// 2. Bridge into Component interface (field construction — no `new` constructor)
-let mut wasm_comp = WasmComponent {
-    name: ArcIntern::from("my_tool"),
-    plugin: Mutex::new(plugin),
-    config: Mutex::new(HashMap::new()),
-    schema,
-    depends: vec![],
-    provides: vec![],
-};
+// 1. Load the plugin bytes through the runtime seam (Extism in
+//    production, a table/marker runtime in tests)
+let plugin = runtime.load_plugin(&wasm_bytes)?;
 
-// 3. Configure by name (delegates into the WASM plugin)
-// Note: WasmComponent uses interior mutability, so this works on &mut self
-wasm_comp.set_field("timeout_ms", "5000")?;
+// 2. Bridge into the Component interface (builder, not field construction)
+let mut unit = WasmWorkUnit::new("my_tool", plugin);
 
-// 4. Erase to Arc<dyn Component>: same uniform handle as the Rust struct case
-let handle: Arc<dyn Component> = Arc::new(wasm_comp);
+// 3. Configure budgets by name (constraint-checked, zero rejected)
+unit.set_field("deadline_ms", "5000")?;
+
+// 4a. Single units erase to Arc<dyn Component> like any Rust struct
+let handle: Arc<dyn Component> = Arc::new(unit);
+
+// 4b. Workspaces own wiring + revision: add (name, bytes, deps),
+//     stage per-execution inputs, snapshot, then execute the snapshot
+let mut workspace = WasmWorkspace::new(Arc::clone(&runtime));
+workspace.add_unit("my_tool", &wasm_bytes, &[])?;
+workspace.get("my_tool").expect("registered")
+    .set_config_shared(HashMap::from([("query".into(), query)]));
+let snapshot = workspace.dispatch_snapshot()?;
+let report = executor.execute(&workspace, &snapshot).await;
 
 // 5-7: execute, inspect, describe — identical call sites
 let output = handle.execute(&ctx)?;
@@ -2013,11 +1982,11 @@ When some methods come from a compiled struct and others from a WASM plugin, bri
 
 ```rust
 // Right: bridge struct implements the full Component interface
-pub struct WasmComponent { plugin: Mutex<extism::Plugin>, schema: serde_json::Value, ... }
-impl WorkUnit for WasmComponent { ... }
-impl FieldAccess for WasmComponent { ... }
-impl Describable for WasmComponent { ... }
-impl_component!(WasmComponent);   // <-- required; there is no blanket impl
+pub struct WasmWorkUnit { plugin: Mutex<Box<dyn WasmPlugin>>, .. }
+impl WorkUnit for WasmWorkUnit { ... }
+impl FieldAccess for WasmWorkUnit { ... }
+impl Describable for WasmWorkUnit { ... }
+impl_component!(WasmWorkUnit);   // <-- required; there is no blanket impl
 ```
 
 ### ❌ Hand-rolling `as_any`/`as_any_mut`
@@ -2112,8 +2081,9 @@ fn execute_query(ctx: &WorkContext, config: &StagedConfig) -> Result<WorkOutput,
 // Wrong: undefined behavior if layout changes
 let result: BinaryExecutionResult = unsafe { std::mem::transmute::<&[u8], _>(buf) };
 
-// Right: explicit byte-order decoding
-let version = u32::from_le_bytes(buf[4..8].try_into().unwrap());
+// Right: verify first, then read through the checked-in codec
+let decoded = ipc::decode(&buf)?;  // rejects bad magic, version mismatch,
+// oversize, truncated — never a coerced almost-answer
 ```
 
 ### ❌ `FieldAccess` or `serde` in hot loops
@@ -2192,7 +2162,7 @@ Do you have 2+ concrete implementations today?
   NO  → Concrete type (add the trait when the second implementation arrives)
 
 Does a struct cross the WASM host/guest boundary?
-  YES → #[repr(C, packed)] + explicit encode/decode
+  YES → FlatBuffers table in schema/wasm_ipc.fbs + verified ipc::decode
   NO  → Normal struct
 
 Does a batch operation allocate many short-lived intermediates?
@@ -2266,7 +2236,7 @@ rules of thumb.
 | `Library` | `Mutex<rusqlite::Connection>` | SQLite writes must serialize |
 | `CapabilityInterner` | `RwLock<HashMap<...>>` | Read-heavy concurrent intern calls |
 | `L1Cache` | `DashMap<String, RoutingResult>` | Write-concurrent cache access |
-| `WasmComponent.plugin` | `Mutex<extism::Plugin>` | Plugin state is not thread-safe |
+| `WasmWorkUnit.plugin` | `Mutex<Box<dyn WasmPlugin>>` | Plugin state is not thread-safe |
 | Observability (Pattern 11) | `Instrumented` + `LatencyHistogram` | No global mutable state; histogram is lock-free atomic |
 
 ### Typical usage pattern
@@ -2419,7 +2389,7 @@ guide.
 
 When writing new code in `rust-src/`:
 
-1. **Check the source first.** Run `guidance explain "<topic>"` before writing. Check `dag/src/target.rs` for builders, `coral/src/tier_units.rs` for trait objects, `wasm_ipc/src/lib.rs` for binary IPC, `fluent-wvr/src/wrapper.rs` for adapters and wrappers.
+1. **Check the source first.** Run `guidance explain "<topic>"` before writing. Check `dag/src/target.rs` for builders, `coral/src/tier_units.rs` for trait objects, `src/wasm-plugin/src/ipc.rs` (+ `schema/wasm_ipc.fbs`) for binary IPC, `fluent-wvr/src/wrapper.rs` for adapters and wrappers.
 
 2. **New multi-parameter construction** → `#[derive(bon::Builder)]`. Use `#[builder(default)]` for optional fields. Never write manual builders.
 
@@ -2431,7 +2401,7 @@ When writing new code in `rust-src/`:
 
 6. **New subsystem with multiple implementations** → Define a trait with `Send + Sync`. Store as `Arc<dyn Trait>`. Never use `dyn Trait` with only one implementation.
 
-7. **New WASM/binary IPC type** → `#[repr(C, packed)]` + explicit `to_le_bytes()` / `from_le_bytes()`. Validate magic + version first. Never `transmute`.
+7. **New WASM/binary IPC type** → Extend `schema/wasm_ipc.fbs` (append slots, never reuse) and update the checked-in `gen/` tables plus `src/wasm-plugin/src/ipc.rs` golden vectors. Verify-first decode, never raw struct casts.
 
 8. **New batch-processing loop** → Scoped function with local `Vec`s. RAII drops everything at scope exit. For long-lived async groups, use `Scope::defer()` instead of manually calling `close().await`; dropping a `Scope` without closing panics.
 
@@ -2447,7 +2417,7 @@ When writing new code in `rust-src/`:
 
 11. **Never use raw pointers for vtables.** Use `dyn Trait` + `Arc`.
 
-12. **Never use `transmute` for binary IPC.** Use explicit byte-order encoding.
+12. **Never use `transmute` (or raw struct casts) for binary IPC.** Use the verified FlatBuffers codec.
 
 13. **Never use `dyn Trait` with only one implementation.**
 
@@ -2485,7 +2455,7 @@ When writing new code in `rust-src/`:
 
 29. **Run `cargo test --workspace` before finishing.** All workspace tests must pass. (The count is not documented — it changes too quickly to be a stable reference.)
 
-30. **Check for `unsafe` blocks.** The workspace has 3 `unsafe` blocks, all in `wasm_ipc/src/lib.rs` for `read_unaligned` of packed struct fields. Every new `unsafe` block must be justified and documented; the `forbid(unsafe_code)` lint is set at the crate level for both `fluent-wvr` and `fluent-concurrency`.
+30. **Check for `unsafe` blocks.** No shipped crate contains one: the retired packed codec's `read_unaligned` sites were deleted with it, and the new crates carry `#![forbid(unsafe_code)]`. The single remaining `unsafe` sits in an explicitly live-gated orator-cli test harness (process-group kill via `libc`), outside the hermetic gates. Every new `unsafe` block must be justified and documented.
 
 31. **Run `cargo doc --workspace --no-deps` before finishing.** Doc warnings are part of the quality bar.
 

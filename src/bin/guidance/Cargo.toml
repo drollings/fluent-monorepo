@@ -87,6 +87,9 @@ guidance-core = { path = "../../guidance" }
 search-vector = { path = "../../search-vector" }
 fluent-llm = { path = "../../llm" }
 fluent-types = { path = "../../types" }
+fluent-wvr = { path = "../../fluent-wvr" }
+fluent-wasm-plugin = { path = "../../wasm-plugin" }
+wasm-llm-tools = { path = "../../wasm-llm-tools" }
 fluent-concurrency = { path = "../../fluent-concurrency" }
 clap = { workspace = true, features = ["derive"] }
 serde = { workspace = true }

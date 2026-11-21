@@ -346,7 +346,10 @@ fn affected_leaf_change_touches_only_itself() {
 #[test]
 fn affected_empty_seeds_is_empty() {
     let db = propagation_db();
-    assert!(affected_for_sync(&db, &[], &[], &roots()).is_empty(), "expected empty");
+    assert!(
+        affected_for_sync(&db, &[], &[], &roots()).is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]

@@ -418,6 +418,8 @@ COMPONENT_NAMES := \
 	coral-router \
 	guidance \
 	coral \
+	wasm-plugin \
+	wasm-llm-tools \
 	orator
 
 # component -> the Cargo packages that make it up, plus any extra cargo args
@@ -432,6 +434,8 @@ fluent-egui_PKGS        := fluent-egui
 coral-router_PKGS       := fluent-router coral-router
 guidance_PKGS           := guidance-core guidance fluent-concept
 coral_PKGS              := coral-context coral
+wasm-plugin_PKGS        := fluent-wasm-plugin
+wasm-llm-tools_PKGS     := wasm-llm-tools
 orator_PKGS            := orator orator-audio orator-voice orator-agent orator-models orator-memory orator-supervise orator-desktop orator-testkit orator-daemon orator-cli
 
 # Emit the five gates for one component. `$(1)` is the component name; the

@@ -160,7 +160,11 @@ offline (unresolved degrades through embedder-absent paths);
 `benchmark.rs` compares shipping `ReadEngine` vs targeted grep vs
 wholesale load per query (deterministic, model-free);
 `summarize_cmd.rs` runs the opt-in background comment pass;
-`structure.rs` prints the mirror tree; `mcp.rs` serves JSON-RPC 2.0 over stdio.
+`structure.rs` prints the mirror tree; `mcp.rs` serves JSON-RPC 2.0 over stdio
+(`guidance_explain` always; `guidance_status` and `guidance_call_tool` under
+the `Full` toolset — the latter dispatches the process's own `SelectToolUnit`
+through a single-node `wasm-plugin` workspace and returns the result with
+its selection audit).
 
 Commands: `explain` (with `--no-llm`, `--freshen`, `--strict`,
 `--require-answer`, `--trace`, `--format md|json`), `search`

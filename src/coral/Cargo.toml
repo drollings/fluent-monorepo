@@ -16,7 +16,9 @@ search-vector = { path = "../search-vector" }
 common-core = { path = "../common-core" }
 fluent-types = { path = "../types" }
 fluent-llm = { path = "../llm" }
+wasm-llm-tools = { path = "../wasm-llm-tools" }
 fluent-concept = { path = "../concept" }
+fluent-wasm-plugin = { path = "../wasm-plugin" }
 fluent-knowledge = { path = "../knowledge" }
 fluent-rdf = { path = "../rdf" }
 serde = { workspace = true }

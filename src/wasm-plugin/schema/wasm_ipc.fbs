@@ -1,0 +1,67 @@
+// WASM plugin IPC schema.
+//
+// Contract for `fluent-wasm-plugin/src/gen/` (checked-in table code) and
+// `src/wasm-plugin/src/ipc.rs`. Slot numbers are part of the wire format:
+// append new fields with the next free slot, never reuse or reorder.
+//
+// Envelope model: one root `Envelope` table carries a `kind` discriminator
+// plus optional sub-tables (flatc-union equivalent without codegen). Only
+// the sub-table matching `kind` may be present; anything else is rejected
+// at decode. There is no skip-validation sentinel: truncated or oversized
+// buffers are errors, never silent empty results.
+//
+// `consumed_fuel` is reserved for future guest-reported accounting and must
+// decode as 0 until a milestone assigns it meaning; host enforcement does
+// not read it.
+
+namespace wasm_plugin_ipc;
+
+table ExecuteRequest {
+  target: long;
+  input: [ubyte];
+  fuel: uint;
+  deadline_ms: ulong;
+}
+
+table ExecuteResult {
+  status: byte;
+  output: [ubyte];
+  provides: [string];
+  consumed_fuel: ulong;
+}
+
+table ContentNode {
+  id: long;
+  lod: [string];
+  meta: [ubyte];
+}
+
+table WiringNode {
+  name: string;
+  plugin_hash: [ubyte];
+  bytes: [ubyte];
+}
+
+table WiringEdge {
+  from: string;
+  to: string;
+}
+
+table Wiring {
+  generation: ulong;
+  nodes: [WiringNode];
+  edges: [WiringEdge];
+}
+
+table Envelope {
+  version: uint;
+  kind: ubyte;
+  request: ExecuteRequest;
+  result: ExecuteResult;
+  node: ContentNode;
+  wiring: Wiring;
+}
+
+root_type Envelope;
+file_identifier "GRPH";
+file_extension "wipc";

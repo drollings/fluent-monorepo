@@ -8,8 +8,6 @@ use internment::ArcIntern;
 
 use crate::cache_l1::{CacheTier, RoutingResult};
 use crate::cache_router::ParallelRouter;
-use crate::db::Library;
-use crate::wasm_runtime::PluginPool;
 
 // ---------------------------------------------------------------------------
 // Query extraction helper
@@ -51,51 +49,31 @@ fn routing_to_work_result(
 /// ---------------------------------------------------------------------------
 /// L2 — WASM workflow tier
 /// ---------------------------------------------------------------------------
+/// ---------------------------------------------------------------------------
+/// L2 — WASM workflow tier (selection-based)
+///
+/// Behavior change from the pre-M11 first-match tier, stated here: L2 no
+/// longer runs the first `query`-capable tool. It recalls candidates from
+/// the tool library, settles one winner through the gated
+/// descent-plus-rerank selection (both must agree), and dispatches the
+/// winner as a single-node `wasm-plugin` workspace. An unsettled selection
+/// runs the recall-order first candidate; empty recall errors so the
+/// cascade falls through to L3. The winning tool name plus the selection
+/// audit path ride in the `RoutingResult`; tier thresholds and the
+/// L2→L3→L4→L5 fallback order are unchanged.
 pub struct L2WasmUnit {
-    pub runtime: Arc<dyn crate::wasm_runtime::WasmRuntime>,
-    pub tool: fluent_types::WasmTool,
-    pub library: Arc<Library>,
-    pub pool: Arc<PluginPool>,
+    selector: wasm_llm_tools::execution::SelectToolUnit,
     depends: Vec<ArcIntern<str>>,
     provides: Vec<ArcIntern<str>>,
-    schema: std::sync::Mutex<Option<serde_json::Value>>,
 }
 
 impl L2WasmUnit {
-    pub fn new(
-        runtime: Arc<dyn crate::wasm_runtime::WasmRuntime>,
-        tool: fluent_types::WasmTool,
-        library: Arc<Library>,
-        pool: Arc<PluginPool>,
-    ) -> Self {
+    pub fn new(selector: wasm_llm_tools::execution::SelectToolUnit) -> Self {
         Self {
-            runtime,
-            tool,
-            library,
-            pool,
+            selector,
             depends: query_deps(),
             provides: vec![ArcIntern::from("coral.tier.l2")],
-            schema: std::sync::Mutex::new(None),
         }
-    }
-
-    fn load_schema(&self) -> Result<serde_json::Value, WorkError> {
-        let mut guard = self.schema.lock().unwrap();
-        if let Some(ref val) = *guard {
-            return Ok(val.clone());
-        }
-        let plugin = self
-            .pool
-            .get_or_load(&self.tool.path)
-            .map_err(|e| WorkError::execution_display(e.to_string()))?;
-        let mut plugin_guard = plugin.lock().unwrap();
-        let result = plugin_guard
-            .call(b"get_schema")
-            .map_err(|e| WorkError::execution_display(e.to_string()))?;
-        let value: serde_json::Value =
-            serde_json::from_slice(&result).unwrap_or(serde_json::Value::Null);
-        *guard = Some(value.clone());
-        Ok(value)
     }
 }
 
@@ -111,21 +89,17 @@ impl WorkUnit for L2WasmUnit {
     }
     fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
         let query = extract_query(ctx)?;
-        let plugin = self
-            .pool
-            .get_or_load(&self.tool.path)
-            .map_err(|e| WorkError::execution_display(e.to_string()))?;
-        let result_bytes = {
-            let mut guard = plugin.lock().unwrap();
-            guard
-                .call(query.as_bytes())
-                .map_err(|e| WorkError::execution_display(e.to_string()))?
-        };
-        let result_str = String::from_utf8_lossy(&result_bytes);
+        let output = self.selector.execute(ctx)?;
+        let exec: wasm_llm_tools::execution::SelectedToolOutput = output
+            .data_take()
+            .map_err(|e| WorkError::execution_display(format!("selected tool output: {e}")))?;
         make_output(&RoutingResult {
             query,
-            result: result_str.into_owned(),
+            result: exec.result,
             tier: CacheTier::L2WasmWorkflow,
+            selected_tool: Some(exec.tool),
+            selection_path: exec.path,
+            selection_settled: exec.settled,
         })
     }
 }
@@ -138,20 +112,17 @@ impl FieldAccess for L2WasmUnit {
     }
     fn get_field(&self, name: &str) -> Result<String, FieldError> {
         match name {
-            "schema" => {
-                let val = self
-                    .load_schema()
-                    .map_err(|e| FieldError::NotFound(e.to_string()))?;
-                Ok(val.to_string())
+            "tool" => {
+                let doc = self.selector.describe();
+                Ok(doc.to_string())
             }
-            "tool" => Ok(self.tool.name.to_string()),
             _ => Err(FieldError::NotFound(format!(
                 "L2WasmUnit has no field '{name}'"
             ))),
         }
     }
     fn field_names(&self) -> &'static [&'static str] {
-        &["schema", "tool"]
+        &["tool"]
     }
 }
 
@@ -160,7 +131,7 @@ impl Describable for L2WasmUnit {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "tool": { "type": "string", "description": "WASM tool name" }
+                "tool": { "type": "string", "description": "Selected WASM tool name" }
             },
             "required": ["tool"]
         })
@@ -383,6 +354,9 @@ impl WorkUnit for L5FrontierUnit {
             query,
             result: response,
             tier: CacheTier::L5Frontier,
+            selected_tool: None,
+            selection_path: Vec::new(),
+            selection_settled: false,
         })
     }
 }
@@ -467,6 +441,7 @@ impl TierRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Library;
 
     #[test]
     fn test_tier_registry_empty_returns_error() {
@@ -543,5 +518,188 @@ mod tests {
         let mut ctx = WorkContext::default();
         ctx.metadata.insert("query".into(), "hello".into());
         assert_eq!(extract_query(&ctx).unwrap(), "hello");
+    }
+
+    // --- L2 selection tests (M11) ---
+    //
+    // Fixture: two query-capable tools sharing the token `invoices`, so one
+    // query recalls both in name order `[alpha, beta]`. A scripted decision
+    // backend settles on beta; execution must run beta's bytes (not the
+    // first tool's) and record the selection path in the result.
+
+    mod l2_selection {
+        use super::*;
+        use fluent_llm::decision::{
+            DecideBackend, Decision, DecisionError, FlowAsk, ScriptedDecideBackend,
+        };
+        use std::collections::HashMap;
+        use std::sync::Arc;
+        use wasm_llm_tools::execution::SelectToolUnit;
+        use wasm_llm_tools::recall::ToolLibrary;
+        use wasm_llm_tools::selection::SelectionPolicy;
+
+        struct TableRuntime {
+            table: std::sync::Mutex<HashMap<Vec<u8>, Vec<u8>>>,
+        }
+
+        impl crate::wasm_runtime::WasmRuntime for TableRuntime {
+            fn load_plugin(
+                &self,
+                wasm_bytes: &[u8],
+            ) -> Result<Box<dyn crate::wasm_runtime::WasmPlugin>, crate::wasm_runtime::WasmError>
+            {
+                struct Marker(Vec<u8>);
+                impl crate::wasm_runtime::WasmPlugin for Marker {
+                    fn call(
+                        &mut self,
+                        _payload: &[u8],
+                    ) -> Result<Vec<u8>, crate::wasm_runtime::WasmError> {
+                        Ok(self.0.clone())
+                    }
+                }
+                let output = self
+                    .table
+                    .lock()
+                    .unwrap()
+                    .get(wasm_bytes)
+                    .cloned()
+                    .unwrap_or_else(|| wasm_bytes.to_vec());
+                Ok(Box::new(Marker(output)))
+            }
+
+            fn load_plugin_from_file(
+                &self,
+                path: &std::path::Path,
+            ) -> Result<Box<dyn crate::wasm_runtime::WasmPlugin>, crate::wasm_runtime::WasmError>
+            {
+                self.load_plugin(path.as_os_str().as_encoded_bytes())
+            }
+        }
+
+        fn descriptor(name: &str, description: &str) -> fluent_types::ToolDescriptor {
+            fluent_types::ToolDescriptor {
+                name: name.to_string(),
+                description: description.to_string(),
+                input_schema: serde_json::json!({"type": "object"}),
+                tags: vec!["query".to_string()],
+                version: 1,
+            }
+        }
+
+        fn choice(label: &str, confidence: f64) -> Decision {
+            Decision::from_distribution(
+                label,
+                vec![
+                    (label.to_string(), confidence),
+                    ("other".to_string(), 1.0 - confidence),
+                ],
+                "m".into(),
+                1,
+                5,
+                false,
+            )
+            .expect("canned")
+        }
+
+        fn score(expected_top: &str, top_p: f64) -> Decision {
+            let rungs = ["1", "2", "3", "4", "5"];
+            let rest = (1.0 - top_p) / (rungs.len() - 1) as f64;
+            Decision::from_distribution(
+                expected_top,
+                rungs
+                    .iter()
+                    .map(|r| (r.to_string(), if *r == expected_top { top_p } else { rest }))
+                    .collect(),
+                "m".into(),
+                1,
+                5,
+                false,
+            )
+            .expect("canned")
+        }
+
+        fn client(script: Vec<Result<Decision, DecisionError>>) -> LlmClient {
+            let backend: Arc<dyn DecideBackend> = Arc::new(ScriptedDecideBackend::new(script));
+            let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+            client.decide_backend = Some(backend);
+            client
+        }
+
+        fn selector(script: Vec<Result<Decision, DecisionError>>) -> SelectToolUnit {
+            let mut lib = ToolLibrary::open_in_memory().expect("in-memory");
+            lib.register(
+                &descriptor("alpha", "alpha processor handles invoices"),
+                None,
+            )
+            .expect("register");
+            lib.register(&descriptor("beta", "beta processor handles invoices"), None)
+                .expect("register");
+            let rt = Arc::new(TableRuntime {
+                table: std::sync::Mutex::new(HashMap::from([
+                    (b"alpha-bytes".to_vec(), b"ran-alpha".to_vec()),
+                    (b"beta-bytes".to_vec(), b"ran-beta".to_vec()),
+                ])),
+            });
+            SelectToolUnit::new(
+                Arc::new(lib),
+                HashMap::from([
+                    ("alpha".to_string(), b"alpha-bytes".to_vec()),
+                    ("beta".to_string(), b"beta-bytes".to_vec()),
+                ]),
+                SelectionPolicy::new(FlowAsk::ask(0.5)),
+                client(script),
+                rt as Arc<dyn crate::wasm_runtime::WasmRuntime>,
+                fluent_concurrency::tokio_runtime(),
+                fluent_wvr::CapabilitySet::new(),
+            )
+        }
+
+        fn ctx_with_query(query: &str) -> WorkContext {
+            let mut ctx = WorkContext::default();
+            ctx.metadata
+                .insert("query".into(), query.to_string().into());
+            ctx
+        }
+
+        #[test]
+        fn l2_runs_selected_tool_not_first_tool() {
+            let unit = L2WasmUnit::new(selector(vec![
+                Ok(choice("beta", 0.9)),
+                Ok(score("2", 0.9)),
+                Ok(score("5", 0.9)),
+            ]));
+            let output = unit.execute(&ctx_with_query("invoices")).expect("executes");
+            let result: RoutingResult = output.data_take().expect("typed");
+            assert_eq!(result.tier, CacheTier::L2WasmWorkflow);
+            assert!(
+                result.result.contains("ran-beta"),
+                "must run the selected tool, got: {}",
+                result.result
+            );
+            assert_eq!(result.selected_tool.as_deref(), Some("beta"));
+            assert!(!result.selection_path.is_empty(), "path recorded");
+            assert!(result.selection_settled);
+        }
+
+        #[test]
+        fn l2_unsettled_falls_back_to_recall_order() {
+            let unit = L2WasmUnit::new(selector(vec![Err(DecisionError::Unavailable(
+                "down".to_string(),
+            ))]));
+            let output = unit.execute(&ctx_with_query("invoices")).expect("fallback");
+            let result: RoutingResult = output.data_take().expect("typed");
+            assert!(result.result.contains("ran-alpha"), "recall-order fallback");
+            assert_eq!(result.selected_tool.as_deref(), Some("alpha"));
+            assert!(!result.selection_settled);
+        }
+
+        #[test]
+        fn l2_no_recall_errors_so_next_tier_runs() {
+            let unit = L2WasmUnit::new(selector(vec![]));
+            assert!(
+                unit.execute(&ctx_with_query("zzz-no-match")).is_err(),
+                "no candidates must error for tier fallback"
+            );
+        }
     }
 }

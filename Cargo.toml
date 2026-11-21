@@ -18,7 +18,8 @@ members = [
     "src/search-vector",
     "src/rdf",
     "src/knowledge",
-    "src/wasm_ipc",
+    "src/wasm-plugin",
+    "src/wasm-llm-tools",
     "src/memory-plugin",
     "src/router",
     "src/bin/coral-router",
@@ -79,6 +80,7 @@ rusqlite = { version = "0.34", features = ["bundled"] }
 # Orchestration
 bitvec = "1"
 extism = "1"
+flatbuffers = "25"
 async-openai = "0.28"
 
 # Parsing

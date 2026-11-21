@@ -385,7 +385,10 @@ fn eval_corpus_parses_without_leaking_paths() {
 #[test]
 fn tasks_file_rejects_missing_query() {
     assert!(parse_tasks_file("{\"id\": \"x\"}\n").is_err());
-    assert!(parse_tasks_file("").expect("empty").is_empty(), "expected empty");
+    assert!(
+        parse_tasks_file("").expect("empty").is_empty(),
+        "expected empty"
+    );
 }
 
 #[test]
@@ -433,7 +436,10 @@ fn grep_arm_matches_targeted_vocabulary_only() {
     assert!(text.is_empty() && files.is_empty());
     // The vocabulary is the targeting: scaffolding never becomes a
     // token, so a scaffolding-only file can never match.
-    assert!(guidance_core::read::vocabulary::content_terms("the a an").is_empty(), "expected empty");
+    assert!(
+        guidance_core::read::vocabulary::content_terms("the a an").is_empty(),
+        "expected empty"
+    );
     assert_eq!(
         guidance_core::read::vocabulary::content_terms("where is alpha_unique_fn defined"),
         vec![

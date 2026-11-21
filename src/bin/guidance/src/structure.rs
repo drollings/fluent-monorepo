@@ -385,7 +385,10 @@ mod tests {
         assert_eq!(get_available_skills(dir.path()), vec!["gof", "zig-current"]);
         // No skills dir -> empty.
         let empty = tempfile::tempdir().expect("tempdir");
-        assert!(get_available_skills(empty.path()).is_empty(), "expected empty");
+        assert!(
+            get_available_skills(empty.path()).is_empty(),
+            "expected empty"
+        );
     }
 
     #[test]

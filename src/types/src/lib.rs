@@ -891,6 +891,20 @@ pub struct WasmTool {
     pub capabilities: Vec<SmolStr>,
 }
 
+/// A search-indexed LLM-callable tool descriptor. Pure vocabulary: selection
+/// and execution live in `wasm-llm-tools`; this struct only names the tool,
+/// describes it for keyword/semantic recall, carries its JSON input schema,
+/// and versions it. `version` increments on every description change so
+/// cached selections can be invalidated without comparing text.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolDescriptor {
+    pub name: String,
+    pub description: String,
+    pub input_schema: serde_json::Value,
+    pub tags: Vec<String>,
+    pub version: u32,
+}
+
 #[cfg(test)]
 #[path = "../tests/lib.rs"]
 mod tests;

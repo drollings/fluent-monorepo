@@ -40,6 +40,9 @@ impl ParallelRouter {
                         query: query.to_string(),
                         result: serde_json::to_string(&results).unwrap_or_default(),
                         tier: CacheTier::L3Graph,
+                        selected_tool: None,
+                        selection_path: Vec::new(),
+                        selection_settled: false,
                     })),
                     _ => Ok(None),
                 },
@@ -53,6 +56,9 @@ impl ParallelRouter {
                             nodes.iter().map(|n| n.depth).max().unwrap_or(0)
                         ),
                         tier: CacheTier::L3Graph,
+                        selected_tool: None,
+                        selection_path: Vec::new(),
+                        selection_settled: false,
                     })),
                     Ok(_) => Ok(None),
                     Err(e) => Err(e),
@@ -90,6 +96,9 @@ impl ParallelRouter {
                             query: query.to_string(),
                             result: format!("KNN hit: {}", h[0].name.as_str()),
                             tier: CacheTier::L4Semantic,
+                            selected_tool: None,
+                            selection_path: Vec::new(),
+                            selection_settled: false,
                         }))
                     }
                     _ => Ok(None),

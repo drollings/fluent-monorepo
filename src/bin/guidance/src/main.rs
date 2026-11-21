@@ -3418,8 +3418,11 @@ fn cmd_calibrate(
             "http://localhost:8080",
             fluent_llm::decision::DecisionTransport::local_only(),
         );
-        let judge =
-            guidance_core::read::decide::FindingJudge::new(&backend, "decision".to_string(), std::time::Duration::from_secs(2));
+        let judge = guidance_core::read::decide::FindingJudge::new(
+            &backend,
+            "decision".to_string(),
+            std::time::Duration::from_secs(2),
+        );
         let mut scores = Vec::new();
         let mut support = 0usize;
         let mut control_fires = 0usize;
@@ -3715,8 +3718,11 @@ fn cmd_calibrate(
         }
         // Score the real judge (fail-closed when the endpoint is down):
         // one single-candidate judgment per row, in query order.
-        let judge =
-            guidance_core::read::decide::FindingJudge::new(&backend, "decision".to_string(), std::time::Duration::from_secs(2));
+        let judge = guidance_core::read::decide::FindingJudge::new(
+            &backend,
+            "decision".to_string(),
+            std::time::Duration::from_secs(2),
+        );
         let mut scores = Vec::new();
         let mut support = 0usize;
         let mut control_fires = 0usize;
@@ -3811,8 +3817,11 @@ fn cmd_calibrate(
             "http://localhost:8080",
             fluent_llm::decision::DecisionTransport::local_only(),
         );
-        let judge =
-            guidance_core::read::decide::DocJudge::new(&backend, "decision".to_string(), std::time::Duration::from_secs(2));
+        let judge = guidance_core::read::decide::DocJudge::new(
+            &backend,
+            "decision".to_string(),
+            std::time::Duration::from_secs(2),
+        );
         let mut scores = Vec::new();
         let mut support = 0usize;
         let mut control_fires = 0usize;

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use common_core::jsonrpc::{JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse};
 use common_core::string::truncate_chars;
+use fluent_wvr::{WorkContext, WorkUnit};
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
 use guidance_core::query::ingest::LazyNlp;
@@ -42,6 +43,11 @@ pub struct McpServer {
     workspace: Option<PathBuf>,
     json_dir: Option<PathBuf>,
     toolset: Toolset,
+    /// Separate per-process tool registry + executor. Built by the
+    /// operator for this process only — never shared with Coral's L2
+    /// selector (the `KnowledgeStore` seam precedent: same shape, own
+    /// instance). `None` serves a fail-closed "not configured" error.
+    tool_dispatch: Option<wasm_llm_tools::execution::SelectToolUnit>,
 }
 
 /// MCP toolset: `agent` is search-only, `full` adds lifecycle/status.
@@ -432,6 +438,7 @@ impl McpServer {
             workspace: None,
             json_dir: None,
             toolset: Toolset::Agent,
+            tool_dispatch: None,
         }
     }
 
@@ -445,6 +452,20 @@ impl McpServer {
         self.workspace = workspace;
         self.json_dir = json_dir;
         self.toolset = toolset;
+        self
+    }
+
+    /// Attach this process's tool registry + executor. Separate instance
+    /// from any other process's (Coral L2 owns its own) — registration
+    /// here never leaks into another process's recall index. Operator
+    /// seam: production wiring lands with registry config; unit tests
+    /// are the current callers.
+    #[allow(dead_code)]
+    pub fn with_tool_dispatch(
+        mut self,
+        selector: wasm_llm_tools::execution::SelectToolUnit,
+    ) -> Self {
+        self.tool_dispatch = Some(selector);
         self
     }
 
@@ -564,6 +585,24 @@ impl McpServer {
                     "properties": {}
                 }
             }));
+            tools.push(serde_json::json!({
+                "name": "guidance_call_tool",
+                "description": "Select and run a registered WASM tool for the query. Selection is calibrated (decision descent and rerank must agree); disagreement falls back to recall order. Returns the tool result plus the selection audit.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": "string",
+                            "description": "What the tool should do (max 4000 chars)"
+                        },
+                        "tool": {
+                            "type": "string",
+                            "description": "Optional: pin a registered tool by name, skipping recall. Unknown names are rejected."
+                        }
+                    },
+                    "required": ["query"]
+                }
+            }));
         }
 
         JsonRpcResponse {
@@ -593,6 +632,9 @@ impl McpServer {
             "guidance_explain" => self.handle_guidance_explain(request, &arguments),
             "guidance_status" if self.toolset == Toolset::Full => {
                 self.handle_guidance_status(request)
+            }
+            "guidance_call_tool" if self.toolset == Toolset::Full => {
+                self.handle_guidance_call_tool(request, &arguments)
             }
             _ => JsonRpcResponse {
                 jsonrpc: "2.0".into(),
@@ -805,6 +847,72 @@ impl McpServer {
         )
     }
 
+    /// Dispatch `guidance_call_tool`: recall → calibrated selection →
+    /// single-node `wasm-plugin` execution through this process's own
+    /// registry. Pinned names skip recall (unknown names are rejected);
+    /// unsettled selection falls back to recall order; empty recall and
+    /// execution failures are JSON-RPC errors so callers never mistake
+    /// silence for success.
+    fn handle_guidance_call_tool(
+        &self,
+        request: &JsonRpcRequest,
+        arguments: &serde_json::Value,
+    ) -> JsonRpcResponse {
+        let error = |code: i32, message: String| JsonRpcResponse {
+            jsonrpc: "2.0".into(),
+            id: request.id.clone(),
+            error: Some(JsonRpcError { code, message }),
+            result: None,
+        };
+        let dispatcher = match &self.tool_dispatch {
+            Some(dispatcher) => dispatcher,
+            None => return error(-32000, "tool dispatch not configured".to_string()),
+        };
+        let query = match arguments.get("query").and_then(|v| v.as_str()) {
+            Some(query) if !query.trim().is_empty() => query.to_string(),
+            _ => return error(-32602, "query is required".to_string()),
+        };
+        if query.len() > MAX_QUERY_CHARS {
+            return error(
+                -32602,
+                format!("query exceeds {MAX_QUERY_CHARS} characters"),
+            );
+        }
+        let mut ctx = WorkContext::default();
+        ctx.metadata.insert("query".into(), query.clone().into());
+        let outcome = match arguments.get("tool").and_then(|v| v.as_str()) {
+            Some(name) => match dispatcher.descriptor(name) {
+                Some(descriptor) => dispatcher.execute_pinned(&ctx, &[descriptor]),
+                None => return error(-32602, format!("unknown tool: {name}")),
+            },
+            None => dispatcher.execute(&ctx),
+        };
+        let output = match outcome {
+            Ok(output) => output,
+            Err(exec_error) => return error(-32000, exec_error.to_string()),
+        };
+        let exec: wasm_llm_tools::execution::SelectedToolOutput = match output.data_take() {
+            Ok(exec) => exec,
+            Err(decode_error) => return error(-32000, decode_error.to_string()),
+        };
+        JsonRpcResponse {
+            jsonrpc: "2.0".into(),
+            id: request.id.clone(),
+            result: Some(serde_json::json!({
+                "content": [{
+                    "type": "text",
+                    "text": exec.result
+                }],
+                "selection": {
+                    "tool": exec.tool,
+                    "settled": exec.settled,
+                    "path": exec.path
+                }
+            })),
+            error: None,
+        }
+    }
+
     fn handle_guidance_status(&self, request: &JsonRpcRequest) -> JsonRpcResponse {
         let node_count = self.db.fragment_count().unwrap_or(0);
         let embedding_count = self.db.embedded_fragment_count().unwrap_or(0);
@@ -858,6 +966,10 @@ pub fn serve_stdio_with_options(
 mod explain_tests;
 
 #[cfg(test)]
+#[path = "../tests/mcp_tool_call.rs"]
+mod tool_call_tests;
+
+#[cfg(test)]
 #[path = "../tests/split_m0_truncate.rs"]
 mod split_m0_truncate_tests;
 
@@ -908,7 +1020,24 @@ mod tests {
         let response = server.handle_request(req).expect("handle");
         let resp: serde_json::Value = serde_json::from_str(&response).expect("parse");
         let tools = resp["result"]["tools"].as_array().expect("tools array");
-        assert_eq!(tools.len(), 2, "full adds lifecycle: {tools:?}");
+        assert_eq!(tools.len(), 3, "full adds lifecycle + tool-call: {tools:?}");
+        let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"guidance_explain"));
+        assert!(names.contains(&"guidance_status"));
+        assert!(names.contains(&"guidance_call_tool"));
+    }
+
+    #[test]
+    fn test_tools_list_agent_hides_call_tool() {
+        let server = make_server();
+        let req = r#"{"jsonrpc":"2.0","method":"tools/list","id":1,"params":{}}"#;
+        let response = server.handle_request(req).expect("handle");
+        let resp: serde_json::Value = serde_json::from_str(&response).expect("parse");
+        let tools = resp["result"]["tools"].as_array().expect("tools array");
+        assert!(
+            tools.iter().all(|t| t["name"] != "guidance_call_tool"),
+            "agent default stays search-only: {tools:?}"
+        );
     }
 
     #[test]

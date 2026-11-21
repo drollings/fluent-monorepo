@@ -1,5 +1,5 @@
 {
-  "reason": "protopyne + protopyne-egui moved with their crates to the split repo at /opt/src/rust/protopyne (9 components)",
-  "date": "2026-11-20",
-  "components": ["common-core", "coral", "coral-router", "dag", "fluent-concurrency", "fluent-egui", "fluent-wvr", "guidance", "orator"]
+  "reason": "wasm-plugin + wasm-llm-tools crates joined the make matrix (11 components)",
+  "date": "2026-11-21",
+  "components": ["common-core", "coral", "coral-router", "dag", "fluent-concurrency", "fluent-egui", "fluent-wvr", "guidance", "orator", "wasm-llm-tools", "wasm-plugin"]
 }

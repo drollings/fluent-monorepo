@@ -56,11 +56,12 @@ never the default.
 
 ## Components (sketch only)
 
-Six answering tiers in cost order — hot in-memory cache, WASM tool
-matching, graph search, semantic similarity, local decomposition,
-frontier dispatch — over one embedded graph store with keyword,
-vector, and hierarchy traversal; a plugin runtime; a prompt packer;
-a bulk ingester. Tier internals, schemas, and budgets live in
+Six answering tiers in cost order — hot in-memory cache, calibrated WASM
+tool selection (recall plus decision-descent agreement, with the audit
+path recorded in the result), graph search, semantic similarity, local
+decomposition, frontier dispatch — over one embedded graph store with
+keyword, vector, and hierarchy traversal; a plugin runtime; a prompt
+packer; a bulk ingester. Tier internals, schemas, and budgets live in
 `DETAILS.md` / `OVERVIEW.md` / `ARCHITECTURE.md` equivalents and
 the code — this document states what the tiers guarantee, not how
 they are built.
