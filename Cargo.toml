@@ -29,17 +29,6 @@ members = [
     "src/spacy-rs",
     "src/fluent-onnx",
     "src/fluent-egui",
-    "src/orator",
-    "src/orator-audio",
-    "src/orator-agent",
-    "src/orator-voice",
-    "src/orator-models",
-    "src/orator-supervise",
-    "src/orator-memory",
-    "src/orator-desktop",
-    "src/orator-testkit",
-    "src/orator-daemon",
-    "src/orator-cli",
 ]
 
 [workspace.package]
@@ -150,12 +139,6 @@ chrono = { version = "0.4", features = ["serde"] }
 rust_decimal = { version = "1", features = ["serde", "maths"] }
 csv = { version = "1" }
 
-# Audio (orator)
-cpal = "0.16"
-rtrb = "0.3"
-rubato = "0.15"
-opus = "0.3"
-ogg = "0.9"
 
 # System
 libc = "0.2"

@@ -278,14 +278,13 @@ test-router-all: $(CORAL_ROUTER_BIN) ## test-router + coral-context HNSW benchma
 	$(Q)$(CORAL_ROUTER_BIN) --help > /dev/null && echo "All router tests passed." || echo "ERRROR: coral-router did NOT successfully run."
 
 .PHONY: test-heavy
-test-heavy: ## Slow hermetic suites (#[ignore]d heavy tests): spacy-rs corpus/contention + router supervisor/HNSW calibration + search-vector scale-corpus calibration + db hnsw races / s2s readiness calibration (protopyne soaks moved with the crates to /opt/src/rust/protopyne)
+test-heavy: ## Slow hermetic suites (#[ignore]d heavy tests): spacy-rs corpus/contention + router supervisor/HNSW calibration + search-vector scale-corpus calibration + db hnsw races (protopyne/orator soaks moved with their crates to /opt/src/rust/protopyne and /opt/src/rust/orator)
 	$(Q)cargo test -p spacy-rs --lib -- --ignored
 	$(Q)cargo test -p spacy-rs --test arceager_golden -- --ignored
 	$(Q)cargo test -p fluent-router --lib -- --ignored
 	$(Q)cargo test -p fluent-router --test threshold_calibration -- --ignored
 	$(Q)cargo test -p search-vector --lib -- --ignored
 	$(Q)cargo test -p fluent-db --test hnsw_concurrent -- --ignored
-	$(Q)cargo test -p orator-voice --test s2s_calibration -- --ignored
 
 .PHONY: router-start
 router-start: $(CORAL_ROUTER_BIN) ## Build (if needed), (re)start coral-router in real mode on :8079, and wait for /health (ort-free unless ROUTER_FEATURES=onnx; stops the old tree first)
@@ -419,8 +418,7 @@ COMPONENT_NAMES := \
 	guidance \
 	coral \
 	wasm-plugin \
-	wasm-llm-tools \
-	orator
+	wasm-llm-tools
 
 # component -> the Cargo packages that make it up, plus any extra cargo args
 # (features). `dag` is the workspace name of package `fluent-dag`; the binary
@@ -436,7 +434,7 @@ guidance_PKGS           := guidance-core guidance fluent-concept
 coral_PKGS              := coral-context coral
 wasm-plugin_PKGS        := fluent-wasm-plugin
 wasm-llm-tools_PKGS     := wasm-llm-tools
-orator_PKGS            := orator orator-audio orator-voice orator-agent orator-models orator-memory orator-supervise orator-desktop orator-testkit orator-daemon orator-cli
+# (The orator crates moved with their gates to /opt/src/rust/orator.)
 
 # Emit the five gates for one component. `$(1)` is the component name; the
 # PKGS/ARGS variables are looked up through it. Kept as a macro so the five
@@ -472,11 +470,7 @@ LIVE_CRATES := \
 	guidance:guidance-core \
 	llm:fluent-llm \
 	spacy:spacy-rs \
-	ort:fluent-onnx \
-	orator_agent:orator-agent \
-	orator_voice:orator-voice \
-	orator_cli:orator-cli \
-	orator_models:orator-models
+	ort:fluent-onnx
 
 # Live-AI feature sets per crate shorthand (the `ort` live tests drive real
 # `ort` sessions, so they need `onnx` on top of `live-ai`; every other crate's
@@ -486,11 +480,6 @@ LIVE_FEATURES_router := live-ai
 LIVE_FEATURES_guidance := live-ai
 LIVE_FEATURES_llm := live-ai
 LIVE_FEATURES_spacy := live-ai
-LIVE_FEATURES_orator_agent := live-ai
-LIVE_FEATURES_orator_voice := live-ai
-LIVE_FEATURES_orator_cli := live-ai
-LIVE_FEATURES_orator_models := live-ai
-LIVE_TESTS_orator_voice := stt_live tts_live s2s_live
 
 define live-crate-rule
 .PHONY: $(1)-test-live
@@ -499,8 +488,6 @@ $(1)-test-live: ## Run the live-AI (real model) tests for $(2); skip-not-fail wi
 endef
 $(foreach pair,$(LIVE_CRATES),$(eval $(call live-crate-rule,$(firstword $(subst :, ,$(pair))),$(lastword $(subst :, ,$(pair))))))
 
-.PHONY: orator-test-live
-orator-test-live: orator_agent-test-live orator_voice-test-live orator_cli-test-live orator_models-test-live ## Run the orator live-AI suites (LLM + voice pipeline + TUI barge + LFM3 reference); skip-not-fail without env
 
 .PHONY: test-live
 test-live: ## Run ALL live-AI tests (the ONLY real-inference pathway); skips cleanly without env
