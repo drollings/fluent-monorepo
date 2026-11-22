@@ -27,6 +27,18 @@ fn non_empty(field: &'static str, value: &str) -> Result<(), MetadataError> {
     common::non_empty(field, value)
 }
 
+/// Validate a boundary URL with the same strict rule the transport
+/// enforces ([`crate::url::validate_https_or_local_http`]: `https`
+/// anywhere, `http` only on a local host, SSRF ranges refused), mapped
+/// into [`MetadataError::Bad`]. Settings-time validation can no longer
+/// accept what the send boundary refuses; empty is rejected by the strict
+/// rule itself, so required-vs-optional stays at the call site (optional
+/// fields skip the call on blank, mapping blank to "unset").
+fn validate_url(field: &'static str, raw: &str) -> Result<(), MetadataError> {
+    crate::url::validate_https_or_local_http(raw.trim())
+        .map_err(|error| MetadataError::Bad(field, error.to_string()))
+}
+
 fn parse_headers_csv(csv: &str) -> Result<HashMap<String, String>, MetadataError> {
     common::parse_headers_csv("extra_headers_csv", csv)
 }
@@ -45,14 +57,9 @@ fn headers_to_csv(headers: &HashMap<String, String>) -> String {
 }
 
 fn device_name(device: crate::gguf::Device) -> String {
-    match device {
-        crate::gguf::Device::Auto => "auto",
-        crate::gguf::Device::Cpu => "cpu",
-        crate::gguf::Device::Metal => "metal",
-        crate::gguf::Device::Vulkan => "vulkan",
-        crate::gguf::Device::Cuda => "cuda",
-    }
-    .to_string()
+    // Single spelling home is `Device::as_str`; this adapter only owns the
+    // `String` boundary shape.
+    device.as_str().to_string()
 }
 
 /// Stringly view of `RemoteTextOptions`.
@@ -87,8 +94,8 @@ impl RemoteTextOptionsView {
         if self.timeout_ms == 0 {
             return Err(MetadataError::OutOfRange("timeout_ms", "0".into()));
         }
-        if !self.endpoint.trim().is_empty() && !self.endpoint.contains("://") {
-            return Err(MetadataError::Bad("endpoint", self.endpoint.clone()));
+        if !self.endpoint.trim().is_empty() {
+            validate_url("endpoint", &self.endpoint)?;
         }
         parse_headers_csv(&self.extra_headers_csv).map(|_| ())
     }
@@ -194,6 +201,11 @@ impl OnnxRoleConfigView {
     /// Fabricates the uncovered block (defaults) by design — kept for
     /// backward compatibility. Prefer [`Self::try_to_config_partial`],
     /// which patches a caller-held base so no field is fabricated.
+    ///
+    /// Deprecated: new code must use [`Self::try_to_config_partial`].
+    #[deprecated(
+        note = "fabricates uncovered fields; use `try_to_config_partial` on a caller-held base"
+    )]
     pub fn to_config(&self) -> Result<crate::onnx_config::OnnxRoleConfig, MetadataError> {
         self.validate()?;
         let trimmed = self.sleep_idle_seconds.trim();
@@ -293,9 +305,7 @@ impl DecomposerConfigView {
     }
 
     pub fn validate(&self) -> Result<(), MetadataError> {
-        if !self.api_url.contains("://") {
-            return Err(MetadataError::Bad("api_url", self.api_url.clone()));
-        }
+        validate_url("api_url", &self.api_url)?;
         non_empty("model", &self.model)?;
         if self.max_subtasks == 0 || self.max_subtasks > 100 {
             return Err(MetadataError::OutOfRange(
@@ -403,6 +413,10 @@ impl CreateModelOptionsView {
 }
 
 /// Read-only catalog row view (mutable copy; source stays pinned).
+///
+/// Deliberately *not* a [`common::View`]: the source pins registry data
+/// (`&'static str` fields, artifact slices) that no view can reconstruct,
+/// so there is no honest `to_source`. GUIs render it via `describe()` only.
 #[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct CatalogEntryView {
@@ -553,9 +567,7 @@ impl LlmConfigView {
     }
 
     pub fn validate(&self) -> Result<(), MetadataError> {
-        if !self.api_url.contains("://") {
-            return Err(MetadataError::Bad("api_url", self.api_url.clone()));
-        }
+        validate_url("api_url", &self.api_url)?;
         non_empty("model", &self.model)?;
         parse_optional_bool("think", &self.think).map(|_| ())?;
         parse_extra_body_params_json(&self.extra_body_params_json).map(|_| ())?;
@@ -592,6 +604,11 @@ impl fluent_wvr::Validate for LlmConfigView {
 /// Covers only the UI-set knobs (role, task, quantization, residency policy,
 /// pinned, sleep override) — not all 17 `OnnxConfig` fields. Model paths,
 /// thread counts, sequence lengths, and IO contracts stay in config files.
+///
+/// Deliberately *not* a [`common::View`]: the covered subset cannot
+/// reconstruct its source (same fabrication problem as the deprecated
+/// [`OnnxRoleConfigView::to_config`]), so there is no honest `to_source`.
+/// GUIs render it via `describe()` and write back knob-by-knob.
 #[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct OnnxConfigView {
@@ -667,6 +684,71 @@ impl fluent_wvr::Validate for OnnxConfigView {
 /// shared [`common::View`] surface on top of them).
 impl common::View for RemoteTextOptionsView {
     type Source = crate::remote::RemoteTextOptions;
+
+    fn from_source(source: &Self::Source) -> Self {
+        Self::from_options(source)
+    }
+
+    fn to_source(&self) -> Result<Self::Source, MetadataError> {
+        self.to_options()
+    }
+}
+
+/// Uniform view contract over the existing inherent constructors (additive:
+/// `from_*`/`to_*` keep their names and behavior; this only spells the
+/// shared [`common::View`] surface on top of them).
+impl common::View for GgufModelOptionsView {
+    type Source = crate::gguf::GgufModelOptions;
+
+    fn from_source(source: &Self::Source) -> Self {
+        Self::from_options(source)
+    }
+
+    fn to_source(&self) -> Result<Self::Source, MetadataError> {
+        self.to_options()
+    }
+}
+
+/// Uniform view contract over the existing inherent constructors (additive:
+/// `from_config`/`try_to_config_partial` are the honest paths — see the
+/// `to_config` deprecation; this only spells the shared [`common::View`]
+/// surface on top of them).
+//
+// `to_source` necessarily covers the view subset: callers needing
+// full-fidelity writes use `try_to_config_partial` directly.
+#[allow(deprecated)]
+impl common::View for OnnxRoleConfigView {
+    type Source = crate::onnx_config::OnnxRoleConfig;
+
+    fn from_source(source: &Self::Source) -> Self {
+        Self::from_config(source)
+    }
+
+    fn to_source(&self) -> Result<Self::Source, MetadataError> {
+        self.to_config()
+    }
+}
+
+/// Uniform view contract over the existing inherent constructors (additive:
+/// `from_*`/`to_*` keep their names and behavior; this only spells the
+/// shared [`common::View`] surface on top of them).
+impl common::View for DecomposerConfigView {
+    type Source = crate::decomposer::DecomposerConfig;
+
+    fn from_source(source: &Self::Source) -> Self {
+        Self::from_config(source)
+    }
+
+    fn to_source(&self) -> Result<Self::Source, MetadataError> {
+        self.to_config()
+    }
+}
+
+/// Uniform view contract over the existing inherent constructors (additive:
+/// `from_*`/`to_*` keep their names and behavior; this only spells the
+/// shared [`common::View`] surface on top of them).
+impl common::View for CreateModelOptionsView {
+    type Source = crate::factory::CreateModelOptions;
 
     fn from_source(source: &Self::Source) -> Self {
         Self::from_options(source)

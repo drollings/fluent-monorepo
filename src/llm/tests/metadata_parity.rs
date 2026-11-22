@@ -183,3 +183,105 @@ fn gui_cli_repl_consume_only_describe_output() {
     assert_eq!(widget, cli);
     assert_eq!(cli, repl);
 }
+
+#[test]
+fn gguf_view_round_trips_through_view_contract() {
+    use crate::gguf::{Device, GgufModelOptions};
+    use crate::metadata::common::View;
+    let view = GgufModelOptionsView {
+        model_cache_dir: String::new(),
+        device: "cuda".to_string(),
+    };
+    assert!(view.validate().is_ok());
+    crate::assert_view_roundtrip!(view, GgufModelOptionsView);
+    let src = GgufModelOptions {
+        model_cache_dir: None,
+        device: Device::Cuda,
+    };
+    assert_eq!(GgufModelOptionsView::from_source(&src).device, "cuda");
+}
+
+#[test]
+fn decomposer_view_round_trips_through_view_contract() {
+    let view = DecomposerConfigView {
+        api_url: "http://127.0.0.1:11434/v1".to_string(),
+        model: "llama3".to_string(),
+        max_subtasks: 5,
+        max_depth: 2,
+    };
+    assert!(view.validate().is_ok());
+    crate::assert_view_roundtrip!(view, DecomposerConfigView);
+}
+
+#[test]
+fn create_model_view_round_trips_through_view_contract() {
+    let view = CreateModelOptionsView {
+        api_key: String::new(),
+        endpoint: String::new(),
+        model_cache_dir: String::new(),
+        device: String::new(),
+        timeout_ms: 0,
+        extra_headers_csv: String::new(),
+    };
+    assert!(view.validate().is_ok());
+    crate::assert_view_roundtrip!(view, CreateModelOptionsView);
+}
+
+#[test]
+fn llm_config_view_round_trips_through_view_contract() {
+    let view = LlmConfigView {
+        api_url: "http://127.0.0.1:11434/v1".to_string(),
+        model: "m".to_string(),
+        think: String::new(),
+        timeout_ms: 2000,
+        debug: false,
+        show_prompts: false,
+        extra_body_params_json: String::new(),
+    };
+    assert!(view.validate().is_ok());
+    crate::assert_view_roundtrip!(view, LlmConfigView);
+}
+
+#[test]
+#[allow(deprecated)]
+fn onnx_role_view_contract_covers_subset_without_hiding_fabrication() {
+    // `to_source` covers the view subset (the uncovered model block is
+    // fabricated by the deprecated `to_config`; full-fidelity writes use
+    // `try_to_config_partial`). The contract holds: valid views convert,
+    // and converting back is stable.
+    let view = OnnxRoleConfigView {
+        pinned: false,
+        no_sleep: false,
+        sleep_idle_seconds: String::new(),
+        total_timeout_ms: 0,
+        idle_timeout_ms: 0,
+    };
+    assert!(view.validate().is_ok());
+    crate::assert_view_roundtrip!(view, OnnxRoleConfigView);
+}
+
+#[test]
+fn views_reject_nonlocal_http_endpoints() {
+    // Settings-time validation enforces the same strict rule the transport
+    // enforces: `http` on a public host is refused at the boundary.
+    let mut remote = RemoteTextOptionsView {
+        api_key: String::new(),
+        endpoint: "http://example.com/v1".to_string(),
+        timeout_ms: 1000,
+        extra_headers_csv: String::new(),
+    };
+    assert!(remote.validate().is_err(), "public http must refuse");
+    remote.endpoint = "https://example.com/v1".to_string();
+    assert!(remote.validate().is_ok(), "https must pass");
+    remote.endpoint = String::new();
+    assert!(remote.validate().is_ok(), "empty still means unset");
+    let mut decomp = DecomposerConfigView {
+        api_url: "http://example.com/v1".to_string(),
+        model: "m".to_string(),
+        max_subtasks: 1,
+        max_depth: 0,
+    };
+    assert!(decomp.validate().is_err(), "public http must refuse");
+    decomp.api_url = "http://127.0.0.1:9/v1".to_string();
+    assert!(decomp.validate().is_ok());
+}

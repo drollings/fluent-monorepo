@@ -142,6 +142,9 @@ fn render_requests(client: &LlmClient, questions: &[Question<'_>]) -> Rendered {
 /// Collect pre-filled outcomes into the dense per-index result vector.
 // `render_requests` sizes `outcomes` to the input length, so `None`
 // here is a caller bug: fail closed per index, never panic.
+/// Collect pre-filled outcomes into the dense per-index result vector.
+/// `render_requests` sizes `outcomes` to the input length, so `None`
+/// here is a caller bug: fail closed per index, never panic.
 fn finalize(
     outcomes: Vec<Option<Result<Decision, DecisionError>>>,
 ) -> Vec<Result<Decision, DecisionError>> {
@@ -352,6 +355,8 @@ pub async fn decide_all(
 
 /// Default-cap `decide_all`: `cap = len`, `queue = 2*len`.
 // Prefers the simple call; use `decide_all` only to bound the pool.
+/// Default-cap `decide_all`: `cap = len`, `queue = 2*len`.
+/// Prefers the simple call; use `decide_all` only to bound the pool.
 pub async fn decide_all_default(
     client: &LlmClient,
     questions: &[Question<'_>],

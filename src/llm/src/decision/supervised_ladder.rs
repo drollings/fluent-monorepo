@@ -1,9 +1,10 @@
 //! Graph-directed ladder: sanitize → rule → cache → model → fallback as a
 //! supervised wave plus a plan-ordered walk.
 //!
-//! Topology stays single-sourced: [`supervised_ladder_plan`] delegates to
-//! [`ladder_plan`](super::dag::ladder_plan), so the rung order cannot drift
-//! from the canonical chain. [`decide_with_supervised_ladder`] runs that
+//! Topology stays single-sourced: rung order resolves through
+//! [`ladder_plan`](super::dag::ladder_plan) via
+//! [`Rung::walk`](super::rungs::Rung::walk), so the rung order cannot drift
+//! from the canonical chain. [`decide_supervised`] runs that
 //! order in two phases:
 //!
 //! 1. **Supervised wave.** The real [`SanitizeUnit`](crate::decision::SanitizeUnit)
@@ -12,19 +13,20 @@
 //!    [`SupervisedBatch`](fluent_concurrency::batch::SupervisedBatch) whose
 //!    `depends`/`provides` edges mirror the ladder capabilities, so a
 //!    sanitize refusal cancels the dependents through the shared
-//!    `DependencyGraph` (containment-only, never auto-restart). The prompt
-//!    seed and the redacted handoff ride the typed [`OutputStore`](fluent_wvr::OutputStore)
+//!    `DependencyGraph` (genuine containment,
+//!    never auto-restart). The prompt seed and the redacted handoff ride the typed [`OutputStore`](fluent_wvr::OutputStore)
 //!    channel (`ctx.set::<T>` / `ctx.get::<T>`), never the stringly
 //!    `metadata` map.
-//! 2. **Ordered dispatch.** Rule-wins-first resolves through a
-//!    [`ComponentCascade`](fluent_wvr::wrapper::ComponentCascade) over the sync
-//!    prefix (first-accepted-wins, the sync twin of the canonical
-//!    `first_accept_in_order` walk — no second walker), then the model rung
-//!    runs the caller's factory with the supervised redacted text and the
-//!    static fallback closes the walk. `Unavailable` skips to fallback,
-//!    only `Rejected` is terminal, and degraded successes answer once but
-//!    never populate the cache — exactly the canonical semantics, pinned by
-//!    the parity tests.
+//! 2. **Ordered dispatch from the wave summary.** Rule-wins-first resolves
+//!    by reading the supervised outputs in rung order (rule, then cache) —
+//!    the carriers already ran under supervision, so the summary is read,
+//!    never re-executed: there is exactly one walker. Then the model rung
+//!    runs the caller's factory with the supervised redacted text through
+//!    the shared [`ModelRung::send`](super::rungs::ModelRung::send), and the
+//!    static fallback closes the walk from the same summary. `Unavailable`
+//!    skips to fallback, only `Rejected` is terminal, and degraded
+//!    successes answer once but never populate the cache — exactly the
+//!    canonical semantics, pinned by the parity tests.
 //!
 //! The pure render → decode → policy stage is supervised where it applies
 //! (it needs a [`QuestionSpec`](crate::decision::QuestionSpec) and
@@ -38,9 +40,11 @@ use std::future::Future;
 use std::sync::{Arc, LazyLock};
 
 use fluent_dag::resolver::ExecutionPlan;
-use fluent_wvr::wrapper::ComponentCascade;
 use fluent_wvr::{ArcIntern, Component, Describable, WorkContext, WorkError, WorkOutput, WorkUnit};
 
+use crate::decision::rungs::{
+    batch_registration_error, completed_output, LadderInputs, ModelRung, Rung, PREFIX_WAVE_SIZE,
+};
 use crate::decision::{
     Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport, DecodeDecisionUnit,
     PolicyVerdictUnit, QuestionSpec, RenderQuestionUnit, SanitizeUnit, ThresholdSet, Verdict,
@@ -53,38 +57,13 @@ const REDACTED_KEY: &str = "redacted";
 /// Typed-channel key recording the winning decision.
 const DECISION_KEY: &str = "decision";
 
-/// Map a batch-registration refusal (unreachable: rung names are distinct)
-/// into the decision domain without panicking.
-fn batch_registration_error(
-    error: &fluent_concurrency::batch::SupervisedBatchError,
-) -> DecisionError {
-    DecisionError::Unavailable(format!("supervised ladder wave refused rung: {error}"))
-}
-
-/// Find one completed unit output in a batch summary by rung name.
-fn completed_output<'a>(
-    summary: &'a fluent_concurrency::batch::SupervisedBatchSummary,
-    name: &str,
-) -> Option<&'a WorkOutput> {
-    summary.completed.iter().find_map(|event| match event {
-        fluent_concurrency::batch::SupervisedBatchEvent::Completed {
-            name: event_name,
-            output,
-        } => {
-            let event_name: &str = event_name;
-            (event_name == name).then_some(output)
-        }
-        _ => None,
-    })
-}
-
 /// Rule rung as a supervised `Component`: carries the deterministic verdict.
 pub struct LadderRuleUnit {
     verdict: Option<Decision>,
 }
 
 impl LadderRuleUnit {
-    /// Rung name: the batch summary and cascade lookups key on this.
+    /// Rung name: the batch summary lookups key on this.
     pub const NAME: &str = "ladder.rule";
 
     /// Carry `verdict` (`None` declines the rung, like the canonical walk).
@@ -136,7 +115,7 @@ pub struct LadderCacheUnit {
 }
 
 impl LadderCacheUnit {
-    /// Rung name: the batch summary and cascade lookups key on this.
+    /// Rung name: the batch summary lookups key on this.
     pub const NAME: &str = "ladder.cache";
 
     /// Carry `hit` (the `DecisionCache::get` snapshot taken before the
@@ -224,38 +203,250 @@ fluent_wvr::impl_component!(LadderFallbackUnit);
 
 /// Build the supervised ladder [`ExecutionPlan`]: the canonical five rungs.
 ///
-/// The topology has one home — this delegates to
-/// [`ladder_plan`](super::dag::ladder_plan), so any rung reorder must go
-/// through `decision::dag` (verified by the debug assertion in
-/// [`decide_with_supervised_ladder`] and pinned by test).
-///
-/// ```rust
-/// use fluent_llm::decision::{ladder_plan, supervised_ladder_plan};
-///
-/// let supervised = supervised_ladder_plan();
-/// let canonical = ladder_plan();
-/// assert_eq!(supervised.target_names, canonical.target_names);
-/// assert_eq!(supervised.order, canonical.order);
-/// ```
+/// Deprecated: the topology single home is
+/// [`ladder_plan`](super::dag::ladder_plan); this alias exists for external
+/// callers only. New code uses `ladder_plan` directly.
+#[deprecated(note = "use `ladder_plan()`; the supervised plan delegates to it unchanged")]
 #[must_use]
 pub fn supervised_ladder_plan() -> ExecutionPlan {
     super::dag::ladder_plan()
 }
 
-/// Run the full chain: supervised sanitize wave, cascade sync-prefix
-/// dispatch, model send, static fallback.
+/// Run the full chain: supervised sanitize prefix wave, order-driven
+/// summary dispatch, shared model send, supervised fallback tail.
 ///
 /// The sanitize rung executes as the real [`SanitizeUnit`](crate::decision::SanitizeUnit)
 /// under [`SupervisedBatch`](fluent_concurrency::batch::SupervisedBatch)
 /// supervision; a refusal is terminal [`Rejected`](DecisionError::Rejected)
-/// before any other rung runs. Rule-wins-first over the sync prefix
-/// resolves through [`ComponentCascade`](fluent_wvr::wrapper::ComponentCascade)
-/// (first-accepted-wins over the supervised rung handles, which are pure
-/// value carriers, so re-resolution is idempotent). The model rung calls
-/// `model` with the supervised redacted text with canonical breaker and
-/// cache semantics: a tripped breaker skips the send, `Unavailable`
+/// before any other rung runs (the sanitize unit provides
+/// `ladder.sanitized`, so the shared `DependencyGraph` cancels the
+/// dependents — genuine graph containment). Rule-wins-first resolves by
+/// reading the supervised rung outputs in plan order — the carriers
+/// already ran under supervision, so the summary is read, never
+/// re-executed: exactly one walker. The model rung calls `model` with the
+/// supervised redacted text through the shared
+/// [`ModelRung::send`](super::rungs::ModelRung::send) (canonical breaker
+/// and cache semantics: a tripped breaker skips the send, `Unavailable`
 /// continues to the static fallback, `Rejected`/`Decode` are terminal, and
-/// degraded successes answer once but never populate the cache.
+/// degraded successes answer once but never populate the cache), and the
+/// static fallback closes the walk from the same summary.
+pub(crate) async fn decide_supervised<MF, Fut>(
+    inputs: LadderInputs<'_>,
+    model: MF,
+) -> Result<Decision, DecisionError>
+where
+    MF: FnOnce(String) -> Fut + Send,
+    Fut: Future<Output = Result<Decision, DecisionError>> + Send,
+{
+    let LadderInputs {
+        rule,
+        cache,
+        key,
+        cacheable,
+        breaker,
+        transport,
+        base_url,
+        model_name,
+        prompt,
+        fallback,
+    } = inputs;
+    let plan = super::dag::ladder_plan();
+    // Phase gating rides `ExecutionPlan::order`: the prefix wave covers the
+    // sync prefix, the model send runs at the model position, the tail
+    // reads the fallback rung. Any rung reorder must go through
+    // `decision::dag::ladder_plan` (single home for the chain topology).
+    debug_assert!(
+        Rung::walk(&plan).eq([
+            Rung::Sanitize,
+            Rung::Rule,
+            Rung::Cache,
+            Rung::Model,
+            Rung::Fallback
+        ]),
+        "supervised ladder walk order drifted from ExecutionPlan",
+    );
+
+    // The cache lookup is sync, so snapshot it before the wave: the carrier
+    // then holds exactly what the canonical cache rung would have seen.
+    let cache_hit = if cacheable {
+        cache.get(key.as_str())
+    } else {
+        None
+    };
+
+    // One typed accumulator threads the decision; the prompt seed and the
+    // redacted handoff below travel as typed `String`s, the winner as a
+    // typed `Decision` — never through the stringly metadata map.
+    let mut ladder_ctx = WorkContext::default();
+    ladder_ctx.set(PROMPT_KEY, prompt);
+
+    // Phase 1 — supervised prefix wave: the real sanitize unit plus the
+    // value-rung carriers as graph nodes. The sanitize unit reads its typed
+    // `prompt` seed from its own context (seeded here from the typed
+    // accumulator). The wave is fixed-size and bounded by construction
+    // (one spawn per registered carrier, all pure/sync); the size is
+    // asserted below so growth is deliberate, never silent.
+    let rt = fluent_concurrency::tokio_runtime();
+    let caps = fluent_wvr::CapabilitySet::new();
+    let mut batch = fluent_concurrency::batch::SupervisedBatch::new(Arc::clone(&rt), caps.clone());
+    let mut sanitize_ctx = WorkContext::for_unit_in_batch(&rt, &caps, |_| {});
+    if let Some(seed) = ladder_ctx.get::<String>(PROMPT_KEY) {
+        sanitize_ctx.set(PROMPT_KEY, (*seed).clone());
+    }
+    let sanitize: Arc<dyn Component> = Arc::new(SanitizeUnit::new(
+        transport.clone(),
+        base_url.to_string(),
+        model_name.to_string(),
+    ));
+    let rule_unit: Arc<dyn Component> = Arc::new(LadderRuleUnit::new(rule));
+    let cache_unit: Arc<dyn Component> = Arc::new(LadderCacheUnit::new(cache_hit));
+    let fallback_unit: Arc<dyn Component> = Arc::new(LadderFallbackUnit::new(fallback));
+    batch
+        .register_with_context(Arc::clone(&sanitize), sanitize_ctx)
+        .map_err(|error| batch_registration_error(&error))?
+        .register(Arc::clone(&rule_unit))
+        .map_err(|error| batch_registration_error(&error))?
+        .register(Arc::clone(&cache_unit))
+        .map_err(|error| batch_registration_error(&error))?
+        .register(Arc::clone(&fallback_unit))
+        .map_err(|error| batch_registration_error(&error))?;
+    let summary = (&mut batch).await;
+    let settled = summary.completed.len()
+        + summary.failed.len()
+        + summary.cancelled.len()
+        + summary.panicked.len();
+    debug_assert_eq!(
+        settled, PREFIX_WAVE_SIZE,
+        "prefix wave must settle exactly its registered carriers",
+    );
+
+    // Sanitize refusal is terminal: the walk never reaches rule, cache,
+    // model, or fallback (mirrors the canonical sanitize gate).
+    let Some(sanitize_out) = completed_output(&summary, "decision.sanitize") else {
+        let detail = summary
+            .failed
+            .iter()
+            .find_map(|event| match event {
+                fluent_concurrency::batch::SupervisedBatchEvent::Failed { name, error } => {
+                    let name: &str = name;
+                    (name == "decision.sanitize").then(|| error.to_string())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| "supervised sanitize rung produced no verdict".to_string());
+        return Err(DecisionError::Rejected(format!(
+            "supervised sanitize rung refused: {detail}"
+        )));
+    };
+    let redacted: String = sanitize_out.data_ref().map_err(|error: WorkError| {
+        DecisionError::Rejected(format!(
+            "supervised sanitize rung emitted untyped redacted text: {error}"
+        ))
+    })?;
+    ladder_ctx.set(REDACTED_KEY, redacted);
+
+    // Phase 2 — order-driven dispatch over the supervised summary, then the
+    // shared model send at the model position. Rule/cache winners are read
+    // from the wave outputs in rung order (never re-executed); the model
+    // rung sends the supervised redacted text, never the raw prompt.
+    let model_rung = ModelRung {
+        cache,
+        key: key.as_str(),
+        cacheable,
+        breaker,
+    };
+    let mut model = Some(model);
+    for rung in Rung::walk(&plan) {
+        match rung {
+            Rung::Sanitize => {}
+            Rung::Rule => {
+                // Declined rungs complete with a failure verdict (`success
+                // == false`), not an error: only accepted outputs win, and
+                // declines fall through to the next rung in plan order.
+                if let Some(out) = completed_output(&summary, LadderRuleUnit::NAME)
+                    .filter(|output| output.is_accept())
+                {
+                    let hit: Decision = out.data_ref().map_err(|error: WorkError| {
+                        DecisionError::Decode(format!(
+                            "supervised rule rung emitted an untyped decision: {error}"
+                        ))
+                    })?;
+                    ladder_ctx.set(DECISION_KEY, hit.clone());
+                    return Ok(hit);
+                }
+            }
+            Rung::Cache => {
+                if let Some(out) = completed_output(&summary, LadderCacheUnit::NAME)
+                    .filter(|output| output.is_accept())
+                {
+                    let hit: Decision = out.data_ref().map_err(|error: WorkError| {
+                        DecisionError::Decode(format!(
+                            "supervised cache rung emitted an untyped decision: {error}"
+                        ))
+                    })?;
+                    ladder_ctx.set(DECISION_KEY, hit.clone());
+                    return Ok(hit);
+                }
+            }
+            Rung::Model => {
+                let Some(factory) = model.take() else {
+                    continue;
+                };
+                let Some(text) = ladder_ctx
+                    .get::<String>(REDACTED_KEY)
+                    .map(|arc| (*arc).clone())
+                else {
+                    continue;
+                };
+                // `Unavailable` falls through to the fallback rung below
+                // (the shared send already recorded the transport failure);
+                // `Rejected`/`Decode` are terminal.
+                match model_rung.send(factory, text).await {
+                    Ok(decision) => {
+                        ladder_ctx.set(DECISION_KEY, decision.clone());
+                        return Ok(decision);
+                    }
+                    // `Unavailable` (including a tripped breaker) falls through
+                    // to the fallback rung below (the shared send already
+                    // recorded the transport failure); `Rejected`/`Decode`
+                    // are terminal.
+                    Err(DecisionError::Unavailable(_)) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            Rung::Fallback => {
+                // Static fallback from the supervised wave (always accepts,
+                // so its absence here means the plan exhausted — the dag
+                // tail signal).
+                let Some(fallback_out) = completed_output(&summary, LadderFallbackUnit::NAME)
+                else {
+                    return Err(DecisionError::Unavailable(
+                        "ladder plan exhausted without a decision".to_string(),
+                    ));
+                };
+                let ordered: Decision = fallback_out.data_ref().map_err(|error: WorkError| {
+                    DecisionError::Decode(format!(
+                        "supervised fallback rung emitted an untyped decision: {error}"
+                    ))
+                })?;
+                ladder_ctx.set(DECISION_KEY, ordered.clone());
+                return Ok(ordered);
+            }
+        }
+    }
+    // Unreachable for the canonical plan (the fallback rung always
+    // accepts), but the walk is total over any plan shape: exhaustion
+    // without a decision is `Unavailable`, never a panic.
+    Err(DecisionError::Unavailable(
+        "ladder plan exhausted without a decision".to_string(),
+    ))
+}
+
+/// Run the full chain through the supervised phased waves.
+///
+/// Prefer [`decide`](super::ladder::decide) with
+/// [`Supervision::Supervised`](super::rungs::Supervision); this shim keeps
+/// the historical signature compiling for external callers.
 ///
 /// ```rust
 /// use fluent_llm::client::block_on;
@@ -301,6 +492,7 @@ pub fn supervised_ladder_plan() -> ExecutionPlan {
 /// assert_eq!(out.label, "RULE");
 /// ```
 #[allow(clippy::too_many_arguments)]
+#[deprecated(note = "use `decide()` with `Supervision::Supervised`")]
 pub async fn decide_with_supervised_ladder<MF, Fut>(
     rule: Option<Decision>,
     cache: &DecisionCache,
@@ -318,156 +510,22 @@ where
     MF: FnOnce(String) -> Fut + Send,
     Fut: Future<Output = Result<Decision, DecisionError>> + Send,
 {
-    let plan = supervised_ladder_plan();
-    // The walk order rides the DAG plan: any rung reorder must go through
-    // `decision::dag::ladder_plan` (single home for the chain topology).
-    debug_assert!(
-        plan.target_names
-            .iter()
-            .map(String::as_str)
-            .eq(["sanitize", "rule", "cache", "model", "fallback"]),
-        "supervised ladder walk order drifted from ExecutionPlan",
-    );
-
-    // The cache lookup is sync, so snapshot it before the wave: the carrier
-    // then holds exactly what the canonical cache rung would have seen.
-    let cache_hit = if cacheable {
-        cache.get(key.as_str())
-    } else {
-        None
-    };
-
-    // One typed accumulator threads the decision; the prompt seed and the
-    // redacted handoff below travel as typed `String`s, the winner as a
-    // typed `Decision` — never through the stringly metadata map.
-    let mut ladder_ctx = WorkContext::default();
-    ladder_ctx.set(PROMPT_KEY, prompt);
-
-    // Supervised wave: the real sanitize unit plus the value-rung carriers
-    // as graph nodes. The sanitize unit reads its typed `prompt` seed from
-    // its own context (seeded here from the typed accumulator).
-    let rt = fluent_concurrency::tokio_runtime();
-    let caps = fluent_wvr::CapabilitySet::new();
-    let mut batch = fluent_concurrency::batch::SupervisedBatch::new(Arc::clone(&rt), caps.clone());
-    let mut sanitize_ctx = WorkContext::for_unit_in_batch(&rt, &caps, |_| {});
-    if let Some(seed) = ladder_ctx.get::<String>(PROMPT_KEY) {
-        sanitize_ctx.set(PROMPT_KEY, (*seed).clone());
-    }
-    let sanitize: Arc<dyn Component> = Arc::new(SanitizeUnit::new(
-        transport.clone(),
-        base_url.to_string(),
-        model_name.to_string(),
-    ));
-    let rule_unit: Arc<dyn Component> = Arc::new(LadderRuleUnit::new(rule));
-    let cache_unit: Arc<dyn Component> = Arc::new(LadderCacheUnit::new(cache_hit));
-    let fallback_unit: Arc<dyn Component> = Arc::new(LadderFallbackUnit::new(fallback));
-    batch
-        .register_with_context(Arc::clone(&sanitize), sanitize_ctx)
-        .map_err(|error| batch_registration_error(&error))?
-        .register(Arc::clone(&rule_unit))
-        .map_err(|error| batch_registration_error(&error))?
-        .register(Arc::clone(&cache_unit))
-        .map_err(|error| batch_registration_error(&error))?
-        .register(Arc::clone(&fallback_unit))
-        .map_err(|error| batch_registration_error(&error))?;
-    let summary = (&mut batch).await;
-
-    // Sanitize refusal is terminal: the walk never reaches rule, cache,
-    // model, or fallback (mirrors the canonical sanitize gate).
-    let Some(sanitize_out) = completed_output(&summary, "decision.sanitize") else {
-        let detail = summary
-            .failed
-            .iter()
-            .find_map(|event| match event {
-                fluent_concurrency::batch::SupervisedBatchEvent::Failed { name, error } => {
-                    let name: &str = name;
-                    (name == "decision.sanitize").then(|| error.to_string())
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| "supervised sanitize rung produced no verdict".to_string());
-        return Err(DecisionError::Rejected(format!(
-            "supervised sanitize rung refused: {detail}"
-        )));
-    };
-    let redacted: String = sanitize_out.data_ref().map_err(|error: WorkError| {
-        DecisionError::Rejected(format!(
-            "supervised sanitize rung emitted untyped redacted text: {error}"
-        ))
-    })?;
-    ladder_ctx.set(REDACTED_KEY, redacted);
-
-    // Sync-prefix dispatch: first-accepted-wins over the supervised rung
-    // handles in rung order. The carriers are pure value rungs, so this
-    // re-resolution agrees with the supervised wave by construction.
-    let dispatch =
-        ComponentCascade::with_units(vec![Arc::clone(&rule_unit), Arc::clone(&cache_unit)]);
-    let dispatch_ctx = WorkContext::default();
-    let prefix_win: Option<Decision> = match dispatch.execute_first_ok(&dispatch_ctx) {
-        Ok(output) if output.is_accept() => {
-            Some(output.data_take().map_err(|error: WorkError| {
-                DecisionError::Decode(format!(
-                    "supervised rule/cache rung emitted an untyped decision: {error}"
-                ))
-            })?)
-        }
-        // Both rungs declined (failure verdicts, never errors): the model
-        // rung runs next. Value rungs have no error path, so a cascade
-        // error here can only mean a supervising bug, not a verdict —
-        // falling through to the model keeps the ladder total.
-        Ok(_) | Err(_) => None,
-    };
-    if let Some(hit) = prefix_win {
-        ladder_ctx.set(DECISION_KEY, hit.clone());
-        return Ok(hit);
-    }
-
-    // Model rung: sends the supervised redacted text, never the raw prompt.
-    if breaker.check().is_ok() {
-        if let Some(text) = ladder_ctx
-            .get::<String>(REDACTED_KEY)
-            .map(|arc| (*arc).clone())
-        {
-            match model(text).await {
-                Ok(decision) => {
-                    breaker.record_success();
-                    // Degraded successes answer once but never populate the
-                    // cache (mirrors `get_or_decide`).
-                    if cacheable && !decision.degraded {
-                        cache.insert(key, decision.clone());
-                    }
-                    ladder_ctx.set(DECISION_KEY, decision.clone());
-                    return Ok(decision);
-                }
-                Err(DecisionError::Unavailable(_)) => {
-                    breaker.record_transport_failure();
-                }
-                Err(DecisionError::Rejected(detail)) => {
-                    breaker.record_permanent();
-                    return Err(DecisionError::Rejected(detail));
-                }
-                Err(DecisionError::Decode(detail)) => {
-                    breaker.record_permanent();
-                    return Err(DecisionError::Decode(detail));
-                }
-            }
-        }
-    }
-
-    // Static fallback from the supervised wave (always accepts, so its
-    // absence here means the plan exhausted — the dag tail signal).
-    let Some(fallback_out) = completed_output(&summary, LadderFallbackUnit::NAME) else {
-        return Err(DecisionError::Unavailable(
-            "ladder plan exhausted without a decision".to_string(),
-        ));
-    };
-    let ordered: Decision = fallback_out.data_ref().map_err(|error: WorkError| {
-        DecisionError::Decode(format!(
-            "supervised fallback rung emitted an untyped decision: {error}"
-        ))
-    })?;
-    ladder_ctx.set(DECISION_KEY, ordered.clone());
-    Ok(ordered)
+    decide_supervised(
+        LadderInputs {
+            rule,
+            cache,
+            key,
+            cacheable,
+            breaker,
+            transport,
+            base_url,
+            model_name,
+            prompt,
+            fallback,
+        },
+        model,
+    )
+    .await
 }
 
 /// Outcome of the supervised pure pipeline: the rendered prompt, the

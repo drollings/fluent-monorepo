@@ -15,6 +15,19 @@
 //!
 //! Nothing here is JSON-specific: the same modes apply to key=value user input,
 //! IPC text fields, and DB record columns.
+//!
+//! Pipeline order (single contract, shared by the derive codegen): `coerce`
+//! modes run **before** parsing (shape the raw string), while `sanitize`
+//! modes (`trim,lowercase,strip_html,slugify`), `max_len`, and `pattern`
+//! run **after** parsing (constrain the typed value). `trim`/`lowercase`
+//! exist in both vocabularies by design — pre-parse shaping vs post-parse
+//! constraint are different stages, not duplicates.
+//!
+//! Boolean strictness is also by design: generated `bool set_field` arms
+//! use strict `value.parse()` (only `"true"`/`"false"`), never the
+//! tolerant [`parse_bool`] vocabulary below (`yes`/`on`/`1`/...), so a
+//! settings surface cannot smuggle truthy spellings past review.
+//! [`parse_bool`] stays for explicit opt-in callers (pinned by test).
 
 use std::fmt::Write as _;
 
@@ -207,7 +220,11 @@ pub fn strip_outer_quotes(s: &str) -> String {
     out
 }
 
-/// The literal spellings small models emit for a JSON `null`.
+/// Null-ish literal spellings small models emit for a JSON `null`
+/// (`null/None/undefined/NaN/Infinity/-Infinity/-NaN`). Single home:
+/// [`literal_kind`] and [`Coercion::NormalizeLiteral`] both funnel through
+/// this predicate, so the spelling set cannot drift between the boundary
+/// walker and the coercion pipeline.
 fn is_null_literal(s: &str) -> bool {
     matches!(
         s,

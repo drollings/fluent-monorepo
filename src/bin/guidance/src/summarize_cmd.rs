@@ -128,13 +128,25 @@ pub async fn run_summarize(
     }
     // Refresh the generation marker over the new sidecar headers so the
     // next sync reads them as current instead of rebuilding the index.
+    // Markers live in the guidance directory, not beside the DB.
     let json_src = json_dir.join("src");
     if json_src.is_dir() {
         let generation = guidance_core::index_generation::generation_of(&json_src);
-        let index_dir = Path::new(db_path)
+        let db_file = if Path::new(db_path).is_absolute() {
+            PathBuf::from(db_path)
+        } else {
+            workspace.join(db_path)
+        };
+        let guidance_abs = if json_dir.is_absolute() {
+            json_dir.to_path_buf()
+        } else {
+            workspace.join(json_dir)
+        };
+        let legacy_dir = db_file
             .parent()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        let index_dir =
+            guidance_core::index_generation::resolve_index_dir(&guidance_abs, &legacy_dir);
         if let Err(error) =
             guidance_core::index_generation::write_generation(&index_dir, &generation)
         {

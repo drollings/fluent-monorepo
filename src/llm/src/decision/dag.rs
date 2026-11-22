@@ -4,24 +4,23 @@
 //! [`ladder_plan`] builds a five-node linear [`TargetRegistry`](fluent_dag::target::TargetRegistry)
 //! (each rung provides the capability the next rung depends on) and resolves
 //! the `fallback` seed through the `All` path, so the returned order is the
-//! canonical rung order. [`decide_with_ladder_dag`] walks that plan in order,
-//! threading a single [`WorkContext`] through [`SanitizeUnit`](crate::decision::SanitizeUnit)
-//! and the rule/cache/model/fallback rungs; the model rung calls the caller's
-//! factory with the redacted text, so vectors and verdicts match
-//! [`decide_with_ladder_sanitized`](crate::decision::decide_with_ladder_sanitized)
-//! exactly. A sanitize refusal surfaces as terminal
-//! [`Rejected`](crate::decision::DecisionError::Rejected) (same variant, rung-tagged message).
+//! canonical rung order. [`decide`](crate::decision::decide) walks that plan
+//! in [`ExecutionPlan::order`](fluent_dag::resolver::ExecutionPlan::order)
+//! through the rung table in [`crate::decision::rungs`]: the sanitize rung
+//! threads a single [`WorkContext`] through
+//! [`SanitizeUnit`](crate::decision::SanitizeUnit), the model rung calls the
+//! caller's factory with the redacted text, and a sanitize refusal surfaces
+//! as terminal [`Rejected`](crate::decision::DecisionError::Rejected)
+//! (same variant, rung-tagged message).
 
 use std::future::Future;
 
 use common_core::interner::CapabilityInterner;
 use fluent_dag::resolver::{DependencyResolver, ExecutionPlan};
 use fluent_dag::target::{ExecutorKind, Target, TargetRegistry, TargetType};
-use fluent_wvr::{ArcIntern, WorkContext, WorkUnit};
+use fluent_wvr::ArcIntern;
 
-use crate::decision::{
-    Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport, SanitizeUnit,
-};
+use crate::decision::{Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport};
 
 /// Registry target names (and walk order) for the ladder chain.
 pub const LADDER_RUNGS: [&str; 5] = ["sanitize", "rule", "cache", "model", "fallback"];
@@ -94,13 +93,9 @@ pub fn ladder_plan() -> ExecutionPlan {
 
 /// Run the full chain driven by [`ladder_plan`] in plan order.
 ///
-/// A single [`WorkContext`] carries `prompt` into the sanitize rung
-/// ([`SanitizeUnit`]) and the `redacted` text out of it into the model rung;
-/// rule/cache/fallback behave as in
-/// [`decide_with_ladder_sanitized`](crate::decision::decide_with_ladder_sanitized)
-/// (`Ok(Some)` wins, `Ok(None)` skips, `Unavailable` continues to the static
-/// fallback, only `Rejected` is terminal). The model factory receives the
-/// sanitized text, never the raw prompt.
+/// Prefer [`decide`](super::ladder::decide) with
+/// [`Supervision::Unsupervised`](super::rungs::Supervision); this shim keeps
+/// the historical signature compiling for external callers.
 ///
 /// ```rust
 /// use fluent_llm::client::block_on;
@@ -145,6 +140,7 @@ pub fn ladder_plan() -> ExecutionPlan {
 /// .expect("ladder");
 /// assert_eq!(out.label, "RULE");
 /// ```
+#[deprecated(note = "use `decide()` with `Supervision::Unsupervised`")]
 pub async fn decide_with_ladder_dag<MF, Fut>(
     rule: Option<Decision>,
     cache: &DecisionCache,
@@ -162,92 +158,21 @@ where
     MF: FnOnce(String) -> Fut + Send,
     Fut: Future<Output = Result<Decision, DecisionError>> + Send,
 {
-    let plan = ladder_plan();
-    let mut ctx = WorkContext::default();
-    ctx.set("prompt".to_string(), prompt);
-    let sanitize = SanitizeUnit::new(
-        transport.clone(),
-        base_url.to_string(),
-        model_name.to_string(),
-    );
-    let mut rule = rule;
-    let mut model = Some(model);
-    let mut fallback = Some(fallback);
-    for rung in &plan.target_names {
-        match rung.as_str() {
-            "sanitize" => {
-                let output = sanitize
-                    .execute(&ctx)
-                    .map_err(|error| DecisionError::Rejected(error.to_string()))?;
-                let text: String = output
-                    .data_ref()
-                    .map_err(|error| DecisionError::Rejected(error.to_string()))?;
-                ctx.set("redacted".to_string(), text);
-            }
-            "rule" => {
-                if let Some(hit) = rule.take() {
-                    let mut hit = hit;
-                    hit.cached = false;
-                    return Ok(hit);
-                }
-            }
-            "cache" => {
-                if cacheable {
-                    if let Some(hit) = cache.get(key.as_str()) {
-                        return Ok(hit);
-                    }
-                }
-            }
-            "model" => {
-                // Tripped breaker short-circuits without sending; the walk
-                // continues to the static fallback.
-                if breaker.check().is_err() {
-                    continue;
-                }
-                let Some(factory) = model.take() else {
-                    continue;
-                };
-                let Some(redacted) = ctx.get::<String>("redacted").map(|text| (*text).clone())
-                else {
-                    continue;
-                };
-                match factory(redacted).await {
-                    Ok(decision) => {
-                        breaker.record_success();
-                        // Degraded successes answer once but never populate
-                        // the cache (mirrors `get_or_decide`).
-                        if cacheable && !decision.degraded {
-                            cache.insert(key.clone(), decision.clone());
-                        }
-                        return Ok(decision);
-                    }
-                    Err(DecisionError::Unavailable(_)) => {
-                        breaker.record_transport_failure();
-                    }
-                    Err(DecisionError::Rejected(detail)) => {
-                        breaker.record_permanent();
-                        return Err(DecisionError::Rejected(detail));
-                    }
-                    Err(DecisionError::Decode(detail)) => {
-                        breaker.record_permanent();
-                        return Err(DecisionError::Decode(detail));
-                    }
-                }
-            }
-            "fallback" => {
-                if let Some(hit) = fallback.take() {
-                    return Ok(hit);
-                }
-            }
-            _ => {}
-        }
-    }
-    fallback.take().map_or_else(
-        || {
-            Err(DecisionError::Unavailable(
-                "ladder plan exhausted without a decision".to_string(),
-            ))
+    super::ladder::decide(
+        super::rungs::LadderInputs {
+            rule,
+            cache,
+            key,
+            cacheable,
+            breaker,
+            transport,
+            base_url,
+            model_name,
+            prompt,
+            fallback,
         },
-        Ok,
+        super::rungs::Supervision::Unsupervised,
+        model,
     )
+    .await
 }

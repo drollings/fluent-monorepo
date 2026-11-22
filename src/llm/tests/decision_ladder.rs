@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use fluent_llm::decision::{
-    decide_with_ladder_dag, decide_with_ladder_sanitized, ladder_plan, Decision, DecisionBreaker,
-    DecisionCache, DecisionError, DecisionTransport,
+    decide, ladder_plan, Decision, DecisionBreaker, DecisionCache, DecisionError,
+    DecisionTransport, LadderInputs, Supervision,
 };
 
 fn canned(label: &str) -> Decision {
@@ -46,16 +46,20 @@ fn plan_order_matches_ladder_rungs() {
 fn dag_rule_accept_short_circuits_model() {
     let calls = Arc::new(AtomicUsize::new(0));
     let factory_calls = Arc::clone(&calls);
-    let out = fluent_llm::block_on(decide_with_ladder_dag(
-        Some(canned("RULE")),
-        &cache(),
-        "k".to_string(),
-        true,
-        &breaker(),
-        &DecisionTransport::local_only(),
-        "http://127.0.0.1",
-        "m",
-        "hello".to_string(),
+    let out = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: Some(canned("RULE")),
+            cache: &cache(),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: "hello".to_string(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Unsupervised,
         |redacted| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
@@ -64,7 +68,6 @@ fn dag_rule_accept_short_circuits_model() {
                 Ok::<_, DecisionError>(canned("MODEL"))
             }
         },
-        canned("FALLBACK"),
     ))
     .expect("ladder");
     assert_eq!(out.label, "RULE");
@@ -73,18 +76,21 @@ fn dag_rule_accept_short_circuits_model() {
 
 #[test]
 fn dag_model_unavailable_falls_to_static_fallback() {
-    let out = fluent_llm::block_on(decide_with_ladder_dag(
-        None,
-        &cache(),
-        "k".to_string(),
-        true,
-        &breaker(),
-        &DecisionTransport::local_only(),
-        "http://127.0.0.1",
-        "m",
-        String::new(),
+    let out = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache(),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: String::new(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Unsupervised,
         |_redacted| async { Err::<Decision, _>(DecisionError::Unavailable("down".to_string())) },
-        canned("FALLBACK"),
     ))
     .expect("fallback wins");
     assert_eq!(out.label, "FALLBACK");
@@ -92,18 +98,21 @@ fn dag_model_unavailable_falls_to_static_fallback() {
 
 #[test]
 fn dag_sanitize_refusal_is_terminal() {
-    let err = fluent_llm::block_on(decide_with_ladder_dag(
-        None,
-        &cache(),
-        "k".to_string(),
-        true,
-        &breaker(),
-        &DecisionTransport::local_only(),
-        "https://llm.example.invalid",
-        "m",
-        "hello".to_string(),
+    let err = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache(),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &DecisionTransport::local_only(),
+            base_url: "https://llm.example.invalid",
+            model_name: "m",
+            prompt: "hello".to_string(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Unsupervised,
         |_redacted| async { Ok::<_, DecisionError>(canned("MODEL")) },
-        canned("FALLBACK"),
     ))
     .expect_err("remote without opt-in refuses");
     assert!(matches!(err, DecisionError::Rejected(_)));
@@ -113,16 +122,20 @@ fn dag_sanitize_refusal_is_terminal() {
 fn rule_accept_short_circuits_model() {
     let calls = Arc::new(AtomicUsize::new(0));
     let factory_calls = Arc::clone(&calls);
-    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
-        Some(canned("RULE")),
-        &cache(),
-        "k".to_string(),
-        true,
-        &breaker(),
-        &DecisionTransport::local_only(),
-        "http://127.0.0.1",
-        "m",
-        String::new(),
+    let out = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: Some(canned("RULE")),
+            cache: &cache(),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: String::new(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Supervised,
         |_redacted| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
@@ -130,7 +143,6 @@ fn rule_accept_short_circuits_model() {
                 Ok::<_, DecisionError>(canned("MODEL"))
             }
         },
-        canned("FALLBACK"),
     ))
     .expect("ladder");
     assert_eq!(out.label, "RULE");
@@ -146,16 +158,20 @@ fn cache_hit_short_circuits_model() {
     .expect("seed");
     let calls = Arc::new(AtomicUsize::new(0));
     let factory_calls = Arc::clone(&calls);
-    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
-        None,
-        &cache,
-        "k".to_string(),
-        true,
-        &breaker(),
-        &DecisionTransport::local_only(),
-        "http://127.0.0.1",
-        "m",
-        String::new(),
+    let out = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache,
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: String::new(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Supervised,
         |_redacted| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
@@ -163,7 +179,6 @@ fn cache_hit_short_circuits_model() {
                 Ok::<_, DecisionError>(canned("MODEL"))
             }
         },
-        canned("FALLBACK"),
     ))
     .expect("ladder");
     assert_eq!(out.label, "CACHED");
@@ -173,18 +188,21 @@ fn cache_hit_short_circuits_model() {
 
 #[test]
 fn model_unavailable_falls_to_static_fallback() {
-    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
-        None,
-        &cache(),
-        "k".to_string(),
-        true,
-        &breaker(),
-        &DecisionTransport::local_only(),
-        "http://127.0.0.1",
-        "m",
-        String::new(),
+    let out = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache(),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: String::new(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Supervised,
         |_redacted| async { Err::<Decision, _>(DecisionError::Unavailable("down".to_string())) },
-        canned("FALLBACK"),
     ))
     .expect("fallback wins");
     assert_eq!(out.label, "FALLBACK");
@@ -198,16 +216,20 @@ fn tripped_breaker_skips_send() {
     assert!(breaker.is_open());
     let calls = Arc::new(AtomicUsize::new(0));
     let factory_calls = Arc::clone(&calls);
-    let out = fluent_llm::block_on(decide_with_ladder_sanitized(
-        None,
-        &cache(),
-        "k".to_string(),
-        true,
-        &breaker,
-        &DecisionTransport::local_only(),
-        "http://127.0.0.1",
-        "m",
-        String::new(),
+    let out = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache(),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker,
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: String::new(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Supervised,
         |_redacted| {
             let factory_calls = Arc::clone(&factory_calls);
             async move {
@@ -215,7 +237,6 @@ fn tripped_breaker_skips_send() {
                 Ok::<_, DecisionError>(canned("MODEL"))
             }
         },
-        canned("FALLBACK"),
     ))
     .expect("fallback wins");
     assert_eq!(out.label, "FALLBACK");
@@ -224,18 +245,21 @@ fn tripped_breaker_skips_send() {
 
 #[test]
 fn terminal_reject_stops_walk_while_transient_continues() {
-    let err = fluent_llm::block_on(decide_with_ladder_sanitized(
-        None,
-        &cache(),
-        "k".to_string(),
-        true,
-        &breaker(),
-        &DecisionTransport::local_only(),
-        "http://127.0.0.1",
-        "m",
-        String::new(),
+    let err = fluent_llm::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache(),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: String::new(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Supervised,
         |_redacted| async { Err::<Decision, _>(DecisionError::Rejected("HTTP 400".to_string())) },
-        canned("FALLBACK"),
     ))
     .expect_err("terminal");
     assert!(matches!(err, DecisionError::Rejected(_)));
@@ -248,16 +272,20 @@ fn permanent_rejection_neither_trips_nor_retries_control() {
     let factory_calls = Arc::clone(&calls);
     for _ in 0..5 {
         let factory_calls = Arc::clone(&factory_calls);
-        let _ = fluent_llm::block_on(decide_with_ladder_sanitized(
-            None,
-            &cache(),
-            "k".to_string(),
-            true,
-            &breaker,
-            &DecisionTransport::local_only(),
-            "http://127.0.0.1",
-            "m",
-            String::new(),
+        let _ = fluent_llm::block_on(decide(
+            LadderInputs {
+                rule: None,
+                cache: &cache(),
+                key: "k".to_string(),
+                cacheable: true,
+                breaker: &breaker,
+                transport: &DecisionTransport::local_only(),
+                base_url: "http://127.0.0.1",
+                model_name: "m",
+                prompt: String::new(),
+                fallback: canned("FALLBACK"),
+            },
+            Supervision::Supervised,
             |_redacted| {
                 let factory_calls = Arc::clone(&factory_calls);
                 async move {
@@ -265,7 +293,6 @@ fn permanent_rejection_neither_trips_nor_retries_control() {
                     Err::<Decision, _>(DecisionError::Rejected("HTTP 400".to_string()))
                 }
             },
-            canned("FALLBACK"),
         ));
     }
     // One call per walk (no ladder-level retry) and no trip (endpoint alive).
@@ -309,18 +336,21 @@ fn degraded_model_success_never_cached() {
         }
     };
     for _ in 0..2 {
-        let out = fluent_llm::block_on(decide_with_ladder_sanitized(
-            None,
-            &cache,
-            "k".to_string(),
-            true,
-            &breaker(),
-            &DecisionTransport::local_only(),
-            "http://127.0.0.1",
-            "m",
-            String::new(),
+        let out = fluent_llm::block_on(decide(
+            LadderInputs {
+                rule: None,
+                cache: &cache,
+                key: "k".to_string(),
+                cacheable: true,
+                breaker: &breaker(),
+                transport: &DecisionTransport::local_only(),
+                base_url: "http://127.0.0.1",
+                model_name: "m",
+                prompt: String::new(),
+                fallback: canned("FALLBACK"),
+            },
+            Supervision::Supervised,
             run(),
-            canned("FALLBACK"),
         ))
         .expect("ladder");
         assert_eq!(out.label, "B");

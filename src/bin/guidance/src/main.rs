@@ -1112,7 +1112,18 @@ fn cmd_explain(
             }
         }
     }
-    let index_dir = guidance_core::index_generation::index_dir_for_db(Path::new(db_path));
+    // Markers live in the guidance directory, not beside the DB:
+    // resolve both against the workspace, then migrate any legacy
+    // root-level markers home before reading.
+    let guidance_path = if Path::new(guidance_dir).is_absolute() {
+        PathBuf::from(guidance_dir)
+    } else {
+        workspace_root.join(guidance_dir)
+    };
+    let legacy_dir = db_file
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let index_dir = guidance_core::index_generation::resolve_index_dir(&guidance_path, &legacy_dir);
     let generation =
         guidance_core::index_generation::read_generation(&index_dir).unwrap_or_default();
     let engine = if full_map {
@@ -1727,11 +1738,11 @@ async fn cmd_sync(
             report.witness_clean = true;
         }
         if !dry_run && !dirty.is_empty() && autonomy != "L0" {
-            let mut stuck_paths = sync_stuck_paths(&report);
-            if report.stopped.is_some() {
-                stuck_paths.extend(dirty.iter().map(|path| path.to_string_lossy().into_owned()));
-            }
-            let stuck: std::collections::HashSet<String> = stuck_paths.into_iter().collect();
+            // Only owned-unowned files (escalated + witness residual) keep
+            // the Escalated state: a stop must not re-mark converged files,
+            // or the stuck flag self-sustains across runs with no new work.
+            let stuck: std::collections::HashSet<String> =
+                sync_stuck_paths(&report).into_iter().collect();
             for path in &dirty {
                 let id = path.to_string_lossy().into_owned();
                 queue.set_state(
@@ -1857,12 +1868,7 @@ async fn cmd_sync(
         // model drafts could not converge, with the complete error.
         // Stuck sidecars keep their stuck record so the next sync
         // re-surfaces the same handoff until a human or agent fixes them.
-        let mut stuck = sync_stuck_paths(&report);
-        if report.stopped.is_some() {
-            stuck.extend(dirty.iter().map(|path| path.to_string_lossy().into_owned()));
-            stuck.sort();
-            stuck.dedup();
-        }
+        let stuck = sync_stuck_paths(&report);
         if !stuck.is_empty() {
             mark_stuck(&guidance_dir, &src_dirs, &stuck);
         }
@@ -1924,7 +1930,23 @@ async fn refresh_search_index(
     // rebuilds fully (stored rows may misread); content drift alone
     // rides the normal incremental ingest below, which re-derives
     // exactly the changed rows from sidecars.
-    let index_dir = guidance_core::index_generation::index_dir_for_db(Path::new(db_path));
+    // Markers live in the guidance directory, not beside the DB.
+    // Resolve both against the workspace, migrating any legacy
+    // root-level markers home before the generation guard reads.
+    let db_file = if Path::new(db_path).is_absolute() {
+        PathBuf::from(db_path)
+    } else {
+        workspace_path.join(db_path)
+    };
+    let guidance_abs = if guidance_dir.is_absolute() {
+        guidance_dir.to_path_buf()
+    } else {
+        workspace_path.join(guidance_dir)
+    };
+    let legacy_dir = db_file
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let index_dir = guidance_core::index_generation::resolve_index_dir(&guidance_abs, &legacy_dir);
     let mut full_rebuild = false;
     {
         let _phase = profile::Phase::new("index.generation_guard");
@@ -1933,12 +1955,12 @@ async fn refresh_search_index(
             // No marker: first build (or a crash mid-write) rebuilds.
             None => {
                 eprintln!("index generation unknown; rebuilding from sidecars");
-                let _ = std::fs::remove_file(db_path);
+                let _ = std::fs::remove_file(&db_file);
                 full_rebuild = true;
             }
             Some(stored) if stored != schema_now => {
                 eprintln!("index schema rotated; rebuilding from sidecars");
-                let _ = std::fs::remove_file(db_path);
+                let _ = std::fs::remove_file(&db_file);
                 full_rebuild = true;
             }
             Some(_) => {}
@@ -1956,7 +1978,7 @@ async fn refresh_search_index(
         .collect();
     let ingest_phase = profile::Phase::new("index.ingest");
     let frag_stats = match index_cmd::ingest_workspace_fragments(
-        Path::new(db_path),
+        &db_file,
         workspace_path,
         &existing_dirs,
     ) {
@@ -1990,7 +2012,7 @@ async fn refresh_search_index(
     // A rebuild stores the identity but never propagates: every file is
     // already re-derived from sidecars.
     let tree_fingerprint = if ingest_changed || full_rebuild {
-        GuidanceSearchDb::open(Path::new(db_path))
+        GuidanceSearchDb::open(&db_file)
             .map(|db| guidance_core::index_generation::tree_fingerprint(&db))
             .unwrap_or_default()
     } else {
@@ -2041,7 +2063,7 @@ async fn refresh_search_index(
             "index.deleted_dependents",
             frag_stats.deleted_dependents.len(),
         );
-        let affected = match GuidanceSearchDb::open(Path::new(db_path)) {
+        let affected = match GuidanceSearchDb::open(&db_file) {
             Ok(db) => {
                 let mut affected =
                     index_cmd::affected_for_sync(&db, &seeds, &frag_stats.deleted, &roots);
@@ -2187,7 +2209,12 @@ fn run_embed_phase(workspace_path: &Path, db_path: &str, verbose: bool, embed_fl
     if embedder.is_none() {
         return;
     }
-    let db = match guidance_core::query::search_db::GuidanceSearchDb::open(Path::new(db_path)) {
+    let db_file = if Path::new(db_path).is_absolute() {
+        PathBuf::from(db_path)
+    } else {
+        workspace_path.join(db_path)
+    };
+    let db = match guidance_core::query::search_db::GuidanceSearchDb::open(&db_file) {
         Ok(db) => db,
         Err(error) => {
             eprintln!("warning: embed phase skipped (cannot open index at {db_path}): {error}");
@@ -2222,7 +2249,12 @@ fn run_embed_phase(workspace_path: &Path, db_path: &str, verbose: bool, embed_fl
 /// readiness reports the resulting coverage.
 fn import_derived_cards(workspace_path: &Path, guidance_dir: &Path, db_path: &str, verbose: bool) {
     let cfg = load_project_config(workspace_path);
-    let db = match guidance_core::query::search_db::GuidanceSearchDb::open(Path::new(db_path)) {
+    let db_file = if Path::new(db_path).is_absolute() {
+        PathBuf::from(db_path)
+    } else {
+        workspace_path.join(db_path)
+    };
+    let db = match guidance_core::query::search_db::GuidanceSearchDb::open(&db_file) {
         Ok(db) => db,
         Err(error) => {
             eprintln!("warning: card import skipped (cannot open index at {db_path}): {error}");
@@ -2450,7 +2482,13 @@ async fn walk_and_gen_async(
         // same `guidance_dir/src/<rel>.json` the gen step writes.
         let json_path =
             guidance_core::sync_engine::guidance_json_path(path, &map_dir, &guidance_dir);
+        // The stuck flag forces regen even when the clock says fresh:
+        // only a clean save clears the hold, so skipping mtime-fresh
+        // stuck files would latch them stale forever. This mirrors the
+        // freshness verdict (which reads the flag first) and the
+        // single-file engine path (which already regenerates on stuck).
         let should_gen = force
+            || guidance_core::freshness::sidecar_stuck(&json_path)
             || match source_hashes
                 .get(path.to_string_lossy().as_ref())
                 .map(String::as_str)

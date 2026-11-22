@@ -742,6 +742,33 @@ fn discover_config_json(model_path: &Path) -> Option<PathBuf> {
 /// [`OnnxTask`] and a stable registry key; declaring the role implies the task
 /// (so a role config needs no `task` field). Single table on purpose:
 // `task` + `registry_key` + `from_task` share it, never three matches.
+/// ── Role-based fleet declarations ────────────────────────────────────────────
+///
+/// A top-level `onnx` section keys one optional `OnnxRoleConfig` per role
+/// (Encoder / PII / Router / Policy / ColBERT). Every role is optional and the
+/// pipeline is fully functional (pure-deterministic) with none of them loaded.
+/// The config vocabulary parallels the llama.cpp `ModelEntry` + `roles.<role>.params`
+/// surface — resident/pinned residency, run/idle timeouts, and sampling
+/// `params` merged into dispatch — because the same operator thinks about both
+/// fleets; the difference is that onnx models run in-process via `ort`, never
+/// as a spawned `llama-server`.
+/// The role an in-process ONNX model serves. Each role maps 1:1 to an
+/// [`OnnxTask`] and a stable registry key; declaring the role implies the task
+/// (so a role config needs no `task` field).
+/// ── Role-based fleet declarations ────────────────────────────────────────────
+///
+/// A top-level `onnx` section keys one optional `OnnxRoleConfig` per role
+/// (Encoder / PII / Router / Policy / ColBERT). Every role is optional and the
+/// pipeline is fully functional (pure-deterministic) with none of them loaded.
+/// The config vocabulary parallels the llama.cpp `ModelEntry` + `roles.<role>.params`
+/// surface — resident/pinned residency, run/idle timeouts, and sampling
+/// `params` merged into dispatch — because the same operator thinks about both
+/// fleets; the difference is that onnx models run in-process via `ort`, never
+/// as a spawned `llama-server`.
+/// The role an in-process ONNX model serves. Each role maps 1:1 to an
+/// [`OnnxTask`] and a stable registry key; declaring the role implies the task
+/// (so a role config needs no `task` field). Single table on purpose:
+/// `task` + `registry_key` + `from_task` share it, never three matches.
 pub enum OnnxRole {
     /// Base bidirectional encoder (optionally with trained annotation heads).
     Encoder,

@@ -17,6 +17,7 @@ pub mod ladder;
 pub mod logic;
 pub mod question;
 pub mod registry;
+pub mod rungs;
 pub mod shadow;
 pub mod supervised_ladder;
 pub mod systemone;
@@ -40,7 +41,9 @@ pub use bulk::{
 };
 pub use cache::{CacheKeyInput, DecisionCache};
 pub use canary::{canary_signature, canary_suite, verify_canary, CanaryCase, CanaryDrift};
-pub use dag::{decide_with_ladder_dag, ladder_plan};
+#[allow(deprecated)]
+pub use dag::decide_with_ladder_dag;
+pub use dag::ladder_plan;
 pub use eval::{
     control_fires, emit_point_artifact, evaluate_point, gate_for_point, render_point_table,
     ScoredCase,
@@ -49,6 +52,8 @@ pub use flow::{
     descend_tree, match_arm, rerank_items, semantic_if, DescentOutcome, FlowAsk, RerankItem,
     TreeLevel,
 };
+pub use ladder::decide;
+#[allow(deprecated)]
 pub use ladder::{decide_with_ladder, decide_with_ladder_sanitized};
 pub use logic::{
     dispatch, dispatch_component, filter_set, handler_fn, mask_and, mask_and_truncating, mask_not,
@@ -62,10 +67,13 @@ pub use registry::{
     CalibrationStatus, CaseOrigin, CaseProvenance, Corpus, CorpusProvenance, GateParams,
     GateReport, RegistryEntry,
 };
+pub use rungs::{LadderInputs, ModelRung, Rung, Supervision, PREFIX_WAVE_SIZE};
 pub use shadow::{instrumented_shadow, shadow_adapter, ShadowLog, ShadowOutcome};
+#[allow(deprecated)]
+pub use supervised_ladder::{decide_with_supervised_ladder, supervised_ladder_plan};
 pub use supervised_ladder::{
-    decide_with_supervised_ladder, supervise_pure_pipeline, supervised_ladder_plan,
-    LadderCacheUnit, LadderFallbackUnit, LadderRuleUnit, SupervisedPureOutcome,
+    supervise_pure_pipeline, LadderCacheUnit, LadderFallbackUnit, LadderRuleUnit,
+    SupervisedPureOutcome,
 };
 pub use systemone::{batch_body, decision_from_answer, SystemOneBackend, SystemOneSupport};
 pub use transport::{

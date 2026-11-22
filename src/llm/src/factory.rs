@@ -28,6 +28,7 @@ use crate::remote::{RemoteTextEmbedding, RemoteTextOptions, RemoteVlEmbedding};
 /// Factory inputs. Only the selected backend reads its own fields: `api_key`
 /// / `endpoint` feed remote endpoints, `model_cache_dir` / `device` feed
 /// local GGUF.
+#[derive(Debug, Clone, Default)]
 pub struct CreateModelOptions {
     pub api_key: Option<String>,
     pub endpoint: Option<String>,

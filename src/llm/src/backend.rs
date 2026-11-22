@@ -32,6 +32,11 @@ use crate::runtime::{LlmContext, LlmWeights};
 /// reports the flags its transport actually honors.
 // Capability flags are the intentional shape here (one bool per transport
 // capability, all false by default); the struct stays a plain data bag.
+/// ─── Capabilities / readiness ───────────────────────────────────────────────
+/// What a backend can do. All flags default to false; each backend adapter
+/// reports the flags its transport actually honors.
+/// Capability flags are the intentional shape here (one bool per transport
+/// capability, all false by default); the struct stays a plain data bag.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BackendCaps {

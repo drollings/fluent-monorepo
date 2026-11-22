@@ -96,3 +96,22 @@ fn executor_may_call_back_into_config_without_deadlock() {
     // Component remains usable afterwards (lock was released).
     assert_eq!(comp.get_field("k").unwrap(), "v");
 }
+
+/// Bypass-by-design pin: dynamic fields are runtime-defined free text —
+/// `set_field` stores without coercion/bounds and `describe` emits the
+/// `{type: "dynamic", config}` shape (never JSON-Schema). Static components
+/// keep the derived schema path; the two shapes must not converge silently.
+#[test]
+fn dynamic_shape_is_marked_and_unvalidated() {
+    let mut comp = DynamicComponent::new("db.tool", Arc::new(echo_executor) as DynamicExecutor)
+        .with_field_keys(&["anything"]);
+    // No coercion, no bounds: arbitrary text stores verbatim.
+    comp.set_field("anything", "  not-a-number  ").unwrap();
+    assert_eq!(comp.get_field("anything").unwrap(), "  not-a-number  ");
+    let doc = comp.describe();
+    assert_eq!(doc.get("type").and_then(|t| t.as_str()), Some("dynamic"));
+    assert!(
+        doc.get("properties").is_none(),
+        "must not mimic JSON-Schema"
+    );
+}

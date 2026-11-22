@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use fluent_wvr::ArcIntern;
 use fluent_wvr::WorkUnit;
 
 use crate::decision::DecisionError;
@@ -350,8 +351,14 @@ impl fluent_wvr::WorkUnit for SanitizeUnit {
     fn depends(&self) -> &[fluent_wvr::ArcIntern<str>] {
         &[]
     }
+    /// The sanitized-text capability: rule/cache/fallback carriers depend
+    /// on it, so a sanitize refusal cancels the supervised wave through
+    /// the shared `DependencyGraph` (genuine graph containment, not a
+    /// manual post-wave check).
     fn provides(&self) -> &[fluent_wvr::ArcIntern<str>] {
-        &[]
+        static PROVIDES: std::sync::LazyLock<[ArcIntern<str>; 1]> =
+            std::sync::LazyLock::new(|| [ArcIntern::from("ladder.sanitized")]);
+        &*PROVIDES
     }
     fn execute(
         &self,

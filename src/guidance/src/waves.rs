@@ -441,6 +441,7 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
         }
         report.waves_run += 1;
         let mut kept_this_wave = false;
+        let converged_before_wave = converged.len();
         let escalated_at_wave_start = report.escalated.len();
 
         // One clippy per affected package; detached files format only.
@@ -557,9 +558,22 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                         report.fixed += 1;
                         kept_this_wave = true;
                         kept_patch.insert(path.clone(), formatted.text);
-                    } else {
-                        bump(attempts.entry(path.clone()).or_insert(0));
+                        continue;
                     }
+                    // A refused format still counts down: without this the
+                    // file spins past the wave budget (D1 `continue`s past
+                    // the attempts check below) instead of escalating like
+                    // every other rung failure. D2 waits a wave: its
+                    // suggestion offsets were measured pre-wave.
+                    bump(attempts.entry(path.clone()).or_insert(0));
+                    escalate_if_exhausted(
+                        &mut report,
+                        &attempts,
+                        path,
+                        ctx.max_attempts,
+                        &diags,
+                        &reports,
+                    );
                     continue;
                 }
             }
@@ -620,19 +634,14 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                     bump(attempts.entry(path.clone()).or_insert(0));
                 }
             }
-            if attempts.get(path).copied().unwrap_or(0) >= ctx.max_attempts
-                && !report
-                    .escalated
-                    .iter()
-                    .any(|esc| esc.file == path.to_string_lossy())
-            {
-                escalate(
-                    &mut report,
-                    path,
-                    &file_codes(path, &diags, &reports),
-                    "attempts exhausted".to_string(),
-                );
-            }
+            escalate_if_exhausted(
+                &mut report,
+                &attempts,
+                path,
+                ctx.max_attempts,
+                &diags,
+                &reports,
+            );
         }
 
         // Terminal failures feed the systemic wire as (file, cause):
@@ -645,7 +654,11 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
             codes.dedup();
             failing.push((esc.file.clone(), codes.join(",")));
         }
-        if let Some(stop) = breaker.observe_with_failing(kept_this_wave, &failing) {
+        // Convergence is progress: a wave that retires files resets the
+        // trip wires even when it keeps nothing. Only a wave with no
+        // keeps AND no convergences counts toward "repeat failure".
+        let certified_this_wave = kept_this_wave || converged.len() > converged_before_wave;
+        if let Some(stop) = breaker.observe_with_failing(certified_this_wave, &failing) {
             report.stopped = Some(stop);
             last_wave_kept = kept_this_wave;
             break;
@@ -658,6 +671,29 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
         })
     {
         report.stopped = Some("max waves reached".to_string());
+    }
+    // A stop must name its stranded files: anything neither converged nor
+    // already escalated re-enters as an owned escalation, never a silent
+    // stall. The next sync re-surfaces the same handoff until a human or
+    // agent fixes them; the stuck flag and the exit code follow the
+    // escalation, so all three agree.
+    if let Some(stop) = report.stopped.clone() {
+        let reason = format!("loop stopped: {stop}");
+        let mut stranded: Vec<PathBuf> = files
+            .iter()
+            .filter(|path| {
+                !converged.contains(*path)
+                    && !report
+                        .escalated
+                        .iter()
+                        .any(|esc| esc.file == path.to_string_lossy())
+            })
+            .cloned()
+            .collect();
+        stranded.sort();
+        for path in &stranded {
+            escalate(&mut report, path, &[], reason.clone());
+        }
     }
     // Explicit witness: the final wave kept nothing, the loop was not
     // stopped, and every file converged or carries an owned escalation.
@@ -813,6 +849,32 @@ fn file_codes(
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Escalate when the file exhausted its attempts without converging.
+/// The D1-refused path shares this with the walk tail so no rung can
+/// spin past the wave budget without an owned escalation.
+fn escalate_if_exhausted(
+    report: &mut WaveReport,
+    attempts: &HashMap<PathBuf, u32>,
+    path: &Path,
+    max_attempts: u32,
+    diags: &FileDiags,
+    reports: &HashMap<PathBuf, ClippyReport>,
+) {
+    if attempts.get(path).copied().unwrap_or(0) >= max_attempts
+        && !report
+            .escalated
+            .iter()
+            .any(|esc| esc.file == path.to_string_lossy())
+    {
+        escalate(
+            report,
+            path,
+            &file_codes(path, diags, reports),
+            "attempts exhausted".to_string(),
+        );
+    }
 }
 
 fn escalate(report: &mut WaveReport, path: &Path, codes: &[String], reason: String) {

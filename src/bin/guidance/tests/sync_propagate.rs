@@ -907,7 +907,8 @@ fn content_generation_marker_tracks_the_tree() {
             .expect("schema:content marker")
     };
     sync(root, ".fingerprint.db", false);
-    let path = root.join("index.generation");
+    // Markers live in the guidance directory, not beside the DB.
+    let path = root.join(".guidance").join("index.generation");
     let first = std::fs::read_to_string(&path).expect("generation written");
     let first_content = content(&first);
     sync(root, ".fingerprint.db", false);
@@ -932,7 +933,7 @@ fn tree_fingerprint_marker_tracks_the_tree() {
     let dir = fixture();
     let root = dir.path();
     sync(root, ".treefp.db", false);
-    let path = root.join("index.fingerprint");
+    let path = root.join(".guidance").join("index.fingerprint");
     let first = std::fs::read_to_string(&path).expect("fingerprint written");
     assert_eq!(first.trim().len(), 64, "blake3 hex: {first:?}");
     sync(root, ".treefp.db", false);

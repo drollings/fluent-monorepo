@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::config::ProjectConfig;
-use crate::index_generation::{schema_generation, stored_schema};
+use crate::index_generation::{resolve_index_dir, schema_generation, stored_schema};
 use crate::sync_engine::SyncEngine;
 
 /// Mirror freshness partition.
@@ -280,8 +280,9 @@ pub fn inspect(
         MirrorState::Stale { total, stale }
     };
     coverage.index = if db_path.is_file() {
-        let index_dir = db_path.parent().unwrap_or_else(|| Path::new("."));
-        match stored_schema(index_dir) {
+        let legacy = db_path.parent().unwrap_or_else(|| Path::new("."));
+        let index_dir = resolve_index_dir(guidance_dir, legacy);
+        match stored_schema(&index_dir) {
             Some(schema) if schema == schema_generation() => IndexState::Ready,
             _ => IndexState::SchemaMismatch,
         }

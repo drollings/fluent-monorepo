@@ -207,14 +207,18 @@ pub fn ingest_workspace_fragments(
         t_select += select_start.elapsed().as_millis();
         present.extend(selected_paths(&files));
         for selected in files {
-            // Index metadata is never content: the generation marker
-            // lives beside the database by design, and ingesting it
-            // would re-index a bookkeeping write on every run.
+            // Index markers are never content: the generation and
+            // fingerprint markers live in the guidance directory by
+            // design, and ingesting them would re-index a bookkeeping
+            // write on every run.
             if selected
                 .path
                 .file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name == guidance_core::index_generation::GENERATION_FILE)
+                .is_some_and(|name| {
+                    name == guidance_core::index_generation::GENERATION_FILE
+                        || name == guidance_core::index_generation::FINGERPRINT_FILE
+                })
             {
                 continue;
             }

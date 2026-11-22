@@ -213,15 +213,16 @@ pub trait View:
 
 /// Assert a view round-trips through its source: `to_source` succeeds, and
 /// converting back and forth again is stable (compared via `Debug` so views
-/// without `PartialEq` still pin the contract).
+/// without `PartialEq` still pin the contract). The view type is explicit
+/// so the [`View`] impl resolves without inference.
 #[macro_export]
 macro_rules! assert_view_roundtrip {
-    ($view:expr) => {{
-        let __view = $view;
-        let __src = <_ as $crate::metadata::common::View>::to_source(&__view)
+    ($view:expr, $view_ty:ty) => {{
+        let __view: $view_ty = $view;
+        let __src = <$view_ty as $crate::metadata::common::View>::to_source(&__view)
             .expect("view to_source must succeed");
-        let __back = <_ as $crate::metadata::common::View>::from_source(&__src);
-        let __src2 = <_ as $crate::metadata::common::View>::to_source(&__back)
+        let __back = <$view_ty as $crate::metadata::common::View>::from_source(&__src);
+        let __src2 = <$view_ty as $crate::metadata::common::View>::to_source(&__back)
             .expect("view round-trip to_source must succeed");
         assert_eq!(
             format!("{__src:?}"),

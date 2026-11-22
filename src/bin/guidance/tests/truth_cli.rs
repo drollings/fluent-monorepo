@@ -36,8 +36,9 @@ fn generation_mismatch_rebuilds_from_sidecars() {
     let out = run(dir.path(), &arg_refs);
     assert!(out.status.success(), "first run: {out:?}\n{}", stdout(&out));
     // Corrupt the marker the run just wrote: the next run must refuse
-    // the mixed pair and rebuild instead of serving it.
-    let marker = dir.path().join("index.generation");
+    // the mixed pair and rebuild instead of serving it. The marker
+    // lives in the guidance directory, not beside the DB.
+    let marker = dir.path().join(".guidance").join("index.generation");
     assert!(marker.is_file(), "run writes the generation marker");
     std::fs::write(&marker, "stale-generation").expect("corrupt");
     let out = run(dir.path(), &arg_refs);

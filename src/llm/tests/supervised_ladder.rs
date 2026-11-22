@@ -5,11 +5,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use super::{decide_with_supervised_ladder, supervise_pure_pipeline, supervised_ladder_plan};
+use super::supervise_pure_pipeline;
 use crate::client::block_on;
 use crate::decision::{
-    decide_with_ladder_sanitized, ladder_plan, Decision, DecisionBreaker, DecisionCache,
-    DecisionError, DecisionTransport, QuestionSpec, ThresholdSet, Verdict,
+    decide, ladder_plan, Decision, DecisionBreaker, DecisionCache, DecisionError,
+    DecisionTransport, LadderInputs, QuestionSpec, Supervision, ThresholdSet, Verdict,
 };
 
 fn canned(label: &str) -> Decision {
@@ -41,7 +41,7 @@ fn cache() -> DecisionCache {
 
 #[test]
 fn plan_matches_canonical_ladder_plan() {
-    let supervised = supervised_ladder_plan();
+    let supervised = ladder_plan();
     let canonical = ladder_plan();
     assert_eq!(supervised.target_names, canonical.target_names);
     assert_eq!(
@@ -69,32 +69,38 @@ fn rule_win_parity_short_circuits_model() {
             }
         };
         let out = if supervised {
-            block_on(decide_with_supervised_ladder(
-                Some(canned("RULE")),
-                &cache(),
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: Some(canned("RULE")),
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Supervised,
                 run,
-                canned("FALLBACK"),
             ))
         } else {
-            block_on(decide_with_ladder_sanitized(
-                Some(canned("RULE")),
-                &cache(),
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: Some(canned("RULE")),
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Unsupervised,
                 run,
-                canned("FALLBACK"),
             ))
         }
         .expect("ladder");
@@ -111,32 +117,38 @@ fn unavailable_falls_to_static_fallback_parity() {
             Err::<Decision, _>(DecisionError::Unavailable("down".to_string()))
         };
         let out = if supervised {
-            block_on(decide_with_supervised_ladder(
-                None,
-                &cache(),
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Supervised,
                 run,
-                canned("FALLBACK"),
             ))
         } else {
-            block_on(decide_with_ladder_sanitized(
-                None,
-                &cache(),
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Unsupervised,
                 run,
-                canned("FALLBACK"),
             ))
         }
         .expect("fallback wins");
@@ -159,32 +171,38 @@ fn degraded_success_never_cached_parity() {
                 }
             };
             let out = if supervised {
-                block_on(decide_with_supervised_ladder(
-                    None,
-                    &cache,
-                    "k".to_string(),
-                    true,
-                    &breaker(),
-                    &DecisionTransport::local_only(),
-                    "http://127.0.0.1",
-                    "m",
-                    String::new(),
+                block_on(decide(
+                    LadderInputs {
+                        rule: None,
+                        cache: &cache,
+                        key: "k".to_string(),
+                        cacheable: true,
+                        breaker: &breaker(),
+                        transport: &DecisionTransport::local_only(),
+                        base_url: "http://127.0.0.1",
+                        model_name: "m",
+                        prompt: String::new(),
+                        fallback: canned("FALLBACK"),
+                    },
+                    Supervision::Supervised,
                     run,
-                    canned("FALLBACK"),
                 ))
             } else {
-                block_on(decide_with_ladder_sanitized(
-                    None,
-                    &cache,
-                    "k".to_string(),
-                    true,
-                    &breaker(),
-                    &DecisionTransport::local_only(),
-                    "http://127.0.0.1",
-                    "m",
-                    String::new(),
+                block_on(decide(
+                    LadderInputs {
+                        rule: None,
+                        cache: &cache,
+                        key: "k".to_string(),
+                        cacheable: true,
+                        breaker: &breaker(),
+                        transport: &DecisionTransport::local_only(),
+                        base_url: "http://127.0.0.1",
+                        model_name: "m",
+                        prompt: String::new(),
+                        fallback: canned("FALLBACK"),
+                    },
+                    Supervision::Unsupervised,
                     run,
-                    canned("FALLBACK"),
                 ))
             }
             .expect("ladder");
@@ -205,32 +223,38 @@ fn sanitize_refusal_is_terminal_parity() {
     for supervised in [false, true] {
         let run = |_redacted: String| async { Ok::<_, DecisionError>(canned("MODEL")) };
         let err = if supervised {
-            block_on(decide_with_supervised_ladder(
-                None,
-                &cache(),
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "https://llm.example.invalid",
-                "m",
-                "hello".to_string(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "https://llm.example.invalid",
+                    model_name: "m",
+                    prompt: "hello".to_string(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Supervised,
                 run,
-                canned("FALLBACK"),
             ))
         } else {
-            block_on(decide_with_ladder_sanitized(
-                None,
-                &cache(),
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "https://llm.example.invalid",
-                "m",
-                "hello".to_string(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "https://llm.example.invalid",
+                    model_name: "m",
+                    prompt: "hello".to_string(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Unsupervised,
                 run,
-                canned("FALLBACK"),
             ))
         }
         .expect_err("remote without opt-in refuses");
@@ -256,32 +280,38 @@ fn cache_hit_parity_short_circuits_model() {
             }
         };
         let out = if supervised {
-            block_on(decide_with_supervised_ladder(
-                None,
-                &cache,
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache,
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Supervised,
                 run,
-                canned("FALLBACK"),
             ))
         } else {
-            block_on(decide_with_ladder_sanitized(
-                None,
-                &cache,
-                "k".to_string(),
-                true,
-                &breaker(),
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache,
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Unsupervised,
                 run,
-                canned("FALLBACK"),
             ))
         }
         .expect("ladder");
@@ -308,32 +338,38 @@ fn tripped_breaker_skips_send_parity() {
             }
         };
         let out = if supervised {
-            block_on(decide_with_supervised_ladder(
-                None,
-                &cache(),
-                "k".to_string(),
-                true,
-                &tripped,
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &tripped,
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Supervised,
                 run,
-                canned("FALLBACK"),
             ))
         } else {
-            block_on(decide_with_ladder_sanitized(
-                None,
-                &cache(),
-                "k".to_string(),
-                true,
-                &tripped,
-                &DecisionTransport::local_only(),
-                "http://127.0.0.1",
-                "m",
-                String::new(),
+            block_on(decide(
+                LadderInputs {
+                    rule: None,
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &tripped,
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "m",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Unsupervised,
                 run,
-                canned("FALLBACK"),
             ))
         }
         .expect("fallback wins");

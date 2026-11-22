@@ -6,9 +6,9 @@
 //! and the deterministic result remains authoritative.
 
 use fluent_llm::decision::{
-    authorize, authorize_advisory, authorize_pinned, decide_with_ladder, CacheKeyInput,
-    CalibrationRegistry, CalibrationStatus, Decision, DecisionBreaker, DecisionCache,
-    DecisionError, QuestionSpec, ThresholdSet,
+    authorize, authorize_advisory, authorize_pinned, decide, CacheKeyInput, CalibrationRegistry,
+    CalibrationStatus, Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport,
+    LadderInputs, QuestionSpec, Supervision, ThresholdSet,
 };
 
 use super::shadow::{sufficiency_shadow, ShadowRecord};
@@ -547,13 +547,21 @@ where
     let model_ok = Arc::new(AtomicBool::new(false));
     let ran_flag = Arc::clone(&model_ran);
     let ok_flag = Arc::clone(&model_ok);
-    let outcome = decide_with_ladder(
-        rule,
-        cache,
-        key,
-        cacheable,
-        breaker,
-        move || {
+    let outcome = decide(
+        LadderInputs {
+            rule,
+            cache,
+            key,
+            cacheable,
+            breaker,
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "",
+            prompt: String::new(),
+            fallback,
+        },
+        Supervision::Unsupervised,
+        |_redacted: String| {
             ran_flag.store(true, Ordering::Relaxed);
             let ok_flag = Arc::clone(&ok_flag);
             async move {
@@ -562,7 +570,6 @@ where
                 result
             }
         },
-        fallback,
     )
     .await;
     let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);

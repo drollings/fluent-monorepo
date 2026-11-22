@@ -225,14 +225,58 @@ fn content_generation_is_the_sorted_header_fingerprint() {
 }
 
 #[test]
-fn index_dir_for_db_keeps_markers_beside_the_database() {
+fn index_markers_live_in_the_guidance_directory() {
+    // Markers belong with the other generated state under the guidance
+    // directory, never beside the database file at the workspace root.
     assert_eq!(
-        crate::index_generation::index_dir_for_db(std::path::Path::new("root/.guidance.db")),
+        crate::index_generation::index_dir_for_guidance(std::path::Path::new(".guidance")),
+        std::path::PathBuf::from(".guidance")
+    );
+    // The legacy home (beside the DB) is only a migration source.
+    assert_eq!(
+        crate::index_generation::legacy_index_dir_for_db(std::path::Path::new("root/.guidance.db")),
         std::path::PathBuf::from("root")
     );
     assert_eq!(
-        crate::index_generation::index_dir_for_db(std::path::Path::new(".guidance.db")),
+        crate::index_generation::legacy_index_dir_for_db(std::path::Path::new(".guidance.db")),
         std::path::PathBuf::from("")
+    );
+}
+
+#[test]
+fn legacy_markers_migrate_home_on_resolve() {
+    // A workspace with root-level markers (pre-move layout) resolves to
+    // the guidance directory, moving the files home exactly once.
+    let workspace = tempdir();
+    let guidance = workspace.path().join(".guidance");
+    std::fs::create_dir_all(&guidance).expect("mkdir guidance");
+    std::fs::write(workspace.path().join("index.generation"), "gen-1").expect("legacy gen");
+    std::fs::write(workspace.path().join("index.fingerprint"), "fp-1").expect("legacy fp");
+    let resolved = crate::index_generation::resolve_index_dir(&guidance, workspace.path());
+    assert_eq!(resolved, guidance);
+    assert_eq!(
+        std::fs::read_to_string(guidance.join("index.generation")).expect("migrated gen"),
+        "gen-1"
+    );
+    assert_eq!(
+        std::fs::read_to_string(guidance.join("index.fingerprint")).expect("migrated fp"),
+        "fp-1"
+    );
+    assert!(
+        !workspace.path().join("index.generation").exists(),
+        "legacy marker moves, never copies"
+    );
+    assert!(
+        !workspace.path().join("index.fingerprint").exists(),
+        "legacy marker moves, never copies"
+    );
+    // A populated new home wins: the legacy file stays untouched.
+    std::fs::write(workspace.path().join("index.generation"), "legacy-gen").expect("legacy gen");
+    let resolved = crate::index_generation::resolve_index_dir(&guidance, workspace.path());
+    assert_eq!(resolved, guidance);
+    assert_eq!(
+        std::fs::read_to_string(guidance.join("index.generation")).expect("new home wins"),
+        "gen-1"
     );
 }
 

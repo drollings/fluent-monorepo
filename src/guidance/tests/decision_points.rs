@@ -4,7 +4,8 @@ use super::{
     STALENESS_VERSION, SUFFICIENCY_POINT, SUFFICIENCY_VERSION,
 };
 use fluent_llm::decision::{
-    decide_with_ladder, CalibrationStatus, Decision, DecisionBreaker, DecisionCache, DecisionError,
+    decide, CalibrationStatus, Decision, DecisionBreaker, DecisionCache, DecisionError,
+    DecisionTransport, LadderInputs, Supervision,
 };
 
 fn canned(label: &str, top: f64) -> Decision {
@@ -85,14 +86,21 @@ fn decision_key_is_fingerprint_scoped() {
 
 #[test]
 fn ladder_rule_wins_without_calling_model() {
-    let out = fluent_llm::client::block_on(decide_with_ladder(
-        Some(canned("RULE", 1.0)),
-        &DecisionCache::try_new(4).expect("cache"),
-        "k".to_string(),
-        true,
-        &DecisionBreaker::new(3, 60_000).expect("breaker"),
-        || async { panic!("model must not run when the rule wins") },
-        canned("FALLBACK", 1.0),
+    let out = fluent_llm::client::block_on(decide(
+        LadderInputs {
+            rule: Some(canned("RULE", 1.0)),
+            cache: &DecisionCache::try_new(4).expect("cache"),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "",
+            prompt: String::new(),
+            fallback: canned("FALLBACK", 1.0),
+        },
+        Supervision::Unsupervised,
+        |_redacted: String| async { panic!("model must not run when the rule wins") },
     ))
     .expect("ladder");
     assert_eq!(out.label, "RULE");
@@ -100,14 +108,21 @@ fn ladder_rule_wins_without_calling_model() {
 
 #[test]
 fn ladder_unavailable_falls_through_to_fallback() {
-    let out = fluent_llm::client::block_on(decide_with_ladder(
-        None,
-        &DecisionCache::try_new(4).expect("cache"),
-        "k".to_string(),
-        true,
-        &DecisionBreaker::new(3, 60_000).expect("breaker"),
-        || async { Err(DecisionError::Unavailable("down".to_string())) },
-        canned("FALLBACK", 1.0),
+    let out = fluent_llm::client::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &DecisionCache::try_new(4).expect("cache"),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "",
+            prompt: String::new(),
+            fallback: canned("FALLBACK", 1.0),
+        },
+        Supervision::Unsupervised,
+        |_redacted: String| async { Err(DecisionError::Unavailable("down".to_string())) },
     ))
     .expect("ladder");
     assert_eq!(out.label, "FALLBACK");
@@ -115,14 +130,21 @@ fn ladder_unavailable_falls_through_to_fallback() {
 
 #[test]
 fn ladder_rejected_is_terminal() {
-    let err = fluent_llm::client::block_on(decide_with_ladder(
-        None,
-        &DecisionCache::try_new(4).expect("cache"),
-        "k".to_string(),
-        true,
-        &DecisionBreaker::new(3, 60_000).expect("breaker"),
-        || async { Err(DecisionError::Rejected("bad".to_string())) },
-        canned("FALLBACK", 1.0),
+    let err = fluent_llm::client::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &DecisionCache::try_new(4).expect("cache"),
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "",
+            prompt: String::new(),
+            fallback: canned("FALLBACK", 1.0),
+        },
+        Supervision::Unsupervised,
+        |_redacted: String| async { Err(DecisionError::Rejected("bad".to_string())) },
     ))
     .expect_err("rejected is terminal");
     assert!(!err.is_unavailable());
@@ -133,14 +155,21 @@ fn degraded_success_answers_once_without_caching() {
     let cache = DecisionCache::try_new(4).expect("cache");
     let mut degraded = canned("MODEL", 0.6);
     degraded.degraded = true;
-    let out = fluent_llm::client::block_on(decide_with_ladder(
-        None,
-        &cache,
-        "k".to_string(),
-        true,
-        &DecisionBreaker::new(3, 60_000).expect("breaker"),
-        || async { Ok(degraded.clone()) },
-        canned("FALLBACK", 1.0),
+    let out = fluent_llm::client::block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache,
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            transport: &DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "",
+            prompt: String::new(),
+            fallback: canned("FALLBACK", 1.0),
+        },
+        Supervision::Unsupervised,
+        |_redacted: String| async { Ok(degraded.clone()) },
     ))
     .expect("ladder");
     assert_eq!(out.label, "MODEL");

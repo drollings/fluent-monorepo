@@ -859,6 +859,9 @@ fn base64_encode(bytes: &[u8]) -> String {
 /// ---------------------------------------------------------------------------
 // EmbeddingProvider impls (document purpose; remote models never truncate).
 // ---------------------------------------------------------------------------
+/// ---------------------------------------------------------------------------
+/// EmbeddingProvider impls (document purpose; remote models never truncate).
+/// ---------------------------------------------------------------------------
 fn remote_batch(result: RemoteEmbedResult, dimension: u32) -> (BatchEmbedding, Vec<usize>) {
     (
         BatchEmbedding {

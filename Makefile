@@ -416,6 +416,7 @@ COMPONENT_NAMES := \
 	fluent-egui \
 	coral-router \
 	guidance \
+	llm \
 	wasm-plugin \
 	wasm-llm-tools
 
@@ -430,6 +431,7 @@ dag_PKGS                := fluent-dag
 fluent-egui_PKGS        := fluent-egui
 coral-router_PKGS       := fluent-router coral-router
 guidance_PKGS           := guidance-core guidance fluent-concept
+llm_PKGS                := fluent-llm
 wasm-plugin_PKGS        := fluent-wasm-plugin
 wasm-llm-tools_PKGS     := wasm-llm-tools
 # (The orator crates moved with their gates to /opt/src/rust/orator;

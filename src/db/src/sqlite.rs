@@ -111,6 +111,18 @@ pub fn is_unique_violation(e: &rusqlite::Error) -> bool {
     since = "0.1.0",
     note = "use `in_clause_or_null` for dynamic arity; `in_clause(0)` is invalid SQL"
 )]
+/// Build the `?,?,?,…` placeholder list for a parameterized `WHERE x IN (...)`.
+///
+/// Returns a comma-separated `?` placeholder list for an `IN (...)` clause.
+///
+/// For `n == 0` this returns an empty string — callers must guard, since
+/// `IN ()` is invalid SQL. New code with dynamic arity must use
+/// [`in_clause_or_null`], which stays valid SQL for `n == 0`.
+///
+/// Deprecated for dynamic arity: prefer [`in_clause_or_null`] in all new
+/// code and migrations of guarded callers. `in_clause` stays only for the
+/// chunked-fetch hot path where emptiness is filtered before formatting
+/// (`db/src/query.rs`).
 pub fn in_clause(n: usize) -> String {
     "?,".repeat(n).trim_end_matches(',').to_string()
 }

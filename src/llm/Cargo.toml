@@ -178,6 +178,10 @@ name = "decision_flow"
 path = "tests/decision_flow.rs"
 
 [[test]]
+name = "decision_walker"
+path = "tests/decision_walker.rs"
+
+[[test]]
 name = "logic"
 path = "tests/logic.rs"
 

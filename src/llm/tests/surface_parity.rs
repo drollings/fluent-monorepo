@@ -67,3 +67,29 @@ fn valid_input_yields_same_plan_order() {
     assert_eq!(first.order, second.order);
     assert_eq!(first.target_names, second.target_names);
 }
+
+#[test]
+fn cli_spec_carries_types_and_bounds_from_the_same_schema() {
+    use super::cli_spec;
+    let item = view();
+    let specs = cli_spec(&item);
+    assert_eq!(specs.len(), item.field_names().len());
+    let by_name = |name: &str| {
+        specs
+            .iter()
+            .find(|spec| spec.name == name)
+            .expect("field spec")
+    };
+    // Bounds ride the schema: max_subtasks declares min/max 1/100.
+    let subtasks = by_name("max_subtasks");
+    assert_eq!(subtasks.minimum, Some(1.0));
+    assert_eq!(subtasks.maximum, Some(100.0));
+    assert!(!subtasks.type_name.is_empty());
+    // Descriptions ride the same schema the widget renders.
+    let api = by_name("api_url");
+    assert!(!api.description.is_empty());
+    assert_eq!(api.type_name, "string");
+    // Spec order follows field_names so positional renderers stay aligned.
+    let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+    assert_eq!(names, item.field_names());
+}

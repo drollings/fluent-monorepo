@@ -380,6 +380,9 @@ fn percent_encode_segment(segment: &str) -> String {
 // ---------------------------------------------------------------------------
 // Resolved snapshot view (absolute paths; no filesystem access).
 // ---------------------------------------------------------------------------
+/// ---------------------------------------------------------------------------
+/// Resolved snapshot view (absolute paths; no filesystem access).
+/// ---------------------------------------------------------------------------
 #[must_use]
 fn resolved_result(
     source: &ModelArtifactSource,

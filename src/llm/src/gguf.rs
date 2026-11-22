@@ -63,6 +63,18 @@ impl Device {
             .find(|(name, _, _)| *name == needle)
             .map(|(_, device, _)| *device)
     }
+
+    /// Canonical spelling of this device (the [`DEVICE_TABLE`] name, so
+    /// display and parse stay single-sourced): `"auto" | "cpu" | "metal" |
+    /// "vulkan" | "cuda"`.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        DEVICE_TABLE
+            .iter()
+            .find(|(_, known, _)| *known == self)
+            .map(|(name, _, _)| *name)
+            .expect("DEVICE_TABLE covers every Device variant")
+    }
 }
 
 /// Runtime GPU mode. `Cpu` disables offload (`gpuLayers: 0`); anything else
@@ -325,6 +337,7 @@ pub struct GgufDependencies {
 }
 
 /// Construction options.
+#[derive(Debug, Clone)]
 pub struct GgufModelOptions {
     pub model_cache_dir: Option<PathBuf>,
     pub device: Device,
@@ -911,6 +924,8 @@ async fn load_cpu_compatible_llama(
 // Parallelism helpers live with the other private helpers below
 // (`clamp_parallelism` core + `effective_parallelism` / `fanout_parallelism`).
 
+/// Parallelism helpers live with the other private helpers below
+/// (`clamp_parallelism` core + `effective_parallelism` / `fanout_parallelism`).
 fn resolve_parallelism(provider: &GgufEmbedding, state: &LoadedState) -> usize {
     if offload_disabled(provider, state) {
         return 1;

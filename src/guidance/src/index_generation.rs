@@ -7,16 +7,74 @@
 
 use std::path::Path;
 
-/// Marker file name inside the index directory.
+/// Marker file name inside the guidance directory.
 pub const GENERATION_FILE: &str = "index.generation";
 
-/// Index directory for one database path: markers live beside the DB.
+/// Markers live in the guidance directory (e.g. `.guidance/`), never
+/// beside the database file. The DB lives at the workspace root
+/// (`.guidance.db`) while its bookkeeping belongs with the other
+/// generated state under `.guidance/`.
 #[must_use]
-pub fn index_dir_for_db(db_path: &Path) -> std::path::PathBuf {
+pub fn index_dir_for_guidance(guidance_dir: &Path) -> std::path::PathBuf {
+    guidance_dir.to_path_buf()
+}
+
+/// Legacy marker directory, beside the database file. Kept for the
+/// one-time migration only: reads fall back to it when the guidance-dir
+/// marker is absent, then move the file home. New code writes the
+/// guidance directory via [`index_dir_for_guidance`] / [`resolve_index_dir`].
+#[must_use]
+pub fn legacy_index_dir_for_db(db_path: &Path) -> std::path::PathBuf {
     db_path
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .to_path_buf()
+}
+
+/// Index directory for one database path: legacy home beside the DB.
+/// Deprecated: markers live in the guidance directory; use
+/// [`index_dir_for_guidance`] (or [`resolve_index_dir`] for the
+/// migrating read path). Kept so external callers keep compiling.
+#[must_use]
+#[deprecated(note = "markers live in guidance_dir; use index_dir_for_guidance")]
+pub fn index_dir_for_db(db_path: &Path) -> std::path::PathBuf {
+    legacy_index_dir_for_db(db_path)
+}
+
+/// Move legacy markers (beside the DB) into the guidance directory when
+/// the new home lacks them. Best-effort and idempotent: missing legacy
+/// files, identical directories, or an already-populated new home are
+/// no-ops; a failed rename falls back to copy-then-remove. Never fails.
+pub fn migrate_legacy_markers(guidance_dir: &Path, legacy_dir: &Path) {
+    if guidance_dir == legacy_dir {
+        return;
+    }
+    for file in [GENERATION_FILE, FINGERPRINT_FILE] {
+        let next = guidance_dir.join(file);
+        let prev = legacy_dir.join(file);
+        if next.exists() || !prev.is_file() {
+            continue;
+        }
+        if common_core::io::ensure_dir(guidance_dir).is_err() {
+            return;
+        }
+        if std::fs::rename(&prev, &next).is_ok() {
+            continue;
+        }
+        if std::fs::copy(&prev, &next).is_ok() {
+            let _ = std::fs::remove_file(&prev);
+        }
+    }
+}
+
+/// Marker directory for a command run: the guidance directory, after
+/// migrating any legacy markers beside the DB home. Callers resolve
+/// both directories against the workspace first, then use the return
+/// for every generation/fingerprint read and write.
+#[must_use]
+pub fn resolve_index_dir(guidance_dir: &Path, legacy_dir: &Path) -> std::path::PathBuf {
+    migrate_legacy_markers(guidance_dir, legacy_dir);
+    index_dir_for_guidance(guidance_dir)
 }
 
 /// Verdict of a generation check.

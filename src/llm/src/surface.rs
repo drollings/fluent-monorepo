@@ -55,6 +55,96 @@ pub fn widget_spec(name: &str, item: &dyn ToolDescribe) -> Value {
     })
 }
 
+/// Typed input specification for one field, derived from the JSON Schema
+/// `describe()` output — the same single source the widget renderer and
+/// the stringly [`cli_flags`] consume. CLI/REPL layers that need types,
+/// bounds, and enums use this; `cli_flags` stays names-only for backward
+/// compatibility.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldSpec {
+    /// Field name (matches `field_names()` order source).
+    pub name: String,
+    /// JSON Schema type (`"string"`, `"integer"`, `"number"`, `"boolean"`).
+    pub type_name: String,
+    /// Listed in the schema `required` array.
+    pub required: bool,
+    /// Numeric lower bound, when the schema declares one.
+    pub minimum: Option<f64>,
+    /// Numeric upper bound, when the schema declares one.
+    pub maximum: Option<f64>,
+    /// Allowed values, when the schema declares an `enum`.
+    pub enum_values: Vec<String>,
+    /// Human description from the `#[field(desc)]` attribute.
+    pub description: String,
+}
+
+fn spec_string(props: Option<&serde_json::Map<String, Value>>, key: &str) -> String {
+    props
+        .and_then(|map| map.get(key))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn spec_number(props: Option<&serde_json::Map<String, Value>>, key: &str) -> Option<f64> {
+    props
+        .and_then(|map| map.get(key))
+        .and_then(serde_json::Value::as_f64)
+}
+
+/// Typed specs for every field, derived from `describe()` (single source).
+/// Order follows `field_names()` so positional renderers stay aligned.
+#[must_use]
+pub fn cli_spec(item: &dyn ToolDescribe) -> Vec<FieldSpec> {
+    let schema = item.describe();
+    let properties = schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object);
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(serde_json::Value::as_array)
+        .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
+        .unwrap_or_default();
+    item.field_names()
+        .iter()
+        .map(|field| {
+            let props = properties
+                .and_then(|map| map.get(*field))
+                .and_then(serde_json::Value::as_object);
+            let enum_values = props
+                .and_then(|map| map.get("enum"))
+                .and_then(serde_json::Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|value| {
+                            value
+                                .as_str()
+                                .map(str::to_string)
+                                .or_else(|| Some(value.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            FieldSpec {
+                name: (*field).to_string(),
+                type_name: {
+                    let raw = spec_string(props, "type");
+                    if raw.is_empty() {
+                        "string".to_string()
+                    } else {
+                        raw
+                    }
+                },
+                required: required.contains(field),
+                minimum: spec_number(props, "minimum"),
+                maximum: spec_number(props, "maximum"),
+                enum_values,
+                description: spec_string(props, "description"),
+            }
+        })
+        .collect()
+}
+
 /// CLI flags derived from field names (`--<field>`; delegates to [`CliSurface`]).
 pub fn cli_flags(name: &str, item: &dyn ToolDescribe) -> Vec<String> {
     CliSurface::cli_flags(item, name)

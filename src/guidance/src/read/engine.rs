@@ -865,16 +865,22 @@ impl ReadEngine {
                 let breaker =
                     fluent_llm::decision::DecisionBreaker::new(3, 60_000).expect("breaker");
                 let backend = judge_ctx.backend;
-                let outcome =
-                    fluent_llm::client::block_on(fluent_llm::decision::decide_with_ladder(
-                        None,
-                        finding_cache(),
+                let outcome = fluent_llm::client::block_on(fluent_llm::decision::decide(
+                    fluent_llm::decision::LadderInputs {
+                        rule: None,
+                        cache: finding_cache(),
                         key,
-                        false,
-                        &breaker,
-                        || async { backend.decide(request_decide).await },
+                        cacheable: false,
+                        breaker: &breaker,
+                        transport: &fluent_llm::decision::DecisionTransport::local_only(),
+                        base_url: "http://127.0.0.1",
+                        model_name: "",
+                        prompt: String::new(),
                         fallback,
-                    ));
+                    },
+                    fluent_llm::decision::Supervision::Unsupervised,
+                    |_redacted: String| async { backend.decide(request_decide).await },
+                ));
                 match outcome {
                     Ok(decision) if scope_crates.contains(&decision.label) => {
                         let _ = crate::query::shadow::scope_shadow(
