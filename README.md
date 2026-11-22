@@ -30,16 +30,9 @@ that instead of calling a model.
   classifier) with a fallback ladder across local and remote models. It starts
   and supervises one `llama-server` process per local weights file, plus
   optional ONNX backends. → `doc/router/VISION.md`
-- **Coral Context** - knowledge-graph library: six answering tiers (hot cache
-  → tools → graph → semantic → local decomposition → frontier),
-  level-of-detail context packing, SQLite graph database, MCP server, WASM
-  plugin runtime. → `doc/coral/VISION.md`
 - **Guidance** - code navigation tooling that builds metadata mirrors and
   SQLite vector-search databases from a source tree; millisecond-scale
   deterministic queries on the L0 path. → `doc/guidance/VISION.md`
-- **Orator** (in development) - local, Linux-first voice interaction:
-  dictation, interruptible conversation, live captions, diarized meeting
-  notes; inference runs on the workstation. → `doc/orator/VISION.md`
 - **spacy-rs** (in development) - tokenizer, part-of-speech tagger,
   dependency parser, and interlingua id assignment in Rust; the rule-based
   parse is the default and model input is used only to amend low-confidence
