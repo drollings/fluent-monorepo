@@ -194,6 +194,14 @@ pub trait SchemaProvider {
 ///   synchronization; `execute` MUST be a pure function of `(&self,
 ///   &WorkContext)`.
 ///
+/// I/O boundary: LLM/network work MUST NOT run inside `execute()`. Pure
+/// units (validate / redact / prepare) run inside supervision; I/O drivers
+/// (`Decider` / `ChatTransport` / embedding providers, including their
+/// `block_on` sync adapters) run outside supervision and compose with
+/// supervised units via `WorkContext` / `OutputStore`. Bridging sync I/O
+/// into `execute` defeats the supervisor's timeout and retry invariants
+/// exactly like a blocking body does (zombie overlap, late `completed`).
+///
 /// `SupervisedBatch::execute_with_timeout_and_retry` runs `execute` in an async
 /// context but expects `execute` itself to return promptly. Violations
 /// defeat the supervisor's timeout and retry invariants.

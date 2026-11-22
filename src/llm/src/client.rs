@@ -198,6 +198,13 @@ impl ChatBackend for LlmClient {
 ///
 /// The implementation delegates to `common_core::runtime::block_on` — the
 /// workspace's single canonical sync→async bridge.
+///
+/// I/O boundary: this bridge is for synchronous I/O drivers that run
+/// OUTSIDE `WorkUnit` supervision (`ChatTransport`/`Decider` sync adapters,
+/// embedding providers). It MUST NOT be called inside
+/// `WorkUnit::execute()` — `execute` is a pure function of `(&self,
+/// &WorkContext)` and blocking there defeats the supervisor's
+/// timeout/retry invariants (see the `WorkUnit` purity contract).
 pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     common_core::runtime::block_on(fut)
 }
@@ -238,6 +245,12 @@ pub async fn chat_complete_http_async(
 
 /// Sync adapter for `chat_complete_http_async`. Forwards to the caller's
 /// tokio runtime when one is active, otherwise the fallback runtime.
+///
+/// Bounded: honors the `LlmConfig` per-attempt default budget (2s) via
+/// `block_on`, so a stalled server surfaces `LlmError::Http("request timed
+/// out …")` instead of hanging forever. Previously this path passed
+/// `Duration::ZERO` (timeout disabled) — the unbounded legacy behavior is
+/// gone; use `chat_complete_http_async` directly for a custom budget.
 pub fn chat_complete_http(
     api_base: &str,
     messages: &[ChatMessage],
@@ -247,14 +260,15 @@ pub fn chat_complete_http(
     debug: bool,
     show_prompts: bool,
 ) -> Result<String, LlmError> {
-    // Zero timeout disables the timeout to preserve the original behavior
-    // of the sync `chat_complete_http` (which had no timeout).
+    // Bounded to the `PerAttemptTimeout` default (2s): the free-function
+    // sync adapter carries no config, so it pins the same budget the
+    // `LlmConfig` builder defaults to instead of disabling the timeout.
     let fut = chat_complete_http_async(
         api_base,
         messages,
         model,
         think,
-        std::time::Duration::ZERO,
+        crate::timeouts::PerAttemptTimeout::DURATION,
         extra_body_params,
         debug,
         show_prompts,

@@ -1,7 +1,20 @@
 #![forbid(unsafe_code)]
 
-//! fluent-llm: LLM HTTP client provider — embeddings, chat completions,
-//! prompt utilities, context packing, and request queueing.
+//! fluent-llm: distribution facade over three owned subsystems.
+//!
+//! Subsystems: (1) `decision` policy; (2) inference payload
+//! (`embeddings`, `gguf`, `remote`); (3) distribution
+//! (`artifact`/`artifact_*`, `protocol`, `client`).
+//! Allowed direction: subsystems depend only on shared leaves
+//! (`cache`, `url`, `anonymize`, `pii_patterns`, `protocol`,
+//! `bounds`, `neutral`, `tool`, `surface`, `metadata`, `openai`,
+//! `parse`) plus `decision -> client`; never laterally
+//! (`decision` must not import payload/distribution internals,
+//! payload must not import `decision`/`artifact*`/`decomposer`,
+//! `artifact_*` must not import
+//! `decision`/`embeddings`/`decomposer`).
+//! Pinned by `tests/subsystem_boundary.rs`; all re-exports below
+//! stay additive for backward compatibility.
 
 pub mod anonymize;
 pub mod artifact;
@@ -53,6 +66,7 @@ pub mod surface;
 pub mod telemetry;
 pub mod testutil;
 pub mod thinking;
+pub mod timeouts;
 pub mod tokens;
 pub mod tool;
 pub mod url;
@@ -141,12 +155,15 @@ pub use parse::{
     JsonParseError,
 };
 pub use pii_label::{PiiLabel, PiiLabelParseError};
+pub use pii_patterns::{PatternSet, PolicySet, ScoredSpan};
 pub use runtime::{
     ContextLifecycle, EvictionPolicy, LlmContext, LlmKVCache, LlmResidencyEngine, LlmResidencyRow,
     LlmRuntime, LlmRuntimeError, LlmWeights, MemoryPool, ResidencyState, ResidencyStateParseError,
     ResidencyView, SnapshotMeta, WeightsLifecycle, WeightsTelemetry,
 };
 pub use telemetry::{
-    FeatureName, NoopSink, ProviderCategory, TelemetryEvent, TelemetrySink, ToolName, TracingSink,
+    emit_audit, AuditKind, AuditSink, FeatureName, FnAuditSink, NoopSink, ProviderCategory,
+    TelemetryEvent, TelemetrySink, ToolName, TracingSink,
 };
 pub use thinking::{strip_think_block, strip_thinking_blocks, StreamingThinkFilter};
+pub use timeouts::{PerAttemptTimeout, RemoteDefault, TotalBudget};

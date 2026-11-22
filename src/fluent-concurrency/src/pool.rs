@@ -18,7 +18,7 @@ pub use self::common::global_pool_config;
 pub use self::limiter::Limiter;
 pub use self::priority::PriorityResultPool;
 pub use self::queue::Queue;
-pub use self::result::{ResultPool, ResultPoolError};
+pub use self::result::{map_pool_error, ResultPool, ResultPoolError};
 pub use self::traits::{PoolError, PriorityRequestPool, RequestPool, SinkPool};
 pub use self::worker::WorkerPool;
 

@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use fluent_llm::decision::{
-    decide_with_ladder_sanitized, Decision, DecisionBreaker, DecisionCache, DecisionError,
-    DecisionTransport,
+    decide_with_ladder_dag, decide_with_ladder_sanitized, ladder_plan, Decision, DecisionBreaker,
+    DecisionCache, DecisionError, DecisionTransport,
 };
 
 fn canned(label: &str) -> Decision {
@@ -26,6 +26,87 @@ fn breaker() -> DecisionBreaker {
 
 fn cache() -> DecisionCache {
     DecisionCache::try_new(16).expect("capacity")
+}
+
+#[test]
+fn plan_order_matches_ladder_rungs() {
+    let plan = ladder_plan();
+    assert!(
+        plan.target_names
+            .iter()
+            .map(String::as_str)
+            .eq(["sanitize", "rule", "cache", "model", "fallback"]),
+        "unexpected plan names: {:?}",
+        plan.target_names
+    );
+    assert_eq!(plan.order, vec![0, 1, 2, 3, 4]);
+}
+
+#[test]
+fn dag_rule_accept_short_circuits_model() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let factory_calls = Arc::clone(&calls);
+    let out = fluent_llm::block_on(decide_with_ladder_dag(
+        Some(canned("RULE")),
+        &cache(),
+        "k".to_string(),
+        true,
+        &breaker(),
+        &DecisionTransport::local_only(),
+        "http://127.0.0.1",
+        "m",
+        "hello".to_string(),
+        |redacted| {
+            let factory_calls = Arc::clone(&factory_calls);
+            async move {
+                assert_eq!(redacted, "hello");
+                factory_calls.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, DecisionError>(canned("MODEL"))
+            }
+        },
+        canned("FALLBACK"),
+    ))
+    .expect("ladder");
+    assert_eq!(out.label, "RULE");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn dag_model_unavailable_falls_to_static_fallback() {
+    let out = fluent_llm::block_on(decide_with_ladder_dag(
+        None,
+        &cache(),
+        "k".to_string(),
+        true,
+        &breaker(),
+        &DecisionTransport::local_only(),
+        "http://127.0.0.1",
+        "m",
+        String::new(),
+        |_redacted| async { Err::<Decision, _>(DecisionError::Unavailable("down".to_string())) },
+        canned("FALLBACK"),
+    ))
+    .expect("fallback wins");
+    assert_eq!(out.label, "FALLBACK");
+}
+
+#[test]
+fn dag_sanitize_refusal_is_terminal() {
+    let err = fluent_llm::block_on(decide_with_ladder_dag(
+        None,
+        &cache(),
+        "k".to_string(),
+        true,
+        &breaker(),
+        &DecisionTransport::local_only(),
+        "https://llm.example.invalid",
+        "m",
+        "hello".to_string(),
+        |_redacted| async { Ok::<_, DecisionError>(canned("MODEL")) },
+        canned("FALLBACK"),
+    ))
+    .expect_err("remote without opt-in refuses");
+    assert!(matches!(err, DecisionError::Rejected(_)));
 }
 
 #[test]

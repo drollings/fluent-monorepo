@@ -24,11 +24,23 @@
 //!
 //! Cache identity is task-value freshness/identity, not endorsement — a
 //! cache hit is never a correctness vote. Never silently change key/TTL.
+//!
+//! Unified vocabulary (shared by all three caches): length-prefix framing
+//! ([`frame_parts`]), admission ([`CacheAdmission`]), TTL ([`TtlPolicy`]),
+//! key identity ([`CacheIdentity`]), and singleflight (one upstream fetch
+//! per key via `AsyncLoadCache`). Canonical home is `common_core::cache`
+//! (re-exported here for compatibility). `ResponseCache` and
+//! `DecisionCache` key, admit, expire, and coalesce through these shared
+//! pieces; `CachedEmbeddingProvider` (see `embeddings`) is the documented
+//! exemption — content-addressed immutable vectors admit unconditionally
+//! and never expire, so only the capacity/keying legs apply. Hash functions
+//! stay per-cache on purpose: response keys are `model:sha256(request)`
+//! (one opaque request blob, pinned by the goldens) while decision keys
+//! are `blake3` over a framed composite identity tuple.
 
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 
-use common_core::hash::sha256_hex;
 use common_core::sync::lock;
 use common_core::time::now_secs;
 use fluent_concurrency::cache::AsyncLoadCache;
@@ -43,38 +55,13 @@ pub struct CachedResponse {
     pub response_json: Value,
 }
 
-/// [`CacheAdmission`]: shared admission vocabulary for response caches:
-/// whether a freshly computed response may be written at all.
-///
-/// Backward-compatible default is [`CacheAdmission::AdmitAll`] (exactly what
-/// [`ResponseCache::set`] does). Degraded/fallback answers — transport
-/// fail-closed defaults, unscored tails — must use
-/// [`CacheAdmission::AdmitNonDegraded`] via
-/// [`ResponseCache::set_with_admission`] so a degraded miss does not poison
-/// later calls with a confidently-served stale fallback.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CacheAdmission {
-    /// Admit every response (the `set` legacy default).
-    #[default]
-    AdmitAll,
-    /// Admit only non-degraded responses; degraded responses are dropped
-    /// instead of cached.
-    AdmitNonDegraded,
-    /// Never admit (caching disabled / must-miss control group).
-    AdmitNone,
-}
-
-impl CacheAdmission {
-    /// Whether a response with `is_degraded` may be admitted under this policy.
-    #[must_use]
-    pub fn admits(self, is_degraded: bool) -> bool {
-        match self {
-            CacheAdmission::AdmitAll => true,
-            CacheAdmission::AdmitNonDegraded => !is_degraded,
-            CacheAdmission::AdmitNone => false,
-        }
-    }
-}
+// Shared vocabulary (framing, admission, TTL, key identity) is canonically
+// owned by `common_core::cache` — the sync-pure, `tokio`-free home — and
+// re-exported here so every existing `fluent_llm::cache::` path keeps
+// working unchanged.
+pub use common_core::cache::{
+    frame_parts, CacheAdmission, CacheIdentity, EmbeddingContentKey, ModelRequestKey, TtlPolicy,
+};
 
 /// Raw key/value store behind `ResponseCache`. TTL and key format stay in
 /// `ResponseCache`; the backend only stores opaque entries under opaque
@@ -90,6 +77,11 @@ pub trait CacheBackend: Send + Sync {
 /// by `ResponseCache::get`). `evict_all` clears the underlying LRU
 /// directly: no side key set, so LRU-pressure eviction cannot leak
 /// tracking state.
+///
+/// A thin LRU facade: it stores opaque entries under opaque keys and owns
+/// no election — concurrent-miss coalescing is delegated to the
+/// `AsyncLoadCache` singleflight table in [`ResponseCache`], the same
+/// engine behind [`DecisionCache`](crate::decision::DecisionCache).
 pub struct MemoryBackend {
     inner: Mutex<lru::LruCache<String, CachedResponse>>,
 }
@@ -156,6 +148,19 @@ const SINGLEFLIGHT_DEFAULT_CAPACITY: usize = 1024;
 /// key, retaining `(entry, is_degraded)` so admission applies uniformly.
 type SingleflightTable = AsyncLoadCache<String, (CachedResponse, bool), String>;
 
+/// Key constructor for `(model, request_json)`: `"{model}:{sha256(request)}"`.
+/// Delegates to the shared [`ModelRequestKey`] identity so the format has
+/// one owner; the format itself is pinned by the
+/// `control_key_format_is_model_colon_sha256` golden.
+#[must_use]
+pub fn response_key(model: &str, request_json: &str) -> String {
+    ModelRequestKey {
+        model,
+        request_json,
+    }
+    .cache_key()
+}
+
 impl ResponseCache {
     /// Bounded in-memory cache with TTL-lazy reads.
     #[must_use = "a constructed cache must be stored, or entries are lost"]
@@ -182,8 +187,15 @@ impl ResponseCache {
         }
     }
 
+    // Single-part key: the `model:sha256(request)` format is pinned by the
+    // `control_key_format_is_model_colon_sha256` golden, so this
+    // deliberately does not length-frame via `frame_parts` (one opaque
+    // blob needs no boundary markers); it is the vocabulary's keying leg
+    // for single-blob requests, mirrored by framed composites in the
+    // decision cache. Construction delegates to [`response_key`] (the
+    // shared [`ModelRequestKey`] identity) so the format has one owner.
     fn cache_key(model: &str, request_json: &str) -> String {
-        format!("{}:{}", model, sha256_hex(request_json.as_bytes()))
+        response_key(model, request_json)
     }
 
     /// Look up a cached response. Returns `None` on miss or TTL expiry.
@@ -195,22 +207,16 @@ impl ResponseCache {
     pub fn get(&self, model: &str, request_json: &str) -> Option<CachedResponse> {
         let key = Self::cache_key(model, request_json);
         let entry = self.backend.fetch(&key)?;
-        if let Some(ttl) = self.ttl {
-            let age = now_secs().saturating_sub(entry.stored_at_secs);
-            if age >= ttl.as_secs() {
-                self.backend.evict_key(&key);
-                return None;
-            }
+        if TtlPolicy::new(self.ttl).is_expired(entry.stored_at_secs) {
+            self.backend.evict_key(&key);
+            return None;
         }
         Some(entry)
     }
 
     /// Whether a singleflight-shared entry is already TTL-expired.
     fn is_expired(&self, entry: &CachedResponse) -> bool {
-        match self.ttl {
-            None => false,
-            Some(ttl) => now_secs().saturating_sub(entry.stored_at_secs) >= ttl.as_secs(),
-        }
+        TtlPolicy::new(self.ttl).is_expired(entry.stored_at_secs)
     }
 
     /// Async miss-coalescing read: fast-path TTL-aware backend `get`, else

@@ -9,22 +9,60 @@ use serde_json::Value;
 
 use crate::tool::ToolDescribe;
 
+/// Uniform CLI/REPL surface over any [`ToolDescribe`]: default methods so
+/// every frontend shares one flag/completion derivation. The free
+/// [`cli_flags`]/[`repl_completions`] functions below delegate here.
+pub trait CliSurface: ToolDescribe {
+    /// CLI flags derived from field names (`--<field>`).
+    fn cli_flags(&self, _name: &str) -> Vec<String> {
+        self.field_names()
+            .iter()
+            .map(|field| format!("--{field}"))
+            .collect()
+    }
+
+    /// REPL completions are the field names themselves.
+    fn repl_completions(&self) -> Vec<String> {
+        self.field_names().iter().map(ToString::to_string).collect()
+    }
+}
+
+impl<T: ToolDescribe + ?Sized> CliSurface for T {}
+
 /// Widget descriptor: name plus the single JSON schema.
+///
+/// Field bounds travel inside `schema["properties"]` (the derived
+/// `FieldSchema` minima/maxima serialize as JSON numbers, never strings),
+/// so every frontend consumes the same bounds. `fields` repeats only the
+/// `properties` map for widget renderers (single source: the stored
+/// schema); `cli_flags`/`completions` are derived via
+/// the shared helpers below so the three surfaces cannot drift.
 pub fn widget_spec(name: &str, item: &dyn ToolDescribe) -> Value {
-    serde_json::json!({ "widget": name, "name": name, "schema": item.describe() })
+    let schema = item.describe();
+    let fields = schema
+        .get("properties")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let flags = cli_flags(name, item);
+    let completions = repl_completions(item);
+    serde_json::json!({
+        "widget": name,
+        "name": name,
+        "schema": schema,
+        "fields": fields,
+        "cli_flags": flags,
+        "completions": completions,
+    })
 }
 
-/// CLI flags derived from field names (`--<field>`).
-pub fn cli_flags(_name: &str, item: &dyn ToolDescribe) -> Vec<String> {
-    item.field_names()
-        .iter()
-        .map(|field| format!("--{field}"))
-        .collect()
+/// CLI flags derived from field names (`--<field>`; delegates to [`CliSurface`]).
+pub fn cli_flags(name: &str, item: &dyn ToolDescribe) -> Vec<String> {
+    CliSurface::cli_flags(item, name)
 }
 
-/// REPL completions are the field names themselves.
+/// REPL completions are the field names themselves (delegates to [`CliSurface`]).
 pub fn repl_completions(item: &dyn ToolDescribe) -> Vec<String> {
-    item.field_names().iter().map(ToString::to_string).collect()
+    CliSurface::repl_completions(item)
 }
 
 /// Write through the shared surface (same `set_field` + `validate` path

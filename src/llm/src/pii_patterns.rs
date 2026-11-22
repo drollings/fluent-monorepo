@@ -30,6 +30,12 @@ pub static BEARER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Bearer\s+[A-Za-z0-9_\-]{8,}").unwrap());
 pub static AWS_KEY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\bAKIA[0-9A-Z]{16}\b").unwrap());
+/// Bare 32+ alnum run: deliberately overfires (any long token claims a
+/// span). Preserved: the deterministic pass proposes, the decision model
+/// disposes via `anonymize_with_review(..., Some(&[GenericApiKey]), gate)`
+/// and `review_redactions` (fail-closed keep-all, `ReviewGate::deny`
+/// default, one metadata-only `ReviewAudit`). Never widen the locked
+/// pre-filter to include this label; gate overfire-prone spans only.
 pub static GENERIC_API_KEY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b[a-zA-Z0-9]{32,}\b").unwrap());
 pub static IPV6_RE: LazyLock<Regex> =
@@ -72,14 +78,96 @@ pub enum PatternSet {
     All,
 }
 
+impl PatternSet {
+    /// Table for this set (single home for the locked/all split).
+    #[must_use]
+    pub fn patterns(self) -> &'static [PiiPattern] {
+        match self {
+            Self::Locked => locked_patterns(),
+            Self::All => &ALL_COMBINED,
+        }
+    }
+
+    /// Whether `label` belongs to this set (detector filter predicate).
+    #[must_use]
+    pub fn contains(self, label: PiiLabel) -> bool {
+        match self {
+            Self::Locked => matches!(
+                label,
+                PiiLabel::Ssn
+                    | PiiLabel::CardNumber
+                    | PiiLabel::Email
+                    | PiiLabel::Phone
+                    | PiiLabel::ApiKey
+            ),
+            Self::All => true,
+        }
+    }
+}
+
+/// Policy-level selection for PII detectors (proposal-3 name).
+///
+/// Additive alias over [`PatternSet`]: same two classes, same behavior.
+/// `PolicySet::Locked` is the frozen 5-pattern baseline, `PolicySet::All`
+/// the explicit 12-pattern opt-in. Converters keep both names usable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PolicySet {
+    /// Locked 5-pattern baseline (pre-filter default; behavior frozen).
+    #[default]
+    Locked,
+    /// Full 12-pattern set (explicit opt-in to the wider net).
+    All,
+}
+
+impl PolicySet {
+    /// Table for this policy (delegates to [`PatternSet::patterns`]).
+    #[must_use]
+    pub fn patterns(self) -> &'static [PiiPattern] {
+        PatternSet::from(self).patterns()
+    }
+
+    /// Whether `label` belongs to this policy.
+    #[must_use]
+    pub fn contains(self, label: PiiLabel) -> bool {
+        PatternSet::from(self).contains(label)
+    }
+
+    /// Policy as the underlying [`PatternSet`].
+    #[must_use]
+    pub fn as_pattern_set(self) -> PatternSet {
+        PatternSet::from(self)
+    }
+}
+
+impl From<PolicySet> for PatternSet {
+    fn from(set: PolicySet) -> Self {
+        match set {
+            PolicySet::Locked => Self::Locked,
+            PolicySet::All => Self::All,
+        }
+    }
+}
+
+impl From<PatternSet> for PolicySet {
+    fn from(set: PatternSet) -> Self {
+        match set {
+            PatternSet::Locked => Self::Locked,
+            PatternSet::All => Self::All,
+        }
+    }
+}
+
 /// Select a pattern table explicitly instead of calling `pii_patterns()`
 /// vs `pii_patterns_all()` by name.
 #[must_use]
 pub fn pii_patterns_for(set: PatternSet) -> &'static [PiiPattern] {
-    match set {
-        PatternSet::Locked => pii_patterns(),
-        PatternSet::All => pii_patterns_all(),
-    }
+    set.patterns()
+}
+
+/// Policy-named table selector (delegates to [`pii_patterns_for`]).
+#[must_use]
+pub fn pii_patterns_for_policy(set: PolicySet) -> &'static [PiiPattern] {
+    pii_patterns_for(PatternSet::from(set))
 }
 
 /// Locked 5-pattern baseline table (never widened silently).
@@ -165,7 +253,7 @@ static ALL_COMBINED: LazyLock<Vec<PiiPattern>> = LazyLock::new(|| {
 });
 
 pub fn pii_patterns() -> &'static [PiiPattern] {
-    locked_patterns()
+    PatternSet::Locked.patterns()
 }
 
 /// Full 12-pattern table (the 5 request-path patterns plus the 7
@@ -176,12 +264,15 @@ pub fn pii_patterns() -> &'static [PiiPattern] {
 /// New detectors choose explicitly: `pii_patterns()` for the locked
 /// baseline, `pii_patterns_all()` for the full set.
 pub fn pii_patterns_all() -> &'static [PiiPattern] {
-    &ALL_COMBINED
+    PatternSet::All.patterns()
 }
 
 /// A redaction span in the *original* text: byte range plus the table
 /// entry that claimed it. Produced by [`find_redaction_spans`]; applied
 /// by [`apply_redactions`].
+///
+/// Canonical span type: [`crate::neutral::PiiSpan`] and [`ScoredSpan`]
+/// convert into/out of this shape without replacing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RedactionSpan {
     /// Byte start in the original text.
@@ -192,6 +283,63 @@ pub struct RedactionSpan {
     pub placeholder: &'static str,
     /// Table label that claimed the span.
     pub label: PiiLabel,
+}
+
+impl RedactionSpan {
+    /// Slice the span's text out of `source`. `None` when out of bounds.
+    #[must_use]
+    pub fn slice<'a>(&self, source: &'a str) -> Option<&'a str> {
+        source.get(self.start..self.end)
+    }
+}
+
+/// Scored span: the canonical [`RedactionSpan`] plus detector confidence.
+///
+/// Unifies [`RedactionSpan`] (engine output, no score) with
+/// [`crate::neutral::PiiSpan`] (wire shape, `String` label + `f64` score)
+/// without removing either: `RedactionSpan <-> ScoredSpan` converts
+/// infallibly (`1.0` default confidence one way, score drop the other),
+/// while `PiiSpan` conversions live beside `PiiSpan` in `neutral` (where
+/// both shapes are visible) so this module keeps no open-vocabulary import.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScoredSpan(pub RedactionSpan, pub f64);
+
+impl ScoredSpan {
+    /// Span with explicit confidence.
+    #[must_use]
+    pub fn new(span: RedactionSpan, score: f64) -> Self {
+        Self(span, score)
+    }
+
+    /// Inner canonical span.
+    #[must_use]
+    pub fn span(self) -> RedactionSpan {
+        self.0
+    }
+
+    /// Detector confidence (`1.0` regex baseline).
+    #[must_use]
+    pub fn score(self) -> f64 {
+        self.1
+    }
+
+    /// Slice the span's text out of `source`.
+    #[must_use]
+    pub fn slice<'a>(&self, source: &'a str) -> Option<&'a str> {
+        self.0.slice(source)
+    }
+}
+
+impl From<RedactionSpan> for ScoredSpan {
+    fn from(span: RedactionSpan) -> Self {
+        Self(span, 1.0)
+    }
+}
+
+impl From<ScoredSpan> for RedactionSpan {
+    fn from(scored: ScoredSpan) -> Self {
+        scored.0
+    }
 }
 
 /// One single-pass anonymize engine: the 12 table patterns fused into

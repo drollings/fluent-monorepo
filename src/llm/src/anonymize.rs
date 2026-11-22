@@ -312,7 +312,11 @@ pub struct ReviewGate {
 
 /// Audit record for one model-review batch. Metadata only: span counts
 /// and sizes, never raw values.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Bridges into the shared [`crate::telemetry::AuditSink`] seam via
+/// `From<ReviewAudit> for TelemetryEvent` (kind `Review`) without changing
+/// the existing `ReviewAuditSink` call sites.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ReviewAudit {
     /// Random call id for correlation (identifiers only).
     pub call_id: String,
@@ -325,6 +329,32 @@ pub struct ReviewAudit {
     pub allowed: bool,
     /// Denial reason when `allowed` is false.
     pub denied_reason: Option<String>,
+}
+
+impl From<ReviewAudit> for serde_json::Value {
+    fn from(audit: ReviewAudit) -> Self {
+        serde_json::to_value(&audit).unwrap_or(serde_json::Value::Null)
+    }
+}
+
+impl From<ReviewAudit> for crate::telemetry::TelemetryEvent {
+    fn from(audit: ReviewAudit) -> Self {
+        let record = serde_json::to_value(&audit).unwrap_or(serde_json::Value::Null);
+        Self::Audit {
+            kind: crate::telemetry::AuditKind::Review,
+            record,
+        }
+    }
+}
+
+impl From<&ReviewAudit> for crate::telemetry::TelemetryEvent {
+    fn from(audit: &ReviewAudit) -> Self {
+        let record = serde_json::to_value(audit).unwrap_or(serde_json::Value::Null);
+        Self::Audit {
+            kind: crate::telemetry::AuditKind::Review,
+            record,
+        }
+    }
 }
 
 /// Audit sink for review batches.

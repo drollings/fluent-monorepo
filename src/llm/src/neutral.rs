@@ -53,6 +53,19 @@ impl PiiSpan {
         Self::new(start, end, label.as_str(), score)
     }
 
+    /// Span from the canonical [`crate::pii_patterns::RedactionSpan`]
+    /// (confidence `1.0`). Delegates to `From<RedactionSpan>`.
+    #[must_use]
+    pub fn from_redaction(span: crate::pii_patterns::RedactionSpan) -> Self {
+        Self::from(span)
+    }
+
+    /// Span from the canonical scored shape. Delegates to `From<ScoredSpan>`.
+    #[must_use]
+    pub fn from_scored(scored: crate::pii_patterns::ScoredSpan) -> Self {
+        Self::from(scored)
+    }
+
     /// Parse the wire `label` into the closed `PiiLabel` vocabulary.
     pub fn label_enum(
         &self,
@@ -64,6 +77,60 @@ impl PiiSpan {
     #[must_use]
     pub fn slice<'a>(&self, source: &'a str) -> Option<&'a str> {
         source.get(self.start..self.end)
+    }
+}
+
+/// Infallible wire conversion: canonical span becomes a `1.0`-confidence
+/// `PiiSpan` (label via `PiiLabel::as_str`).
+impl From<crate::pii_patterns::RedactionSpan> for PiiSpan {
+    fn from(span: crate::pii_patterns::RedactionSpan) -> Self {
+        Self::with_label(span.start, span.end, span.label, 1.0)
+    }
+}
+
+/// Infallible wire conversion: scored span keeps its confidence.
+impl From<crate::pii_patterns::ScoredSpan> for PiiSpan {
+    fn from(scored: crate::pii_patterns::ScoredSpan) -> Self {
+        let span = scored.span();
+        Self::with_label(span.start, span.end, span.label, scored.score())
+    }
+}
+
+fn placeholder_for(label: crate::pii_label::PiiLabel) -> Option<&'static str> {
+    crate::pii_patterns::anonymize_actions()
+        .iter()
+        .find(|action| action.label == label)
+        .map(|action| action.placeholder)
+}
+
+/// Fallible canonical conversion: open-vocabulary `PiiSpan` back to the
+/// closed [`crate::pii_patterns::RedactionSpan`]. Fails when the wire
+/// label is outside [`crate::pii_label::PiiLabel`] (classifier labels like
+/// `credential.password` have no canonical placeholder).
+impl TryFrom<PiiSpan> for crate::pii_patterns::RedactionSpan {
+    type Error = crate::pii_label::PiiLabelParseError;
+
+    fn try_from(span: PiiSpan) -> Result<Self, Self::Error> {
+        let label: crate::pii_label::PiiLabel = span.label.parse()?;
+        let placeholder = placeholder_for(label).unwrap_or("[REDACTED]");
+        Ok(Self {
+            start: span.start,
+            end: span.end,
+            placeholder,
+            label,
+        })
+    }
+}
+
+/// Fallible scored conversion: `PiiSpan` back to
+/// [`crate::pii_patterns::ScoredSpan`] (placeholder looked up, score kept).
+impl TryFrom<PiiSpan> for crate::pii_patterns::ScoredSpan {
+    type Error = crate::pii_label::PiiLabelParseError;
+
+    fn try_from(span: PiiSpan) -> Result<Self, Self::Error> {
+        let score = span.score;
+        let inner = crate::pii_patterns::RedactionSpan::try_from(span)?;
+        Ok(Self(inner, score))
     }
 }
 
@@ -100,6 +167,10 @@ impl PiiSpanDetector for RegexPiiDetector {
 /// PII detector over an explicit [`PatternSet`]. `RegexPiiDetector` is the
 /// locked-baseline alias; use `ScopedRegexPiiDetector::all()` to opt into
 /// the wider net. Additive: no existing call site changes behavior.
+///
+/// Single-scan engine: every `detect` runs the fused
+/// `anonymize_combined().spans()` pass once and filters by set, so locked
+/// vs all differ only in the label allowlist (never in scan count).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScopedRegexPiiDetector {
     set: crate::pii_patterns::PatternSet,
@@ -109,17 +180,13 @@ impl ScopedRegexPiiDetector {
     /// Locked 5-pattern baseline (same output as `RegexPiiDetector`).
     #[must_use]
     pub fn locked() -> Self {
-        Self {
-            set: crate::pii_patterns::PatternSet::Locked,
-        }
+        Self::for_set(crate::pii_patterns::PatternSet::Locked)
     }
 
     /// Full 12-pattern set (explicit wider-net opt-in).
     #[must_use]
     pub fn all() -> Self {
-        Self {
-            set: crate::pii_patterns::PatternSet::All,
-        }
+        Self::for_set(crate::pii_patterns::PatternSet::All)
     }
 
     /// Explicit table selection.
@@ -127,17 +194,36 @@ impl ScopedRegexPiiDetector {
     pub fn for_set(set: crate::pii_patterns::PatternSet) -> Self {
         Self { set }
     }
+
+    /// Explicit policy selection (delegates to [`Self::for_set`]).
+    #[must_use]
+    pub fn for_policy(policy: crate::pii_patterns::PolicySet) -> Self {
+        Self::for_set(crate::pii_patterns::PatternSet::from(policy))
+    }
+
+    /// Current table selection.
+    #[must_use]
+    pub fn set(self) -> crate::pii_patterns::PatternSet {
+        self.set
+    }
+
+    /// Current selection as [`crate::pii_patterns::PolicySet`].
+    #[must_use]
+    pub fn policy(self) -> crate::pii_patterns::PolicySet {
+        crate::pii_patterns::PolicySet::from(self.set)
+    }
 }
 
 impl PiiSpanDetector for ScopedRegexPiiDetector {
     fn detect(&self, text: &str) -> Result<Vec<PiiSpan>, PiiError> {
-        let mut spans = Vec::new();
-        for pattern in crate::pii_patterns::pii_patterns_for(self.set) {
-            for m in pattern.regex.find_iter(text) {
-                spans.push(PiiSpan::with_label(m.start(), m.end(), pattern.name, 1.0));
-            }
-        }
-        Ok(spans)
+        // One fused scan; the set only filters labels. Locked keeps the
+        // frozen 5-pattern baseline, All keeps the full 12-pattern net.
+        let spans = crate::pii_patterns::anonymize_combined().spans(text);
+        Ok(spans
+            .into_iter()
+            .filter(|span| self.set.contains(span.label))
+            .map(PiiSpan::from)
+            .collect())
     }
 }
 

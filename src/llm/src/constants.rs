@@ -24,7 +24,9 @@ pub const MAX_EMBEDDING_DIMENSIONS: usize = 4_096;
 
 /// Canonical per-dispatch wall-clock budget for a full LLM request.
 /// `RoutingTarget` (serde) and `ModelEntry` (serde) both read this constant.
-pub const DEFAULT_TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(5);
+/// Single home is [`crate::timeouts::TotalBudget`]; this alias keeps the
+/// existing path working unchanged.
+pub const DEFAULT_TOTAL_TIMEOUT: std::time::Duration = crate::timeouts::TotalBudget::DURATION;
 /// Canonical per-chunk idle budget for a streaming LLM response.
 pub const DEFAULT_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Canonical base interval between retries (seconds).

@@ -2,9 +2,15 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use crate::cache::{CacheAdmission, TtlPolicy};
 use crate::url::validate_https_or_local_http;
 use async_trait::async_trait;
-use common_core::hash::{content_hash_with_model, hex_encode};
+use common_core::cache::{CacheIdentity, EmbeddingContentKey};
+// Test-only: the `#[path]`-included unit tests (`tests/embeddings.rs`) name
+// the hash directly via `super::*`; production keying goes through
+// `EmbeddingContentKey` above.
+#[cfg(test)]
+use common_core::hash::content_hash_with_model;
 use common_core::http::shared_http_client;
 use lru::LruCache;
 
@@ -176,10 +182,11 @@ pub fn check_embed_batch_output(
     Ok(())
 }
 
-/// Sync adapter over an async provider core: the workspace's single
-/// canonical sync→async bridge (`client::block_on`, itself delegating to
-/// `common_core::runtime::block_on`). Shared by providers whose inference
-/// core is async-only.
+/// Sync adapter over an async provider core.
+///
+/// Deprecated: prefer the canonical bridge ([`crate::client::block_on`],
+/// itself delegating to `common_core::runtime::block_on`). This wrapper stays
+/// as a thin delegate so existing provider call sites keep working unchanged.
 pub(crate) fn block_on_provider<F>(future: F) -> F::Output
 where
     F: std::future::Future,
@@ -326,7 +333,7 @@ impl EmbeddingProvider for OllamaEmbedding {
 type CacheShard = Arc<Mutex<LruCache<String, Arc<Vec<f32>>>>>;
 
 /// Generic caching wrapper around any EmbeddingProvider.
-/// Uses content_hash_with_model for cache keys.
+/// Uses [`EmbeddingContentKey`] for cache keys.
 /// Bounded near `limit` entries total (see `CACHE_SHARDS`).
 ///
 /// Values are `Arc`-shared: repeat hits clone the pointer, not the vector,
@@ -334,6 +341,22 @@ type CacheShard = Arc<Mutex<LruCache<String, Arc<Vec<f32>>>>>;
 /// A poisoned shard is treated as a miss (best-effort cache, matching the
 /// batch path) — inference is always re-runnable, so availability beats
 /// erroring on cache state.
+///
+/// Unified-vocabulary note: this cache speaks the shared admission legs by
+/// exemption. Embedding vectors are content-addressed immutable values
+/// keyed by content hash (model + text), so TTL
+/// ([`TtlPolicy::never`](crate::cache::TtlPolicy)) and degraded-admission do
+/// not apply: every non-empty vector admits (the
+/// [`AdmitAll`](crate::cache::CacheAdmission) leg, see `admit_vector`),
+/// while empty vectors are no-op passthrough that occupy no LRU slots.
+/// Capacity follows the same bounded-LRU discipline as the other caches
+/// via [`DEFAULT_CACHE_LIMIT`] striped over [`CACHE_SHARDS`]; singleflight
+/// is unnecessary because batch dedup plus exact key-equality reuse
+/// already coalesces duplicate inputs. Shards stay sync `LruCache`s (not
+/// `AsyncLoadCache`) on purpose: `embed` is sync with no runtime handle to
+/// drive an async election — the same reason `ResponseCache::get` stays
+/// fetch-only — so election here is exact key-equality reuse, shared
+/// through [`EmbeddingContentKey`].
 pub struct CachedEmbeddingProvider<T: EmbeddingProvider> {
     inner: T,
     shards: [CacheShard; CACHE_SHARDS],
@@ -365,12 +388,34 @@ impl<T: EmbeddingProvider> CachedEmbeddingProvider<T> {
     }
 
     pub fn new_with_limit(inner: T, limit: usize) -> Self {
-        let per_shard =
-            NonZeroUsize::new(limit.div_ceil(CACHE_SHARDS).max(1)).unwrap_or(NonZeroUsize::MIN);
+        // Legacy saturating constructor: a zero `limit` falls back to one
+        // entry per shard (exactly the old `unwrap_or(MIN)` behavior).
+        // Fallible callers should use `try_new_with_limit`.
+        let per_shard = common_core::capacity::nonzero_capacity(limit, "embedding cache")
+            .map(|total| total.get().div_ceil(CACHE_SHARDS).max(1))
+            .ok()
+            .and_then(NonZeroUsize::new)
+            .unwrap_or(NonZeroUsize::MIN);
+        Self::with_per_shard(inner, per_shard, None)
+    }
+
+    /// Fallible constructor routing both bounds through the shared
+    /// [`common_core::capacity::nonzero_capacity`] guard: a zero `limit`
+    /// is an error, not a silent one-entry cache.
+    pub fn try_new_with_limit(inner: T, limit: usize) -> Result<Self, String> {
+        let total = common_core::capacity::nonzero_capacity(limit, "embedding cache")?;
+        let per_shard = common_core::capacity::nonzero_capacity(
+            total.get().div_ceil(CACHE_SHARDS).max(1),
+            "embedding cache shard",
+        )?;
+        Ok(Self::with_per_shard(inner, per_shard, None))
+    }
+
+    fn with_per_shard(inner: T, per_shard: NonZeroUsize, adapter: Option<String>) -> Self {
         Self {
             inner,
             shards: [(); CACHE_SHARDS].map(|()| Arc::new(Mutex::new(LruCache::new(per_shard)))),
-            adapter: None,
+            adapter,
         }
     }
 
@@ -389,20 +434,41 @@ impl<T: EmbeddingProvider> CachedEmbeddingProvider<T> {
     }
 
     fn cache_key(&self, text: &str) -> String {
-        // The model side of the hash already namespaces providers by model
-        // name; the adapter extends it with a `\x00` separator that can never
-        // collide with a bare model name, so `None` keys are byte-identical
-        // to today.
-        let model = match &self.adapter {
-            Some(adapter) => format!("{}\x00{adapter}", self.inner.name()),
-            None => self.inner.name().to_string(),
-        };
-        let bytes = content_hash_with_model(text, &model);
-        hex_encode(&bytes)
+        // The model side already namespaces providers by model name; the
+        // adapter extends it, so a hit in one namespace never serves
+        // another while key-equality reuse is preserved inside a
+        // namespace. Delegates to the shared [`EmbeddingContentKey`]
+        // identity so the scheme has one owner (`None` keys stay
+        // byte-identical to today).
+        EmbeddingContentKey {
+            model: self.inner.name(),
+            text,
+            namespace: self.adapter.as_deref(),
+        }
+        .cache_key()
+    }
+
+    /// TTL policy for embedding rows: [`TtlPolicy::never`] — content-addressed
+    /// immutable values never expire; admitted rows live until LRU-pressure
+    /// eviction. The code tie for the documented TTL exemption.
+    #[must_use]
+    pub fn ttl_policy() -> TtlPolicy {
+        TtlPolicy::never()
     }
 
     fn cached(&self, key: &str) -> Option<Arc<Vec<f32>>> {
         self.shards[shard_of(key)].lock().ok()?.get(key).cloned()
+    }
+
+    /// Unified-vocabulary admission: embedding vectors are
+    /// content-addressed immutable values, so TTL/degraded-admission do
+    /// not apply — every non-empty vector admits (the [`CacheAdmission`]
+    /// `AdmitAll` leg, shared via
+    /// [`CacheAdmission::admits_vector`](crate::cache::CacheAdmission)),
+    /// while empty vectors stay uncached no-op passthrough, matching the
+    /// pre-existing behavior.
+    fn admit_vector(vector: &[f32]) -> bool {
+        CacheAdmission::AdmitAll.admits_vector(vector)
     }
 
     fn store(&self, key: String, vec: Arc<Vec<f32>>) {
@@ -434,7 +500,7 @@ impl<T: EmbeddingProvider + Send + Sync + 'static> EmbeddingProvider
         }
         let result = self.inner.embed(text)?;
         // The no-op path is passthrough: empty vectors occupy no LRU slots.
-        if !result.is_empty() {
+        if Self::admit_vector(&result) {
             self.store(key, Arc::new(result.clone()));
         }
         Ok(result)
@@ -457,7 +523,7 @@ impl<T: EmbeddingProvider + Send + Sync + 'static> EmbeddingProvider
         }
         let result = self.inner.embed_async(text).await?;
         // The no-op path is passthrough: empty vectors occupy no LRU slots.
-        if !result.is_empty() {
+        if Self::admit_vector(&result) {
             self.store(key, Arc::new(result.clone()));
         }
         Ok(result)
@@ -510,7 +576,7 @@ impl<T: EmbeddingProvider + Send + Sync + 'static> EmbeddingProvider
                 })?;
                 let vec = Arc::new(vec.to_vec());
                 // Empty vectors stay uncached (no-op passthrough).
-                if !vec.is_empty() {
+                if Self::admit_vector(&vec) {
                     let key = self.cache_key(groups[g].0);
                     self.store(key, Arc::clone(&vec));
                 }
@@ -721,7 +787,12 @@ async fn do_http_post_async(
 
 /// Sync HTTP POST adapter for embedding calls: the canonical bridge
 /// (`client::block_on` — `block_in_place` inside a multi-thread runtime,
-/// the process-wide fallback runtime outside one).
+/// the process-wide fallback runtime outside one) over the async core
+/// above. Inherits the bounded shared client (10s connect / 30s total), so
+/// a stalled embedding server trips the client envelope rather than hanging
+/// the caller; the bridge itself adds no extra per-attempt budget.
+/// I/O-driver seam: runs OUTSIDE `WorkUnit` supervision — never call from
+/// `WorkUnit::execute()`.
 fn do_http_post(
     client: &reqwest::Client,
     url: &str,

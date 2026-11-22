@@ -119,6 +119,32 @@ pub struct DecisionAudit {
     pub redaction_applied: bool,
 }
 
+impl From<DecisionAudit> for serde_json::Value {
+    fn from(audit: DecisionAudit) -> Self {
+        serde_json::to_value(&audit).unwrap_or(serde_json::Value::Null)
+    }
+}
+
+impl From<DecisionAudit> for crate::telemetry::TelemetryEvent {
+    fn from(audit: DecisionAudit) -> Self {
+        let record = serde_json::to_value(&audit).unwrap_or(serde_json::Value::Null);
+        Self::Audit {
+            kind: crate::telemetry::AuditKind::Decision,
+            record,
+        }
+    }
+}
+
+impl From<&DecisionAudit> for crate::telemetry::TelemetryEvent {
+    fn from(audit: &DecisionAudit) -> Self {
+        let record = serde_json::to_value(audit).unwrap_or(serde_json::Value::Null);
+        Self::Audit {
+            kind: crate::telemetry::AuditKind::Decision,
+            record,
+        }
+    }
+}
+
 /// What `prepare` decided about one prompt (`PreparedPrompt`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreparedPrompt {
@@ -137,21 +163,37 @@ fn endpoint_host(base_url: &str) -> &str {
 /// SSRF-range class treats any `127.`-prefixed name as loopback, so a DNS
 /// name like `127.0.0.1.evil.example` (attacker-resolved, not loopback)
 /// would pass — the decision boundary must not trust DNS structure.
+///
+/// Delegates the canonical-three check to the shared
+/// `hosts_equivalent_with(EXACT_LOOPBACK)` primitive; the pre-normalization
+/// (trim, bracket-strip, case-fold) preserves this boundary's contract, and
+/// the numeric `127/8` range check preserves the documented range semantics
+/// that the trim-only `EXACT_LOOPBACK` class deliberately omits.
 fn is_exact_loopback(host: &str) -> bool {
     let normalized = host
         .trim()
         .trim_start_matches('[')
         .trim_end_matches(']')
         .to_lowercase();
-    if normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1" {
+    if crate::url::hosts_equivalent_with(
+        &normalized,
+        "127.0.0.1",
+        crate::url::HostEquivalence::EXACT_LOOPBACK,
+    ) {
         return true;
     }
-    let parts: Vec<&str> = normalized.split('.').collect();
-    parts.len() == 4
-        && parts[0] == "127"
-        && parts[1..]
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    let mut parts = normalized.split('.');
+    if parts.next() != Some("127") {
+        return false;
+    }
+    let mut count = 1;
+    for part in parts {
+        count += 1;
+        if count > 4 || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    count == 4
 }
 
 /// Localhost-only by default; remote requires explicit opt-in.

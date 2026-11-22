@@ -82,9 +82,9 @@
 //!     // A pre-fired abort starts no attempt and sleeps nothing.
 //!     stop.store(true, Ordering::SeqCst);
 //!     let mut script = vec![false].into_iter();
-//!     let mut sleeps = Vec::new();
+//!     let mut sleeps: Vec<u64> = Vec::new();
 //!     assert_eq!(drive(&stop, &wake, &mut script, &mut sleeps).await, "aborted");
-//!     assert_eq!(sleeps, Vec::new());
+//!     assert_eq!(sleeps, Vec::<u64>::new());
 //! }
 //! ```
 
@@ -214,6 +214,32 @@ pub fn retry_until_sync<V, E>(
         }
     }
 }
+/// Retryable classification shared by transport-retry loops.
+///
+/// Pure predicate: transport failures opt in, permanent rejections stay out.
+/// Error types keep their inherent `is_retryable` and delegate this impl to it.
+pub trait Retryable {
+    /// True when the error is transient and a retry may help.
+    fn is_retryable(&self) -> bool;
+}
+
+/// Retry an async operation using the error's [`Retryable`] impl.
+///
+/// Thin delegate over [`retry_async`]: same schedule, same short-circuit.
+pub async fn retry_with_retryable<F, Fut, T, E>(
+    max_attempts: u32,
+    base_ms: u64,
+    jitter_pct: u32,
+    op: F,
+) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+    E: Retryable,
+{
+    retry_async(max_attempts, base_ms, jitter_pct, E::is_retryable, op).await
+}
+
 /// Compute a capped linear backoff: `base_ms * min(failures + 1, cap)`.
 ///
 /// With `base=5s, cap=12` the schedule is 5, 10, 15, …, 60s — it grows

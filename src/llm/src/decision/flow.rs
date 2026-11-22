@@ -37,7 +37,7 @@ impl FlowAsk {
             id: "flow".to_string(),
             version: 1,
             act,
-            timeout_ms: 2000,
+            timeout_ms: crate::timeouts::PerAttemptTimeout::MILLIS,
         }
     }
 }

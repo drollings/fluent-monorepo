@@ -183,7 +183,7 @@ impl SystemOneBackend {
             options: Vec::new(),
             kind: DecisionKind::Noul,
             version: 0,
-            timeout: std::time::Duration::from_secs(2),
+            timeout: crate::timeouts::PerAttemptTimeout::DURATION,
             model: model.to_string(),
         };
         match self.post(std::slice::from_ref(&request)).await {

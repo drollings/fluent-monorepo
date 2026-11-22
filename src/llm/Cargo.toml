@@ -11,7 +11,6 @@ fluent-concurrency = { path = "../fluent-concurrency" }
 fluent-dag = { path = "../dag" }
 bitvec = { workspace = true }
 internment = { workspace = true, features = ["arc"] }
-fluent-db = { path = "../db" }
 fluent-wvr = { path = "../fluent-wvr" }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -73,6 +72,10 @@ path = "tests/resolution.rs"
 [[test]]
 name = "no_domain_imports"
 path = "tests/no_domain_imports.rs"
+
+[[test]]
+name = "subsystem_boundary"
+path = "tests/subsystem_boundary.rs"
 
 [[test]]
 name = "openai"

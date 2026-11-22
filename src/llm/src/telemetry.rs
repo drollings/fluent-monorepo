@@ -21,6 +21,8 @@
 //! not producer confidence — a `llm_complete` event label never endorses the
 //! output's correctness.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 
 /// Router-relevant tool names.
@@ -100,6 +102,21 @@ pub enum TelemetryEvent {
     FeatureUsed {
         feature: FeatureName,
     },
+    /// Metadata-only audit envelope (`DecisionAudit` / `ReviewAudit` via
+    /// `From`). `record` is the audit struct as JSON (counts/sizes/hosts,
+    /// never raw values), `kind` pins which audit it is.
+    Audit {
+        kind: AuditKind,
+        record: serde_json::Value,
+    },
+}
+
+/// Which metadata-only audit an [`TelemetryEvent::Audit`] envelope carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditKind {
+    Decision,
+    Review,
 }
 
 /// A sink for structured telemetry events.
@@ -125,4 +142,69 @@ pub struct NoopSink;
 
 impl TelemetrySink for NoopSink {
     fn emit(&self, _event: &TelemetryEvent) {}
+}
+
+// ─── Shared audit seam (proposal 3) ─────────────────────────────────────────
+// One generic sink over metadata-only audit records (`DecisionAudit`,
+// `ReviewAudit` — both `Serialize + Clone`, never raw values). Existing
+// per-call sinks (`decision::AuditSink`, `anonymize::ReviewAuditSink`)
+// keep working unchanged; this trait is the shared vocabulary they bridge
+// into via `FnAuditSink` + `From<...> for TelemetryEvent` impls beside
+// each audit struct (leaf `telemetry` never imports `decision`).
+
+/// Shared audit sink over serializable metadata-only records.
+pub trait AuditSink<T: Serialize>: Send + Sync {
+    /// Emit one audit record (metadata only, never raw values).
+    fn emit(&self, record: &T);
+}
+
+/// Emit one audit record through an optional sink; `None` is a no-op.
+/// Never panics: serialization failures inside sinks must be handled by
+/// the sink, not here.
+pub fn emit_audit<T: Serialize>(sink: Option<&Arc<dyn AuditSink<T>>>, record: &T) {
+    if let Some(sink) = sink {
+        sink.emit(record);
+    }
+}
+
+impl<T: Serialize + Send + Sync> AuditSink<T> for TracingSink {
+    fn emit(&self, record: &T) {
+        tracing::info!(
+            target: "router.telemetry",
+            record = %serde_json::to_value(record).map_or_else(
+                |_| "serialization_error".to_string(),
+                |v| v.to_string()
+            ),
+            "audit event"
+        );
+    }
+}
+
+impl<T: Serialize + Send + Sync> AuditSink<T> for NoopSink {
+    fn emit(&self, _record: &T) {}
+}
+
+/// Adapter from legacy by-value `Fn(T)` sinks to [`AuditSink<T>`].
+/// Lets existing `Arc<dyn Fn(DecisionAudit)>` / `Arc<dyn Fn(ReviewAudit)>`
+/// closures feed the shared seam without changing their call sites.
+pub struct FnAuditSink<T>(pub Arc<dyn Fn(T) + Send + Sync>);
+
+impl<T> FnAuditSink<T> {
+    /// Wrap a by-value `Fn(T)` sink.
+    #[must_use]
+    pub fn new(sink: Arc<dyn Fn(T) + Send + Sync>) -> Self {
+        Self(sink)
+    }
+}
+
+impl<T: Serialize + Clone + Send + Sync> AuditSink<T> for FnAuditSink<T> {
+    fn emit(&self, record: &T) {
+        (self.0)(record.clone());
+    }
+}
+
+impl<T: Serialize + Send + Sync> AuditSink<T> for Arc<dyn Fn(&T) + Send + Sync> {
+    fn emit(&self, record: &T) {
+        (**self)(record);
+    }
 }

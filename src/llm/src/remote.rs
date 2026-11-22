@@ -29,7 +29,8 @@ use crate::embeddings::{
     EmbeddingError, EmbeddingProvider,
 };
 
-const DEFAULT_REMOTE_EMBEDDING_TIMEOUT: std::time::Duration = std::time::Duration::from_mins(1);
+const DEFAULT_REMOTE_EMBEDDING_TIMEOUT: std::time::Duration =
+    crate::timeouts::RemoteDefault::DURATION;
 const REMOTE_VL_MAX_IMAGE_COUNT: usize = 10;
 
 /// Construction options for remote providers.
@@ -267,11 +268,7 @@ impl RemoteTextCore {
             ))
         })?;
         let status = response.status().as_u16();
-        let retry_after = response
-            .headers()
-            .get("retry-after")
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_string);
+        let retry_after = read_retry_after(response.headers());
         let body: serde_json::Value = response.json().await.map_err(|error| {
             EmbeddingError::RequestFailed(format!(
                 "remote text embedding response was not valid JSON (model={} status={status}): {error}",
@@ -305,7 +302,7 @@ fn parse_text_vectors(
             "{prefix} request returned an error ({}, status={}, retryAfterMs={}, providerCode={}, providerType={}, providerMessage={})",
             error_code(reference, "API_ERROR"),
             response.status,
-            retry_after_ms(response.retry_after.as_ref())
+            parse_retry_after(response.retry_after.as_deref())
                 .map_or("none".to_string(), |millis| millis.to_string()),
             provider.code,
             provider.kind,
@@ -401,6 +398,9 @@ struct ProviderError {
     message: String,
 }
 
+/// Single home for provider-error normalization: both remote paths (text
+/// and VL) delegate here, so the `code/type/message` vocabulary cannot
+/// drift per model.
 fn read_provider_error(body: &serde_json::Value) -> ProviderError {
     if let Some(error) = body.get("error").and_then(|error| error.as_object()) {
         return ProviderError {
@@ -443,8 +443,11 @@ fn read_provider_error(body: &serde_json::Value) -> ProviderError {
     }
 }
 
-fn retry_after_ms(value: Option<&String>) -> Option<u64> {
-    let value = value.as_ref()?;
+/// Single home for `Retry-After` parsing (single import for both remote
+/// paths): numeric seconds plus HTTP-date form. Past dates carry no retry
+/// hint (return `None`, not `0`, to avoid tight loops).
+fn parse_retry_after(value: Option<&str>) -> Option<u64> {
+    let value = value?;
     if let Ok(seconds) = value.parse::<f64>() {
         if seconds.is_finite() && seconds >= 0.0 {
             return Some((seconds * 1000.0).round() as u64);
@@ -460,6 +463,23 @@ fn retry_after_ms(value: Option<&String>) -> Option<u64> {
             .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64);
     }
     None
+}
+
+/// Compat alias: pre-consolidation name for [`parse_retry_after`].
+/// Kept so in-flight callers keep compiling; new code calls
+/// [`parse_retry_after`] directly.
+#[allow(dead_code)]
+fn retry_after_ms(value: Option<&String>) -> Option<u64> {
+    parse_retry_after(value.map(String::as_str))
+}
+
+/// Single home for `Retry-After` header extraction: both remote paths
+/// (text and VL) delegate here so header naming cannot drift.
+fn read_retry_after(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    headers
+        .get("retry-after")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string)
 }
 
 /// Validate one caller-supplied header without panicking: invalid names or
@@ -677,11 +697,7 @@ impl RemoteVlEmbedding {
             ))
         })?;
         let status = response.status().as_u16();
-        let retry_after = response
-            .headers()
-            .get("retry-after")
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_string);
+        let retry_after = read_retry_after(response.headers());
         let body: serde_json::Value = response.json().await.map_err(|error| {
             EmbeddingError::RequestFailed(format!(
                 "remote VL embedding response was not valid JSON (model={} status={status}): {error}",
@@ -694,7 +710,7 @@ impl RemoteVlEmbedding {
                 "remote VL embedding request returned an error (model={} code={} status={status} retryAfterMs={} providerCode={} providerType={} providerMessage={})",
                 self.reference,
                 error_code(self.reference, "API_ERROR"),
-                retry_after_ms(retry_after.as_ref()).map_or("none".to_string(), |millis| millis.to_string()),
+                parse_retry_after(retry_after.as_deref()).map_or("none".to_string(), |millis| millis.to_string()),
                 provider.code,
                 provider.kind,
                 provider.message
@@ -829,8 +845,10 @@ fn validate_vl_contents(
     Ok(())
 }
 
+/// VL endpoint validation delegates to the shared text-path validator:
+/// same URL contract, one home for the error mapping.
 fn validate_endpoint_vl(endpoint: &str) -> Result<(), EmbeddingError> {
-    crate::url::validate_https_or_local_http(endpoint).map_err(Into::into)
+    validate_endpoint(endpoint)
 }
 
 fn base64_encode(bytes: &[u8]) -> String {

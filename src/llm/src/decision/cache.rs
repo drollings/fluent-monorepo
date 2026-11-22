@@ -13,7 +13,7 @@ use std::future::Future;
 
 use fluent_concurrency::cache::AsyncLoadCache;
 
-use crate::cache::CacheAdmission;
+use crate::cache::{CacheAdmission, CacheIdentity};
 use crate::decision::{Decision, DecisionError};
 
 /// One in-flight load is owned by `AsyncLoadCache` (singleflight
@@ -56,7 +56,19 @@ pub struct CacheKeyInput {
 }
 
 impl CacheKeyInput {
-    /// Hash the framed identity tuple.
+    /// Hash the framed identity tuple through the shared
+    /// [`frame_parts`](crate::cache::frame_parts) vocabulary: each
+    /// variable-length part is length-prefixed (u64LE) in field order, so
+    /// `"ab"+"c"` and `"a"+"bc"` never collide; an absent fingerprint
+    /// contributes nothing, keeping legacy keys byte-identical. The fixed
+    /// tail (`version`, length-prefixed `model`, `think` flag) appends
+    /// exactly as before — only the framing loop moved into the shared
+    /// helper.
+    ///
+    /// The digest stays `blake3` (not the response cache's `sha256`):
+    /// decision keys hash a framed composite identity tuple, response keys
+    /// hash one opaque request blob as `model:sha256(request)`. Different
+    /// shapes, different hashes, one framing vocabulary.
     #[must_use]
     pub fn key(&self) -> String {
         let extras_json = serde_json::to_string(&self.extras).unwrap_or_default();
@@ -65,24 +77,29 @@ impl CacheKeyInput {
             Some(true) => "t",
             Some(false) => "f",
         };
-        let mut bytes = Vec::new();
-        let mut framed = |part: &[u8]| {
-            bytes.extend_from_slice(&(part.len() as u64).to_le_bytes());
-            bytes.extend_from_slice(part);
-        };
-        framed(self.state.as_bytes());
-        framed(self.question.as_bytes());
-        framed(self.question_id.as_bytes());
-        framed(extras_json.as_bytes());
-        framed(self.endpoint.as_bytes());
+        let mut parts: Vec<&[u8]> = vec![
+            self.state.as_bytes(),
+            self.question.as_bytes(),
+            self.question_id.as_bytes(),
+            extras_json.as_bytes(),
+            self.endpoint.as_bytes(),
+        ];
         if let Some(fingerprint) = &self.fingerprint {
-            framed(fingerprint.as_bytes());
+            parts.push(fingerprint.as_bytes());
         }
+        let mut bytes = crate::cache::frame_parts(&parts);
         bytes.extend_from_slice(&self.version.to_le_bytes());
         bytes.extend_from_slice(&(self.model.len() as u64).to_le_bytes());
         bytes.extend_from_slice(self.model.as_bytes());
         bytes.extend_from_slice(think_byte.as_bytes());
         common_core::hash::blake3_hex(&bytes)
+    }
+}
+
+impl CacheIdentity for CacheKeyInput {
+    /// The framed composite identity tuple as its store key.
+    fn cache_key(&self) -> String {
+        self.key()
     }
 }
 
@@ -160,7 +177,7 @@ impl DecisionCache {
     /// let cache = DecisionCache::try_new(4).expect("capacity");
     /// assert!(cache.get("missing").is_none());
     /// assert_eq!(cache.len(), 0);
-    /// assert_eq!(cache, Vec::new());
+    /// assert!(cache.is_empty());
     /// ```
     #[must_use]
     pub fn get(&self, key: &str) -> Option<Decision> {

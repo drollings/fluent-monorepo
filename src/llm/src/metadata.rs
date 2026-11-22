@@ -3,6 +3,11 @@
 //! Each view is stringly plus numbers/bools only so the same
 //! `FieldAccess`/`Describable` surface drives every frontend. Real
 //! option types keep their rich shapes; views convert losslessly.
+//!
+//! Boundary-string codecs live in [`common`] (single source of truth);
+//! the helpers below delegate there so behavior stays identical.
+
+pub mod common;
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -19,31 +24,35 @@ pub enum MetadataError {
 }
 
 fn non_empty(field: &'static str, value: &str) -> Result<(), MetadataError> {
-    if value.trim().is_empty() {
-        return Err(MetadataError::Empty(field));
-    }
-    Ok(())
+    common::non_empty(field, value)
 }
 
 fn parse_headers_csv(csv: &str) -> Result<HashMap<String, String>, MetadataError> {
-    let mut map = HashMap::new();
-    let trimmed = csv.trim();
-    if trimmed.is_empty() {
-        return Ok(map);
+    common::parse_headers_csv("extra_headers_csv", csv)
+}
+
+/// Default remote timeout in ms (mirrors [`crate::timeouts::RemoteDefault`]).
+const DEFAULT_REMOTE_TIMEOUT_MS: u64 = common::DEFAULT_REMOTE_TIMEOUT_MS;
+/// Default per-attempt timeout in ms (mirrors [`crate::timeouts::PerAttemptTimeout`]).
+const DEFAULT_LLM_TIMEOUT_MS: u64 = common::DEFAULT_LLM_TIMEOUT_MS;
+
+fn duration_ms(duration: Duration) -> u64 {
+    common::duration_ms(duration)
+}
+
+fn headers_to_csv(headers: &HashMap<String, String>) -> String {
+    common::headers_to_csv(headers)
+}
+
+fn device_name(device: crate::gguf::Device) -> String {
+    match device {
+        crate::gguf::Device::Auto => "auto",
+        crate::gguf::Device::Cpu => "cpu",
+        crate::gguf::Device::Metal => "metal",
+        crate::gguf::Device::Vulkan => "vulkan",
+        crate::gguf::Device::Cuda => "cuda",
     }
-    for part in trimmed.split(',') {
-        let (name, value) = part.split_once('=').ok_or_else(|| {
-            MetadataError::Bad("extra_headers_csv", "want name=value,...".to_string())
-        })?;
-        if name.trim().is_empty() {
-            return Err(MetadataError::Bad(
-                "extra_headers_csv",
-                "empty name".to_string(),
-            ));
-        }
-        map.insert(name.trim().to_string(), value.trim().to_string());
-    }
-    Ok(map)
+    .to_string()
 }
 
 /// Stringly view of `RemoteTextOptions`.
@@ -61,6 +70,19 @@ pub struct RemoteTextOptionsView {
 }
 
 impl RemoteTextOptionsView {
+    /// Lossy spots: `timeout: None` (use default) maps to `60000`; empty
+    /// strings map to `None`; sub-millisecond precision is truncated.
+    pub fn from_options(options: &crate::remote::RemoteTextOptions) -> Self {
+        Self {
+            api_key: options.api_key.clone().unwrap_or_default(),
+            endpoint: options.endpoint.clone().unwrap_or_default(),
+            timeout_ms: options
+                .timeout
+                .map_or(DEFAULT_REMOTE_TIMEOUT_MS, duration_ms),
+            extra_headers_csv: headers_to_csv(&options.extra_headers),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MetadataError> {
         if self.timeout_ms == 0 {
             return Err(MetadataError::OutOfRange("timeout_ms", "0".into()));
@@ -93,10 +115,34 @@ pub struct GgufModelOptionsView {
 }
 
 impl GgufModelOptionsView {
+    /// Lossy spot: `model_cache_dir: None` maps to `""`.
+    pub fn from_options(options: &crate::gguf::GgufModelOptions) -> Self {
+        Self {
+            model_cache_dir: options
+                .model_cache_dir
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default(),
+            device: device_name(options.device),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MetadataError> {
         crate::gguf::Device::parse(&self.device)
             .map(|_| ())
             .ok_or_else(|| MetadataError::Bad("device", self.device.clone()))
+    }
+
+    /// Round-trips through [`Self::validate`]; empty dir maps to `None`.
+    pub fn to_options(&self) -> Result<crate::gguf::GgufModelOptions, MetadataError> {
+        self.validate()?;
+        let device = crate::gguf::Device::parse(&self.device)
+            .ok_or_else(|| MetadataError::Bad("device", self.device.clone()))?;
+        let trimmed = self.model_cache_dir.trim();
+        Ok(crate::gguf::GgufModelOptions {
+            model_cache_dir: (!trimmed.is_empty()).then(|| std::path::PathBuf::from(trimmed)),
+            device,
+        })
     }
 }
 
@@ -117,6 +163,21 @@ pub struct OnnxRoleConfigView {
 }
 
 impl OnnxRoleConfigView {
+    /// Lossy spots: `sleep_idle_seconds: None` maps to `""`; `params`,
+    /// `instances`, and the flattened model block are not covered.
+    pub fn from_config(config: &crate::onnx_config::OnnxRoleConfig) -> Self {
+        Self {
+            pinned: config.pinned,
+            no_sleep: config.no_sleep,
+            sleep_idle_seconds: config
+                .sleep_idle_seconds
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            total_timeout_ms: duration_ms(config.total_timeout),
+            idle_timeout_ms: duration_ms(config.idle_timeout),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MetadataError> {
         let trimmed = self.sleep_idle_seconds.trim();
         if !trimmed.is_empty() {
@@ -125,6 +186,83 @@ impl OnnxRoleConfigView {
             })?;
         }
         Ok(())
+    }
+
+    /// Round-trips the covered subset through [`Self::validate`]; `0`
+    /// timeouts mean inherit, `params`/`instances`/model use defaults.
+    ///
+    /// Fabricates the uncovered block (defaults) by design — kept for
+    /// backward compatibility. Prefer [`Self::try_to_config_partial`],
+    /// which patches a caller-held base so no field is fabricated.
+    pub fn to_config(&self) -> Result<crate::onnx_config::OnnxRoleConfig, MetadataError> {
+        self.validate()?;
+        let trimmed = self.sleep_idle_seconds.trim();
+        let sleep_idle_seconds = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.parse::<i32>().map_err(|_| {
+                MetadataError::Bad("sleep_idle_seconds", self.sleep_idle_seconds.clone())
+            })?)
+        };
+        Ok(crate::onnx_config::OnnxRoleConfig {
+            pinned: self.pinned,
+            no_sleep: self.no_sleep,
+            sleep_idle_seconds,
+            total_timeout: Duration::from_millis(self.total_timeout_ms),
+            idle_timeout: Duration::from_millis(self.idle_timeout_ms),
+            params: None,
+            instances: None,
+            model: crate::onnx_config::OnnxConfig {
+                model_path: std::path::PathBuf::new(),
+                tokenizer_path: None,
+                task: crate::onnx_config::OnnxTask::FillMask,
+                execution_provider: "cpu".to_string(),
+                intra_threads: 1,
+                optimization_level: "all".to_string(),
+                quantization: crate::onnx_config::Quant::Q8,
+                resident: true,
+                label_source: None,
+                policy_labels: None,
+                max_seq_len: 1024,
+                dims: None,
+                annotation_heads: None,
+                max_gen_tokens: 512,
+                resident_bytes: None,
+                llm_io: None,
+                max_ctx: None,
+            },
+        })
+    }
+
+    /// Patch the covered subset onto a caller-held base: `pinned`,
+    /// `no_sleep`, `sleep_idle_seconds`, and the two timeouts come from
+    /// the view; `params`/`instances`/model stay exactly as `base` holds
+    /// them, so uncovered fields are never fabricated and never reset.
+    /// `0` timeouts mean inherit (copied from `base`).
+    pub fn try_to_config_partial(
+        &self,
+        base: &crate::onnx_config::OnnxRoleConfig,
+    ) -> Result<crate::onnx_config::OnnxRoleConfig, MetadataError> {
+        self.validate()?;
+        let trimmed = self.sleep_idle_seconds.trim();
+        let sleep_idle_seconds = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.parse::<i32>().map_err(|_| {
+                MetadataError::Bad("sleep_idle_seconds", self.sleep_idle_seconds.clone())
+            })?)
+        };
+        let mut merged = base.clone();
+        merged.pinned = self.pinned;
+        merged.no_sleep = self.no_sleep;
+        merged.sleep_idle_seconds = sleep_idle_seconds;
+        if self.total_timeout_ms != 0 {
+            merged.total_timeout = Duration::from_millis(self.total_timeout_ms);
+        }
+        if self.idle_timeout_ms != 0 {
+            merged.idle_timeout = Duration::from_millis(self.idle_timeout_ms);
+        }
+        Ok(merged)
     }
 }
 
@@ -143,6 +281,17 @@ pub struct DecomposerConfigView {
 }
 
 impl DecomposerConfigView {
+    /// Lossy spot: only `api_url`/`model` survive from `llm`; think, timeout,
+    /// extra body, and debug flags reset to defaults in [`Self::to_config`].
+    pub fn from_config(config: &crate::decomposer::DecomposerConfig) -> Self {
+        Self {
+            api_url: config.llm.api_url.clone(),
+            model: config.llm.model.clone(),
+            max_subtasks: config.max_subtasks as u64,
+            max_depth: u64::from(config.max_depth),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MetadataError> {
         if !self.api_url.contains("://") {
             return Err(MetadataError::Bad("api_url", self.api_url.clone()));
@@ -161,6 +310,30 @@ impl DecomposerConfigView {
             ));
         }
         Ok(())
+    }
+
+    /// Round-trips through [`Self::validate`]; non-view `llm` knobs reset to
+    /// defaults (think `None`, 2s timeout, no extra body, no debug flags).
+    pub fn to_config(&self) -> Result<crate::decomposer::DecomposerConfig, MetadataError> {
+        self.validate()?;
+        let max_subtasks = usize::try_from(self.max_subtasks).map_err(|_| {
+            MetadataError::OutOfRange("max_subtasks", self.max_subtasks.to_string())
+        })?;
+        let max_depth = u8::try_from(self.max_depth)
+            .map_err(|_| MetadataError::OutOfRange("max_depth", self.max_depth.to_string()))?;
+        Ok(crate::decomposer::DecomposerConfig {
+            llm: crate::protocol::LlmConfig {
+                api_url: self.api_url.clone(),
+                model: self.model.clone(),
+                think: None,
+                timeout: Duration::from_millis(DEFAULT_LLM_TIMEOUT_MS),
+                extra_body_params: None,
+                debug: false,
+                show_prompts: false,
+            },
+            max_subtasks,
+            max_depth,
+        })
     }
 }
 
@@ -183,6 +356,25 @@ pub struct CreateModelOptionsView {
 }
 
 impl CreateModelOptionsView {
+    /// Lossy spots: every empty string maps to `None`; `timeout_ms: 0` maps
+    /// to `None` (use default); device keeps its spelling (parse is
+    /// case-insensitive, so `"CPU"` comes back as `"cpu"` only after a
+    /// `to_options` + `from_options` pass through `Device`).
+    pub fn from_options(options: &crate::factory::CreateModelOptions) -> Self {
+        Self {
+            api_key: options.api_key.clone().unwrap_or_default(),
+            endpoint: options.endpoint.clone().unwrap_or_default(),
+            model_cache_dir: options
+                .model_cache_dir
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_default(),
+            device: options.device.clone().unwrap_or_default(),
+            timeout_ms: options.timeout.map_or(0, duration_ms),
+            extra_headers_csv: headers_to_csv(&options.extra_headers),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MetadataError> {
         if !self.device.trim().is_empty() {
             crate::gguf::Device::parse(&self.device)
@@ -190,6 +382,23 @@ impl CreateModelOptionsView {
                 .ok_or_else(|| MetadataError::Bad("device", self.device.clone()))?;
         }
         parse_headers_csv(&self.extra_headers_csv).map(|_| ())
+    }
+
+    /// Round-trips through [`Self::validate`]; empty strings become `None`
+    /// and `timeout_ms: 0` means the backend default.
+    pub fn to_options(&self) -> Result<crate::factory::CreateModelOptions, MetadataError> {
+        self.validate()?;
+        let device = self.device.trim();
+        let cache_dir = self.model_cache_dir.trim();
+        let endpoint = self.endpoint.trim();
+        Ok(crate::factory::CreateModelOptions {
+            api_key: (!self.api_key.is_empty()).then(|| self.api_key.clone()),
+            endpoint: (!endpoint.is_empty()).then(|| endpoint.to_string()),
+            model_cache_dir: (!cache_dir.is_empty()).then(|| std::path::PathBuf::from(cache_dir)),
+            device: (!device.is_empty()).then(|| device.to_string()),
+            timeout: (self.timeout_ms != 0).then(|| Duration::from_millis(self.timeout_ms)),
+            extra_headers: parse_headers_csv(&self.extra_headers_csv)?,
+        })
     }
 }
 
@@ -313,32 +522,36 @@ pub struct LlmConfigView {
 }
 
 fn parse_optional_bool(field: &'static str, value: &str) -> Result<Option<bool>, MetadataError> {
-    match value.trim() {
-        "" => Ok(None),
-        "true" => Ok(Some(true)),
-        "false" => Ok(Some(false)),
-        other => Err(MetadataError::Bad(field, other.to_string())),
-    }
+    common::parse_optional_bool(field, value)
 }
 
 fn parse_extra_body_params_json(raw: &str) -> Result<Option<serde_json::Value>, MetadataError> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let value: serde_json::Value = serde_json::from_str(trimmed)
-        .map_err(|_| MetadataError::Bad("extra_body_params_json", raw.to_string()))?;
-    if value.is_object() {
-        Ok(Some(value))
-    } else {
-        Err(MetadataError::Bad(
-            "extra_body_params_json",
-            "want a JSON object".to_string(),
-        ))
-    }
+    common::parse_extra_body_params_json(raw)
 }
 
 impl LlmConfigView {
+    /// Lossy spots: `timeout` of exactly `0` cannot occur on the config
+    /// side (`Duration` is non-negative, `0` maps back to the 2s default);
+    /// `extra_body_params` re-serializes to canonical compact JSON.
+    pub fn from_config(config: &crate::protocol::LlmConfig) -> Self {
+        Self {
+            api_url: config.api_url.clone(),
+            model: config.model.clone(),
+            think: config
+                .think
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            timeout_ms: duration_ms(config.timeout),
+            debug: config.debug,
+            show_prompts: config.show_prompts,
+            extra_body_params_json: config
+                .extra_body_params
+                .as_ref()
+                .map(serde_json::Value::to_string)
+                .unwrap_or_default(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), MetadataError> {
         if !self.api_url.contains("://") {
             return Err(MetadataError::Bad("api_url", self.api_url.clone()));
@@ -356,7 +569,7 @@ impl LlmConfigView {
             model: self.model.clone(),
             think: parse_optional_bool("think", &self.think)?,
             timeout: if self.timeout_ms == 0 {
-                Duration::from_secs(2)
+                Duration::from_millis(DEFAULT_LLM_TIMEOUT_MS)
             } else {
                 Duration::from_millis(self.timeout_ms)
             },
@@ -446,6 +659,36 @@ impl fluent_wvr::Validate for OnnxConfigView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         OnnxConfigView::validate(self)
+    }
+}
+
+/// Uniform view contract over the existing inherent constructors (additive:
+/// `from_options`/`to_options` keep their names; this only spells the
+/// shared [`common::View`] surface on top of them).
+impl common::View for RemoteTextOptionsView {
+    type Source = crate::remote::RemoteTextOptions;
+
+    fn from_source(source: &Self::Source) -> Self {
+        Self::from_options(source)
+    }
+
+    fn to_source(&self) -> Result<Self::Source, MetadataError> {
+        self.to_options()
+    }
+}
+
+/// Uniform view contract over the existing inherent constructors (additive:
+/// `from_config`/`to_config` keep their names; this only spells the shared
+/// [`common::View`] surface on top of them).
+impl common::View for LlmConfigView {
+    type Source = crate::protocol::LlmConfig;
+
+    fn from_source(source: &Self::Source) -> Self {
+        Self::from_config(source)
+    }
+
+    fn to_source(&self) -> Result<Self::Source, MetadataError> {
+        self.to_config()
     }
 }
 

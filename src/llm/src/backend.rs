@@ -281,6 +281,9 @@ impl InferenceRegistry {
     /// Route a chat request: the first backend (in registry key order)
     /// serving `key` wins. `None` when no backend serves the key.
     ///
+    /// Sync twin of the canonical `fluent_wvr::ladder::first_accept_in_order`
+    /// walk (same semantics, no fork): `Ok(Some)` wins, `Ok(None)` skips.
+    ///
     /// Two gates run before any construction call: backends whose model keys
     /// do not contain the key's base are not candidates (no probe, no call),
     /// and candidates reporting [`Readiness::Failed`] are skipped with that
@@ -309,7 +312,8 @@ impl InferenceRegistry {
 
     /// Route an embedding request: the first backend (in registry key order)
     /// serving `key` wins. `None` when no backend serves embeddings for it.
-    /// Same candidate + readiness gates as [`Self::route_chat`].
+    /// Same candidate + readiness gates as [`Self::route_chat`]; same sync-twin
+    /// walker note as above.
     pub fn route_embed(&self, key: &str) -> Option<Arc<dyn EmbeddingProvider>> {
         let base = base_key(key);
         let rungs: Vec<Arc<dyn InferenceBackend>> =
@@ -349,6 +353,8 @@ impl InferenceRegistry {
 /// pre-filter candidates — deliberately NOT composed: the LLM boundary
 /// (`no_domain_imports`, `lint-llm-boundary`) forbids `fluent-llm`
 /// importing domain crates, so this 4-line copy is intentional.
+/// Parity is locked by the `base_key_parity_corpus` test (P5 evaluated:
+/// delegation would invert the dependency direction).
 fn base_key(key: &str) -> &str {
     match key.split_once(':') {
         Some((base, qualifier)) if !base.is_empty() && !qualifier.is_empty() => base,

@@ -349,8 +349,165 @@ where
     }
 }
 
-// The LLM response cache moved to `fluent_llm::cache`; what stays is the
-// generic cache mechanism (`LoadCache`, `ArcLoadCache`, weighted-LRU).
+// ─── Shared cache vocabulary ────────────────────────────────────────────────
+// Pure, sync, `tokio`-free: framing, admission, TTL, and key identity shared
+// by every cache in the workspace. `fluent-llm` response/decision/embedding
+// caches key, admit, expire, and coalesce through these pieces (re-exported
+// from `fluent_llm::cache` so existing paths keep working). Miss election
+// itself is not here: async callers use `fluent-concurrency`
+// `AsyncLoadCache` (`tokio`-coupled), sync callers use `LoadCache` above.
+
+/// Length-prefix framing shared by composite cache keys: each part is
+/// preceded by its length as little-endian `u64`, so `"ab"+"c"` and
+/// `"a"+"bc"` frame differently. Single-part response keys do not use
+/// this (their `model:sha256(request)` format is pinned by goldens).
+#[must_use]
+pub fn frame_parts(parts: &[&[u8]]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for part in parts {
+        bytes.extend_from_slice(&(part.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(part);
+    }
+    bytes
+}
+
+/// Shared admission vocabulary for caches: whether a freshly computed value
+/// may be written at all.
+///
+/// Backward-compatible default is [`CacheAdmission::AdmitAll`]. Degraded or
+/// fail-closed answers must gate through [`CacheAdmission::AdmitNonDegraded`]
+/// so a degraded miss does not poison later calls with a confidently-served
+/// stale fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CacheAdmission {
+    /// Admit every value (the response-cache `set` legacy default).
+    #[default]
+    AdmitAll,
+    /// Admit only non-degraded values; degraded values are dropped instead
+    /// of cached.
+    AdmitNonDegraded,
+    /// Never admit (caching disabled / must-miss control group).
+    AdmitNone,
+}
+
+impl CacheAdmission {
+    /// Whether a value with `is_degraded` may be admitted under this policy.
+    #[must_use]
+    pub fn admits(self, is_degraded: bool) -> bool {
+        match self {
+            CacheAdmission::AdmitAll => true,
+            CacheAdmission::AdmitNonDegraded => !is_degraded,
+            CacheAdmission::AdmitNone => false,
+        }
+    }
+
+    /// Content-addressed exemption leg: immutable values keyed by content
+    /// hash (embedding vectors) admit exactly when non-empty, under the
+    /// `AdmitAll` leg. Empty vectors are no-op passthrough that occupy no
+    /// LRU slots.
+    #[must_use]
+    pub fn admits_vector(self, vector: &[f32]) -> bool {
+        self.admits(false) && !vector.is_empty()
+    }
+}
+
+/// TTL policy shared by expiring caches: `None` disables expiry, `Some`
+/// expires entries whose age (`now_secs() - stored_at_secs`) reaches the
+/// bound (`>=` comparison). The embedding cache is exempt
+/// (content-addressed immutable vectors never expire: [`TtlPolicy::never`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TtlPolicy {
+    /// `None` disables expiry.
+    pub ttl: Option<std::time::Duration>,
+}
+
+impl TtlPolicy {
+    /// Wrap an optional TTL bound.
+    #[must_use]
+    pub fn new(ttl: Option<std::time::Duration>) -> Self {
+        Self { ttl }
+    }
+
+    /// No expiry: for content-addressed immutable values that live until
+    /// LRU-pressure eviction.
+    #[must_use]
+    pub fn never() -> Self {
+        Self { ttl: None }
+    }
+
+    /// The TTL bound (`None` = never expires).
+    #[must_use]
+    pub fn ttl(self) -> Option<std::time::Duration> {
+        self.ttl
+    }
+
+    /// Whether an entry stored at `stored_at_secs` is expired.
+    #[must_use]
+    pub fn is_expired(self, stored_at_secs: u64) -> bool {
+        match self.ttl {
+            None => false,
+            Some(ttl) => crate::time::now_secs().saturating_sub(stored_at_secs) >= ttl.as_secs(),
+        }
+    }
+}
+
+/// Identity of a cacheable value: the single key it is stored under. One
+/// trait so keying has one vocabulary across response, decision, and
+/// embedding caches; hash functions stay per-key-type on purpose (response
+/// keys hash one opaque request blob with `sha256`, decision keys hash a
+/// framed composite tuple with `blake3`, embedding keys hash content).
+pub trait CacheIdentity {
+    /// The store key for this value.
+    fn cache_key(&self) -> String;
+}
+
+/// `(model, request_json)` identity: `"{model}:{sha256(request_json)}"`.
+/// The single-part response-key format, pinned by goldens.
+#[derive(Debug, Clone, Copy)]
+pub struct ModelRequestKey<'a> {
+    /// Model scope: the same request under another model must miss.
+    pub model: &'a str,
+    /// Opaque request blob (needs no boundary markers: one part).
+    pub request_json: &'a str,
+}
+
+impl CacheIdentity for ModelRequestKey<'_> {
+    fn cache_key(&self) -> String {
+        format!(
+            "{}:{}",
+            self.model,
+            crate::hash::sha256_hex(self.request_json.as_bytes())
+        )
+    }
+}
+
+/// Content-hash identity for immutable embedding vectors: hex of
+/// `content_hash_with_model(text, model)`, extended by an optional namespace
+/// (LoRA adapter) joined with a `\x00` separator that can never collide with
+/// a bare model name, so `None` keys stay byte-identical to unscoped ones.
+#[derive(Debug, Clone, Copy)]
+pub struct EmbeddingContentKey<'a> {
+    /// Model name scoping the content hash.
+    pub model: &'a str,
+    /// The embedded text.
+    pub text: &'a str,
+    /// Adapter namespace (`None` = default, unscoped).
+    pub namespace: Option<&'a str>,
+}
+
+impl CacheIdentity for EmbeddingContentKey<'_> {
+    fn cache_key(&self) -> String {
+        let model = match self.namespace {
+            Some(namespace) => format!("{}\x00{namespace}", self.model),
+            None => self.model.to_string(),
+        };
+        crate::hash::hex_encode(&crate::hash::content_hash_with_model(self.text, &model))
+    }
+}
+
+// The LLM response policy/keying lives in `fluent_llm::cache`; what stays is
+// the generic cache mechanism (`LoadCache`, `ArcLoadCache`, weighted-LRU)
+// plus the shared vocabulary above (framing, admission, TTL, identity).
 
 // ─── Weighted-LRU eviction engine ─────────────────────────────────────────
 //

@@ -24,6 +24,10 @@ pub use crate::decision::MAX_DECISION_PROMPT_BYTES;
 pub use crate::embeddings::{CACHE_SHARDS, DEFAULT_CACHE_LIMIT};
 pub use crate::gguf::DEFAULT_PARALLELISM_CAP;
 
-/// Residency engine per-pass eviction bound (tests construct the engine
-/// with `evict_batch = 1`; the engine carries no other numeric default).
+/// Residency engine per-pass eviction bound. Canonical owner is this table:
+/// the engine (`runtime::LlmResidencyEngine`) takes `evict_batch` as a
+/// constructor argument and defines no default of its own — tests construct
+/// it with `evict_batch = 1`, and every other engine budget is `Option<u64>`
+/// (`None` disables eviction) with no numeric default to re-export. Changing
+/// this value affects only the over-budget pass width, never admission budgets.
 pub const DEFAULT_EVICT_BATCH: usize = 1;

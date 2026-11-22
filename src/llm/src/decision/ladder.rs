@@ -166,6 +166,16 @@ where
     MF: FnOnce(String) -> Fut + Send,
     Fut: Future<Output = Result<Decision, DecisionError>> + Send,
 {
+    // The walk order rides the DAG plan: any rung reorder must go through
+    // `decision::dag::ladder_plan` (single home for the chain topology).
+    debug_assert!(
+        super::dag::ladder_plan()
+            .target_names
+            .iter()
+            .map(String::as_str)
+            .eq(["sanitize", "rule", "cache", "model", "fallback"]),
+        "ladder walk order drifted from ExecutionPlan"
+    );
     // Owned rung payloads move into the walk (no per-rung clone): the rule
     // fires once on its rung, the fallback once on its rung, the factory
     // once on the model rung, the prompt once on the sanitize rung (whose

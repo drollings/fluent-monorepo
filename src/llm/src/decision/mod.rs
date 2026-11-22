@@ -9,6 +9,7 @@ pub mod bridge;
 pub mod bulk;
 pub mod cache;
 pub mod canary;
+pub mod dag;
 pub mod decode;
 pub mod eval;
 pub mod flow;
@@ -17,6 +18,7 @@ pub mod logic;
 pub mod question;
 pub mod registry;
 pub mod shadow;
+pub mod supervised_ladder;
 pub mod systemone;
 pub mod transport;
 pub mod types;
@@ -38,6 +40,7 @@ pub use bulk::{
 };
 pub use cache::{CacheKeyInput, DecisionCache};
 pub use canary::{canary_signature, canary_suite, verify_canary, CanaryCase, CanaryDrift};
+pub use dag::{decide_with_ladder_dag, ladder_plan};
 pub use eval::{
     control_fires, emit_point_artifact, evaluate_point, gate_for_point, render_point_table,
     ScoredCase,
@@ -60,6 +63,10 @@ pub use registry::{
     GateReport, RegistryEntry,
 };
 pub use shadow::{instrumented_shadow, shadow_adapter, ShadowLog, ShadowOutcome};
+pub use supervised_ladder::{
+    decide_with_supervised_ladder, supervise_pure_pipeline, supervised_ladder_plan,
+    LadderCacheUnit, LadderFallbackUnit, LadderRuleUnit, SupervisedPureOutcome,
+};
 pub use systemone::{batch_body, decision_from_answer, SystemOneBackend, SystemOneSupport};
 pub use transport::{
     anonymize_hook, AuditSink, DecisionAudit, DecisionProbe, DecisionTransport, PreparedPrompt,

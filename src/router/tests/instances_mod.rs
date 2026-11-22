@@ -971,7 +971,7 @@ async fn llama_context_evict_snapshots_resume_marked_context_before_destroy() {
     // *session* context's KV snapshot must reach the fork before the destroy.
     // The engine drives eviction through `LlmContext::evict`, so this order
     // is the snapshot-before-destroy regression net.
-    use fluent_llm::runtime::LlmContext as _LlmContext;
+    use fluent_llm::runtime::ContextLifecycle;
 
     let stub = residency_stub(&serde_json::json!({
         "instances": [],
@@ -3198,7 +3198,7 @@ async fn one_shot_evict_destroys_without_snapshot() {
     // A one-shot context is plain-destroyed: zero snapshot calls even when
     // its router-side resume flag was set — inapplicable fields are dropped,
     // never errors.
-    use fluent_llm::runtime::LlmContext as _LlmContext;
+    use fluent_llm::runtime::ContextLifecycle;
 
     let stub = residency_stub(&serde_json::json!({
         "instances": [],
@@ -3238,7 +3238,7 @@ async fn one_shot_evict_destroys_without_snapshot() {
 async fn session_evict_snapshots_before_destroy() {
     // A `session: true` context with `resume: true` keeps the
     // snapshot-before-destroy order through the real adapter.
-    use fluent_llm::runtime::LlmContext as _LlmContext;
+    use fluent_llm::runtime::ContextLifecycle;
 
     let stub = residency_stub(&serde_json::json!({
         "instances": [],
@@ -3410,7 +3410,7 @@ async fn snapshot_identity_manual_evict_saves_nothing() {
     // `manual` snapshot mode: a resume-marked session context is destroyed
     // WITHOUT the snapshot-before-destroy save — the operator asked for no
     // silent saves. The destroy still happens.
-    use fluent_llm::runtime::LlmContext as _LlmContext;
+    use fluent_llm::runtime::ContextLifecycle;
 
     let stub = residency_stub(&serde_json::json!({
         "instances": [],
@@ -3453,7 +3453,7 @@ async fn snapshot_identity_manual_evict_saves_nothing() {
 async fn snapshot_identity_auto_evict_preserves_save_before_destroy() {
     // Explicit `auto` is today's behavior: the save-before-destroy order
     // holds, and the default mode is `auto` (compat: unset behaves as today).
-    use fluent_llm::runtime::LlmContext as _LlmContext;
+    use fluent_llm::runtime::ContextLifecycle;
 
     let stub = residency_stub(&serde_json::json!({
         "instances": [],

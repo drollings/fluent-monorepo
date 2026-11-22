@@ -33,6 +33,12 @@ impl HttpClass {
     }
 }
 
+impl common_core::retry::Retryable for HttpClass {
+    fn is_retryable(&self) -> bool {
+        HttpClass::is_retryable(*self)
+    }
+}
+
 /// High-level failure classes for error classification.
 ///
 /// Every variant serializes to a stable string label for backward

@@ -215,8 +215,24 @@ pub(crate) fn parse_json_array_fenced(
     } else {
         cleaned.to_owned()
     };
-    let parsed: serde_json::Value =
-        serde_json::from_str(candidate.trim()).map_err(|_| "no fenced array".to_string())?;
+    // Additive tolerant fallback (still fence-gated): heal malformations
+    // inside the fence via the shared `parse_typed` codec (fence-strip →
+    // extract → repair → deserialize). Bare prose without a fence never
+    // reaches here, so the injection guard holds. `decode_boundary_typed`
+    // is the object-shape codec (needs `FieldAccess`); string arrays compose
+    // the `parse_typed` codec instead (DRY without a type mismatch).
+    let parsed: serde_json::Value = if let Ok(value) = serde_json::from_str(candidate.trim()) {
+        value
+    } else if let Ok(tasks) =
+        crate::parse::parse_typed::<Vec<String>>(&candidate, &serde_json::Value::Null, |_| {})
+    {
+        if tasks.is_empty() {
+            return Err("empty array".into());
+        }
+        serde_json::Value::Array(tasks.into_iter().map(serde_json::Value::String).collect())
+    } else {
+        return Err("no fenced array".into());
+    };
     let serde_json::Value::Array(ref arr) = parsed else {
         return Err("not an array".into());
     };

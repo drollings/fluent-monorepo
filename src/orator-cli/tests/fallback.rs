@@ -89,6 +89,14 @@ fn whisper_path_needs_a_present_file() {
 /// serves when the whole role side serves nothing.
 #[test]
 fn role_walk_leads_the_leaf_closes() {
+    let _guard = common_core::sync::lock(&ENV_LOCK);
+    let prior_home = std::env::var_os("HOME");
+    let prior_data = std::env::var_os("XDG_DATA_HOME");
+    let home = tempfile::tempdir().expect("tempdir");
+    std::env::set_var("HOME", home.path());
+    std::env::remove_var("XDG_DATA_HOME");
+    let models_dir = home.path().join(".local/share/orator/models");
+    std::fs::create_dir_all(&models_dir).expect("mkdir");
     let mut config = orator::OratorConfig::default();
     config.models.models.insert(
         "m5-leaf-probe".to_string(),
@@ -133,6 +141,14 @@ fn role_walk_leads_the_leaf_closes() {
         head_at < default_at && default_at < leaf_at,
         "walk order is heads, default, leaf: {error}"
     );
+    match prior_home {
+        Some(value) => std::env::set_var("HOME", value),
+        None => std::env::remove_var("HOME"),
+    }
+    match prior_data {
+        Some(value) => std::env::set_var("XDG_DATA_HOME", value),
+        None => std::env::remove_var("XDG_DATA_HOME"),
+    }
 }
 
 /// A present head beats a present leaf: authority serves the role

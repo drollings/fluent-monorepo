@@ -58,7 +58,7 @@ use thiserror::Error;
 
 use fluent_wvr::Runtime;
 
-use fluent_concurrency::pool::{PoolError, ResultPool, ResultPoolError};
+use fluent_concurrency::pool::{ResultPool, ResultPoolError};
 
 // ─── LLM protocol types ─────────────────────────────────────────────────────
 
@@ -68,10 +68,10 @@ use fluent_concurrency::pool::{PoolError, ResultPool, ResultPoolError};
 /// Errors returned by LLM chat completions and the request queue.
 ///
 /// Two timeout axes bound a request at different layers (never unify their
-/// values): `LlmConfig::timeout` (per-attempt transport, default 2s)
-/// caps one HTTP round-trip, while `DEFAULT_TOTAL_TIMEOUT` (whole-dispatch
-/// wall clock, 300000) caps the entire dispatch including retries and
-/// fallback. A fast per-attempt timeout is transport wiring, never a
+/// values): `LlmConfig::timeout` ([`crate::timeouts::PerAttemptTimeout`])
+/// caps one HTTP round-trip, while [`crate::timeouts::TotalBudget`]
+/// (whole-dispatch wall clock) caps the entire dispatch including retries
+/// and fallback. A fast per-attempt timeout is transport wiring, never a
 /// confidence signal.
 pub enum LlmError {
     #[error("API error: {0}")]
@@ -94,6 +94,12 @@ impl LlmError {
     /// confidence), so retrying would amplify the overload instead of fixing it.
     pub fn is_retryable(&self) -> bool {
         matches!(self, Self::Http(_) | Self::RateLimited)
+    }
+}
+
+impl common_core::retry::Retryable for LlmError {
+    fn is_retryable(&self) -> bool {
+        LlmError::is_retryable(self)
     }
 }
 
@@ -137,11 +143,11 @@ pub struct LlmConfig {
     pub api_url: String,
     pub model: String,
     pub think: Option<bool>,
-    /// Per-attempt transport budget for one HTTP round-trip (default 2s).
-    /// Different layer from `DEFAULT_TOTAL_TIMEOUT` (whole-dispatch wall
-    /// clock); the values are never unified. Wire format stays milliseconds
-    /// under the `timeout_ms` key.
-    #[builder(default = std::time::Duration::from_secs(2))]
+    /// Per-attempt transport budget for one HTTP round-trip.
+    /// Canonical default is [`crate::timeouts::PerAttemptTimeout`]; the
+    /// whole-dispatch wall clock is [`crate::timeouts::TotalBudget`].
+    /// Wire format stays milliseconds under the `timeout_ms` key.
+    #[builder(default = crate::timeouts::PerAttemptTimeout::DURATION)]
     #[serde(rename = "timeout_ms", with = "common_core::duration_ms")]
     pub timeout: std::time::Duration,
     /// Arbitrary JSON body parameters merged into every chat completion
@@ -262,11 +268,16 @@ impl LlmRequestQueue {
 }
 
 /// Maps a `ResultPoolError` to the appropriate `LlmError` variant.
+///
+/// Thin delegate over the generic [`fluent_concurrency::pool::map_pool_error`].
 fn map_pool_error(e: ResultPoolError<LlmError>) -> LlmError {
-    match e {
-        ResultPoolError::Pool(PoolError::Full) => LlmError::QueueFull,
-        ResultPoolError::Pool(PoolError::Closed) => LlmError::Http("queue closed".into()),
-        ResultPoolError::Inner(e) => e,
-        ResultPoolError::Canceled => LlmError::Http("queue response canceled".into()),
-    }
+    fluent_concurrency::pool::map_pool_error(
+        e,
+        |pool| match pool {
+            fluent_concurrency::pool::PoolError::Full => LlmError::QueueFull,
+            fluent_concurrency::pool::PoolError::Closed => LlmError::Http("queue closed".into()),
+        },
+        || LlmError::Http("queue response canceled".into()),
+        |inner| inner,
+    )
 }

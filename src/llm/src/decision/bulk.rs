@@ -28,11 +28,12 @@ struct OwnedJob {
 }
 
 fn pool_error(error: ResultPoolError<DecisionError>) -> DecisionError {
-    match error {
-        ResultPoolError::Inner(inner) => inner,
-        ResultPoolError::Canceled => DecisionError::Unavailable("bulk submit canceled".to_string()),
-        ResultPoolError::Pool(pool) => DecisionError::Unavailable(pool.to_string()),
-    }
+    fluent_concurrency::pool::map_pool_error(
+        error,
+        |pool| DecisionError::Unavailable(pool.to_string()),
+        || DecisionError::Unavailable("bulk submit canceled".to_string()),
+        |inner| inner,
+    )
 }
 
 /// Caller-owned decision pool: a `ResultPool` bound to one client's

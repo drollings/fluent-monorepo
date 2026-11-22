@@ -69,7 +69,8 @@ impl ShadowOutcome {
 /// use fluent_llm::decision::{Decision, ShadowLog, ShadowOutcome, ThresholdSet};
 ///
 /// let log = ShadowLog::new();
-/// assert_eq!(log, Vec::new());
+/// assert!(log.is_empty());
+/// assert_eq!(log.len(), 0);
 /// ```
 #[derive(Default)]
 pub struct ShadowLog {

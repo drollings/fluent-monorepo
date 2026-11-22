@@ -28,6 +28,22 @@ pub enum ResultPoolError<E> {
     Canceled,
 }
 
+/// Map a `ResultPoolError` into a domain error with per-arm closures.
+///
+/// Single generic home for the pool→domain mapping every queue composes.
+pub fn map_pool_error<E, F>(
+    error: ResultPoolError<E>,
+    on_pool: impl FnOnce(PoolError) -> F,
+    on_canceled: impl FnOnce() -> F,
+    on_inner: impl FnOnce(E) -> F,
+) -> F {
+    match error {
+        ResultPoolError::Pool(pool) => on_pool(pool),
+        ResultPoolError::Canceled => on_canceled(),
+        ResultPoolError::Inner(inner) => on_inner(inner),
+    }
+}
+
 /// Worker pool where the handler returns a `Result<R, E>` and `submit`
 /// returns a future resolving to that result.
 ///

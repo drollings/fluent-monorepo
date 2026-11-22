@@ -235,6 +235,12 @@ impl DecisionError {
     }
 }
 
+impl common_core::retry::Retryable for DecisionError {
+    fn is_retryable(&self) -> bool {
+        DecisionError::is_retryable(self)
+    }
+}
+
 impl From<crate::protocol::LlmError> for DecisionError {
     fn from(e: crate::protocol::LlmError) -> Self {
         if e.is_retryable() {
