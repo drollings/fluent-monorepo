@@ -103,7 +103,7 @@ fi
 # Grandfathered files pinning the shim (definitions, re-export, value
 # tests, and the cross-crate identity test). Any other file naming the
 # old path fails: new code imports `search_vector::hnsw` directly.
-allowed_old_path="^(src/common-core/src/constants\.rs|src/common-core/src/lib\.rs|src/common-core/tests/constants\.rs|src/coral/src/db/mod\.rs|src/search-vector/tests/hnsw\.rs):"
+allowed_old_path="^(src/common-core/src/constants\.rs|src/common-core/src/lib\.rs|src/common-core/tests/constants\.rs|src/search-vector/tests/hnsw\.rs):"
 while IFS= read -r line; do
   fail "${line}: deprecated common_core::constants HNSW path (import search_vector::hnsw directly)"
 done < <(grep -rn -E "common_core::constants::(Hnsw|DEFAULT_HNSW_THRESHOLD|MAX_KNN_CANDIDATES)" src --include="*.rs" 2>/dev/null | grep -v -E "$allowed_old_path" || true)

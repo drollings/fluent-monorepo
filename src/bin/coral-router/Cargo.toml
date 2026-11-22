@@ -16,7 +16,9 @@ fluent-types = { path = "../../types" }
 fluent-concurrency = { path = "../../fluent-concurrency" }
 common-core = { path = "../../common-core" }
 fluent-llm = { path = "../../llm" }
-coral-context = { path = "../../coral" }
+# Split repo: the coral family moved to /opt/src/rust/legacy-coral-context
+# (absolute path, same as that workspace's reverse edges into the monorepo).
+coral-context = { path = "/opt/src/rust/legacy-coral-context/src/coral" }
 fluent-rdf = { path = "../../rdf" }
 spacy-rs = { path = "../../spacy-rs" }
 clap = { workspace = true, features = ["derive"] }

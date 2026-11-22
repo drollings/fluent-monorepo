@@ -268,12 +268,12 @@ test-router-onnx: ## test-router with the ONNX fleet (ort + tokenizers via --fea
 	$(Q)$(MAKE) test-router ROUTER_FEATURES=onnx
 
 .PHONY: test-router-all
-test-router-all: $(CORAL_ROUTER_BIN) ## test-router + coral-context HNSW benchmarks (large, slow; ort-free unless ROUTER_FEATURES=onnx; stops a running router first)
+test-router-all: $(CORAL_ROUTER_BIN) ## test-router + coral-context HNSW benchmarks (large, slow; ort-free unless ROUTER_FEATURES=onnx; stops a running router first; the coral leg runs in the split repo at /opt/src/rust/legacy-coral-context)
 	$(stop-router)
 	$(Q)echo "Running fluent-router unit + golden + e2e mock tests"
 	$(Q)cargo test -p fluent-router $(ROUTER_FEATURE_ARGS)
 	$(Q)echo "Running coral-context tests with HNSW benchmarks"
-	$(Q)cargo test -p coral-context --features hnsw-bench -- --ignored --nocapture
+	$(Q)cargo test --manifest-path /opt/src/rust/legacy-coral-context/Cargo.toml -p coral-context --features hnsw-bench -- --ignored --nocapture
 	$(Q)echo "Validating coral-router --help"
 	$(Q)$(CORAL_ROUTER_BIN) --help > /dev/null && echo "All router tests passed." || echo "ERRROR: coral-router did NOT successfully run."
 
@@ -416,7 +416,6 @@ COMPONENT_NAMES := \
 	fluent-egui \
 	coral-router \
 	guidance \
-	coral \
 	wasm-plugin \
 	wasm-llm-tools
 
@@ -431,10 +430,10 @@ dag_PKGS                := fluent-dag
 fluent-egui_PKGS        := fluent-egui
 coral-router_PKGS       := fluent-router coral-router
 guidance_PKGS           := guidance-core guidance fluent-concept
-coral_PKGS              := coral-context coral
 wasm-plugin_PKGS        := fluent-wasm-plugin
 wasm-llm-tools_PKGS     := wasm-llm-tools
-# (The orator crates moved with their gates to /opt/src/rust/orator.)
+# (The orator crates moved with their gates to /opt/src/rust/orator;
+# the coral crates to /opt/src/rust/legacy-coral-context.)
 
 # Emit the five gates for one component. `$(1)` is the component name; the
 # PKGS/ARGS variables are looked up through it. Kept as a macro so the five
@@ -569,8 +568,7 @@ test-budget: ## Per-test 60s budget audit: every non-ignored test runs once unde
 lint-no-dup: ## Guardrail: no bespoke ladder/retry/eviction duplicates outside canonical primitives (advisory)
 	@echo "Checking for bespoke ladder duplicates..."
 	@! grep -R "for.*ordered.*for.*backend.*matches" src/ --include="*.rs" | grep -v ladder | grep -v "first_accept" || (echo "FAIL: bespoke ordered ladder found"; exit 1)
-	@! grep -R "if let Ok.*keyword_search" src/coral --include="*.rs" | grep -v ladder | grep -v "first_accept" || (echo "FAIL: bespoke keyword_search ladder found"; exit 1)
-	@! grep -R "tokio::time::sleep.*retry" src/guidance src/coral --include="*.rs" | grep -v "retry_async" | grep -v "retry::" || (echo "FAIL: raw sleep retry loop found"; exit 1)
+	@! grep -R "tokio::time::sleep.*retry" src/guidance --include="*.rs" | grep -v "retry_async" | grep -v "retry::" || (echo "FAIL: raw sleep retry loop found"; exit 1)
 	@echo "ok: no bespoke ladder/retry duplicates"
 
 .PHONY: lint-split-dup
