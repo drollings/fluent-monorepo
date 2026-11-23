@@ -76,7 +76,7 @@ async fn order_preserved_under_shuffled_completion() {
     ] {
         server.mock(|when, then| {
             when.method("POST")
-                .path("/chat/completions")
+                .path("/v1/chat/completions")
                 .body_contains(q);
             then.status(200)
                 .delay(std::time::Duration::from_millis(delay))
@@ -120,7 +120,7 @@ async fn borrowed_pool_preserves_order_across_calls() {
     ] {
         server.mock(|when, then| {
             when.method("POST")
-                .path("/chat/completions")
+                .path("/v1/chat/completions")
                 .body_contains(q);
             then.status(200)
                 .delay(std::time::Duration::from_millis(delay))
@@ -164,7 +164,7 @@ async fn borrowed_pool_preserves_order_across_calls() {
 async fn borrowed_pool_serves_many_calls_without_rebuild() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(choice_body("B", &["A", "B"]));
     });
     let client = LlmClient::new(&server.base_url(), "m");
@@ -190,7 +190,7 @@ async fn borrowed_pool_serves_many_calls_without_rebuild() {
 async fn borrowed_pool_abort_propagates_canceled() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200)
             .delay(std::time::Duration::from_millis(300))
             .json_body(choice_body("B", &["A", "B"]));
@@ -228,7 +228,7 @@ async fn borrowed_pool_abort_propagates_canceled() {
 async fn saturated_pool_matches_uncontended_verdicts() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(choice_body("B", &["A", "B"]));
     });
     let client = LlmClient::new(&server.base_url(), "m");
@@ -263,7 +263,7 @@ async fn saturated_pool_matches_uncontended_verdicts() {
 async fn ephemeral_decide_all_matches_borrowed_pool() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(choice_body("B", &["A", "B"]));
     });
     let client = LlmClient::new(&server.base_url(), "m");
@@ -299,7 +299,7 @@ async fn ephemeral_decide_all_matches_borrowed_pool() {
 async fn abort_cancels_in_flight() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200)
             .delay(std::time::Duration::from_millis(300))
             .json_body(choice_body("B", &["A", "B"]));
@@ -349,7 +349,7 @@ async fn invalid_spec_never_sends() {
     use fluent_wvr::WvrFieldAccess;
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(choice_body("B", &["A", "B"]));
     });
     let client = LlmClient::new(&server.base_url(), "m");
@@ -528,7 +528,7 @@ async fn hierarchical_route_tournaments_large_sets() {
 async fn pool_healthy_after_abort() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200)
             .delay(std::time::Duration::from_millis(200))
             .json_body(choice_body("B", &["A", "B"]));

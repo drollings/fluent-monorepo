@@ -274,7 +274,7 @@ fn one_message() -> Vec<ChatMessage> {
 async fn test_chat_complete_http_happy_path() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(chat_body());
     });
     let client = LlmClient::new(&server.base_url(), "m");
@@ -287,7 +287,7 @@ async fn test_chat_complete_http_happy_path() {
 async fn test_chat_complete_http_rate_limited_is_retryable() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(503)
             .json_body(serde_json::json!({"error": {"message": "overloaded"}}));
     });
@@ -304,7 +304,7 @@ async fn test_chat_complete_http_rate_limited_is_retryable() {
 async fn test_chat_complete_http_client_error_is_api() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(404).body("not found");
     });
     let client = LlmClient::new(&server.base_url(), "m");
@@ -321,7 +321,7 @@ async fn test_chat_complete_http_client_error_carries_body() {
     // or a bare `HTTP 400` is undiagnosable downstream.
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(400).body(
             r#"{"error":{"code":400,"message":"ambiguous: multiple instances and no default for 'm'","type":"invalid_request_error"}}"#,
         );
@@ -346,7 +346,7 @@ async fn test_chat_complete_http_client_error_carries_body() {
 async fn test_chat_complete_empty_content_is_no_response() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(serde_json::json!({
             "id": "cmpl-1", "object": "chat.completion", "created": 0, "model": "m",
             "choices": [{"index": 0, "finish_reason": "stop",
@@ -365,7 +365,7 @@ async fn test_chat_complete_empty_content_is_no_response() {
 async fn test_chat_complete_malformed_json_is_api_error() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).body("this is not json");
     });
     let client = LlmClient::new(&server.base_url(), "m");

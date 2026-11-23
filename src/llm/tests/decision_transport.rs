@@ -43,7 +43,7 @@ async fn decide_merges_extras_without_clobbering_model() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
         when.method("POST")
-            .path("/chat/completions")
+            .path("/v1/chat/completions")
             .body_contains("\"model\":\"m\"")
             .body_contains("\"logprobs\":true")
             .body_contains("\"max_tokens\":1");
@@ -65,7 +65,7 @@ async fn decide_merges_extras_without_clobbering_model() {
 async fn decide_timeout_maps_to_unavailable() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200)
             .delay(std::time::Duration::from_millis(300))
             .json_body(choice_b_body());
@@ -87,7 +87,7 @@ async fn decide_retryable_statuses_retry_then_unavailable() {
     for status in [429u16, 502, 503, 504] {
         let server = httpmock::MockServer::start();
         let mock = server.mock(|when, then| {
-            when.method("POST").path("/chat/completions");
+            when.method("POST").path("/v1/chat/completions");
             then.status(status)
                 .json_body(serde_json::json!({"error": "busy"}));
         });
@@ -108,7 +108,7 @@ async fn decide_retryable_statuses_retry_then_unavailable() {
 async fn decide_hard_reject_does_not_retry() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(400).body("bad request");
     });
     let client = LlmClient::new(&server.base_url(), "m");
@@ -131,7 +131,7 @@ async fn decide_hard_reject_does_not_retry() {
 async fn decide_reasoning_only_never_an_answer() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(serde_json::json!({
             "id": "cmpl-1", "object": "chat.completion", "created": 0, "model": "m",
             "choices": [{
@@ -214,7 +214,7 @@ fn wvr_units_are_pure_sync() {
 async fn probe_sees_logprobs_when_endpoint_honors_them() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(serde_json::json!({
             "id": "cmpl-1", "object": "chat.completion", "created": 0, "model": "m",
             "choices": [{
@@ -243,7 +243,7 @@ async fn probe_sees_logprobs_when_endpoint_honors_them() {
 async fn probe_reports_silent_logprobs_drop() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(serde_json::json!({
             "id": "cmpl-1", "object": "chat.completion", "created": 0, "model": "m",
             "choices": [{
@@ -263,7 +263,7 @@ async fn probe_reports_silent_logprobs_drop() {
 async fn probe_reports_reasoning_hijack() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(serde_json::json!({
             "id": "cmpl-1", "object": "chat.completion", "created": 0, "model": "m",
             "choices": [{
@@ -286,7 +286,7 @@ async fn redirect_to_remote_is_an_error_not_a_follow() {
     // remote must surface as a terminal rejection, never a dial-out.
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(302).header(
             "Location",
             "https://llm.example.invalid/v1/chat/completions",

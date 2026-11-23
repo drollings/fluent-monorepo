@@ -222,10 +222,10 @@ fn apply_tool(copy_path: &Path, tool: ApplyTool) -> Result<bool, OffloadError> {
         ApplyTool::Rustfmt => {
             let before = common_core::io::read_to_string_err(copy_path)
                 .map_err(|e| OffloadError::Tool(e.to_string()))?;
-            let argv = [
-                "rustfmt".to_string(),
-                copy_path.to_string_lossy().into_owned(),
-            ];
+            // Shared flags: edition 2021 plus child-skipping, matching
+            // the gate's shape. A bare `rustfmt` would default to
+            // edition 2015 and resolve `mod` siblings of the real file.
+            let argv = crate::gates::rustfmt_format_argv(&copy_path.to_string_lossy());
             let argv_ref: Vec<&str> = argv.iter().map(String::as_str).collect();
             let output = common_core::shell::run_capture(&argv_ref)
                 .map_err(|e| OffloadError::Tool(e.to_string()))?;

@@ -78,6 +78,7 @@ fn dirty_witness_sticks_with_findings() {
         ClippyReport {
             diagnostics: vec![crate::clippy::ClippyDiag {
                 file: Some(package.join("a.rs").to_string_lossy().into_owned()),
+                line: None,
                 code: Some("E0308".to_string()),
                 message: "mismatch".to_string(),
                 level: "error".to_string(),

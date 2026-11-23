@@ -206,7 +206,7 @@ pub fn subject_coverage(query: &str, evidence: &str) -> f64 {
     let fold = evidence.to_lowercase();
     let identifiers: Vec<String> = crate::query::tokens::symbol_names(query)
         .into_iter()
-        .filter(|name| names_identifier(name))
+        .filter(|name| crate::query::tokens::is_identifier_shaped(name))
         .collect();
     if !identifiers.is_empty() {
         let present = identifiers
@@ -233,13 +233,6 @@ pub fn subject_coverage(query: &str, evidence: &str) -> f64 {
 #[must_use]
 pub fn evidence_names_subject(query: &str, evidence: &str) -> bool {
     subject_coverage(query, evidence) >= ANSWER_FLOOR_COVERAGE
-}
-
-/// Identifier-shaped: internal capitals (camelCase/PascalCase) or
-/// separators (`_`, `::`). A sentence-start capital is prose, and a
-/// bare lowercase word is a topic term, not an exact name.
-fn names_identifier(name: &str) -> bool {
-    name.contains('_') || name.contains("::") || name.chars().skip(1).any(char::is_uppercase)
 }
 
 #[cfg(test)]

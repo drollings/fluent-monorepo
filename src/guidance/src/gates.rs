@@ -366,6 +366,39 @@ fn check_parse(file: &ChangedFile, ctx: &GateCtx, parser: &mut AstParser) -> Gat
     }
 }
 
+/// Edition every rustfmt invocation runs under: 2021, never the
+/// 2015 default that rejects post-2018 syntax in child modules.
+const RUSTFMT_EDITION: &str = "2021";
+
+/// Shared rustfmt flags: edition plus child-skipping, so `mod`
+/// declarations never pull siblings into scope. One private home for
+/// the flags every rustfmt argv composes.
+fn rustfmt_base_argv() -> Vec<String> {
+    vec![
+        "rustfmt".to_string(),
+        "--edition".to_string(),
+        RUSTFMT_EDITION.to_string(),
+        "--config".to_string(),
+        "skip_children=true".to_string(),
+    ]
+}
+
+/// Verify argv for one file: the shared flags plus `--check`. Single
+/// home for the shape both the gate and the draft rung compose.
+pub(crate) fn rustfmt_check_argv(path: &str) -> Vec<String> {
+    let mut argv = rustfmt_base_argv();
+    argv.push("--check".to_string());
+    argv.push(path.to_string());
+    argv
+}
+
+/// Format argv for one file: the shared flags without `--check`.
+/// Single home for the shape the mechanical rung composes.
+pub(crate) fn rustfmt_format_argv(path: &str) -> Vec<String> {
+    let mut argv = rustfmt_base_argv();
+    argv.push(path.to_string());
+    argv
+}
 /// Format one text through rustfmt on a scratch copy: project config
 /// when found, edition 2021 otherwise. `None` when rustfmt is missing.
 /// The scratch lives beside the source when its directory is known, so
@@ -408,13 +441,9 @@ fn run_rustfmt(text: &str, config: Option<&Path>, source_dir: Option<&Path>) -> 
     let path = scratch.to_string_lossy().into_owned();
     // skip_children: the scratch name cannot resolve the file's child
     // modules, and only this text is in scope for formatting anyway.
-    let mut argv: Vec<&str> = vec![
-        "rustfmt",
-        "--edition",
-        "2021",
-        "--config",
-        "skip_children=true",
-    ];
+    // The shared base carries edition plus child-skipping.
+    let base = rustfmt_base_argv();
+    let mut argv: Vec<&str> = base.iter().map(String::as_str).collect();
     let config_str;
     if let Some(cfg) = config {
         config_str = cfg.to_string_lossy().into_owned();

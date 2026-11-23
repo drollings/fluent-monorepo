@@ -212,9 +212,10 @@ enum Commands {
         watch_debounce_ms: u64,
 
         /// Autonomy cap (`L0` index only; `L1`+ deterministic fixers;
-        /// `L3` adds model drafts).
-        #[arg(long, default_value = "L2")]
-        autonomy: String,
+        /// `L3` adds model drafts). Default: `L3` when the generative
+        /// role is enabled and configured, else `L2`.
+        #[arg(long)]
+        autonomy: Option<String>,
 
         /// Wave budget for the fix loop.
         #[arg(long, default_value_t = 4)]
@@ -390,9 +391,10 @@ enum Commands {
         max_waves: usize,
 
         /// Autonomy cap (`L0` index only; `L1`+ deterministic fixers;
-        /// `L3` adds model drafts).
-        #[arg(long, default_value = "L2")]
-        autonomy: String,
+        /// `L3` adds model drafts). Default: `L3` when the generative
+        /// role is enabled and configured, else `L2`.
+        #[arg(long)]
+        autonomy: Option<String>,
     },
     /// Knowledge-base summary for orchestrators: mirror freshness,
     /// member counts, index presence, and the commands that consume
@@ -622,6 +624,9 @@ enum Commands {
         /// Journal dir to harvest reverted drafts from.
         #[arg(long, default_value = ".guidance/journal")]
         journal_dir: String,
+        /// Workspace root holding `.guidance/guidance-config.json`.
+        #[arg(long, default_value = ".")]
+        workspace: String,
     },
 }
 
@@ -722,6 +727,7 @@ async fn main() {
             summarize,
             embed,
         }) => {
+            let autonomy = resolve_autonomy(workspace, autonomy.as_deref());
             let code = cmd_sync(
                 file.as_deref(),
                 scan.as_deref(),
@@ -734,7 +740,7 @@ async fn main() {
                 *verbose,
                 *watch,
                 *watch_debounce_ms,
-                autonomy,
+                &autonomy,
                 *max_waves,
                 *summarize,
                 *embed,
@@ -845,9 +851,10 @@ async fn main() {
             max_waves,
             autonomy,
         }) => {
+            let autonomy = resolve_autonomy(workspace, autonomy.as_deref());
             let code = cmd_sync(
                 None, None, workspace, json_dir, db, false, false, false, false, false, 500,
-                autonomy, *max_waves, false, false,
+                &autonomy, *max_waves, false, false,
             )
             .await;
             if code != 0 {
@@ -919,12 +926,14 @@ async fn main() {
             model_fingerprint,
             state_dir,
             journal_dir,
+            workspace,
         }) => cmd_calibrate(
             point,
             dataset,
             model_fingerprint.clone(),
             state_dir,
             journal_dir,
+            workspace,
         ),
         Some(Commands::Scorecard {
             format,
@@ -1218,6 +1227,21 @@ fn cmd_explain(
             }
         }
     }
+    // Miss log: queries the covered index could not answer feed the
+    // eval corpora. Best-effort telemetry beside the answer, never in
+    // it — recording cannot change what is served.
+    if answer
+        .gaps
+        .iter()
+        .any(|gap| gap.contains("none found in covered index"))
+    {
+        let gdir = if Path::new(guidance_dir).is_absolute() {
+            PathBuf::from(guidance_dir)
+        } else {
+            workspace_root.join(guidance_dir)
+        };
+        guidance_core::misses::record_miss(&gdir, query, &format!("{:?}", answer.intent));
+    }
     // Availability is transport truth, never a verdict: a failed
     // model call marks the role unavailable beside the degraded gap.
     let generative_state = if client.is_none() {
@@ -1351,6 +1375,10 @@ fn cmd_init(dir: &str) {
     ensure_dir_or_panic(&d);
     let config_path = d.join("guidance-config.json");
     if !config_path.exists() {
+        // Fail-closed template: no endpoint or model is baked in.
+        // Copy providers/models from the workspace
+        // `.guidance/guidance-config.json` and set
+        // `decision`/`generative` explicitly.
         let default_config = serde_json::json!({
             "version": "1",
             "guidance_dir": ".guidance",
@@ -1358,20 +1386,11 @@ fn cmd_init(dir: &str) {
             "skills_dir": "doc/skills",
             "capabilities_dir": "doc/capabilities",
             "src_dirs": ["src"],
-            "providers": {
-                "local": { "base_url": "http://localhost:11434", "chat_endpoint": "/v1/chat/completions" },
-                "ollama": { "base_url": "http://localhost:11434", "chat_endpoint": "/api/chat" }
-            },
-            "models": {
-                "default": "ollama:code:latest",
-                "fast": "ollama:code:latest",
-                "thinking": "ollama:code:latest",
-                "batch": "ollama:code:latest",
-                "embed": "ollama:embed:latest"
-            },
+            "providers": {},
+            "models": {},
             "embed": { "dims": 768, "cache_limit": 400 },
-            "decision": { "base_url": "http://localhost:8080", "model": "liquidai/d1-2b", "timeout_ms": 30000, "enabled": true, "transport": "system_one" },
-            "generative": { "base_url": "http://localhost:8080", "model": "code", "timeout_ms": 30000, "enabled": true, "transport": "chat", "max_tokens": 2048, "thinking": false },
+            "decision": { "base_url": "", "model": "", "timeout_ms": 30000, "enabled": false, "transport": "system_one" },
+            "generative": { "base_url": "", "model": "", "timeout_ms": 30000, "enabled": false, "transport": "chat", "max_tokens": 2048, "thinking": false },
             "decision_thresholds": {},
             "calibration_registry": ".guidance/state/calibration.json"
         });
@@ -1618,7 +1637,12 @@ async fn cmd_sync(
             print_sync_summary(
                 1, indexed, stale, 0, 0, &report, &drafts, autonomy, false, no_db,
             );
-            print_fix_handoff(&report.escalated, &drafts, &report.package_failures);
+            print_fix_handoff(
+                &report.escalated,
+                &drafts,
+                &report.package_failures,
+                &workspace_path,
+            );
             return if autonomy == "L0" { 0 } else { exits };
         }
     } else if let Some(scan_dir) = scan {
@@ -1829,6 +1853,25 @@ async fn cmd_sync(
                     eprintln!("Warning: jumps not synced: {error}");
                 }
             }
+            match guidance_core::link_edges::sync_link_edges(&workspace_path, &guidance_dir) {
+                Ok(report) => {
+                    if verbose {
+                        println!(
+                            "Links: {} edges ({} gaps, {})",
+                            report.edges,
+                            report.gaps,
+                            if report.rederived {
+                                "rederived"
+                            } else {
+                                "fresh"
+                            }
+                        );
+                    }
+                }
+                Err(error) => {
+                    eprintln!("Warning: link edges not synced: {error}");
+                }
+            }
         }
         if summarize && !dry_run {
             // Opt-in summary pass after the index rebuilds: node sync is
@@ -1885,7 +1928,12 @@ async fn cmd_sync(
             dry_run,
             no_db,
         );
-        print_fix_handoff(&report.escalated, &drafts, &report.package_failures);
+        print_fix_handoff(
+            &report.escalated,
+            &drafts,
+            &report.package_failures,
+            &workspace_path,
+        );
         let mut code = report.exit_code().as_i32();
         if code == 0 && stale_after > 0 {
             code = 1;
@@ -3331,6 +3379,55 @@ fn cmd_pack(file: &str) {
     println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
 }
 
+/// Decision backend from the workspace config: the configured
+/// decision model at the configured endpoint, never a baked-in URL or
+/// model name. `None` when unconfigured: callers hold without storing,
+/// never error, so hermetic measurement stays exit 0.
+fn decision_backend_from_workspace(
+    workspace: &str,
+) -> Option<(
+    fluent_llm::decision::SystemOneBackend,
+    String,
+    std::time::Duration,
+)> {
+    let cfg = load_project_config(Path::new(workspace));
+    if !cfg.decision.enabled
+        || cfg.decision.transport != guidance_core::config::ModelTransport::SystemOne
+        || cfg.decision.base_url.trim().is_empty()
+        || cfg.decision.model.trim().is_empty()
+    {
+        return None;
+    }
+    let backend = fluent_llm::decision::SystemOneBackend::new(
+        cfg.decision.base_url.clone(),
+        fluent_llm::decision::DecisionTransport::local_only(),
+    );
+    Some((backend, cfg.decision.model.clone(), cfg.decision.timeout))
+}
+
+/// Effective autonomy cap: an explicit `--autonomy` always wins.
+/// Otherwise `L3` when the generative role is enabled and configured
+/// (so a working model is actually used), else `L2` mechanical-only.
+fn resolve_autonomy(workspace: &str, cli: Option<&str>) -> String {
+    if let Some(explicit) = cli {
+        return explicit.to_string();
+    }
+    let cfg = load_project_config(Path::new(workspace));
+    if cfg.generative.endpoint().is_some() {
+        return "L3".to_string();
+    }
+    "L2".to_string()
+}
+
+/// Held verdict when no decision backend is configured: measurement
+/// stays exit 0 with nothing stored, naming the missing config.
+fn held_without_backend(point: &str) {
+    println!("point: {point}");
+    println!("precision: 0.000 recall: 0.000 fpr: 0.000");
+    println!("support: 0 control fires: 0");
+    println!("verdict: HELD (decision role is not configured in .guidance/guidance-config.json; nothing stored)");
+}
+
 /// Measure a decision point on a gold corpus plus harvested journal
 /// negatives; store a calibration entry only when the precision/recall
 /// bars pass. Measurement itself is never an error: exit 0 carries the
@@ -3342,6 +3439,7 @@ fn cmd_calibrate(
     model_fingerprint: Option<String>,
     state_dir: &str,
     journal_dir: &str,
+    workspace: &str,
 ) {
     use fluent_llm::decision::CalibrationRegistry;
     use guidance_core::triage::{self, ROUTE_POINT, STATIC_PROCEDURE_FINGERPRINT, TRIAGE_POINT};
@@ -3464,14 +3562,16 @@ fn cmd_calibrate(
         let dataset_hash = common_core::hash::blake3_hex(&dataset_bytes);
         // Score the real judge (fail-closed when the endpoint is down):
         // one single-candidate judgment per row, in query order.
-        let backend = fluent_llm::decision::SystemOneBackend::new(
-            "http://localhost:8080",
-            fluent_llm::decision::DecisionTransport::local_only(),
-        );
+        let Some((backend, decision_model, decision_timeout)) =
+            decision_backend_from_workspace(workspace)
+        else {
+            held_without_backend(point);
+            return;
+        };
         let judge = guidance_core::read::decide::FindingJudge::new(
             &backend,
-            "decision".to_string(),
-            std::time::Duration::from_secs(2),
+            decision_model.clone(),
+            decision_timeout,
         );
         let mut scores = Vec::new();
         let mut support = 0usize;
@@ -3609,11 +3709,15 @@ fn cmd_calibrate(
         };
         let dataset_bytes = std::fs::read(dataset).unwrap_or_default();
         let dataset_hash = common_core::hash::blake3_hex(&dataset_bytes);
-        let backend = fluent_llm::decision::SystemOneBackend::new(
-            "http://localhost:8080",
-            fluent_llm::decision::DecisionTransport::local_only(),
-        );
-        if let Err(reason) = pin_fingerprint_via_canary(&backend, fingerprint) {
+        let Some((backend, decision_model, decision_timeout)) =
+            decision_backend_from_workspace(workspace)
+        else {
+            held_without_backend(point);
+            return;
+        };
+        if let Err(reason) =
+            pin_fingerprint_via_canary(&backend, fingerprint, &decision_model, decision_timeout)
+        {
             println!("point: {point}");
             println!("verdict: HELD ({reason}; nothing stored)");
             return;
@@ -3663,8 +3767,8 @@ fn cmd_calibrate(
                     .collect(),
                 kind: fluent_llm::decision::DecisionKind::Choice,
                 version: guidance_core::query::decision_points::SCOPE_VERSION,
-                timeout: std::time::Duration::from_secs(2),
-                model: "decision".to_string(),
+                timeout: decision_timeout,
+                model: decision_model.clone(),
             };
             // Fail-closed: transport down scores zero, never a verdict.
             let label = {
@@ -3757,11 +3861,15 @@ fn cmd_calibrate(
         };
         let dataset_bytes = std::fs::read(dataset).unwrap_or_default();
         let dataset_hash = common_core::hash::blake3_hex(&dataset_bytes);
-        let backend = fluent_llm::decision::SystemOneBackend::new(
-            "http://localhost:8080",
-            fluent_llm::decision::DecisionTransport::local_only(),
-        );
-        if let Err(reason) = pin_fingerprint_via_canary(&backend, fingerprint) {
+        let Some((backend, decision_model, decision_timeout)) =
+            decision_backend_from_workspace(workspace)
+        else {
+            held_without_backend(point);
+            return;
+        };
+        if let Err(reason) =
+            pin_fingerprint_via_canary(&backend, fingerprint, &decision_model, decision_timeout)
+        {
             println!("point: {point}");
             println!("verdict: HELD ({reason}; nothing stored)");
             return;
@@ -3770,8 +3878,8 @@ fn cmd_calibrate(
         // one single-candidate judgment per row, in query order.
         let judge = guidance_core::read::decide::FindingJudge::new(
             &backend,
-            "decision".to_string(),
-            std::time::Duration::from_secs(2),
+            decision_model.clone(),
+            decision_timeout,
         );
         let mut scores = Vec::new();
         let mut support = 0usize;
@@ -3863,14 +3971,16 @@ fn cmd_calibrate(
         let dataset_hash = common_core::hash::blake3_hex(&dataset_bytes);
         // Score the real judge (fail-closed when the endpoint is down):
         // one single-candidate judgment per row, in corpus order.
-        let backend = fluent_llm::decision::SystemOneBackend::new(
-            "http://localhost:8080",
-            fluent_llm::decision::DecisionTransport::local_only(),
-        );
+        let Some((backend, decision_model, decision_timeout)) =
+            decision_backend_from_workspace(workspace)
+        else {
+            held_without_backend(point);
+            return;
+        };
         let judge = guidance_core::read::decide::DocJudge::new(
             &backend,
-            "decision".to_string(),
-            std::time::Duration::from_secs(2),
+            decision_model.clone(),
+            decision_timeout,
         );
         let mut scores = Vec::new();
         let mut support = 0usize;
@@ -4039,6 +4149,8 @@ fn cmd_calibrate(
 fn pin_fingerprint_via_canary(
     backend: &fluent_llm::decision::SystemOneBackend,
     fingerprint: &str,
+    model: &str,
+    timeout: std::time::Duration,
 ) -> Result<String, String> {
     use fluent_llm::decision::{
         canary_signature, canary_suite, verify_canary, DecideBackend, DecideRequest, DecisionKind,
@@ -4060,8 +4172,8 @@ fn pin_fingerprint_via_canary(
                 .collect(),
             kind: DecisionKind::Choice,
             version: 1,
-            timeout: std::time::Duration::from_secs(2),
-            model: "decision".to_string(),
+            timeout,
+            model: model.to_string(),
         };
         match fluent_llm::client::block_on(backend.decide(request)) {
             Ok(decision) => match verify_canary(&decision, &case) {
@@ -4283,6 +4395,12 @@ fn cmd_status(guidance_dir: &str, db_path: &str, json: bool) {
         guidance_core::read::readiness::MirrorState::Missing => (0, 0),
     };
     let up_to_date = total_files.saturating_sub(stale_files);
+    // Embedding visibility: offline resolvability plus stored vector
+    // coverage, reusing the readiness coverage already computed.
+    let embedder_configured = crate::embed::embedder_from_config(&cfg).is_some();
+    let embedded_fragments = coverage.embeddings.ready;
+    let total_fragments = coverage.embeddings.total;
+    let embeddings_off = coverage.embeddings_off;
     // Fresh/revalidated split behind the same sweep: re-read the
     // configured roots through the shared classifier so the counters
     // agree with `explain` coverage exactly.
@@ -4322,6 +4440,34 @@ fn cmd_status(guidance_dir: &str, db_path: &str, json: bool) {
     } else {
         "clean"
     };
+    // Navigation coverage: derived cards plus verified link edges,
+    // composed fail-open (absent manifests read as empty, never as an
+    // error). Same stores the orientation plane reads. One BFS pass
+    // feeds depth and reachability together.
+    let (nav_cards, nav_edges, nav_gaps, nav_depth, nav_unreachable) = (|| {
+        let db = guidance_core::query::search_db::GuidanceSearchDb::open(&db_path).ok()?;
+        let cards = db.project_cards_all().unwrap_or_default();
+        let links = guidance_core::link_edges::load_link_edges(&workspace_path, &gdir);
+        let tree = guidance_core::read::tree::build_nav_tree(
+            &cards,
+            &links
+                .as_ref()
+                .map(|index| index.all_rows().into_iter().cloned().collect::<Vec<_>>())
+                .unwrap_or_default(),
+        );
+        let (edges, gaps) = links.map_or((0, 0), |index| {
+            let rows = index.all_rows();
+            (
+                rows.len(),
+                rows.iter().filter(|row| !row.status.is_verified()).count(),
+            )
+        });
+        let depths = tree.depths();
+        let depth = depths.values().copied().max().unwrap_or(0);
+        let unreachable = tree.nodes_len().saturating_sub(depths.len());
+        Some((cards.len(), edges, gaps, depth, unreachable))
+    })()
+    .unwrap_or((0, 0, 0, 0, 0));
     if json {
         let out = serde_json::json!({
             "total": total_files,
@@ -4332,6 +4478,17 @@ fn cmd_status(guidance_dir: &str, db_path: &str, json: bool) {
             "clean": stale_files == 0,
             "mirror_fresh": stale_files == 0,
             "fix": fix,
+            "embedder_configured": embedder_configured,
+            "embeddings_off": embeddings_off,
+            "embedded_fragments": embedded_fragments,
+            "total_fragments": total_fragments,
+            "navigation": {
+                "cards": nav_cards,
+                "link_edges": nav_edges,
+                "link_gaps": nav_gaps,
+                "max_depth": nav_depth,
+                "unreachable": nav_unreachable,
+            },
             "queue": {
                 "queued": counts.0,
                 "in_progress": counts.1,
@@ -4355,6 +4512,18 @@ fn cmd_status(guidance_dir: &str, db_path: &str, json: bool) {
         if stale_files == 0 { "fresh" } else { "stale" }
     );
     println!("  Fix:         {fix}");
+    println!(
+        "  Embedder:    {}",
+        if embedder_configured {
+            "configured"
+        } else {
+            "backend_missing"
+        }
+    );
+    println!(
+        "  Embeddings:  {embedded_fragments}/{total_fragments} (policy_off: {embeddings_off})"
+    );
+    println!("  Navigation:  {nav_cards} cards, {nav_edges} link edges ({nav_gaps} gaps), depth {nav_depth}, {nav_unreachable} unreachable");
     match &readiness {
         guidance_core::read::readiness::Readiness::Ready { .. } => {
             println!("  Readiness:   ready")
@@ -4711,14 +4880,53 @@ fn sync_stuck_paths(report: &guidance_core::waves::WaveReport) -> Vec<String> {
     stuck
 }
 
+/// Handoff detail budget: capped lines per file plus a `+N more`
+/// trailer, so a rustfmt diff cannot flood the orchestrator's context.
+const HANDOFF_DETAIL_LINES: usize = 12;
+
+/// Workspace-relative display path: collapse `/./` segments on both
+/// sides, then strip the workspace prefix, so the handoff names files
+/// the way the orchestrator addresses them.
+fn display_path(file: &str, workspace_abs: &str) -> String {
+    let collapsed = file.replace("/./", "/");
+    let base = workspace_abs.replace("/./", "/");
+    let base = base.trim_end_matches('/');
+    let prefix = format!("{base}/");
+    collapsed
+        .strip_prefix(&prefix)
+        .unwrap_or(&collapsed)
+        .to_string()
+}
+
+/// Capped detail lines for one handoff entry: the head plus a `+N
+/// more` trailer when the error output runs long.
+fn capped_detail_lines(detail: &str) -> Vec<String> {
+    let lines: Vec<&str> = detail.lines().collect();
+    let mut out: Vec<String> = lines
+        .iter()
+        .take(HANDOFF_DETAIL_LINES)
+        .map(ToString::to_string)
+        .collect();
+    if lines.len() > out.len() {
+        out.push(format!("... +{} more lines", lines.len() - out.len()));
+    }
+    out
+}
+
 fn print_fix_handoff(
     escalated: &[guidance_core::waves::Escalation],
     drafts: &guidance_core::waves::ModelDraftReport,
     package_failures: &[guidance_core::waves::PackageFailure],
+    workspace: &Path,
 ) {
     if escalated.is_empty() && package_failures.is_empty() {
         return;
     }
+    let workspace_abs = guidance_core::sync_engine::absolute_or(workspace.to_path_buf())
+        .to_string_lossy()
+        .into_owned();
+    // Collapse a trailing slash so prefix-stripping still matches.
+    let workspace_abs = workspace_abs.trim_end_matches('/').to_string();
     let files = escalated.len();
     if files > 0 {
         println!(
@@ -4733,16 +4941,26 @@ fn print_fix_handoff(
         );
     }
     for esc in escalated {
-        println!("  {} ({})", esc.file, esc.reason);
-        if !esc.detail.is_empty() {
-            for line in esc.detail.lines() {
-                println!("    {line}");
-            }
+        let file = display_path(&esc.file, &workspace_abs);
+        if esc.lines.is_empty() {
+            println!("  {file} ({})", esc.reason);
+        } else {
+            let loc = esc
+                .lines
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            println!("  {file}:{loc} ({})", esc.reason);
         }
-        println!("    fingerprint: {}", esc.fingerprint);
-        for (file, detail) in &drafts.failures {
-            if file == &esc.file {
-                println!("    model draft: {detail}");
+        for line in capped_detail_lines(&esc.detail) {
+            println!("    {line}");
+        }
+        for (failure_file, detail) in &drafts.failures {
+            if failure_file == &esc.file {
+                for line in capped_detail_lines(detail) {
+                    println!("    model draft: {line}");
+                }
             }
         }
     }
@@ -4752,7 +4970,7 @@ fn print_fix_handoff(
             continue;
         }
         println!("  package {} (compile failed)", failure.package);
-        for line in failure.detail.lines() {
+        for line in capped_detail_lines(&failure.detail) {
             println!("    {line}");
         }
     }
@@ -4810,10 +5028,17 @@ fn print_sync_summary(
         if no_db { ", index skipped" } else { "" }
     );
     if drafts.skipped > 0 {
-        println!(
-            "model drafts: {} skipped (autonomy {autonomy})",
-            drafts.skipped
-        );
+        if autonomy == "L3" && drafts.skipped_over_cap == drafts.skipped {
+            println!(
+                "model drafts: {} skipped (over size cap; no dial)",
+                drafts.skipped
+            );
+        } else {
+            println!(
+                "model drafts: {} skipped (autonomy {autonomy})",
+                drafts.skipped
+            );
+        }
     }
     if drafts.kept > 0 {
         println!(
@@ -4906,6 +5131,9 @@ fn run_fix_scope(
         model: cfg.generative.model.clone(),
         timeout: cfg.generative.timeout,
         enabled: cfg.generative.enabled,
+        max_chars: cfg
+            .model_draft_max_chars
+            .unwrap_or(guidance_core::waves::DEFAULT_MAX_DRAFT_INPUT_CHARS),
     };
     let drafts = if escalated.is_empty() {
         guidance_core::waves::ModelDraftReport::default()
@@ -5019,11 +5247,12 @@ async fn cmd_scorecard(
         render_json, run_deep_extra, run_fast_tier, score_metrics, today_utc,
     };
     // Live tier prints the exact model-gated commands and runs nothing:
-    // hermetic runs never touch a model endpoint.
+    // hermetic runs never touch a model endpoint. Configure the
+    // endpoint and models in `.guidance/guidance-config.json` first.
     if live {
         println!("live scorecard tier — run these exact commands with a model endpoint:");
         println!(
-            "  LLM_BASE_URL=http://127.0.0.1:8080 LLM_MODEL=liquidai/d1-2b make guidance-test-live"
+            "  LLM_BASE_URL=<decision.base_url from .guidance/guidance-config.json> LLM_MODEL=<models.decision> make guidance-test-live"
         );
         println!("  # per-point calibration and promotion: doc/guidance/CALIBRATION.md");
         return;

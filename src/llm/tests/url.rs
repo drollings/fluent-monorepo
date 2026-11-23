@@ -125,6 +125,50 @@ fn allows_localhost_http() {
 }
 
 #[test]
+fn chat_completions_url_bare_host_gains_versioned_path() {
+    assert_eq!(
+        chat_completions_url("http://localhost:8080"),
+        "http://localhost:8080/v1/chat/completions"
+    );
+    assert_eq!(
+        chat_completions_url("http://localhost:8080/"),
+        "http://localhost:8080/v1/chat/completions"
+    );
+}
+
+#[test]
+fn chat_completions_url_path_carrying_base() {
+    assert_eq!(
+        chat_completions_url("http://localhost:8080/v1"),
+        "http://localhost:8080/v1/chat/completions"
+    );
+    assert_eq!(
+        chat_completions_url("https://api.example.com/openai"),
+        "https://api.example.com/openai/chat/completions"
+    );
+}
+
+#[test]
+fn systemone_url_single_home() {
+    assert_eq!(
+        systemone_url("http://localhost:8080"),
+        "http://localhost:8080/v1/systemone"
+    );
+    assert_eq!(
+        systemone_url("http://localhost:8080/v1"),
+        "http://localhost:8080/v1/systemone"
+    );
+    assert_eq!(
+        systemone_url("http://localhost:8080/v1/systemone"),
+        "http://localhost:8080/v1/systemone"
+    );
+    assert_eq!(
+        systemone_url("http://localhost:8080/v1/systemone/"),
+        "http://localhost:8080/v1/systemone"
+    );
+}
+
+#[test]
 fn chat_completions_url_already_suffixed() {
     assert_eq!(
         chat_completions_url("http://localhost:11434/v1/chat/completions"),
@@ -270,4 +314,40 @@ fn loopback_spoof_is_not_local() {
         "127.0.0.1",
         HostEquivalence::EXACT_LOOPBACK
     ));
+}
+
+#[test]
+fn endpoint_derivation_strips_query_and_fragment() {
+    assert_eq!(
+        chat_completions_url("http://h:8080?x=1"),
+        "http://h:8080/v1/chat/completions"
+    );
+    assert_eq!(
+        systemone_url("http://h:8080/v1?x=1"),
+        "http://h:8080/v1/systemone"
+    );
+    assert_eq!(
+        embeddings_url("http://h:8080/v1#frag"),
+        "http://h:8080/v1/embeddings"
+    );
+    assert_eq!(
+        derive_embeddings_url("http://h:8080/v1/chat/completions?x=1"),
+        "http://h:8080/v1"
+    );
+}
+
+#[test]
+fn derive_embeddings_url_keeps_custom_prefix_without_invented_v1() {
+    assert_eq!(
+        chat_completions_url("https://api.example.com/openai"),
+        "https://api.example.com/openai/chat/completions"
+    );
+    assert_eq!(
+        derive_embeddings_url("https://api.example.com/openai/chat/completions"),
+        "https://api.example.com/openai"
+    );
+    assert_eq!(
+        derive_embeddings_url("http://host:port/chat/completions"),
+        "http://host:port/v1"
+    );
 }

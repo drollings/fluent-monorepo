@@ -10,6 +10,7 @@ pub mod formatter;
 pub mod fts_backend;
 pub mod funnel;
 pub mod fusion;
+pub mod gate;
 pub mod glob;
 pub mod hybrid;
 pub mod identifier;

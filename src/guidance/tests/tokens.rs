@@ -58,3 +58,26 @@ fn symbol_name_from_token_edges() {
     assert_eq!(symbol_name_from_token(""), None);
     assert_eq!(symbol_name_from_token("::"), None);
 }
+
+#[test]
+fn is_identifier_shaped_separates_names_from_prose() {
+    // camelCase, PascalCase, snake_case, and `::` paths are names;
+    // a sentence-start capital is prose, and a bare lowercase word
+    // is a topic term, never an exact name.
+    assert!(is_identifier_shaped("ReadEngine"));
+    assert!(is_identifier_shaped("explain_with_judge"));
+    assert!(is_identifier_shaped("guidance::explain"));
+    assert!(is_identifier_shaped("camelCase"));
+    assert!(!is_identifier_shaped("Router"));
+    assert!(!is_identifier_shaped("router"));
+    assert!(!is_identifier_shaped("guide"));
+}
+
+#[test]
+fn is_identifier_shaped_rejects_all_caps_without_separator() {
+    assert!(!is_identifier_shaped("API"));
+    assert!(!is_identifier_shaped("README"));
+    assert!(!is_identifier_shaped("A"));
+    assert!(is_identifier_shaped("FOO_BAR"));
+    assert!(is_identifier_shaped("ReadEngine"));
+}

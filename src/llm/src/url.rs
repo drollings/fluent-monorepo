@@ -183,17 +183,49 @@ pub fn validate_https_or_local_http(url: &str) -> Result<(), UrlError> {
     Ok(())
 }
 
+/// Shared base normalizer: trim slashes and cut `?query`/`#fragment`
+/// so endpoint derivation never appends under a query string. Empty
+/// inputs pass through as empty; scheme-less short inputs never panic.
+fn normalize_base(base: &str) -> String {
+    let trimmed = base.trim().trim_end_matches('/');
+    let end = trimmed.find(['?', '#']).unwrap_or(trimmed.len());
+    trimmed[..end].trim_end_matches('/').to_string()
+}
+
 /// Derive the chat-completions endpoint URL from a base URL.
 ///
-/// If `base` already ends in `/chat/completions` it is returned as-is
-/// (after trimming trailing slashes); otherwise `/chat/completions` is
-/// appended.
+/// Bare `scheme://host[:port]` bases gain the versioned path
+/// (`/v1/chat/completions`), matching the embeddings and systemone
+/// single homes; a base already carrying a path gains
+/// `/chat/completions`; a suffixed base passes through as-is.
 pub fn chat_completions_url(base: &str) -> String {
-    let trimmed = base.trim_end_matches('/');
+    let trimmed = normalize_base(base);
     if trimmed.ends_with("/chat/completions") {
-        trimmed.to_string()
-    } else {
+        return trimmed;
+    }
+    let after_scheme = trimmed.split("://").nth(1).unwrap_or(trimmed.as_str());
+    if after_scheme.contains('/') {
         format!("{trimmed}/chat/completions")
+    } else {
+        format!("{trimmed}/v1/chat/completions")
+    }
+}
+
+/// Derive the native decision endpoint URL from a base URL: the single
+/// home for systemone-URL construction.
+///
+/// A base already ending in `/systemone` passes through; a base ending
+/// in `/v1` gains `/systemone`; anything else gains `/v1/systemone`.
+/// Short or scheme-less inputs never panic.
+pub fn systemone_url(base: &str) -> String {
+    let trimmed = normalize_base(base);
+    if trimmed.ends_with("/systemone") {
+        return trimmed;
+    }
+    if trimmed.ends_with("/v1") {
+        format!("{trimmed}/systemone")
+    } else {
+        format!("{trimmed}/v1/systemone")
     }
 }
 
@@ -206,11 +238,11 @@ pub fn chat_completions_url(base: &str) -> String {
 /// bare scheme://host[:port]. Short or scheme-less inputs are handled via
 /// scheme split (never byte-indexed), so they cannot panic.
 pub fn embeddings_url(base: &str) -> String {
-    let trimmed = base.trim_end_matches('/');
+    let trimmed = normalize_base(base);
     if trimmed.ends_with("/embeddings") {
-        return trimmed.to_string();
+        return trimmed;
     }
-    let after_scheme = trimmed.split("://").nth(1).unwrap_or(trimmed);
+    let after_scheme = trimmed.split("://").nth(1).unwrap_or(trimmed.as_str());
     if after_scheme.contains('/') {
         format!("{trimmed}/embeddings")
     } else {
@@ -220,16 +252,22 @@ pub fn embeddings_url(base: &str) -> String {
 
 /// Derive an OpenAI-compatible embeddings base URL from a chat-completions
 /// endpoint: `http://host:port/v1/chat/completions` → `http://host:port/v1`
-/// (the embeddings client appends `/embeddings`).
+/// (the embeddings client appends `/embeddings`). A custom-prefix chat
+/// endpoint strips to its prefix without inventing `/v1`, matching what
+/// the embeddings builder derives directly from that prefix.
 pub fn derive_embeddings_url(endpoint: &str) -> String {
-    let trimmed = endpoint.trim_end_matches('/');
+    let trimmed = normalize_base(endpoint);
     if let Some(base) = trimmed.strip_suffix("/v1/chat/completions") {
-        format!("{base}/v1")
-    } else if let Some(base) = trimmed.strip_suffix("/chat/completions") {
-        format!("{base}/v1")
-    } else {
-        trimmed.to_string()
+        return format!("{base}/v1");
     }
+    if let Some(base) = trimmed.strip_suffix("/chat/completions") {
+        let after_scheme = base.split("://").nth(1).unwrap_or(base);
+        if after_scheme.contains('/') {
+            return base.to_string();
+        }
+        return format!("{base}/v1");
+    }
+    trimmed
 }
 
 #[cfg(test)]

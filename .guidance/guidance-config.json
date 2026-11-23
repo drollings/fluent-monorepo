@@ -4,7 +4,9 @@
   "db_path": ".guidance.db",
   "skills_dir": "doc/skills",
   "capabilities_dir": "doc/capabilities",
-  "src_dirs": ["src"],
+  "src_dirs": [
+    "src"
+  ],
   "providers": {
     "llama": {
       "base_url": "http://localhost:8080",
@@ -15,29 +17,82 @@
     "default": "llama:code",
     "fast": "llama:code",
     "thinking": "llama:code",
-    "decision": "llama:decision",
     "batch": "llama:code",
-    "embed": "llama:embed"
+    "embed": "llama:embed",
+    "decision": "llama:decision"
   },
-  "model_thinking": "llama:code",
   "embed": {
     "dims": 768,
     "cache_limit": 400
   },
+  "model_draft_max_chars": 65536,
   "test_commands": {
-    ".zig": ["zig", "build", "test", "--summary", "all", "--libc", "libc.conf"],
-    ".py": ["python", "-m", "pytest", "-v"],
-    ".rs": ["cargo", "test", "--workspace"]
+    ".zig": [
+      "zig",
+      "build",
+      "test",
+      "--summary",
+      "all",
+      "--libc",
+      "libc.conf"
+    ],
+    ".py": [
+      "python",
+      "-m",
+      "pytest",
+      "-v"
+    ],
+    ".rs": [
+      "cargo",
+      "test",
+      "--workspace"
+    ]
   },
   "lint_commands": {
-    ".zig": ["zig", "fmt", "--check", "{file}"],
-    ".py": ["ruff", "check", "{file}"],
-    ".rs": ["cargo", "clippy", "--workspace", "--", "-D", "warnings"]
+    ".zig": [
+      "zig",
+      "fmt",
+      "--check",
+      "{file}"
+    ],
+    ".py": [
+      "ruff",
+      "check",
+      "{file}"
+    ],
+    ".rs": [
+      "cargo",
+      "clippy",
+      "--workspace",
+      "--",
+      "-D",
+      "warnings"
+    ]
   },
   "fmt_commands": {
-    ".zig": ["zig", "fmt", "{file}"],
-    ".py": ["ruff", "format", "{file}"],
-    ".rs": ["cargo", "fmt"]
+    ".zig": [
+      "zig",
+      "fmt",
+      "{file}"
+    ],
+    ".py": [
+      "ruff",
+      "format",
+      "{file}"
+    ],
+    ".rs": [
+      "cargo",
+      "fmt"
+    ]
   },
-  "comment": "guidance: produces .guidance.db SQLite vector search database and .guidance/ JSON mirror."
+  "comment": "guidance: produces .guidance.db SQLite vector search database and .guidance/ JSON mirror.",
+  "generative": {
+    "base_url": "http://localhost:8080",
+    "model": "code",
+    "timeout_ms": 30000,
+    "enabled": true,
+    "transport": "chat",
+    "max_tokens": 2048,
+    "thinking": false
+  }
 }

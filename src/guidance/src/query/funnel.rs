@@ -18,17 +18,29 @@ pub const SCAFFOLDING_STOPWORDS: &[&str] = &[
     "your", "you",
 ];
 
+/// Longest funnel term list: deterministic first-seen cap shared by
+/// the query vocabulary and the jump index so neither grows without
+/// bound on pathological inputs.
+pub const FUNNEL_TERM_CAP: usize = 48;
+
 /// Significant query tokens: lowercase word tokens of length 3 or
-/// more, minus scaffolding stopwords. Same rule as the relevance
-/// gate (which delegates here).
+/// more, minus scaffolding stopwords and digit-only tokens (ports,
+/// counts, and versions are addressing, not topics). Capped
+/// first-seen so ordering stays deterministic everywhere.
 #[must_use]
 pub fn significant_terms(query: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     for token in crate::query::tokens::split_tokens(query) {
-        if token.len() < 3 || SCAFFOLDING_STOPWORDS.contains(&token.as_str()) {
+        if token.len() < 3
+            || token.chars().all(|c| c.is_ascii_digit())
+            || SCAFFOLDING_STOPWORDS.contains(&token.as_str())
+        {
             continue;
         }
         crate::query::tokens::lower_dedup_push(&mut tokens, &token);
+        if tokens.len() >= FUNNEL_TERM_CAP {
+            break;
+        }
     }
     tokens
 }

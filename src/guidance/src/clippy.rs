@@ -16,6 +16,8 @@ use crate::fix::Suggestion;
 pub struct ClippyDiag {
     /// File path as reported (often package-relative).
     pub file: Option<String>,
+    /// 1-based line of the primary span, when the span carries one.
+    pub line: Option<u32>,
     /// Diagnostic code (`needless_borrow`, `E0432`, …).
     pub code: Option<String>,
     /// Human message.
@@ -171,6 +173,7 @@ pub fn parse_clippy_json(output: &str) -> ClippyReport {
             .unwrap_or_default();
         let mut suggestions = Vec::new();
         let mut file = None;
+        let mut line = None;
         // Suggestion spans ride the primary spans and the child notes:
         // rustc/clippy carry the MachineApplicable replacement on the
         // child note (e.g. "change this to"), never the primary span,
@@ -193,12 +196,21 @@ pub fn parse_clippy_json(output: &str) -> ClippyReport {
                     .and_then(|name| name.as_str())
                     .map(str::to_string);
             }
+            // Primary span first: the first span carrying a line is the
+            // diagnostic's own line, not a child's note.
+            if line.is_none() {
+                line = span
+                    .get("line_start")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|line| u32::try_from(line).ok());
+            }
             if let Some(suggestion) = crate::fix::suggestion_from_span(span) {
                 suggestions.push(suggestion);
             }
         }
         diagnostics.push(ClippyDiag {
             file,
+            line,
             code,
             message: text,
             level,

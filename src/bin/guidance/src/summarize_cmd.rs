@@ -6,6 +6,29 @@ use std::path::{Path, PathBuf};
 use guidance_core::config::ProjectConfig;
 use guidance_core::model_lanes::LaneGate;
 
+/// Any regular file under `dir` counts as work; traversal never
+/// follows symlinked dirs and never throws.
+fn walk_has_files(dir: &Path) -> bool {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_dir())
+            {
+                stack.push(path);
+            } else if path.is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Outcome totals for one `summarize` run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SummaryReport {
@@ -28,8 +51,9 @@ pub struct SummaryReport {
 /// Run the background summary pass over `src_dirs`: parse changed files
 /// once, skip cached nodes, summarize the rest through the background
 /// lane, and persist sidecars plus the DB projection. Reads the generative
-/// role from `cfg`; a disabled or unconfigured role is an error, never a
-/// silent skip.
+/// role from `cfg`; a disabled or unconfigured role is an error when
+/// there is work, never a silent skip. An empty file set succeeds
+/// without a model (nothing to call).
 pub async fn run_summarize(
     workspace: &Path,
     json_dir: &Path,
@@ -39,6 +63,15 @@ pub async fn run_summarize(
     verbose: bool,
 ) -> Result<SummaryReport, String> {
     use guidance_core::sync_engine::guidance_json_path;
+    let has_work = src_dirs.iter().any(|dir| {
+        if !dir.is_dir() {
+            return false;
+        }
+        walk_has_files(dir)
+    });
+    if !has_work {
+        return Ok(SummaryReport::default());
+    }
     let Some((base_url, model)) = cfg.generative.endpoint() else {
         return Err("generative role is disabled; enable it to summarize".to_string());
     };

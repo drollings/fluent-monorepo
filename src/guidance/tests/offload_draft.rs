@@ -116,3 +116,55 @@ fn test_path_heuristic_names_guarded_shapes() {
 fn tool_names_match_allowlist() {
     assert_eq!(ApplyTool::Rustfmt.name(), "rustfmt");
 }
+
+#[test]
+fn draft_verify_argv_checks_only_the_named_file_as_2021() {
+    // Regression: the draft gate once ran bare `rustfmt --check`, which
+    // defaults to edition 2015 and resolves child modules — any crate
+    // with `mod` plus post-2015 syntax (e.g. `async move`) failed the
+    // gate even for a perfectly formatted draft. The shared argv must
+    // pin edition 2021 and skip children, matching the scratch
+    // formatter's shape.
+    let argv = crate::gates::rustfmt_check_argv("src/lib.rs");
+    assert_eq!(
+        argv,
+        vec![
+            "rustfmt".to_string(),
+            "--edition".to_string(),
+            "2021".to_string(),
+            "--config".to_string(),
+            "skip_children=true".to_string(),
+            "--check".to_string(),
+            "src/lib.rs".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn draft_beside_async_sibling_module_is_kept() {
+    // End-to-end of the regression above: lib.rs declares a child
+    // module using `async move`; the formatted draft must verify green
+    // because the gate checks only the named file, as edition 2021.
+    let dir = tempdir();
+    std::fs::write(
+        dir.path().join("lib.rs"),
+        "pub mod coordinator;\npub fn messy( x : u32 ) -> u32 {\n    x   +   1\n}\n",
+    )
+    .expect("write lib");
+    std::fs::write(
+        dir.path().join("coordinator.rs"),
+        "pub async fn run() {\n    let _f = Box::pin(async move {\n        1\n    });\n}\n",
+    )
+    .expect("write sibling");
+    let file = dir.path().join("lib.rs");
+    let verify = crate::gates::rustfmt_check_argv(&file.to_string_lossy());
+    let report = apply_draft(
+        &file,
+        TriageClass::Formatting,
+        "pub mod coordinator;\npub fn messy(x: u32) -> u32 {\n    x + 1\n}\n",
+        &verify,
+        DEFAULT_MAX_ATTEMPTS,
+    )
+    .expect("draft applies");
+    assert_eq!(report.verdict, ApplyVerdict::Kept);
+}

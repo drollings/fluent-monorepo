@@ -38,7 +38,7 @@ fn canned(label: &str) -> Decision {
 async fn default_none_uses_logprobs_path() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(serde_json::json!({
             "id": "c", "object": "chat.completion", "created": 0, "model": "m",
             "choices": [{"index": 0, "finish_reason": "stop",
@@ -65,7 +65,7 @@ async fn default_none_uses_logprobs_path() {
 async fn scripted_backend_substituted_without_http() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(500)
             .json_body(serde_json::json!({"error": "must not be hit"}));
     });

@@ -653,6 +653,10 @@ fn sync_escalation_handoff_prints_complete_error() {
     let out = common::stdout(&first);
     assert!(out.contains("attention"), "{out}");
     assert!(out.contains("broken.rs"), "{out}");
+    assert!(
+        !out.contains("fingerprint:"),
+        "handoff names file:line, never hashes: {out}"
+    );
     let again = sync_file_with(root, ".sync.db", &root.join("broken.rs"), false, &[]);
     assert_eq!(again.status.code(), Some(2), "stuck stays stuck: {again:?}");
     let again = common::stdout(&again);
@@ -700,7 +704,13 @@ fn sync_at_l2_skips_model_drafts() {
     )
     .expect("write");
     std::fs::write(root.join("broken.rs"), "fn broken( {\n").expect("write");
-    let out = sync_file_with(root, ".sync.db", &root.join("broken.rs"), false, &[]);
+    let out = sync_file_with(
+        root,
+        ".sync.db",
+        &root.join("broken.rs"),
+        false,
+        &["--autonomy", "L2"],
+    );
     let text = common::stdout(&out);
     assert!(text.contains("model drafts: 1 skipped"), "{text}");
     assert!(!text.contains("model unreachable"), "{text}");

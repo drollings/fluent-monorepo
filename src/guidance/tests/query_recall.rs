@@ -721,6 +721,7 @@ fn summary_route_shadow_does_not_fuse() {
         None,
         RecallPolicy {
             summary: SummaryMode::Shadow,
+            gate: crate::query::gate::RecallGate::default(),
         },
     )
     .expect("recall");
@@ -748,6 +749,7 @@ fn summary_route_act_adds_candidates() {
         None,
         RecallPolicy {
             summary: SummaryMode::Act,
+            gate: crate::query::gate::RecallGate::default(),
         },
     )
     .expect("recall");
@@ -779,6 +781,7 @@ fn summary_route_citations_stay_source_only() {
         None,
         RecallPolicy {
             summary: SummaryMode::Act,
+            gate: crate::query::gate::RecallGate::default(),
         },
     )
     .expect("recall");
@@ -828,6 +831,7 @@ fn summary_route_control_identifier_only_stays_deterministic() {
         None,
         RecallPolicy {
             summary: SummaryMode::Act,
+            gate: crate::query::gate::RecallGate::default(),
         },
     )
     .expect("recall");
@@ -976,4 +980,67 @@ fn no_forced_symbol_route_on_mechanism_queries() {
             .any(|(_, _, filter)| !filter.symbol_names.is_empty()),
         "symbol queries keep the filtered route"
     );
+}
+
+// --- gate calibration (task-value vs confidence, measured separately) ---
+
+#[test]
+fn gate_narrows_grounded_hits_and_fails_open_off_topic() {
+    use crate::query::gate::{scaled_min_terms, RecallGate};
+    use crate::read::vocabulary::{subject_coverage, ANSWER_FLOOR_COVERAGE};
+    // On-topic with a strict gate: the grounded hit stays, the rest drop.
+    let storage = FakeStorage::new();
+    let plan = SearchPlan {
+        routes: vec![route(SearchPlanRouteMode::Fts, "alpha")],
+        ..Default::default()
+    };
+    let policy = RecallPolicy {
+        summary: SummaryMode::Disabled,
+        gate: RecallGate {
+            min_matched_terms: scaled_min_terms(1),
+            vector_margin: 1.0,
+        },
+    };
+    let output = run_recall_with_policy(&plan, &storage, None, None, policy).expect("recall");
+    assert_eq!(
+        output.hits.len(),
+        1,
+        "{:?}",
+        output.hits.iter().map(|h| &h.entity.id).collect::<Vec<_>>()
+    );
+    assert_eq!(output.hits[0].entity.id, "entity-a");
+    // Off-topic with a strict gate: the gate drops every candidate, so
+    // fail-open serves the unfiltered set (recall never empties from
+    // gating) — and the downstream answer floor refuses each hit, which
+    // is the task-value axis doing its own job.
+    let storage = FakeStorage::new();
+    let query = "zebra xylophone";
+    let plan = SearchPlan {
+        routes: vec![route(SearchPlanRouteMode::Fts, query)],
+        ..Default::default()
+    };
+    let policy = RecallPolicy {
+        summary: SummaryMode::Disabled,
+        gate: RecallGate {
+            min_matched_terms: scaled_min_terms(2),
+            vector_margin: 0.1,
+        },
+    };
+    let output = run_recall_with_policy(&plan, &storage, None, None, policy).expect("recall");
+    assert_eq!(
+        output.hits.len(),
+        3,
+        "fail-open serves unfiltered: {:?}",
+        output.hits.len()
+    );
+    for hit in &output.hits {
+        let text = match &hit.entity.content {
+            FragmentContent::Text { text } => text.clone(),
+            FragmentContent::Image { .. } => String::new(),
+        };
+        assert!(
+            subject_coverage(query, &text) < ANSWER_FLOOR_COVERAGE,
+            "off-topic hit refused downstream: {text:?}"
+        );
+    }
 }

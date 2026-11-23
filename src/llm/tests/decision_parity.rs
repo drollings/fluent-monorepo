@@ -70,7 +70,7 @@ fn backend_default_extras_seam_delegates() {
 async fn content_extraction_ignores_reasoning_content() {
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
-        when.method("POST").path("/chat/completions");
+        when.method("POST").path("/v1/chat/completions");
         then.status(200).json_body(serde_json::json!({
             "id": "cmpl-1", "object": "chat.completion", "created": 0, "model": "m",
             "choices": [{

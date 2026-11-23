@@ -109,6 +109,47 @@ fn scaffolding_never_reaches_symbols() {
 }
 
 #[test]
+fn digit_only_tokens_never_signify() {
+    // Ports and counts (`8079`, `42`) are addressing, not topics:
+    // they must not enter the funnel or the jump index.
+    assert_eq!(
+        significant_terms("router 8079 guide 42"),
+        vec!["router".to_string(), "guide".to_string()]
+    );
+    assert!(significant_terms("8079 42").is_empty(), "expected empty");
+}
+
+#[test]
+fn scaffolding_only_query_funnels_to_empty() {
+    assert!(
+        significant_terms("what is the of to").is_empty(),
+        "expected empty"
+    );
+    assert!(significant_terms("").is_empty(), "expected empty");
+}
+
+#[test]
+fn funnel_term_cap_keeps_first_seen_order() {
+    // Deterministic cap: first-seen wins, order stable, deduped.
+    let query = (0..100)
+        .map(|i| format!("topic{i:03}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let terms = significant_terms(&query);
+    assert_eq!(terms.len(), super::FUNNEL_TERM_CAP, "{terms:?}");
+    assert_eq!(terms[0], "topic000");
+    assert_eq!(
+        terms[super::FUNNEL_TERM_CAP - 1],
+        format!("topic{:03}", super::FUNNEL_TERM_CAP - 1)
+    );
+    // Dedup is order-preserving.
+    assert_eq!(
+        significant_terms("router router guide"),
+        vec!["router".to_string(), "guide".to_string()]
+    );
+}
+
+#[test]
 fn empty_query_funnels_to_empty() {
     let funneled = funnel_terms("", &alias_table(), None);
     assert!(funneled.is_empty(), "expected empty");

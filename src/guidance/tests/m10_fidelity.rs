@@ -41,6 +41,7 @@ fn dirty_report(file: &str) -> ClippyReport {
     ClippyReport {
         diagnostics: vec![ClippyDiag {
             file: Some(file.to_string()),
+            line: None,
             code: Some("E0308".to_string()),
             message: "mismatch".to_string(),
             level: "error".to_string(),

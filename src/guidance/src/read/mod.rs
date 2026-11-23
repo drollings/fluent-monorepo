@@ -19,6 +19,7 @@ pub mod planes;
 pub mod project_map;
 pub mod readiness;
 pub mod render;
+pub mod tree;
 
 #[cfg(test)]
 #[path = "../../tests/read_perf.rs"]

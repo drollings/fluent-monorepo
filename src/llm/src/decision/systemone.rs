@@ -43,14 +43,11 @@ impl SystemOneBackend {
     }
 
     /// Native endpoint URL, accepting both `host` and `host/v1` bases.
+    /// Single home is `crate::url::systemone_url`; this stays
+    /// byte-identical through delegation.
     #[must_use]
     pub fn endpoint(base_url: &str) -> String {
-        let base = base_url.trim_end_matches('/');
-        if base.ends_with("/v1") {
-            format!("{base}/systemone")
-        } else {
-            format!("{base}/v1/systemone")
-        }
+        crate::url::systemone_url(base_url)
     }
 
     async fn post(&self, requests: &[DecideRequest]) -> Result<Value, DecisionError> {

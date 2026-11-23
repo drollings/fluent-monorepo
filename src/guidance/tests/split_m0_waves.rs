@@ -3,6 +3,24 @@
 use super::{parse_draft_fence, run_model_draft_rung, GenerativeEndpoint, MODEL_DRAFT_ATTEMPTS};
 
 #[test]
+fn draft_budgets_scale_with_file_size() {
+    // Timeout: the configured value is a floor for interactive use;
+    // whole-file output legitimately runs minutes, so the rung scales
+    // up and never silently overrides a generous config down.
+    let small = super::draft_timeout(100, std::time::Duration::from_secs(30));
+    assert!(small >= std::time::Duration::from_secs(30));
+    let big = super::draft_timeout(40_000, std::time::Duration::from_secs(30));
+    assert!(big > small, "larger files get more room: {big:?}");
+    let generous = super::draft_timeout(100, std::time::Duration::from_mins(15));
+    assert_eq!(generous, std::time::Duration::from_mins(15));
+    // Output budget: the whole fixed file must fit; floor preserves
+    // small-file behavior, ceiling respects the model window.
+    assert_eq!(super::draft_max_tokens(100), 8192);
+    assert!(super::draft_max_tokens(40_000) > 8192);
+    assert!(super::draft_max_tokens(1_000_000) <= 32768);
+}
+
+#[test]
 fn gate_suffix_present() {
     let long = "x".repeat(3000);
     let capped = super::capped_gate_output(&long);
@@ -20,8 +38,10 @@ fn invalid_draft_exhausts_budget() {
     // The attempt budget is positive by construction (zero means one try).
     assert!(MODEL_DRAFT_ATTEMPTS.max(1) >= 1);
 
-    // Transport failure breaks the loop instead of burning the budget:
-    // validity and reachability are separate axes.
+    // Transport failure retries with backoff inside the attempt
+    // budget instead of failing on one strike: reachability is
+    // transient (dropped keep-alive, router hiccup, model loading),
+    // while the budget still bounds the walk.
     let dir = std::env::temp_dir().join(format!("split-m0-waves-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch");
     let file = dir.join("input.rs");
@@ -31,9 +51,14 @@ fn invalid_draft_exhausts_budget() {
         base_url: "http://127.0.0.1:1".to_string(),
         model: "unreachable".to_string(),
         timeout: std::time::Duration::from_secs(2),
+        max_chars: crate::waves::DEFAULT_MAX_DRAFT_INPUT_CHARS,
     };
     let report = run_model_draft_rung(&[(file.clone(), "reason".to_string())], &endpoint);
-    assert_eq!(report.attempted, 1, "transport break takes one try");
+    assert_eq!(
+        report.attempted,
+        MODEL_DRAFT_ATTEMPTS.max(1) as usize,
+        "transport retries spend the budget"
+    );
     assert_eq!(report.failed, 1);
     assert!(report.failures[0].1.contains("model unreachable"));
     std::fs::remove_dir_all(&dir).ok();

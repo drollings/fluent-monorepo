@@ -15,12 +15,13 @@ use std::path::{Path, PathBuf};
 pub const JUMPS_FILE: &str = "doc_jumps.json";
 
 /// Manifest schema version: a mismatch rebuilds, never misreads.
-pub const JUMPS_MANIFEST_VERSION: u32 = 1;
+pub const JUMPS_MANIFEST_VERSION: u32 = 2;
 
 /// Per-file read cap, mirroring the explain doc walk.
 pub const JUMP_MAX_FILE_BYTES: u64 = 100_000;
 
-/// One jump: a doc chunk, its owning crate, and its funnel terms.
+/// One jump: a doc chunk, its owning crate, its funnel terms, and its
+/// identifier record (symbols plus ranked defines and mentions).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct JumpRecord {
     /// Chunk identity (`source_path#anchor`).
@@ -35,6 +36,18 @@ pub struct JumpRecord {
     pub domain: String,
     /// Funnel terms of the chunk text (shared query vocabulary).
     pub terms: Vec<String>,
+    /// Identifier-shaped symbols in the chunk (prose excluded).
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    /// Defined identifiers: explicit markers win, then frontmatter id,
+    /// then file stem, then the heading-first identifier. Fenced code
+    /// never defines.
+    #[serde(default)]
+    pub defines: Vec<String>,
+    /// Mentioned identifiers: wikilink targets plus identifier-shaped
+    /// symbols not defined in this chunk.
+    #[serde(default)]
+    pub mentions: Vec<String>,
 }
 
 /// One manifest source row: content hash behind the ambiguity window.
@@ -66,10 +79,12 @@ pub struct JumpSyncReport {
     pub chunks: usize,
 }
 
-/// Query-side index: crate → sorted deduped funnel terms.
+/// Query-side index: crate → sorted deduped funnel terms, plus the
+/// crate → sorted deduped defined identifiers for exact anchoring.
 #[derive(Debug, Clone, Default)]
 pub struct JumpIndex {
     by_crate: HashMap<String, Vec<String>>,
+    by_defines: HashMap<String, Vec<String>>,
 }
 
 impl JumpIndex {
@@ -78,6 +93,245 @@ impl JumpIndex {
     pub fn terms_for_crate(&self, crate_name: &str) -> &[String] {
         self.by_crate.get(crate_name).map_or(&[], Vec::as_slice)
     }
+
+    /// Defined identifiers attributed to one crate (empty when none).
+    #[must_use]
+    pub fn defines_for_crate(&self, crate_name: &str) -> &[String] {
+        self.by_defines.get(crate_name).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Wikilink targets in one text: the target of every `[[target]]`,
+/// `[[target#heading]]`, `[[target|alias]]`, and `[[a/b/target.md]]`
+/// shape. Last path segment wins, `.md` falls off, empties drop.
+#[must_use]
+pub fn extract_wikilinks(text: &str) -> Vec<String> {
+    // Case-insensitive dedup, first-seen display case preserved.
+    let mut display = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("[[") {
+        let inner = &rest[open + 2..];
+        let Some(close) = inner.find("]]") else {
+            break;
+        };
+        let target = inner[..close]
+            .split('|')
+            .next()
+            .unwrap_or("")
+            .split('#')
+            .next()
+            .unwrap_or("");
+        let name = target
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .strip_suffix(".md")
+            .map_or_else(
+                || target.rsplit('/').next().unwrap_or("").trim().to_string(),
+                str::to_string,
+            );
+        if !name.is_empty() && seen.insert(name.to_lowercase()) {
+            display.push(name);
+        }
+        rest = &inner[close + 2..];
+    }
+    display
+}
+
+/// Text with fenced code blocks removed: identifiers inside fences are
+/// examples, never definitions. Fence detection is line based; an
+/// unclosed fence hides the rest of the chunk.
+fn strip_fenced_code(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if !fenced {
+            out.push(line);
+        }
+    }
+    out.join("\n")
+}
+
+/// Explicit `<!-- defines: A, B -->` markers in one text, strongest
+/// define rank. Case preserved; empties drop.
+fn marker_defines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find("<!--") {
+        let inner = &rest[open + 4..];
+        let Some(close) = inner.find("-->") else {
+            break;
+        };
+        let body = inner[..close].trim();
+        if let Some(list) = body
+            .strip_prefix("defines:")
+            .or_else(|| body.strip_prefix("defines "))
+        {
+            for name in list.split([',', ';']) {
+                let name = name.trim();
+                if !name.is_empty() && !out.contains(&name.to_string()) {
+                    out.push(name.to_string());
+                }
+            }
+        }
+        rest = &inner[close + 3..];
+    }
+    out
+}
+
+/// Frontmatter `id:` value from the leading `---` block, if any.
+fn frontmatter_id(text: &str) -> Option<String> {
+    let mut lines = text.lines();
+    if lines.next()?.trim() != "---" {
+        return None;
+    }
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed == "---" {
+            break;
+        }
+        if let Some(value) = trimmed.strip_prefix("id:") {
+            let value = value.trim().trim_matches('"').trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// File stem of a workspace-relative path (`ARCHITECTURE` for
+/// `doc/guidance/ARCHITECTURE.md`). Empty when there is no stem.
+fn file_stem_of(source_path: &str) -> Option<String> {
+    std::path::Path::new(source_path)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| !stem.is_empty())
+        .map(str::to_string)
+}
+
+/// First identifier-shaped token of a section title (breadcrumb tail),
+/// the heading define rank. `None` for prose headings.
+fn heading_define(title: &str) -> Option<String> {
+    let tail = title.rsplit(" > ").next().unwrap_or(title);
+    for raw in tail.split(|c: char| !c.is_alphanumeric() && c != '_' && c != ':' && c != '~') {
+        if raw.is_empty() {
+            continue;
+        }
+        if let Some(name) = crate::query::tokens::symbol_name_from_token(raw) {
+            if crate::query::tokens::is_identifier_shaped(&name) {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+/// Generic file stems that never define: every doc would otherwise
+/// claim `README` in every crate it touches.
+const GENERIC_STEMS: &[&str] = &["readme", "index", "overview", "guide", "guides"];
+
+fn is_generic_stem(name: &str) -> bool {
+    GENERIC_STEMS.contains(&name.to_lowercase().as_str())
+}
+
+/// Fence-stripped identifier symbols of one text, capped first-seen.
+/// Shared by jumps and cards so code examples never diverge.
+#[must_use]
+pub fn chunk_symbols(text: &str) -> Vec<String> {
+    let visible = strip_fenced_code(text);
+    let mut symbols: Vec<String> = crate::query::tokens::symbol_names(&visible)
+        .into_iter()
+        .filter(|name| crate::query::tokens::is_identifier_shaped(name))
+        .collect();
+    symbols.truncate(crate::query::funnel::FUNNEL_TERM_CAP);
+    symbols
+}
+
+/// Fence-stripped wikilink targets of one text, capped first-seen.
+/// Shared by jumps and cards.
+#[must_use]
+pub fn chunk_wikilinks(text: &str) -> Vec<String> {
+    let mut aliases = extract_wikilinks(&strip_fenced_code(text));
+    aliases.truncate(crate::query::funnel::FUNNEL_TERM_CAP);
+    aliases
+}
+
+/// Validated define names: shape-checked, generic stems dropped,
+/// order-preserving dedup, capped.
+fn validated_defines(names: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in names {
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty()
+            || !crate::query::tokens::is_identifier_shaped(&trimmed)
+            || is_generic_stem(&trimmed)
+            || out.contains(&trimmed)
+        {
+            continue;
+        }
+        out.push(trimmed);
+        if out.len() >= crate::query::funnel::FUNNEL_TERM_CAP {
+            break;
+        }
+    }
+    out
+}
+
+/// Document-level defines (frontmatter id plus file stem): explicit
+/// document identity, not prose. Shape-exempt so `ARCHITECTURE` still
+/// defines; generic stems still drop.
+fn doc_level_defines(names: Vec<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for name in names {
+        let trimmed = name.trim().to_string();
+        if trimmed.is_empty() || is_generic_stem(&trimmed) || out.contains(&trimmed) {
+            continue;
+        }
+        out.push(trimmed);
+        if out.len() >= crate::query::funnel::FUNNEL_TERM_CAP {
+            break;
+        }
+    }
+    out
+}
+
+/// Full key set for one chunk: symbols plus ranked defines plus
+/// mentions. Single home behind jumps and (via the two helpers
+/// above) cards.
+#[must_use]
+pub fn doc_keys(
+    chunk_text: &str,
+    chunk_title: &str,
+    doc_defines: &[String],
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let visible = strip_fenced_code(chunk_text);
+    let symbols = chunk_symbols(chunk_text);
+    let mut defines = doc_level_defines(doc_defines.to_vec());
+    for name in validated_defines(marker_defines(&visible)) {
+        if !defines.contains(&name) && defines.len() < crate::query::funnel::FUNNEL_TERM_CAP {
+            defines.push(name);
+        }
+    }
+    if let Some(name) = heading_define(chunk_title) {
+        if !defines.contains(&name) && defines.len() < crate::query::funnel::FUNNEL_TERM_CAP {
+            defines.push(name);
+        }
+    }
+    let mut mentions = extract_wikilinks(&visible);
+    for name in &symbols {
+        if !defines.contains(name) && !mentions.contains(name) {
+            mentions.push(name.clone());
+        }
+    }
+    mentions.truncate(crate::query::funnel::FUNNEL_TERM_CAP);
+    (symbols, defines, mentions)
 }
 
 /// Derive jump records for one doc: shared chunker, shared
@@ -85,10 +339,16 @@ impl JumpIndex {
 #[must_use]
 pub fn derive_jumps_for_doc(source_path: &str, text: &str) -> Vec<JumpRecord> {
     let (chunks, _gaps) = crate::read::doc_cards::chunk_markdown_sections(source_path, text);
+    let raw_defines: Vec<String> = frontmatter_id(text)
+        .into_iter()
+        .chain(file_stem_of(source_path))
+        .collect();
+    let doc_defines = doc_level_defines(raw_defines);
     chunks
         .into_iter()
         .map(|chunk| {
             let terms = crate::query::funnel::significant_terms(&chunk.text);
+            let (symbols, defines, mentions) = doc_keys(&chunk.text, &chunk.title, &doc_defines);
             JumpRecord {
                 chunk_id: chunk.id,
                 source_path: chunk.source_path,
@@ -96,6 +356,9 @@ pub fn derive_jumps_for_doc(source_path: &str, text: &str) -> Vec<JumpRecord> {
                 crate_name: chunk.crate_name,
                 domain: chunk.domain,
                 terms,
+                symbols,
+                defines,
+                mentions,
             }
         })
         .collect()
@@ -322,16 +585,24 @@ pub fn load_jump_index(workspace: &Path, guidance_dir: &Path) -> Option<JumpInde
     }
     let manifest = read_manifest(guidance_dir)?;
     let mut by_crate: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
+    let mut by_defines: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
     for jump in &manifest.jumps {
         let entry = by_crate.entry(jump.crate_name.clone()).or_default();
         entry.extend(jump.terms.iter().cloned());
+        let defines = by_defines.entry(jump.crate_name.clone()).or_default();
+        defines.extend(jump.defines.iter().cloned());
     }
     let by_crate: BTreeMap<String, Vec<String>> = by_crate
         .into_iter()
         .map(|(crate_name, terms)| (crate_name, terms.into_iter().collect()))
         .collect();
+    let by_defines: BTreeMap<String, Vec<String>> = by_defines
+        .into_iter()
+        .map(|(crate_name, defines)| (crate_name, defines.into_iter().collect()))
+        .collect();
     Some(JumpIndex {
         by_crate: by_crate.into_iter().collect(),
+        by_defines: by_defines.into_iter().collect(),
     })
 }
 

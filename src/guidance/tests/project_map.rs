@@ -237,3 +237,74 @@ fn readme_builds_verbatim_doc_cards() {
             .content_hash
     );
 }
+
+#[test]
+fn doc_cards_carry_symbol_and_alias_keys() {
+    // Cards must be jumpable: identifier-shaped names land in
+    // `symbols_json`, wikilink targets land in `aliases_json`.
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("README.md"),
+        "# Root\n\nSee [[SyncEngine]] for how ReadEngine converges every mirror.\n",
+    )
+    .expect("write");
+    let cfg = crate::config::ProjectConfig::default();
+    let cards = crate::read::project_map::build_doc_cards(dir.path(), &cfg, None);
+    let card = cards
+        .iter()
+        .find(|card| card.kind == "doc")
+        .expect("doc card");
+    let symbols: Vec<String> = serde_json::from_str(&card.symbols_json).expect("symbols json");
+    assert!(symbols.contains(&"ReadEngine".to_string()), "{symbols:?}");
+    assert!(symbols.contains(&"SyncEngine".to_string()), "{symbols:?}");
+    assert!(
+        !symbols.iter().any(|s| s == "every" || s == "mirror"),
+        "{symbols:?}"
+    );
+    let aliases: Vec<String> = serde_json::from_str(&card.aliases_json).expect("aliases json");
+    assert!(aliases.contains(&"SyncEngine".to_string()), "{aliases:?}");
+}
+
+#[test]
+fn doc_card_keys_are_capped_and_deterministic() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut body = String::from("# Root\n\n");
+    for i in 0..100 {
+        use std::fmt::Write as _;
+        let _ = write!(body, "See [[Target{i:03}]] and Call{i:03}Name here. ");
+    }
+    std::fs::write(dir.path().join("README.md"), body).expect("write");
+    let cfg = crate::config::ProjectConfig::default();
+    let first = crate::read::project_map::build_doc_cards(dir.path(), &cfg, None);
+    let second = crate::read::project_map::build_doc_cards(dir.path(), &cfg, None);
+    // Deterministic except the generation timestamp (pre-existing
+    // behavior: every build stamps `now_ms`).
+    let timeless = |cards: &[crate::query::search_db::ProjectCard]| {
+        cards
+            .iter()
+            .map(|card| {
+                let mut card = card.clone();
+                card.generated_at = 0;
+                card
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        timeless(&first),
+        timeless(&second),
+        "cards rebuild deterministically"
+    );
+    let card = first.iter().find(|c| c.kind == "doc").expect("doc card");
+    let symbols: Vec<String> = serde_json::from_str(&card.symbols_json).expect("symbols");
+    let aliases: Vec<String> = serde_json::from_str(&card.aliases_json).expect("aliases");
+    assert!(
+        symbols.len() <= crate::query::funnel::FUNNEL_TERM_CAP,
+        "{}",
+        symbols.len()
+    );
+    assert!(
+        aliases.len() <= crate::query::funnel::FUNNEL_TERM_CAP,
+        "{}",
+        aliases.len()
+    );
+}

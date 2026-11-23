@@ -1243,3 +1243,53 @@ fn graph_records_call_sites_past_the_outline_display_cap() {
         "display page size is the pinned constant"
     );
 }
+
+#[test]
+fn def_files_attribute_to_owning_packages() {
+    use crate::graph_index::crate_package_for_def_file;
+    use std::path::Path;
+    let workspace = Path::new("/ws");
+    assert_eq!(
+        crate_package_for_def_file(workspace, "/ws/src/guidance/src/jumps.rs"),
+        Some("guidance-core".to_string())
+    );
+    assert!(crate_package_for_def_file(workspace, "/ws/elsewhere/mystery.rs").is_none());
+    assert_eq!(
+        crate_package_for_def_file(workspace, "src/guidance/src/jumps.rs"),
+        Some("guidance-core".to_string())
+    );
+}
+
+#[test]
+fn defining_crates_lists_cross_crate_owners() {
+    use crate::graph_index::GraphIndex;
+    use std::path::Path;
+    let workspace = Path::new("/ws");
+    let index = GraphIndex::build_from_rows(
+        &[
+            "/ws/src/guidance/src/jumps.rs".to_string(),
+            "/ws/elsewhere/mystery.rs".to_string(),
+        ],
+        &[],
+        &[
+            (
+                "SyncEngine".to_string(),
+                "/ws/src/guidance/src/jumps.rs".to_string(),
+                vec![],
+            ),
+            (
+                "SyncEngine".to_string(),
+                "/ws/elsewhere/mystery.rs".to_string(),
+                vec![],
+            ),
+        ],
+        &[],
+    )
+    .expect("build");
+    // The unattributed file contributes nothing; the known one does.
+    assert_eq!(
+        index.defining_crates(workspace, "SyncEngine"),
+        vec!["guidance-core".to_string()]
+    );
+    assert!(index.defining_crates(workspace, "NoSuchSymbol").is_empty());
+}

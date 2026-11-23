@@ -215,6 +215,10 @@ pub fn build_doc_cards(
         let (chunks, _gaps) = crate::read::doc_cards::chunk_markdown_sections(&relative, &text);
         for chunk in chunks {
             let code_paths = crate::component_map::paths_for_package(&chunk.crate_name);
+            // Jumpable keys from the shared extractor: fence-stripped
+            // symbols ride `symbols_json`, wikilinks ride `aliases_json`.
+            let symbols = crate::jumps::chunk_symbols(&chunk.text);
+            let aliases = crate::jumps::chunk_wikilinks(&chunk.text);
             cards.push(ProjectCard {
                 key: format!("doc:{}", chunk.id),
                 kind: "doc".to_string(),
@@ -222,10 +226,10 @@ pub fn build_doc_cards(
                 body: chunk.text.clone(),
                 source_path: chunk.source_path.clone(),
                 anchor: chunk.anchor.clone(),
-                aliases_json: "[]".to_string(),
+                aliases_json: serde_json::to_string(&aliases).unwrap_or_else(|_| "[]".to_string()),
                 code_paths_json: serde_json::to_string(&code_paths)
                     .unwrap_or_else(|_| "[]".to_string()),
-                symbols_json: "[]".to_string(),
+                symbols_json: serde_json::to_string(&symbols).unwrap_or_else(|_| "[]".to_string()),
                 content_hash: chunk.content_hash.clone(),
                 generated_at: crate::summary::now_ms(),
             });
@@ -327,9 +331,11 @@ pub fn build_project_cards(
         let mut aliases = vec![facts.package.clone()];
         if let Some(index) = jumps {
             aliases.extend(index.terms_for_crate(&facts.package).iter().cloned());
+            aliases.extend(index.defines_for_crate(&facts.package).iter().cloned());
         }
         aliases.sort();
         aliases.dedup();
+        aliases.truncate(crate::query::funnel::FUNNEL_TERM_CAP * 2);
         let code_paths = if facts.dir.is_empty() {
             vec![".".to_string()]
         } else {

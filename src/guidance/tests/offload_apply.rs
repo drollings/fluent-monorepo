@@ -100,3 +100,31 @@ fn empty_verify_command_errors_without_touching_source() {
     assert!(apply_verified(&file, ApplyTool::Rustfmt, &[], DEFAULT_MAX_ATTEMPTS).is_err());
     assert_eq!(std::fs::read(&file).expect("read"), before);
 }
+
+#[test]
+fn rustfmt_tool_formats_multimodule_file_as_2021() {
+    // Regression twin of the draft-gate case: the mechanical rung
+    // formats an isolated staged copy, so it needs the same edition
+    // plus child-skipping — a bare `rustfmt` defaults to edition 2015
+    // and chokes on `async move` reachable via `mod`.
+    let dir = tempdir();
+    let file = dir.path().join("lib.rs");
+    std::fs::write(
+        &file,
+        "pub mod coordinator;\npub fn messy( x : u32 ) -> u32 {\n    x   +   1\n}\n",
+    )
+    .expect("write lib");
+    std::fs::write(
+        dir.path().join("coordinator.rs"),
+        "pub async fn run() {\n    let _f = Box::pin(async move {\n        1\n    });\n}\n",
+    )
+    .expect("write sibling");
+    let gate = crate::gates::rustfmt_check_argv(&file.to_string_lossy());
+    let report =
+        apply_verified(&file, ApplyTool::Rustfmt, &gate, DEFAULT_MAX_ATTEMPTS).expect("applies");
+    assert_eq!(report.verdict, ApplyVerdict::Kept);
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("read"),
+        "pub mod coordinator;\npub fn messy(x: u32) -> u32 {\n    x + 1\n}\n"
+    );
+}

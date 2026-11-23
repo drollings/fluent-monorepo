@@ -54,9 +54,10 @@ impl Default for DecisionEndpoint {
 /// stall; a dark endpoint skips the rung instead of failing the sync.
 pub const MODEL_DRAFT_ATTEMPTS: u32 = 3;
 
-/// Max source chars per draft request. Larger files skip the rung with a
-/// recorded reason instead of filling the model window.
-pub const MAX_DRAFT_INPUT_CHARS: usize = 12_000;
+/// Built-in max source chars per draft request (64 KiB, sized for a
+/// 131072-context code model with headroom for prompt plus completion).
+/// The workspace config (`model_draft_max_chars`) overrides this.
+pub const DEFAULT_MAX_DRAFT_INPUT_CHARS: usize = 65_536;
 
 /// Generative-endpoint identity for the model-draft rung: the local code
 /// model role that drafts whole-file repairs for escalated files.
@@ -73,6 +74,9 @@ pub struct GenerativeEndpoint {
     pub timeout: std::time::Duration,
     /// `false` skips the model rung entirely.
     pub enabled: bool,
+    /// Max source chars per draft request; larger files skip with a
+    /// recorded reason instead of filling the model window.
+    pub max_chars: usize,
 }
 
 impl Default for GenerativeEndpoint {
@@ -82,6 +86,7 @@ impl Default for GenerativeEndpoint {
             model: String::new(),
             timeout: std::time::Duration::from_secs(30),
             enabled: false,
+            max_chars: DEFAULT_MAX_DRAFT_INPUT_CHARS,
         }
     }
 }
@@ -97,6 +102,8 @@ pub struct ModelDraftReport {
     pub failed: usize,
     /// Files skipped without dialing (disabled endpoint or oversize).
     pub skipped: usize,
+    /// Of `skipped`, files over the configured char cap (never dialed).
+    pub skipped_over_cap: usize,
     /// Kept files, for reconciling wave escalations.
     pub kept_files: Vec<String>,
     /// Per-file failure detail for the handoff: the last verify-gate
@@ -134,6 +141,24 @@ enum DraftAttempt {
     Kept,
 }
 
+/// Per-file generation timeout: the configured timeout is a floor
+/// for interactive use, but a whole-file draft can legitimately run
+/// minutes (tens of thousands of output tokens at ~50 tok/s floor).
+/// Capping the call at the interactive timeout abandons healthy
+/// generations mid-stream — the server logs a cancelled task while
+/// the client reports the connection gone.
+fn draft_timeout(source_len: usize, configured: std::time::Duration) -> std::time::Duration {
+    let scaled = std::time::Duration::from_secs(60 + source_len as u64 / 200);
+    configured.max(scaled)
+}
+
+/// Per-file output budget: the whole fixed file must fit. Floor
+/// preserves current small-file behavior; the ceiling keeps prompt
+/// plus completion comfortably inside a 131072-token window.
+fn draft_max_tokens(source_len: usize) -> u32 {
+    (8192u64.max(source_len as u64 / 3 + 1024).min(32768)) as u32
+}
+
 /// First rust fence in a draft response, trimmed. No fence parses to
 /// nothing: the rung asks for a fresh draft instead of guessing.
 /// Shared contract via `fluent_llm::parse::extract_fence`
@@ -156,28 +181,38 @@ pub fn run_model_draft_rung(
         report.skipped = files.len();
         return report;
     }
-    let mut client = fluent_llm::client::LlmClient::new(&endpoint.base_url, &endpoint.model);
-    client.chat.config.timeout = endpoint.timeout;
     for (path, reason) in files {
         let Ok(source) = common_core::io::read_to_string_err(path) else {
             report.failed += 1;
             continue;
         };
-        if source.len() > MAX_DRAFT_INPUT_CHARS {
+        if source.len() > endpoint.max_chars {
             report.skipped += 1;
+            report.skipped_over_cap += 1;
             continue;
         }
-        let verify = vec![
-            "rustfmt".to_string(),
-            "--check".to_string(),
-            path.to_string_lossy().into_owned(),
-        ];
+        // Fresh client per file, never a shared pool: single-slot local
+        // servers close idle keep-alive connections, and a pooled reuse
+        // surfaces as "error sending request" on a later file. One
+        // request is ever in flight; nothing here runs concurrently.
+        let mut client = fluent_llm::client::LlmClient::new(&endpoint.base_url, &endpoint.model);
+        client.chat.config.timeout = draft_timeout(source.len(), endpoint.timeout);
+        let max_tokens = draft_max_tokens(source.len());
+        // Edition plus child-skipping match the gate's own scratch
+        // shape: a bare `--check` would default to edition 2015 and
+        // resolve child modules, failing any crate with `mod` plus
+        // post-2018 syntax.
+        let verify = crate::gates::rustfmt_check_argv(&path.to_string_lossy());
         let mut detail = String::from("no green draft in 3 tries");
         let outcome = common_core::retry::retry_until_sync(
             MODEL_DRAFT_ATTEMPTS.max(1),
-            0,
-            0,
-            |_: &String| false,
+            1000,
+            25,
+            // Transport errors are transient (dropped keep-alive,
+            // router hiccup, model still loading): retry within the
+            // attempt budget instead of failing the file on one strike.
+            // Content verdicts keep their own accept/retry/stop logic.
+            |_: &String| true,
             |attempt: &DraftAttempt| match attempt {
                 DraftAttempt::Kept => common_core::retry::Verdict::Accept,
                 DraftAttempt::NoProgress => common_core::retry::Verdict::Stop,
@@ -198,7 +233,7 @@ pub fn run_model_draft_rung(
                 ];
                 let extras = serde_json::json!({
                     "temperature": 0.0,
-                    "max_tokens": 8192,
+                    "max_tokens": max_tokens,
                 });
                 let response = match client.chat_complete_with_extras(&messages, &extras) {
                     Ok(text) => text,
@@ -280,6 +315,9 @@ pub fn live_runner(ctx: crate::clippy::ClippyCtx) -> ClippyRunner {
 pub struct Escalation {
     /// File path, as passed in.
     pub file: String,
+    /// 1-based broken lines in the escalating wave, sorted and deduped.
+    /// Empty when the escalation carries no line-attributed diagnostics.
+    pub lines: Vec<u32>,
     /// Stable fingerprint (file plus diagnostic codes) for requeue.
     pub fingerprint: String,
     /// Why the ladder stopped (`attempts exhausted`, `fmt_conflict`,
@@ -420,6 +458,7 @@ type FileDiags = HashMap<PathBuf, Vec<(PathBuf, usize)>>;
 pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
     let mut report = WaveReport::default();
     let mut attempts: HashMap<PathBuf, u32> = HashMap::new();
+    let mut last_lines: HashMap<PathBuf, Vec<u32>> = HashMap::new();
     let mut converged: HashSet<PathBuf> = HashSet::new();
     let mut kept_patch: HashMap<PathBuf, String> = HashMap::new();
     let mut breaker = LoopBreaker::new(BreakerConfig::strict());
@@ -482,10 +521,19 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
 
         for path in &dirty {
             let live = std::fs::read_to_string(path).unwrap_or_default();
+            // Retry budget keys on location: a wave that moved the
+            // breakage to different lines is progress or discovery,
+            // never repetition — only identical lines with no keep
+            // burn attempts toward escalation.
+            let codes = file_codes(path, &diags, &reports);
+            let lines = file_lines(path, &diags, &reports);
+            if last_lines.get(path).is_some_and(|last| *last != lines) {
+                attempts.insert(path.clone(), 0);
+            }
+            last_lines.insert(path.clone(), lines);
             // Policy hold: every remaining code held for approval or
             // denied as behavior-risky escalates at once, never burning
             // attempts on work the loop may not do.
-            let codes = file_codes(path, &diags, &reports);
             if !codes.is_empty() {
                 let mut denied: Vec<String> = Vec::new();
                 let mut held: Vec<String> = Vec::new();
@@ -512,6 +560,7 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                         &mut report,
                         path,
                         &codes,
+                        &file_lines(path, &diags, &reports),
                         format!("denied behavior-risky class: {}", denied.join(",")),
                     );
                     attempts.insert(path.clone(), ctx.max_attempts);
@@ -527,6 +576,7 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                             &mut report,
                             path,
                             &codes,
+                            &file_lines(path, &diags, &reports),
                             format!("approval required: {}", held.join(",")),
                         );
                         attempts.insert(path.clone(), ctx.max_attempts);
@@ -547,6 +597,7 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                         &mut report,
                         path,
                         &file_codes(path, &diags, &reports),
+                        &file_lines(path, &diags, &reports),
                         conflict,
                     );
                     attempts.insert(path.clone(), ctx.max_attempts);
@@ -593,6 +644,7 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                         &mut report,
                         path,
                         &codes,
+                        &file_lines(path, &diags, &reports),
                         "not mechanical per policy".to_string(),
                     );
                     attempts.insert(path.clone(), ctx.max_attempts);
@@ -606,6 +658,7 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                             &mut report,
                             path,
                             &file_codes(path, &diags, &reports),
+                            &file_lines(path, &diags, &reports),
                             "no_progress".to_string(),
                         );
                         attempts.insert(path.clone(), ctx.max_attempts);
@@ -692,7 +745,7 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
             .collect();
         stranded.sort();
         for path in &stranded {
-            escalate(&mut report, path, &[], reason.clone());
+            escalate(&mut report, path, &[], &[], reason.clone());
         }
     }
     // Explicit witness: the final wave kept nothing, the loop was not
@@ -758,6 +811,7 @@ fn witness_after_waves(files: &[PathBuf], ctx: &WaveCtx, report: &mut WaveReport
                 file: path.to_string_lossy().into_owned(),
                 ..FileFeedback::default()
             };
+            let mut lines: Vec<u32> = Vec::new();
             for index in indices {
                 let Some(diag) = parsed.diagnostics.get(index) else {
                     continue;
@@ -768,6 +822,9 @@ fn witness_after_waves(files: &[PathBuf], ctx: &WaveCtx, report: &mut WaveReport
                 if let Some(code) = &diag.code {
                     feedback.codes.push(code.clone());
                 }
+                if let Some(line) = diag.line {
+                    lines.push(line);
+                }
                 let rendered = diag
                     .rendered
                     .clone()
@@ -776,6 +833,8 @@ fn witness_after_waves(files: &[PathBuf], ctx: &WaveCtx, report: &mut WaveReport
             }
             feedback.codes.sort();
             feedback.codes.dedup();
+            lines.sort_unstable();
+            lines.dedup();
             if feedback.codes.is_empty() && feedback.rendered.is_empty() {
                 continue;
             }
@@ -785,6 +844,7 @@ fn witness_after_waves(files: &[PathBuf], ctx: &WaveCtx, report: &mut WaveReport
                 report,
                 path,
                 &codes,
+                &lines,
                 format!("residual diagnostics: {}", codes.join(",")),
                 detail,
             );
@@ -851,6 +911,33 @@ fn file_codes(
         .unwrap_or_default()
 }
 
+/// Broken 1-based lines for one file this wave, sorted and deduped.
+/// Single home beside `file_codes`: the retry budget keys on these,
+/// the handoff prints them.
+fn file_lines(
+    path: &Path,
+    diags: &FileDiags,
+    reports: &HashMap<PathBuf, ClippyReport>,
+) -> Vec<u32> {
+    let mut lines: Vec<u32> = diags
+        .get(path)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|(package, index)| {
+                    reports
+                        .get(package)
+                        .and_then(|report| report.diagnostics.get(*index))
+                        .and_then(|diag| diag.line)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    lines.sort_unstable();
+    lines.dedup();
+    lines
+}
+
 /// Escalate when the file exhausted its attempts without converging.
 /// The D1-refused path shares this with the walk tail so no rung can
 /// spin past the wave budget without an owned escalation.
@@ -872,19 +959,21 @@ fn escalate_if_exhausted(
             report,
             path,
             &file_codes(path, diags, reports),
+            &file_lines(path, diags, reports),
             "attempts exhausted".to_string(),
         );
     }
 }
 
-fn escalate(report: &mut WaveReport, path: &Path, codes: &[String], reason: String) {
-    escalate_detail(report, path, codes, reason, String::new());
+fn escalate(report: &mut WaveReport, path: &Path, codes: &[String], lines: &[u32], reason: String) {
+    escalate_detail(report, path, codes, lines, reason, String::new());
 }
 
 fn escalate_detail(
     report: &mut WaveReport,
     path: &Path,
     codes: &[String],
+    lines: &[u32],
     reason: String,
     detail: String,
 ) {
@@ -893,11 +982,15 @@ fn escalate_detail(
         if existing.detail.is_empty() {
             existing.detail = detail;
         }
+        if existing.lines.is_empty() {
+            existing.lines = lines.to_vec();
+        }
         return;
     }
     let fingerprint = fingerprint(&file, codes, &reason);
     report.escalated.push(Escalation {
         file,
+        lines: lines.to_vec(),
         fingerprint,
         reason,
         detail,
@@ -1007,7 +1100,13 @@ fn triage_hold(
         }
         _ => "needs human judgment".to_string(),
     };
-    escalate(report, path, &codes, reason);
+    escalate(
+        report,
+        path,
+        &codes,
+        &file_lines(path, diags, reports),
+        reason,
+    );
 }
 
 /// D2 outcome for one file in one wave.

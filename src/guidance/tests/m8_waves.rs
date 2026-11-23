@@ -30,6 +30,7 @@ fn code_diags(root: &Path, code: &str) -> Arc<Mutex<HashMap<PathBuf, Vec<ClippyD
             root.to_path_buf(),
             vec![ClippyDiag {
                 file: Some("a.rs".to_string()),
+                line: None,
                 code: Some(code.to_string()),
                 message: "this diagnostic never clears".to_string(),
                 level: "warning".to_string(),
@@ -80,6 +81,7 @@ fn stub_runner(
 fn diag(file: &str) -> ClippyDiag {
     ClippyDiag {
         file: Some(file.to_string()),
+        line: None,
         code: Some("needless_borrow".to_string()),
         message: "needless borrow".to_string(),
         level: "warning".to_string(),
@@ -172,6 +174,7 @@ fn ladder_converges_and_fingerprints_escalations() {
             root.clone(),
             vec![ClippyDiag {
                 file: Some("a.rs".to_string()),
+                line: None,
                 code: Some("mystery_lint".to_string()),
                 message: "mystery".to_string(),
                 level: "warning".to_string(),
@@ -200,6 +203,7 @@ fn ladder_converges_and_fingerprints_escalations() {
             root.clone(),
             vec![ClippyDiag {
                 file: Some("a.rs".to_string()),
+                line: None,
                 code: Some("mystery_lint".to_string()),
                 message: "mystery".to_string(),
                 level: "warning".to_string(),
@@ -242,6 +246,7 @@ fn systemic_fingerprint_halts_with_cause_named() {
                 .iter()
                 .map(|file| ClippyDiag {
                     file: Some(file.to_string()),
+                    line: None,
                     code: Some("mystery_lint".to_string()),
                     message: "mystery".to_string(),
                     level: "warning".to_string(),
@@ -573,6 +578,7 @@ fn disabled_endpoint_skips_draft_rung_without_network() {
         model: "code".to_string(),
         timeout: std::time::Duration::from_secs(1),
         enabled: false,
+        max_chars: crate::waves::DEFAULT_MAX_DRAFT_INPUT_CHARS,
     };
     let report = crate::waves::run_model_draft_rung(
         &[(target, "attempts exhausted".to_string())],
@@ -617,5 +623,119 @@ fn draft_fence_edge_table() {
     assert_eq!(
         parse_draft_fence("note\n```\nbody\n```\ntail").as_deref(),
         Some("body")
+    );
+}
+
+const DRIFTED: &str = "pub fn messy( x : u32 ) -> u32 {\n    x   +   1\n}\n";
+
+fn lined_diag(line: u32) -> ClippyDiag {
+    ClippyDiag {
+        file: Some("a.rs".to_string()),
+        line: Some(line),
+        code: Some("needless_borrow".to_string()),
+        message: "needless borrow".to_string(),
+        level: "warning".to_string(),
+        rendered: None,
+        suggestions: Vec::new(),
+    }
+}
+
+fn persistent_lined_runner(root: &Path, line: u32) -> ClippyRunner {
+    let diags: Arc<Mutex<HashMap<PathBuf, Vec<ClippyDiag>>>> = Arc::new(Mutex::new(
+        [(root.to_path_buf(), vec![lined_diag(line)])]
+            .into_iter()
+            .collect(),
+    ));
+    stub_runner(Arc::new(AtomicUsize::new(0)), diags, true)
+}
+
+#[test]
+fn same_broken_line_exhausts_attempts_with_location() {
+    // Protected file, drifted format, persistent line-10 diagnostic:
+    // D1 refuses every wave on the same lines, so the budget burns
+    // out and the escalation names the file and the line.
+    let dir = fluent_wvr_testutil::tempdir();
+    let root = package_with(dir.path(), "pkg", &["a.rs"]);
+    std::fs::write(root.join("a.rs"), DRIFTED).expect("drift");
+    let protected = vec!["*a.rs".to_string()];
+    let report = run_fix_waves(
+        &[root.join("a.rs")],
+        &ctx(
+            dir.path().join("journal"),
+            dir.path().join("wal"),
+            persistent_lined_runner(&root, 10),
+            &protected,
+        ),
+    );
+    let esc = report
+        .escalated
+        .iter()
+        .find(|esc| esc.file == root.join("a.rs").to_string_lossy())
+        .expect("same-line stall escalates");
+    assert_eq!(esc.reason, "attempts exhausted", "{esc:?}");
+    assert_eq!(esc.lines, vec![10], "{esc:?}");
+}
+
+#[test]
+fn moved_breakage_resets_retry_budget() {
+    // Same setup, but every wave reports a different line: progress /
+    // discovery, never repetition — so the retry budget must not
+    // exhaust even though nothing converges within the wave budget.
+    let dir = fluent_wvr_testutil::tempdir();
+    let root = package_with(dir.path(), "pkg", &["a.rs"]);
+    std::fs::write(root.join("a.rs"), DRIFTED).expect("drift");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_in = Arc::clone(&calls);
+    let inner = root.clone();
+    let runner: ClippyRunner = Arc::new(move |package: &Path| {
+        let n = calls_in.fetch_add(1, Ordering::SeqCst);
+        let mut report = ClippyReport::default();
+        if package == inner {
+            report.diagnostics = vec![lined_diag(10 + n as u32)];
+        }
+        Ok(report)
+    });
+    let protected = vec!["*a.rs".to_string()];
+    let report = run_fix_waves(
+        &[root.join("a.rs")],
+        &ctx(
+            dir.path().join("journal"),
+            dir.path().join("wal"),
+            runner,
+            &protected,
+        ),
+    );
+    assert!(
+        !report
+            .escalated
+            .iter()
+            .any(|esc| esc.reason == "attempts exhausted"),
+        "moved breakage never exhausts retries: {report:?}"
+    );
+}
+
+#[test]
+fn draft_rung_honors_configured_char_cap_without_dialing() {
+    // Enabled but oversize: the rung records a skip before any dial,
+    // so the cap is hermetic to test — no model traffic needed.
+    let dir = fluent_wvr_testutil::tempdir();
+    let target = dir.path().join("big.rs");
+    std::fs::write(&target, "x".repeat(101)).expect("write");
+    let endpoint = crate::waves::GenerativeEndpoint {
+        base_url: "http://127.0.0.1:1".to_string(),
+        model: "code".to_string(),
+        timeout: std::time::Duration::from_secs(1),
+        enabled: true,
+        max_chars: 100,
+    };
+    let report = crate::waves::run_model_draft_rung(
+        &[(target, "attempts exhausted".to_string())],
+        &endpoint,
+    );
+    assert_eq!(report.skipped, 1, "{report:?}");
+    assert_eq!(report.attempted, 0, "over-cap never dials: {report:?}");
+    assert_eq!(
+        endpoint.max_chars, 100,
+        "cap rides the endpoint the config builds"
     );
 }

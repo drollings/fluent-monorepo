@@ -82,7 +82,7 @@ pub struct ModelRole {
 }
 
 fn default_role_base_url() -> String {
-    "http://localhost:8080".to_string()
+    String::new()
 }
 
 pub(crate) fn default_role_timeout() -> std::time::Duration {
@@ -93,31 +93,35 @@ pub(crate) fn default_role_timeout() -> std::time::Duration {
 pub use crate::model_lanes::default_lane_config;
 
 fn default_role_enabled() -> bool {
-    true
+    false
 }
 
-/// Decision-role defaults: small local judgment model, own address.
+/// Decision-role defaults: fail-closed, never a baked-in endpoint or
+/// model. Real values arrive from the workspace
+/// `.guidance/guidance-config.json` (`models.decision` plus providers).
 #[must_use]
 pub fn default_decision_role() -> ModelRole {
     ModelRole {
         base_url: default_role_base_url(),
-        model: "liquidai/d1-2b".to_string(),
+        model: String::new(),
         timeout: default_role_timeout(),
-        enabled: true,
+        enabled: false,
         transport: ModelTransport::SystemOne,
         max_tokens: None,
         thinking: None,
     }
 }
 
-/// Generative-role defaults: synthesis model, own address.
+/// Generative-role defaults: fail-closed, never a baked-in endpoint or
+/// model. Real values arrive from the workspace config
+/// (`models.default` plus providers).
 #[must_use]
 pub fn default_generative_role() -> ModelRole {
     ModelRole {
         base_url: default_role_base_url(),
-        model: "code".to_string(),
+        model: String::new(),
         timeout: default_role_timeout(),
-        enabled: true,
+        enabled: false,
         transport: ModelTransport::Chat,
         max_tokens: Some(2048),
         thinking: Some(false),
@@ -125,14 +129,15 @@ pub fn default_generative_role() -> ModelRole {
 }
 
 impl ModelRole {
-    /// Resolve to an (endpoint, model) pair, or `None` when disabled.
+    /// Resolve to an (endpoint, model) pair, or `None` when disabled
+    /// or unconfigured. Blank base or blank model never resolves:
+    /// callers fall through to the deterministic path.
     #[must_use]
     pub fn endpoint(&self) -> Option<(&str, &str)> {
-        if self.enabled {
-            Some((self.base_url.as_str(), self.model.as_str()))
-        } else {
-            None
+        if !self.enabled || self.base_url.trim().is_empty() || self.model.trim().is_empty() {
+            return None;
         }
+        Some((self.base_url.as_str(), self.model.as_str()))
     }
 }
 
@@ -271,6 +276,13 @@ pub struct ProjectConfig {
     #[serde(default)]
     #[builder(default)]
     pub embed_policy: EmbedPolicy,
+
+    /// Max source chars per L3 model-draft request. Larger files skip
+    /// the rung with a recorded reason instead of filling the model
+    /// window. `None` falls back to the built-in default (sized for a
+    /// 131072-context code model).
+    #[serde(default)]
+    pub model_draft_max_chars: Option<usize>,
 }
 
 fn default_guidance_dir() -> PathBuf {
@@ -318,6 +330,7 @@ impl Default for ProjectConfig {
             root_docs: default_root_docs(),
             decision_fingerprint: None,
             embed_policy: EmbedPolicy::Off,
+            model_draft_max_chars: None,
         }
     }
 }
@@ -333,7 +346,8 @@ pub fn model_name(model_ref: &str) -> &str {
 ///
 /// Checks the `"models"` map first (e.g. `models["fast"]` → `"llama:code"`),
 /// then falls back to the flat config fields (`model_fast`, `model_default`).
-/// Returns a model reference string like `"llama:code"`.
+/// Returns an empty string when unconfigured: callers treat blank as
+/// fail-closed, never a baked-in model name.
 pub fn resolve_model_ref(config: &ProjectConfig, role: &str) -> String {
     // 1. Check the nested "models" map from the JSON config.
     if let Some(val) = config.models.get(role) {
@@ -345,12 +359,30 @@ pub fn resolve_model_ref(config: &ProjectConfig, role: &str) -> String {
             .model_fast
             .clone()
             .or_else(|| config.model_default.clone())
-            .unwrap_or_else(|| "code:latest".to_string()),
-        _ => config
-            .model_default
-            .clone()
-            .unwrap_or_else(|| "code:latest".to_string()),
+            .unwrap_or_default(),
+        _ => config.model_default.clone().unwrap_or_default(),
     }
+}
+
+/// Configured decision-model reference (`models.decision`): the only
+/// model a judgment backend may use. Blank when unconfigured.
+#[must_use]
+pub fn decision_model_ref(config: &ProjectConfig) -> String {
+    resolve_model_ref(config, "decision")
+}
+
+/// Configured fast-model reference (`models.fast`): simple generated
+/// text only. Blank when unconfigured.
+#[must_use]
+pub fn fast_model_ref(config: &ProjectConfig) -> String {
+    resolve_model_ref(config, "fast")
+}
+
+/// Configured code-model reference (`models.default`): any complex
+/// query or synthesis. Blank when unconfigured.
+#[must_use]
+pub fn code_model_ref(config: &ProjectConfig) -> String {
+    resolve_model_ref(config, "default")
 }
 
 /// Resolve a model reference into (api_url, model_name, is_thinking).
@@ -467,6 +499,39 @@ pub fn parse_model_ref(model_ref: &str) -> Option<(&str, &str)> {
     fluent_types::model_ref::parse_model_ref(model_ref)
 }
 
+/// Transport-aware chat URL for one role: `None` when disabled or the
+/// base is blank, else the versioned chat-completions URL derived from
+/// the role base via the shared `fluent_llm::url` single home.
+#[must_use]
+pub fn chat_url_for_role(role: &ModelRole) -> Option<String> {
+    if !role.enabled || role.base_url.trim().is_empty() {
+        return None;
+    }
+    Some(fluent_llm::url::chat_completions_url(&role.base_url))
+}
+
+/// Transport-aware decision URL for one role: `None` when disabled,
+/// blank-based, or not a systemone role, else the native endpoint via
+/// the shared `fluent_llm::url` single home.
+#[must_use]
+pub fn systemone_url_for_role(role: &ModelRole) -> Option<String> {
+    if !role.enabled
+        || role.transport != ModelTransport::SystemOne
+        || role.base_url.trim().is_empty()
+    {
+        return None;
+    }
+    Some(fluent_llm::url::systemone_url(&role.base_url))
+}
+
+/// Provider base URL for an embedding scheme: the single home for
+/// provider-table base lookups so embed resolution never reads
+/// `chat_endpoint`. Returns the configured `base_url`, if any.
+#[must_use]
+pub fn embed_base_url_for_scheme(config: &ProjectConfig, scheme: &str) -> Option<String> {
+    config.providers.get(scheme).map(|p| p.base_url.clone())
+}
+
 #[cfg(test)]
 #[path = "../tests/model_roles.rs"]
 mod model_roles_tests;
@@ -487,7 +552,7 @@ mod tests {
     #[test]
     fn test_model_name_strips_provider() {
         assert_eq!(model_name("ollama:llama3"), "llama3");
-        assert_eq!(model_name("openai:gpt-4"), "gpt-4");
+        assert_eq!(model_name("testprovider:test-model"), "test-model");
         assert_eq!(model_name("plain_model"), "plain_model");
         assert_eq!(model_name("a:b:c"), "b:c");
     }
@@ -738,7 +803,7 @@ mod tests {
     #[test]
     fn test_resolve_model_ref_unknown_role_returns_default() {
         let config = ProjectConfig::builder().build();
-        assert_eq!(resolve_model_ref(&config, "unknown"), "code:latest");
+        assert_eq!(resolve_model_ref(&config, "unknown"), "");
     }
 
     #[test]
@@ -756,5 +821,66 @@ mod tests {
         let config = load_config(dir.path()).expect("should load");
         assert_eq!(config.models.get("fast").unwrap(), "llama:code");
         assert_eq!(config.models.get("default").unwrap(), "llama:code");
+    }
+
+    #[test]
+    fn test_chat_url_for_role_bare_host_gains_version() {
+        let role = ModelRole {
+            base_url: "http://127.0.0.1:9".to_string(),
+            model: "test-model".to_string(),
+            timeout: default_role_timeout(),
+            enabled: true,
+            transport: ModelTransport::Chat,
+            max_tokens: None,
+            thinking: None,
+        };
+        assert_eq!(
+            chat_url_for_role(&role).as_deref(),
+            Some("http://127.0.0.1:9/v1/chat/completions")
+        );
+    }
+
+    #[test]
+    fn test_chat_url_for_role_disabled_is_none() {
+        let mut role = default_generative_role();
+        role.enabled = false;
+        assert!(chat_url_for_role(&role).is_none());
+    }
+
+    #[test]
+    fn test_systemone_url_for_role() {
+        let role = ModelRole {
+            base_url: "http://127.0.0.1:9".to_string(),
+            model: "test-decision-model".to_string(),
+            timeout: default_role_timeout(),
+            enabled: true,
+            transport: ModelTransport::SystemOne,
+            max_tokens: None,
+            thinking: None,
+        };
+        assert_eq!(
+            systemone_url_for_role(&role).as_deref(),
+            Some("http://127.0.0.1:9/v1/systemone")
+        );
+        let chat = default_generative_role();
+        assert!(systemone_url_for_role(&chat).is_none());
+    }
+
+    #[test]
+    fn test_embed_base_url_for_scheme_never_reads_chat_endpoint() {
+        let mut providers = std::collections::HashMap::new();
+        providers.insert(
+            "llama".to_string(),
+            Provider {
+                base_url: "http://127.0.0.1:9".to_string(),
+                chat_endpoint: "/v1/chat/completions".to_string(),
+            },
+        );
+        let config = ProjectConfig::builder().providers(providers).build();
+        assert_eq!(
+            embed_base_url_for_scheme(&config, "llama").as_deref(),
+            Some("http://127.0.0.1:9")
+        );
+        assert!(embed_base_url_for_scheme(&config, "missing").is_none());
     }
 }

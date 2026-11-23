@@ -24,6 +24,15 @@ impl StubEmbedder {
         }
     }
 
+    fn with_dims(dims: u32) -> Self {
+        Self {
+            dims,
+            fail_on: std::sync::Mutex::new(Vec::new()),
+            unavailable_on: std::sync::Mutex::new(Vec::new()),
+            calls: std::sync::Mutex::new(0),
+        }
+    }
+
     fn calls(&self) -> usize {
         *common_core::sync::lock(&self.calls)
     }
@@ -337,6 +346,36 @@ fn transport_failures_retry_next_run() {
     let report = backfill_fragment_embeddings(&db, Some(&provider), &options).expect("retry");
     assert_eq!(report.embedded, 1, "{report:?}");
     assert_eq!(report.unavailable, 0, "{report:?}");
+}
+
+#[test]
+fn dimension_change_reembeds_only_via_wave_rotation() {
+    // The embedder identity folds in dimensions (`stub:4` vs `stub:8`).
+    // Division of labor, pinned: standalone backfill never re-embeds
+    // rows that already carry vectors (its candidates are vector-less
+    // rows only, so the steady state stays cheap); embedder rotation is
+    // the index wave's job through `files_needing_embed_backfill`.
+    let db = GuidanceSearchDb::open_in_memory().expect("db");
+    seed(&db, &[row("fn")]);
+    let options = IndexOptions::default();
+    let four = StubEmbedder::with_dims(4);
+    let first = backfill_fragment_embeddings(&db, Some(&four), &options).expect("first");
+    assert_eq!(first.embedded, 1, "{first:?}");
+    let eight = StubEmbedder::with_dims(8);
+    let second = backfill_fragment_embeddings(&db, Some(&eight), &options).expect("second");
+    assert_eq!(second.candidates, 0, "{second:?}");
+    assert_eq!(second.embedded, 0, "{second:?}");
+    assert_eq!(
+        db.files_needing_embed_backfill("stub:8").expect("rotation"),
+        vec!["file-a".to_string()],
+        "rotation flags the file for the wave"
+    );
+    assert!(
+        db.files_needing_embed_backfill("stub:4")
+            .expect("same")
+            .is_empty(),
+        "same embedder never rotates"
+    );
 }
 
 #[test]

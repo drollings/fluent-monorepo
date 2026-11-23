@@ -145,3 +145,113 @@ fn doc_tree_skips_symlinked_src_directories() {
     );
     assert_eq!(files.len(), 2, "no phantom duplicates: {files:?}");
 }
+
+#[test]
+fn wikilink_targets_normalize_to_note_names() {
+    // `[[target#head|alias]]` mentions the note of that name: pre-alias
+    // and pre-heading segments drop, the last path segment wins, and
+    // `.md` falls off.
+    assert_eq!(
+        extract_wikilinks("see [[guide]] and [[doc/router/VISION.md#flow|router flow]]"),
+        vec!["guide".to_string(), "VISION".to_string()]
+    );
+    assert_eq!(extract_wikilinks("no links here"), Vec::<String>::new());
+}
+
+#[test]
+fn explicit_marker_defines_strongest() {
+    // The marker defines the chunk it textually sits in (here the
+    // preamble before the first heading).
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "<!-- defines: SyncEngine -->\n\n# Note\n\nSyncEngine converges the mirror.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    assert!(
+        jumps
+            .iter()
+            .any(|jump| jump.defines.contains(&"SyncEngine".to_string())),
+        "marker define missing: {jumps:?}"
+    );
+    // The marker's own chunk carries it; later chunks do not inherit it.
+    let preamble = jumps
+        .iter()
+        .find(|jump| jump.anchor == "preamble")
+        .expect("preamble");
+    assert!(
+        preamble.defines.contains(&"SyncEngine".to_string()),
+        "{preamble:?}"
+    );
+}
+
+#[test]
+fn fenced_code_never_defines() {
+    // Identifiers inside fenced blocks are examples, not definitions.
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "# Note\n\n```rust\nlet engine = SyncEngine::new();\n```\n\nProse about mirrors.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    assert!(
+        jumps
+            .iter()
+            .all(|jump| !jump.defines.iter().any(|d| d == "SyncEngine")),
+        "fenced identifier must not define: {jumps:?}"
+    );
+}
+
+#[test]
+fn file_stem_records_as_doc_level_define() {
+    let jumps = derive_jumps_for_doc("doc/guidance/ARCHITECTURE.md", architecture_sync_text());
+    assert!(!jumps.is_empty(), "expected non-empty");
+    assert!(
+        jumps
+            .iter()
+            .all(|jump| jump.defines.iter().any(|d| d == "ARCHITECTURE")),
+        "file stem must define: {jumps:?}"
+    );
+}
+
+#[test]
+fn chunk_symbols_hold_names_not_prose() {
+    // Identifier-shaped tokens enter `symbols`; commonplace prose
+    // (`every`, `also`, `guide`) never does.
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "# Note\n\nReadEngine explains every mirror also.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    let symbols: BTreeSet<&str> = jumps
+        .iter()
+        .flat_map(|jump| jump.symbols.iter().map(String::as_str))
+        .collect();
+    assert!(symbols.contains("ReadEngine"), "symbols: {symbols:?}");
+    assert!(!symbols.contains("every"), "symbols: {symbols:?}");
+    assert!(!symbols.contains("also"), "symbols: {symbols:?}");
+}
+
+#[test]
+fn version_skew_refuses_and_rebuilds() {
+    // A v1 manifest on disk reads as absent under the bumped schema:
+    // the next sync rederives instead of serving a mixed pair.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    let guidance = dir.path().join(".guidance");
+    std::fs::create_dir_all(workspace.join("doc")).expect("mkdir");
+    std::fs::write(
+        workspace.join("doc").join("a.md"),
+        "# A\n\nAlpha beta gamma.\n",
+    )
+    .expect("write");
+    sync_jumps(&workspace, &guidance).expect("sync");
+    let path = guidance.join("doc_jumps.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("parse");
+    manifest["version"] = serde_json::json!(1u32);
+    std::fs::write(&path, serde_json::to_string(&manifest).expect("encode")).expect("write");
+    assert!(manifest_stale(&workspace, &guidance));
+    assert!(load_jump_index(&workspace, &guidance).is_none());
+    let report = sync_jumps(&workspace, &guidance).expect("resync");
+    assert!(report.rederived);
+    assert!(!manifest_stale(&workspace, &guidance));
+}

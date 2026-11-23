@@ -146,6 +146,24 @@ pub struct ImportEdge {
     pub tier: EdgeTier,
 }
 
+/// Owning package for one harvested definition file: the workspace
+/// prefix strips (absolute harvest paths) or passes through
+/// (already-relative), then the shared component table attributes the
+/// narrowest gate. Empty (unknown) packages read as absent — one home
+/// for def→crate attribution, composing the same table the doc side
+/// resolves through. Pure.
+#[must_use]
+pub fn crate_package_for_def_file(workspace: &std::path::Path, file: &str) -> Option<String> {
+    let rel = std::path::Path::new(file)
+        .strip_prefix(workspace)
+        .map_or_else(
+            |_| file.to_string(),
+            |rel| rel.to_string_lossy().into_owned(),
+        );
+    let gate = crate::component_map::component_gate_for_path(&rel);
+    (!gate.package.is_empty()).then_some(gate.package)
+}
+
 /// Anchor-file cap for query-time closure expansion: the top-N fused
 /// files seed the depth-1 expansion (mirrors the L4 re-rank's top-3
 /// anchors — one anchor convention, two consumers). Bounds the flood
@@ -484,6 +502,23 @@ impl GraphIndex {
     #[must_use]
     pub fn definitions_of(&self, symbol: &str) -> &[SymbolDef] {
         self.symbol_defs.get(symbol).map_or(&[], Vec::as_slice)
+    }
+
+    /// Owning packages for one symbol's definition sites: cross-crate
+    /// attribution through the shared component table, sorted and
+    /// deduped. Unknown files contribute nothing (fail-open).
+    #[must_use]
+    pub fn defining_crates(&self, workspace: &std::path::Path, symbol: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for def in self.definitions_of(symbol) {
+            if let Some(package) = crate_package_for_def_file(workspace, &def.file) {
+                if !out.contains(&package) {
+                    out.push(package);
+                }
+            }
+        }
+        out.sort();
+        out
     }
 
     /// Test files exercising one named item: test-path files whose

@@ -28,6 +28,17 @@ fn parses_messages_and_skips_noise() {
 }
 
 #[test]
+fn parses_primary_span_line_numbers() {
+    // The handoff and the retry budget both key on lines: the first
+    // span carrying one is the diagnostic's own line.
+    let report = parse_clippy_json(FIXTURE);
+    assert_eq!(report.diagnostics[0].line, Some(2));
+    assert_eq!(report.diagnostics[1].line, None);
+    let child = parse_clippy_json(CHILDREN_FIXTURE);
+    assert_eq!(child.diagnostics[0].line, Some(7));
+}
+
+#[test]
 fn attributes_diagnostics_to_files() {
     let report = parse_clippy_json(FIXTURE);
     let by_file = attribute_diagnostics(&report);

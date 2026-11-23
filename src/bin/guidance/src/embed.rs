@@ -32,7 +32,7 @@ pub fn embedder_from_config(cfg: &ProjectConfig) -> Option<Box<dyn EmbeddingProv
         ),
         _ => (model_ref.clone(), None, model_ref.clone()),
     };
-    let base_url = cfg.providers.get(&scheme).map(|p| p.base_url.clone());
+    let base_url = guidance_core::config::embed_base_url_for_scheme(cfg, &scheme);
     let dims = cfg
         .embed
         .as_ref()

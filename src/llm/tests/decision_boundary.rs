@@ -199,7 +199,7 @@ async fn loopback_with_hook_sends_redacted() {
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
         when.method("POST")
-            .path("/chat/completions")
+            .path("/v1/chat/completions")
             .body_contains("[IP_ADDRESS]");
         then.status(200).json_body(choice_b_body());
     });

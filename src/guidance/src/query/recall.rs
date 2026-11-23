@@ -183,10 +183,12 @@ pub enum SummaryMode {
 
 /// Additive recall policy: behavior beyond the deterministic routes.
 /// `run_recall` keeps the disabled default for existing callers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RecallPolicy {
     /// Summary route mode.
     pub summary: SummaryMode,
+    /// Relevance gate ahead of fusion (keep-all default).
+    pub gate: super::gate::RecallGate,
 }
 
 /// Run the hybrid recall pipeline end to end. Source: `searchWorkspaceIndex`.
@@ -253,6 +255,25 @@ pub fn run_recall_with_policy(
         )?;
     }
     timings.record("recall");
+    if !policy.gate.is_keep_all() {
+        let mut seen = std::collections::HashSet::new();
+        let mut gate_terms = Vec::new();
+        for route in &normalized.routes {
+            for term in crate::query::funnel::significant_terms(&route.query) {
+                if seen.insert(term.clone()) {
+                    gate_terms.push(term);
+                }
+            }
+        }
+        let report =
+            crate::query::gate::apply_recall_gate(&mut candidates, &gate_terms, &policy.gate);
+        tracing::info!(
+            target: "recall_gate",
+            kept = report.kept,
+            dropped = report.dropped,
+            "relevance gate before fusion",
+        );
+    }
     if let Some(tracked) = normalized.track_entity_id.clone() {
         force_track_entity(
             &tracked,
@@ -892,3 +913,7 @@ fn push_found(
 #[cfg(test)]
 #[path = "../../tests/query_recall.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/query_vector_lift.rs"]
+mod vector_lift_tests;

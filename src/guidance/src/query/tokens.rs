@@ -85,8 +85,7 @@ pub fn symbol_names(query: &str) -> Vec<String> {
 
 /// Owner-aware symbol name: keeps `Owner::name` only for uppercase owners.
 /// Source: `pipeline/search/index.ts` (`symbolNameFromToken`), via
-/// `guidance-core::search_types::symbol_name_from_token` (moved, not copied).
-#[must_use]
+/// `guidance-core::search_types::symbol_name_from_token` (moved, not copied).#[must_use]
 pub fn symbol_name_from_token(token: &str) -> Option<String> {
     let parts: Vec<&str> = token.split("::").filter(|p| !p.is_empty()).collect();
     let name = parts.last().copied().unwrap_or(token);
@@ -106,6 +105,30 @@ pub fn symbol_name_from_token(token: &str) -> Option<String> {
         return Some(format!("{owner}::{name}"));
     }
     Some(name.to_string())
+}
+
+/// Identifier-shaped: separators (`_`, `::`) win, else mixed-case
+/// ASCII (an upper beyond the first plus a lower). All-caps prose
+/// and single letters read as topics, not exact names. Single home
+/// for the shape rule the read plane and the jump index share.
+#[must_use]
+pub fn is_identifier_shaped(name: &str) -> bool {
+    if name.len() < 2 {
+        return false;
+    }
+    if name.contains('_') || name.contains("::") {
+        return true;
+    }
+    let mut upper = false;
+    let mut lower = false;
+    for c in name.chars().skip(1) {
+        if c.is_ascii_uppercase() {
+            upper = true;
+        } else if c.is_ascii_lowercase() {
+            lower = true;
+        }
+    }
+    upper && lower
 }
 
 #[cfg(test)]
