@@ -18,3 +18,6 @@ mod embed_live;
 
 #[path = "live/decision_spike.rs"]
 mod decision_spike;
+
+#[path = "live/decision_prompts_live.rs"]
+mod decision_prompts_live;

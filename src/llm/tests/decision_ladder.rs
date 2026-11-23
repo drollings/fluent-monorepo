@@ -440,3 +440,12 @@ async fn breaker_cooldown_deterministic_with_virtual_time() {
     assert!(!breaker.is_open(), "cooldown expired by virtual time");
     assert!(breaker.check().is_ok(), "expired breaker admits one trial");
 }
+
+#[test]
+fn supervised_plan_alias_matches_canonical() {
+    #[allow(deprecated)]
+    let alias = fluent_llm::decision::supervised_ladder_plan();
+    let canonical = fluent_llm::decision::ladder_plan();
+    assert_eq!(alias.order, canonical.order);
+    assert_eq!(alias.target_names, canonical.target_names);
+}

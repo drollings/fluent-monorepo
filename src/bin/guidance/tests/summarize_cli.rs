@@ -27,7 +27,7 @@ fn summarize_without_model_is_a_named_error() {
     std::fs::create_dir_all(&guidance).expect("mkdir");
     std::fs::write(
         guidance.join("guidance-config.json"),
-        r#"{"generative": {"base_url": "http://127.0.0.1:9", "model": "x", "timeout_ms": 1000, "enabled": false}}"#,
+        r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:9", "chat_endpoint": "/api/chat", "enabled": false}}}"#,
     )
     .expect("write config");
     let root = dir.path().to_str().unwrap().to_string();
@@ -88,7 +88,7 @@ fn sync_summarize_flag_skips_cleanly_without_model() {
     std::fs::create_dir_all(&guidance).expect("mkdir");
     std::fs::write(
         guidance.join("guidance-config.json"),
-        r#"{"generative": {"base_url": "http://127.0.0.1:9", "model": "x", "timeout_ms": 1000, "enabled": false}}"#,
+        r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:9", "chat_endpoint": "/api/chat", "enabled": false}}}"#,
     )
     .expect("write config");
     let root = dir.path().to_str().unwrap().to_string();

@@ -74,6 +74,21 @@ impl LlmClient {
         Self::from_chat(ChatTransport::new(api_base, model))
     }
 
+    /// Decision-ready client: pairs a model name with a decide backend
+    /// atomically, so bulk rendering can never read a model the backend
+    /// was not built for. Single home for a pairing previously done by
+    /// hand in two statements across doctests and call sites.
+    #[must_use]
+    pub fn deciding(
+        api_base: &str,
+        model: &str,
+        backend: Arc<dyn crate::decision::DecideBackend>,
+    ) -> Self {
+        let mut client = Self::new(api_base, model);
+        client.decider.decide_backend = Some(backend);
+        client
+    }
+
     /// Attaches a pre-built `LlmRequestQueue` (worker pool) and a fully
     /// resolved `LlmConfig` (think flag, debug, show_prompts, timeout).
     #[must_use]

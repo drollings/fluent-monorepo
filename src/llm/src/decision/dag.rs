@@ -1,6 +1,13 @@
 //! Ladder DAG: the sanitize → rule → cache → model → fallback chain as an
 //! `ExecutionPlan` plus a plan-driven decide entry point.
 //!
+//! Composition: this plan owns the rung *order* (single topology home;
+//! `Rung::walk` reads it, pinned by the walker golden); *execution*
+//! belongs to `SupervisedBatch` (supervised wave over unit edges) and
+//! `first_accept_in_order` (unsupervised walk). No second graph lives
+//! here or in `guidance::read::navigator` (straight-line rank-only
+//! code documents its stage order instead of minting plan types).
+//!
 //! [`ladder_plan`] builds a five-node linear [`TargetRegistry`](fluent_dag::target::TargetRegistry)
 //! (each rung provides the capability the next rung depends on) and resolves
 //! the `fallback` seed through the `All` path, so the returned order is the

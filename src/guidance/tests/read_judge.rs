@@ -118,3 +118,109 @@ fn from_label_edge_table() {
     );
     assert_eq!(SupportLabel::from_label("nope"), SupportLabel::Insufficient);
 }
+
+#[test]
+fn flow_match_arm_agrees_with_judge_on_confident_verdicts() {
+    // M7 shadow-dogfood parity harness (no production change): the same
+    // scripted backend drives the hand-rolled judge and the flow
+    // equivalent built through `LlmClient::deciding`. Agreement on
+    // confident verdicts proves flow can express the judge; the
+    // below-gate divergence is asserted explicitly below, since the
+    // judge reports raw confidence for downstream gating while flow
+    // abstains inline — a migration must pick exactly one owner.
+    use fluent_llm::client::{block_on, LlmClient};
+    use fluent_llm::decision::{match_arm, FlowAsk, PromptPack};
+    use std::sync::Arc;
+
+    let pack = PromptPack::new(
+        "doc-judge".to_string(),
+        1,
+        "choice".to_string(),
+        DocLabel::prompt(0),
+        "strong,considered".to_string(),
+    );
+    let backend: Arc<dyn fluent_llm::decision::DecideBackend> =
+        Arc::new(ScriptedDecideBackend::new(vec![
+            Ok(strong("strong")),
+            Ok(strong("strong")),
+        ]));
+    let judge = DocJudge::new(&*backend, "decision".to_string(), std::time::Duration::from_secs(2));
+    let client = LlmClient::deciding("http://127.0.0.1:9", "decision", Arc::clone(&backend));
+    let query = "how does sync work";
+    let id = "doc/a.md#one".to_string();
+    let excerpt = "Sync converges mirrors.".to_string();
+
+    let verdicts = judge.judge(query, &[(id.clone(), excerpt.clone())]);
+    assert_eq!(verdicts.len(), 1, "{verdicts:?}");
+    assert_eq!(verdicts[0].label, DocLabel::Strong);
+
+    let mut state = format!("Query: {query}\n");
+    state.push_str(&DocLabel::state_line(0, &id, &excerpt));
+    let arms = vec!["strong".to_string(), "considered".to_string()];
+    let ask = FlowAsk::ask_packed(0.8, pack);
+    let (index, decision) = block_on(match_arm(
+        &client,
+        &state,
+        &DocLabel::question(0, &id),
+        &arms,
+        &ask,
+        1,
+    ));
+    assert_eq!(index, 0, "flow picks the same winner");
+    assert_eq!(
+        decision.expect("flow decision").label, "strong",
+        "same label, same confidence axis"
+    );
+}
+
+#[test]
+fn flow_abstains_where_judge_reports_raw_confidence() {
+    // Documented divergence, not a failure: at 0.6 the judge still
+    // reports `Strong` with confidence 0.6 (downstream gates on it),
+    // while flow resolves to `(default, None)`. A migration must move
+    // the gate, never duplicate it — both owners firing would
+    // double-filter, neither would pass everything through.
+    use fluent_llm::client::{block_on, LlmClient};
+    use fluent_llm::decision::{match_arm, FlowAsk, PromptPack};
+    use std::sync::Arc;
+
+    let weak = Decision::from_distribution(
+        "strong",
+        vec![("strong".to_string(), 0.6), ("considered".to_string(), 0.4)],
+        "decision".to_string(),
+        1,
+        3,
+        false,
+    )
+    .expect("decision");
+    let pack = PromptPack::new(
+        "doc-judge".to_string(),
+        1,
+        "choice".to_string(),
+        DocLabel::prompt(0),
+        "strong,considered".to_string(),
+    );
+    let backend: Arc<dyn fluent_llm::decision::DecideBackend> =
+        Arc::new(ScriptedDecideBackend::new(vec![Ok(weak)]));
+    let judge = DocJudge::new(&*backend, "decision".to_string(), std::time::Duration::from_secs(2));
+    let client = LlmClient::deciding("http://127.0.0.1:9", "decision", Arc::clone(&backend));
+    let verdicts = judge.judge(
+        "how does sync work",
+        &[("doc/a.md#one".to_string(), "Sync converges.".to_string())],
+    );
+    assert_eq!(verdicts[0].label, DocLabel::Strong);
+    assert!(verdicts[0].confidence < 0.8);
+
+    let ask = FlowAsk::ask_packed(0.8, pack);
+    let arms = vec!["strong".to_string(), "considered".to_string()];
+    let (index, decision) = block_on(match_arm(
+        &client,
+        "st",
+        "q?",
+        &arms,
+        &ask,
+        1,
+    ));
+    assert_eq!(index, 1, "below-gate resolves to default");
+    assert!(decision.is_none(), "no decision below the bar");
+}

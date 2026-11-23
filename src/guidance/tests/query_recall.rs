@@ -1044,3 +1044,38 @@ fn gate_narrows_grounded_hits_and_fails_open_off_topic() {
         );
     }
 }
+
+#[test]
+fn vector_only_plan_surfaces_reversed_neighbor() {
+    // FakeStorage reverses entity order on the vector path, so a
+    // vector-only plan must top-rank the FTS tail (entity-c) — the
+    // vector arm contributes its own ordering, not an FTS echo.
+    let storage = FakeStorage::new();
+    let plan = SearchPlan {
+        routes: vec![route(SearchPlanRouteMode::Vector, "semantic")],
+        limit: Some(3),
+        ..Default::default()
+    };
+    let output = run_recall(&plan, &storage, Some(&FakeEmbedder), None).expect("recall");
+    assert_eq!(output.hits.len(), 3);
+    assert_eq!(output.hits[0].entity.id, "entity-c");
+    let calls = storage.calls.lock().expect("calls");
+    assert_eq!(calls.vector.len(), 1);
+    assert!(calls.fts.is_empty());
+}
+
+#[test]
+fn fts_only_plan_ranks_opposite_of_vector_only() {
+    // Companion to the vector-only golden: the FTS arm top-ranks the
+    // row the vector arm ranks last, so fusing them is not an echo —
+    // each arm contributes candidates the other buries.
+    let storage = FakeStorage::new();
+    let plan = SearchPlan {
+        routes: vec![route(SearchPlanRouteMode::Fts, "semantic")],
+        limit: Some(3),
+        ..Default::default()
+    };
+    let output = run_recall(&plan, &storage, None, None).expect("recall");
+    assert_eq!(output.hits.len(), 3);
+    assert_eq!(output.hits[0].entity.id, "entity-a");
+}

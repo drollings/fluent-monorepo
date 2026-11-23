@@ -938,7 +938,7 @@ where
                     return input;
                 }
             }
-            crate::extractor::vector_content::vector_content_for_fragment(
+            crate::extractor::vector_content::search_terms_for_fragment(
                 &fragment.metadata,
                 fragment.embedding_source(),
                 Some(chunk_options.max_chunk_chars),

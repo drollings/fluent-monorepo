@@ -4,7 +4,10 @@
 //! `WorkContext` channel: render reads `state`/`question` and returns the
 //! prompt; decode reads `raw_response` and returns the `Decision`; policy
 //! reads `decision` and returns the `Verdict`. Network I/O lives only in
-//! `LlmClient::decide_async`, never in `execute`.
+//! `LlmClient::decide_async`, never in `execute`. The three units share
+//! no typed channel (render's `rendered` is not decode's input — decode
+//! carries its own candidates), so concurrent wave-1 execution is sound
+//! and no `depends` edge is owed.
 
 use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WvrWorkUnit};
 

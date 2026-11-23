@@ -220,6 +220,7 @@ fn snapshot(task: &crate::eval::EvalTask, root: &std::path::Path, db: &GuidanceS
         workspace: root,
         db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(

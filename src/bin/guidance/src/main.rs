@@ -1022,7 +1022,7 @@ fn answer_once(
     request: &guidance_core::read::engine::ExplainRequest,
     ctx: &guidance_core::read::engine::ExplainContext<'_>,
     synth: Option<&dyn guidance_core::read::engine::Synthesizer>,
-    judge: Option<&guidance_core::read::engine::JudgeCtx<'_>>,
+    judge: Option<&guidance_core::read::engine::JudgeCtx>,
 ) -> guidance_core::read::engine::ReadAnswer {
     match (synth, judge) {
         (None, None) => engine.explain(request, ctx, None),
@@ -1089,10 +1089,19 @@ fn cmd_explain(
     // most once per command, on first SVO need.
     let nlp_holder = LazyNlp::new();
     let nlp = nlp_holder.get_unless(no_llm);
+    // Vector recall arm: resolved once per command from the embed
+    // config (offline when unconfigured, so `None` keeps FTS + lemma
+    // byte-identical). The provider outlives every explain call below.
+    let embedder = if no_llm {
+        None
+    } else {
+        crate::embed::embedder_from_config(&cfg)
+    };
     let ctx = ExplainContext {
         workspace: &workspace_root,
         db: &db,
         nlp,
+        embedder: embedder.as_deref(),
         coverage: Some(readiness.coverage().clone()),
     };
     let request =
@@ -1100,6 +1109,7 @@ fn cmd_explain(
     struct CodeSynth<'a> {
         backend: &'a dyn fluent_llm::client::ChatBackend,
         model: String,
+        max_tokens: u64,
     }
     impl Synthesizer for CodeSynth<'_> {
         fn model_identity(&self) -> &str {
@@ -1112,7 +1122,7 @@ fn cmd_explain(
             )];
             let extras = serde_json::json!({
                 "temperature": 0.0,
-                "max_tokens": search::EXPLAIN_ANSWER_MAX_TOKENS,
+                "max_tokens": self.max_tokens,
             });
             match self.backend.chat_complete_with_extras(&messages, &extras) {
                 Ok(text) if text.trim().is_empty() => Ok(None),
@@ -1160,26 +1170,39 @@ fn cmd_explain(
             fluent_llm::decision::DecisionTransport::local_only(),
         ))
     };
-    let judge = judge_backend
-        .as_ref()
-        .map(|backend| guidance_core::read::engine::JudgeCtx {
+    let judge = judge_backend.map(|backend| {
+        let backend: std::sync::Arc<dyn fluent_llm::decision::DecideBackend> =
+            std::sync::Arc::new(backend);
+        guidance_core::read::engine::JudgeCtx {
             backend,
             model: cfg.decision.model.clone(),
             timeout: cfg.decision.timeout,
             fingerprint: fingerprint.clone(),
-        });
-    let client = if !evidence_only && !no_llm && cfg.generative.enabled {
-        let role = &cfg.generative;
-        let mut client = fluent_llm::client::LlmClient::new(&role.base_url, &role.model);
-        client.chat.config.timeout = role.timeout;
-        client.chat.config.show_prompts = show_prompts;
-        Some(client)
+            endpoint: cfg.decision.base_url.clone(),
+        }
+    });
+    let generative = config::generative_endpoint(&cfg);
+    let client = if !evidence_only && !no_llm {
+        if let Some(resolved) = generative.as_ref() {
+            let mut client =
+                fluent_llm::client::LlmClient::new(&resolved.base_url, &resolved.model);
+            client.chat.config.timeout = resolved.timeout;
+            client.chat.config.show_prompts = show_prompts;
+            Some(client)
+        } else {
+            None
+        }
     } else {
         None
     };
-    let code_synth = client.as_ref().map(|backend| CodeSynth {
-        backend,
-        model: cfg.generative.model.clone(),
+    let code_synth = client.as_ref().and_then(|backend| {
+        generative.as_ref().map(|resolved| CodeSynth {
+            backend,
+            model: resolved.model.clone(),
+            max_tokens: resolved
+                .max_tokens
+                .unwrap_or(search::EXPLAIN_ANSWER_MAX_TOKENS as u64),
+        })
     });
     let synth: Option<&dyn Synthesizer> = code_synth
         .as_ref()
@@ -1214,6 +1237,7 @@ fn cmd_explain(
                         workspace: &workspace_root,
                         db: &db,
                         nlp,
+                        embedder: embedder.as_deref(),
                         coverage: Some(readiness.coverage().clone()),
                     };
                     answer = answer_once(&engine, &request, &ctx, synth, judge.as_ref());
@@ -1255,7 +1279,7 @@ fn cmd_explain(
     } else {
         "available"
     };
-    let decision_state = if judge_backend.is_none() {
+    let decision_state = if judge.is_none() {
         "disabled"
     } else if answer
         .gaps
@@ -1378,7 +1402,8 @@ fn cmd_init(dir: &str) {
         // Fail-closed template: no endpoint or model is baked in.
         // Copy providers/models from the workspace
         // `.guidance/guidance-config.json` and set
-        // `decision`/`generative` explicitly.
+        // `decision` explicitly. Generative capacity lives on the
+        // serving provider; `models.default` selects the model.
         let default_config = serde_json::json!({
             "version": "1",
             "guidance_dir": ".guidance",
@@ -1386,11 +1411,18 @@ fn cmd_init(dir: &str) {
             "skills_dir": "doc/skills",
             "capabilities_dir": "doc/capabilities",
             "src_dirs": ["src"],
-            "providers": {},
-            "models": {},
+            "providers": {
+                "llama": {
+                    "base_url": "",
+                    "chat_endpoint": "/api/chat",
+                    "enabled": false,
+                    "timeout_ms": 30000,
+                    "transport": "chat"
+                }
+            },
+            "models": {"default": "llama:code"},
             "embed": { "dims": 768, "cache_limit": 400 },
             "decision": { "base_url": "", "model": "", "timeout_ms": 30000, "enabled": false, "transport": "system_one" },
-            "generative": { "base_url": "", "model": "", "timeout_ms": 30000, "enabled": false, "transport": "chat", "max_tokens": 2048, "thinking": false },
             "decision_thresholds": {},
             "calibration_registry": ".guidance/state/calibration.json"
         });
@@ -3413,7 +3445,7 @@ fn resolve_autonomy(workspace: &str, cli: Option<&str>) -> String {
         return explicit.to_string();
     }
     let cfg = load_project_config(Path::new(workspace));
-    if cfg.generative.endpoint().is_some() {
+    if guidance_core::config::generative_endpoint(&cfg).is_some() {
         return "L3".to_string();
     }
     "L2".to_string()
@@ -5126,14 +5158,26 @@ fn run_fix_scope(
         .iter()
         .map(|esc| (PathBuf::from(&esc.file), esc.reason.clone()))
         .collect();
-    let generative = guidance_core::waves::GenerativeEndpoint {
-        base_url: cfg.generative.base_url.clone(),
-        model: cfg.generative.model.clone(),
-        timeout: cfg.generative.timeout,
-        enabled: cfg.generative.enabled,
-        max_chars: cfg
-            .model_draft_max_chars
-            .unwrap_or(guidance_core::waves::DEFAULT_MAX_DRAFT_INPUT_CHARS),
+    let generative = match guidance_core::config::generative_endpoint(cfg) {
+        Some(resolved) => guidance_core::waves::GenerativeEndpoint {
+            base_url: resolved.base_url,
+            model: resolved.model,
+            timeout: resolved.timeout,
+            enabled: true,
+            max_chars: cfg
+                .model_draft_max_chars
+                .unwrap_or(guidance_core::waves::DEFAULT_MAX_DRAFT_INPUT_CHARS),
+        },
+        // Disabled means no draft calls: zero budget, never dialed.
+        None => guidance_core::waves::GenerativeEndpoint {
+            base_url: String::new(),
+            model: String::new(),
+            timeout: std::time::Duration::ZERO,
+            enabled: false,
+            max_chars: cfg
+                .model_draft_max_chars
+                .unwrap_or(guidance_core::waves::DEFAULT_MAX_DRAFT_INPUT_CHARS),
+        },
     };
     let drafts = if escalated.is_empty() {
         guidance_core::waves::ModelDraftReport::default()

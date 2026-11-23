@@ -84,6 +84,7 @@ fn without_cases_calibration_refuses_and_cards_stay_considered() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let synth = CountingSynth {

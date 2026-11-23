@@ -18,6 +18,24 @@ pub enum ConfigError {
 pub struct Provider {
     pub base_url: String,
     pub chat_endpoint: String,
+    /// Kill switch for every model served through this provider.
+    /// Absent means disabled (fail-closed, same as model roles).
+    #[serde(default = "default_role_enabled")]
+    pub enabled: bool,
+    #[serde(
+        default = "default_role_timeout",
+        rename = "timeout_ms",
+        with = "common_core::duration_ms"
+    )]
+    pub timeout: std::time::Duration,
+    /// Default generation budget for chat calls through this provider.
+    /// `None` leaves the caller's budget untouched.
+    #[serde(default)]
+    pub max_tokens: Option<u64>,
+    /// Wire protocol this provider speaks. Generative synthesis
+    /// requires [`ModelTransport::Chat`].
+    #[serde(default)]
+    pub transport: ModelTransport,
 }
 
 /// The top-level `"embed": {"dims", "cache_limit"}` object the default
@@ -112,19 +130,71 @@ pub fn default_decision_role() -> ModelRole {
     }
 }
 
-/// Generative-role defaults: fail-closed, never a baked-in endpoint or
-/// model. Real values arrive from the workspace config
-/// (`models.default` plus providers).
+/// Resolved generative endpoint: the model chosen by the `models`
+/// record plus the capacity carried by its provider. `Some` means
+/// enabled and fully configured; `None` is the fail-closed signal —
+/// callers fall through to the deterministic path.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedGenerative {
+    /// Provider base URL, as stored (consumers derive the versioned
+    /// chat URL through the shared `fluent_llm::url` single home).
+    pub base_url: String,
+    /// Model name from the `models` record.
+    pub model: String,
+    /// Per-call timeout from the serving provider.
+    pub timeout: std::time::Duration,
+    /// Generation budget from the serving provider, when set.
+    pub max_tokens: Option<u64>,
+}
+
+/// Resolve the generative endpoint from providers plus the `models`
+/// record (`models.default`, the code model). Single home: every
+/// synthesis, summary, and draft call site composes this instead of
+/// reading role-shaped config.
+///
+/// Precedence: a non-blank `models.default` decides — its provider
+/// must exist, be enabled, speak [`ModelTransport::Chat`], and carry
+/// a non-blank base URL and model name, else this is `None` (explicit
+/// but unusable is fail-closed, never a silent fallback). Only when
+/// the record is blank does the deprecated legacy `generative` object
+/// apply (warned once per process).
 #[must_use]
-pub fn default_generative_role() -> ModelRole {
-    ModelRole {
-        base_url: default_role_base_url(),
-        model: String::new(),
-        timeout: default_role_timeout(),
-        enabled: false,
-        transport: ModelTransport::Chat,
-        max_tokens: Some(2048),
-        thinking: Some(false),
+pub fn generative_endpoint(config: &ProjectConfig) -> Option<ResolvedGenerative> {
+    let reference = code_model_ref(config);
+    if !reference.trim().is_empty() {
+        let parsed = fluent_types::model_ref::ModelRef::parse(&reference);
+        let provider = config.providers.get(parsed.provider.as_str())?;
+        if !provider.enabled
+            || provider.transport != ModelTransport::Chat
+            || provider.base_url.trim().is_empty()
+            || parsed.model.trim().is_empty()
+        {
+            return None;
+        }
+        return Some(ResolvedGenerative {
+            base_url: provider.base_url.clone(),
+            model: parsed.model,
+            timeout: provider.timeout,
+            max_tokens: provider.max_tokens,
+        });
+    }
+    match config.legacy_generative.as_ref() {
+        Some(role)
+            if role.enabled
+                && !role.base_url.trim().is_empty()
+                && !role.model.trim().is_empty() =>
+        {
+            tracing::warn!(
+                "deprecated `generative` object honored (models record is blank); move capacity to providers[] and select the model via models.default"
+            );
+            Some(ResolvedGenerative {
+                base_url: role.base_url.clone(),
+                model: role.model.clone(),
+                timeout: role.timeout,
+                max_tokens: role.max_tokens,
+            })
+        }
+        _ => None,
     }
 }
 
@@ -219,15 +289,20 @@ pub struct ProjectConfig {
     pub models: HashMap<String, String>,
 
     /// Decision-model role: semantic judgment only, independently
-    /// addressable from the generative role.
+    /// addressable from provider-selected generative models
+    /// (see [`generative_endpoint`]).
     #[serde(default = "default_decision_role")]
     #[builder(default = default_decision_role())]
     pub decision: ModelRole,
 
-    /// Generative-model role: synthesis over verbatim excerpts only.
-    #[serde(default = "default_generative_role")]
-    #[builder(default = default_generative_role())]
-    pub generative: ModelRole,
+    /// Legacy generative role object (deprecated): honored only when the
+    /// `models` record resolves nothing. New configs express generative
+    /// capacity on the serving provider (`providers[].enabled`,
+    /// `timeout_ms`, `max_tokens`, `transport`) and select the model via
+    /// `models.default`; see [`generative_endpoint`]. Never serialized
+    /// back: round-tripping a config drops this object.
+    #[serde(default, rename = "generative", skip_serializing)]
+    pub legacy_generative: Option<ModelRole>,
 
     /// Per-decision-point thresholds keyed by point name ("intent",
     /// "sufficiency", "excerpt", "staleness"). Absent entries fail
@@ -321,7 +396,7 @@ impl Default for ProjectConfig {
             embed: None,
             models: HashMap::new(),
             decision: default_decision_role(),
-            generative: default_generative_role(),
+            legacy_generative: None,
             decision_thresholds: HashMap::new(),
             calibration_registry: None,
             lanes: crate::model_lanes::LaneConfig::default(),
@@ -460,8 +535,11 @@ pub fn calibration_path(config: &ProjectConfig, workspace: &Path) -> PathBuf {
     }
 }
 
-/// Legacy `models` map -> role objects. Explicit `decision`/`generative`
-/// objects win; the map is only a migration input.
+/// Legacy `models` map -> decision role. An explicit `decision` object
+/// wins; the map is only a migration input. The generative side needs
+/// no mapping: [`generative_endpoint`] reads the `models` record plus
+/// providers directly, falling back to the deprecated `generative`
+/// object (parsed by serde) only when the record is blank.
 fn apply_legacy_roles(config: &mut ProjectConfig, raw: &str) {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
         return;
@@ -470,17 +548,16 @@ fn apply_legacy_roles(config: &mut ProjectConfig, raw: &str) {
         if let Some(reference) = config.models.get("decision").cloned() {
             apply_model_ref(&mut config.decision, &reference, &config.providers);
             config.decision.transport = ModelTransport::SystemOne;
+            tracing::warn!(
+                "legacy `models.decision` resolved into the decision role; move to an explicit `decision` object"
+            );
         }
     }
-    if value.get("generative").is_none() {
-        if let Some(reference) = config.models.get("default").cloned() {
-            apply_model_ref(&mut config.generative, &reference, &config.providers);
-            config.generative.transport = ModelTransport::Chat;
-        }
+    if value.get("generative").is_some() {
+        tracing::warn!(
+            "deprecated `generative` object present; move capacity to providers[] and select the model via models.default"
+        );
     }
-    tracing::warn!(
-        "legacy `models` map resolved into model roles; move to `decision`/`generative` objects"
-    );
 }
 
 fn apply_model_ref(role: &mut ModelRole, reference: &str, providers: &HashMap<String, Provider>) {
@@ -610,6 +687,10 @@ mod tests {
             Provider {
                 base_url: "http://h/".into(),
                 chat_endpoint: "/api/chat".into(),
+                enabled: true,
+                timeout: default_role_timeout(),
+                max_tokens: None,
+                transport: ModelTransport::Chat,
             },
         );
         let config = ProjectConfig::builder().providers(providers).build();
@@ -644,6 +725,10 @@ mod tests {
             Provider {
                 base_url: "http://localhost:11434".into(),
                 chat_endpoint: "api/chat".into(),
+                enabled: true,
+                timeout: default_role_timeout(),
+                max_tokens: None,
+                transport: ModelTransport::Chat,
             },
         );
         let config = ProjectConfig::builder().providers(providers).build();
@@ -842,8 +927,10 @@ mod tests {
 
     #[test]
     fn test_chat_url_for_role_disabled_is_none() {
-        let mut role = default_generative_role();
-        role.enabled = false;
+        let role = ModelRole {
+            enabled: false,
+            ..default_decision_role()
+        };
         assert!(chat_url_for_role(&role).is_none());
     }
 
@@ -862,7 +949,10 @@ mod tests {
             systemone_url_for_role(&role).as_deref(),
             Some("http://127.0.0.1:9/v1/systemone")
         );
-        let chat = default_generative_role();
+        let chat = ModelRole {
+            transport: ModelTransport::Chat,
+            ..default_decision_role()
+        };
         assert!(systemone_url_for_role(&chat).is_none());
     }
 
@@ -874,6 +964,10 @@ mod tests {
             Provider {
                 base_url: "http://127.0.0.1:9".to_string(),
                 chat_endpoint: "/v1/chat/completions".to_string(),
+                enabled: true,
+                timeout: default_role_timeout(),
+                max_tokens: None,
+                transport: ModelTransport::Chat,
             },
         );
         let config = ProjectConfig::builder().providers(providers).build();

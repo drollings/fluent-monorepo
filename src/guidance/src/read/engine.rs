@@ -129,6 +129,10 @@ pub struct ExplainContext<'a> {
     pub db: &'a crate::query::search_db::GuidanceSearchDb,
     /// Lemma pipeline, when built.
     pub nlp: Option<&'a spacy_rs::pipeline::NlpPipeline>,
+    /// Query embedder for the vector recall arm, when configured.
+    /// `None` keeps the FTS + lemma arms byte-identical (vector routes
+    /// yield nothing without it).
+    pub embedder: Option<&'a dyn fluent_llm::embeddings::EmbeddingProvider>,
     /// Coverage snapshot for the Coverage section and envelope.
     pub coverage: Option<crate::read::readiness::Coverage>,
 }
@@ -151,15 +155,20 @@ pub trait Synthesizer {
 
 /// Judge input for shadow labelling: backend plus fingerprint. `None`
 /// fingerprint means shadow-only (M7 authorizes filtering).
-pub struct JudgeCtx<'a> {
-    /// Decision backend (SystemOne).
-    pub backend: &'a dyn fluent_llm::decision::DecideBackend,
+pub struct JudgeCtx {
+    /// Decision backend (SystemOne), shared so a paired client can own
+    /// the same backend the hand-rolled judge borrows.
+    pub backend: std::sync::Arc<dyn fluent_llm::decision::DecideBackend>,
     /// Model name for the backend.
     pub model: String,
     /// Timeout per question.
     pub timeout: std::time::Duration,
     /// Fingerprint authorizing filtering (absent is shadow-only).
     pub fingerprint: Option<String>,
+    /// Endpoint identity for cache keys (stable per call site).
+    /// Loopback default preserves hermetic keys; production passes the
+    /// decision role base URL so distinct backends never collide.
+    pub endpoint: String,
 }
 
 /// Bounded ripgrep arm caps: file count and excerpt chars. Cost caps,
@@ -173,7 +182,7 @@ pub const RG_EXCERPT_CHAR_CAP: usize = 600;
 static FINDING_CACHE: std::sync::OnceLock<fluent_llm::decision::DecisionCache> =
     std::sync::OnceLock::new();
 
-fn finding_cache() -> &'static fluent_llm::decision::DecisionCache {
+pub(crate) fn finding_cache() -> &'static fluent_llm::decision::DecisionCache {
     FINDING_CACHE.get_or_init(|| {
         fluent_llm::decision::DecisionCache::try_new(256).expect("judge cache capacity")
     })
@@ -432,7 +441,7 @@ impl ReadEngine {
         request: &ExplainRequest,
         ctx: &ExplainContext<'_>,
         synthesize: Option<&dyn Synthesizer>,
-        judge: Option<&JudgeCtx<'_>>,
+        judge: Option<&JudgeCtx>,
     ) -> ReadAnswer {
         let _read = crate::profile::Phase::new("read.explain");
         use crate::read::budget::tokens_for;
@@ -561,7 +570,7 @@ impl ReadEngine {
         });
         if let Some(judge_ctx) = judge.as_ref() {
             let doc_judge = crate::read::decide::DocJudge::new(
-                judge_ctx.backend,
+                &*judge_ctx.backend,
                 judge_ctx.model.clone(),
                 judge_ctx.timeout,
             );
@@ -733,7 +742,7 @@ impl ReadEngine {
             plan.extract_symbols,
         );
         let storage = crate::query::db_storage::GuidanceDbStorage::new(ctx.db);
-        let code_hits = crate::query::recall::run_recall(&code_plan, &storage, None, ctx.nlp)
+        let code_hits = crate::query::recall::run_recall(&code_plan, &storage, ctx.embedder, ctx.nlp)
             .map(|output| output.hits)
             .unwrap_or_default();
         let mut code_findings = crate::read::planes::code::search_hits_to_findings(&code_hits);
@@ -763,7 +772,7 @@ impl ReadEngine {
                 );
                 scoped.include_paths = Some(scopes);
                 if let Ok(output) =
-                    crate::query::recall::run_recall(&scoped, &storage, None, ctx.nlp)
+                    crate::query::recall::run_recall(&scoped, &storage, ctx.embedder, ctx.nlp)
                 {
                     for mut finding in
                         crate::read::planes::code::search_hits_to_findings(&output.hits)
@@ -820,77 +829,14 @@ impl ReadEngine {
         scope_crates.truncate(10);
         let scope_hypothesis: Option<String> = match judge.as_ref() {
             Some(judge_ctx) => {
-                let spec = crate::query::decision_points::scope_spec(&scope_crates);
-                let state = crate::query::decision_points::scope_state(
+                let client = crate::read::navigator::paired_client(judge_ctx);
+                fluent_llm::client::block_on(crate::read::navigator::scope_via_match(
+                    &client,
                     &request.query,
                     &funnel.significant,
                     &scope_crates,
-                );
-                let question = fluent_llm::decision::Question {
-                    spec: &spec,
-                    state: &state,
-                    question: &request.query,
-                };
-                let prompt = question.render();
-                let options: Vec<fluent_llm::decision::DecisionOption> = spec
-                    .options()
-                    .into_iter()
-                    .map(|label| fluent_llm::decision::DecisionOption {
-                        label,
-                        description: String::new(),
-                    })
-                    .collect();
-                let request_decide = fluent_llm::decision::DecideRequest {
-                    prompt,
-                    state,
-                    question: request.query.clone(),
-                    options,
-                    kind: fluent_llm::decision::DecisionKind::Choice,
-                    version: crate::query::decision_points::SCOPE_VERSION,
-                    timeout: judge_ctx.timeout,
-                    model: judge_ctx.model.clone(),
-                };
-                let fallback = fluent_llm::decision::Decision::from_distribution(
-                    "unknown",
-                    vec![("unknown".to_string(), 1.0)],
-                    judge_ctx.model.clone(),
-                    crate::query::decision_points::SCOPE_VERSION,
-                    0,
-                    false,
-                )
-                .expect("fallback");
-                let key = common_core::hash::blake3_hex(
-                    format!("scope|{}|{}", request.query, scope_crates.join(",")).as_bytes(),
-                );
-                let breaker =
-                    fluent_llm::decision::DecisionBreaker::new(3, 60_000).expect("breaker");
-                let backend = judge_ctx.backend;
-                let outcome = fluent_llm::client::block_on(fluent_llm::decision::decide(
-                    fluent_llm::decision::LadderInputs {
-                        rule: None,
-                        cache: finding_cache(),
-                        key,
-                        cacheable: false,
-                        breaker: &breaker,
-                        transport: &fluent_llm::decision::DecisionTransport::local_only(),
-                        base_url: "http://127.0.0.1",
-                        model_name: "",
-                        prompt: String::new(),
-                        fallback,
-                    },
-                    fluent_llm::decision::Supervision::Unsupervised,
-                    |_redacted: String| async { backend.decide(request_decide).await },
-                ));
-                match outcome {
-                    Ok(decision) if scope_crates.contains(&decision.label) => {
-                        let _ = crate::query::shadow::scope_shadow(
-                            Some(&decision),
-                            &funnel.significant,
-                        );
-                        Some(decision.label)
-                    }
-                    Ok(_) | Err(_) => None,
-                }
+                    judge_ctx.fingerprint.clone(),
+                ))
             }
             None => None,
         };
@@ -1018,21 +964,17 @@ impl ReadEngine {
                 .iter()
                 .map(|finding| (finding.id.clone(), finding.text.clone()))
                 .collect();
-            let backend = judge_ctx.backend;
+            let backend = &*judge_ctx.backend;
             // Fingerprint-scoped cache, used only when authorized.
             let mut verdicts: Vec<crate::read::decide::FindingVerdict> = Vec::new();
             let mut misses: Vec<(String, String)> = Vec::new();
             if finding_authorized {
                 for (id, excerpt) in &judge_inputs {
-                    let key = common_core::hash::blake3_hex(
-                        format!(
-                            "{}|{}|{}|{}",
-                            request.query,
-                            id,
-                            excerpt,
-                            judge_ctx.fingerprint.as_deref().unwrap_or("")
-                        )
-                        .as_bytes(),
+                    let key = crate::read::navigator::finding_cache_key(
+                        &request.query,
+                        id,
+                        excerpt,
+                        judge_ctx,
                     );
                     if let Some(hit) = finding_cache().get(&key) {
                         verdicts.push(crate::read::decide::FindingVerdict {
@@ -1060,15 +1002,11 @@ impl ReadEngine {
                             .iter()
                             .find(|(id, _)| id == &verdict.id)
                             .map_or("", |(_, excerpt)| excerpt.as_str());
-                        let key = common_core::hash::blake3_hex(
-                            format!(
-                                "{}|{}|{}|{}",
-                                request.query,
-                                verdict.id,
-                                excerpt,
-                                judge_ctx.fingerprint.as_deref().unwrap_or("")
-                            )
-                            .as_bytes(),
+                        let key = crate::read::navigator::finding_cache_key(
+                            &request.query,
+                            &verdict.id,
+                            excerpt,
+                            judge_ctx,
                         );
                         if let Ok(decision) = fluent_llm::decision::Decision::from_distribution(
                             verdict.label.as_str(),
@@ -1507,7 +1445,7 @@ impl ReadEngine {
                             crate::read::claims::prefilter_support(&mut claims, &evidence_texts);
                             if let Some(judge_ctx) = judge.as_ref() {
                                 let support_judge = crate::read::decide::SupportJudge::new(
-                                    judge_ctx.backend,
+                                    &*judge_ctx.backend,
                                     judge_ctx.model.clone(),
                                     judge_ctx.timeout,
                                 );
@@ -2167,7 +2105,7 @@ fn cached_support_status(claims: &[crate::read::claims::Claim]) -> String {
 /// Whether the admission point authorizes filtering: a `Calibrated`/// entry for the judge fingerprint and the admission question
 /// version. Anything else reads shadow-only, exactly like today.
 fn admission_authorized(
-    judge: &crate::read::engine::JudgeCtx<'_>,
+    judge: &crate::read::engine::JudgeCtx,
     registry: Option<&fluent_llm::decision::CalibrationRegistry>,
 ) -> bool {
     let Some(registry) = registry else {

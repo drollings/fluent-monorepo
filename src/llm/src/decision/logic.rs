@@ -33,8 +33,8 @@ use fluent_wvr::WvrComponent;
 
 use crate::client::LlmClient;
 use crate::decision::{
-    decide_aggregated, decide_all, match_text_label, rank_score, Decision, FlowAsk, Question,
-    QuestionSpec,
+    confidence_act, decide_aggregated, decide_all, match_text_label, rank_score, Decision, FlowAsk,
+    Question, QuestionSpec,
 };
 
 /// One [`VArm`] dispatch-table arm: the labels that select it plus its handler.
@@ -59,8 +59,8 @@ impl<H> VArm<H> {
 }
 
 /// Single arm-matching predicate: exact match first, then ASCII
-/// case-insensitive after trimming. One home so `VTable::resolve`,
-/// `VTable::arm_index`, and `find_switch_arm` cannot drift.
+/// case-insensitive after trimming. One home so `VTable::resolve`
+/// and `VTable::arm_index` cannot drift.
 fn arm_matches<H>(arm: &VArm<H>, label: &str) -> bool {
     if arm.labels.iter().any(|l| l == label) {
         return true;
@@ -195,8 +195,8 @@ where
     Box::new(|decision| Box::pin(run(decision)) as Pin<Box<dyn Future<Output = R> + Send>>)
 }
 
-fn choice_spec_for(id: String, version: u64, options_csv: &str, ask: &FlowAsk) -> QuestionSpec {
-    super::question::spec_for(
+fn choice_spec_for(id: &str, version: u64, options_csv: &str, ask: &FlowAsk) -> QuestionSpec {
+    super::prompts::pack_aware_spec(
         id,
         version,
         "choice",
@@ -204,13 +204,16 @@ fn choice_spec_for(id: String, version: u64, options_csv: &str, ask: &FlowAsk) -
         options_csv,
         ask.act,
         ask.timeout_ms,
+        ask.pack.as_ref(),
     )
 }
 
 /// [`switch`]: dispatch one choice call over a table's ballot and run the winning
-/// arm's handler with the decision. Returns the handler's output plus
-/// the decision; unknown winners, invalid tables, and transport
-/// failures return `(default, ..)` — the caller's fail-closed default.
+/// arm's handler with the decision. Only winners clearing `ask.act`
+/// dispatch; below-gate winners resolve `(default, None)`. Unknown
+/// winners clearing the bar return `(default, Some(decision))`;
+/// invalid tables and transport failures return `(default, None)` —
+/// the caller's fail-closed default.
 ///
 /// The ballot is the table's label union (a valid Choice spec is
 /// required); an out-of-range table never sends. Takes the table by
@@ -226,7 +229,7 @@ pub async fn switch<R>(
     default: R,
 ) -> (R, Option<Decision>) {
     let options = table.labels().join(",");
-    let spec = choice_spec_for(format!("{}:switch", ask.id), ask.version, &options, ask);
+    let spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
     if spec.validate().is_err() {
         return (default, None);
     }
@@ -236,7 +239,8 @@ pub async fn switch<R>(
 /// [`switch_ref`]: borrowed-table `switch` for reusable ballots with cloneable handlers.
 /// `FnOnce` handlers cannot rerun from a borrow, so this variant clones
 /// an `Arc`-wrapped handler per call; use plain [`switch`] for inline
-/// `handler_fn` closures.
+/// `handler_fn` closures. Same gate as [`switch`]: below-bar winners
+/// resolve `(default, None)`.
 pub async fn switch_ref<R, F>(
     client: &LlmClient,
     state: &str,
@@ -249,7 +253,7 @@ where
     F: Fn(Decision) -> std::pin::Pin<Box<dyn Future<Output = R> + Send>> + Send + Sync + 'static,
 {
     let options = table.labels().join(",");
-    let spec = choice_spec_for(format!("{}:switch", ask.id), ask.version, &options, ask);
+    let spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
     if spec.validate().is_err() {
         return (default, None);
     }
@@ -263,22 +267,15 @@ where
         return (default, None);
     };
     match outcome {
-        Ok(decision) => match table.resolve(&decision.label) {
+        Ok(decision) if confidence_act(&decision, ask.act) => match table.resolve(&decision.label) {
             Some(handler) => {
                 let output = handler(decision.clone());
                 (output.await, Some(decision))
             }
             None => (default, Some(decision)),
         },
-        Err(_) => (default, None),
+        _ => (default, None),
     }
-}
-
-/// Single arm-matching core for the `switch` runners: first arm whose
-/// labels match the winner (exact, then case-insensitive). Delegates to
-/// [`arm_matches`] so pure `resolve` and async dispatch cannot drift.
-fn find_switch_arm<R>(arms: &[VArm<SwitchFn<R>>], winner: &str) -> Option<usize> {
-    arms.iter().position(|arm| arm_matches(arm, winner))
 }
 
 async fn run_switch<R>(
@@ -299,10 +296,10 @@ async fn run_switch<R>(
         return (default, None);
     };
     match outcome {
-        Ok(decision) => {
-            // `find_switch_arm` over borrowed arms, then remove the winner
+        Ok(decision) if confidence_act(&decision, spec.act_threshold) => {
+            // `arm_index` over borrowed arms, then remove the winner
             // so the `FnOnce` handler moves out without consuming siblings.
-            let pos = find_switch_arm(table.arms(), &decision.label);
+            let pos = table.arm_index(&decision.label);
             match pos {
                 Some(i) => {
                     let mut arms = table.into_arms();
@@ -314,14 +311,15 @@ async fn run_switch<R>(
                 None => (default, Some(decision)),
             }
         }
-        Err(_) => (default, None),
+        _ => (default, None),
     }
 }
 
 /// [`switch_stable`]: [`switch`] with order-debiasing: `rotations` renderings with seeds
 /// `seed..` are decided and merged by mass sum before dispatch.
 /// Spends `rotations`× calls — use where position bias was measured,
-/// not by default (single-pass [`switch`] otherwise).
+/// not by default (single-pass [`switch`] otherwise). Same gate as
+/// [`switch`]: merged winners below the bar resolve `(default, None)`.
 pub async fn switch_stable<R>(
     client: &LlmClient,
     state: &str,
@@ -333,7 +331,7 @@ pub async fn switch_stable<R>(
     default: R,
 ) -> (R, Option<Decision>) {
     let options = table.labels().join(",");
-    let spec = choice_spec_for(format!("{}:switch", ask.id), ask.version, &options, ask);
+    let spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
     if spec.validate().is_err() || rotations == 0 {
         return (default, None);
     }
@@ -341,7 +339,10 @@ pub async fn switch_stable<R>(
     let Ok(decision) = merged else {
         return (default, None);
     };
-    let pos = find_switch_arm(table.arms(), &decision.label);
+    if !confidence_act(&decision, ask.act) {
+        return (default, None);
+    }
+    let pos = table.arm_index(&decision.label);
     match pos {
         Some(i) => {
             let mut arms = table.into_arms();
@@ -353,8 +354,48 @@ pub async fn switch_stable<R>(
     }
 }
 
-fn noul_spec_for(id: String, version: u64, ask: &FlowAsk) -> QuestionSpec {
-    super::question::spec_for(
+/// [`switch_many`]: bounded hierarchical [`switch`]: at-or-under-cap
+/// tables delegate to [`switch`] byte-identically; over-cap tables
+/// tournament through the shared `route_hierarchical` core (never a
+/// second tournament). Same gate as [`switch`]; best-effort caveat
+/// applies (weak chunk winner can eliminate a strong runner-up).
+pub async fn switch_many<R>(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    table: VTable<SwitchFn<R>>,
+    ask: &FlowAsk,
+    default: R,
+) -> (R, Option<Decision>) {
+    use crate::decision::MAX_DECISION_OPTIONS;
+    if table.len() <= MAX_DECISION_OPTIONS {
+        return switch(client, state, question, table, ask, default).await;
+    }
+    let options = table.labels().join(",");
+    let spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
+    // Over-cap ballots cannot validate as one question by design; the
+    // tournament below validates each chunk instead.
+    let winner = crate::decision::route_hierarchical(client, &spec, state, question, None).await;
+    let Ok(decision) = winner else {
+        return (default, None);
+    };
+    if !confidence_act(&decision, ask.act) {
+        return (default, None);
+    }
+    let pos = table.arm_index(&decision.label);
+    match pos {
+        Some(i) => {
+            let mut arms = table.into_arms();
+            let arm = arms.swap_remove(i);
+            let output = (arm.handler)(decision.clone());
+            (output.await, Some(decision))
+        }
+        None => (default, Some(decision)),
+    }
+}
+
+fn noul_spec_for(id: &str, version: u64, ask: &FlowAsk) -> QuestionSpec {
+    super::prompts::pack_aware_spec(
         id,
         version,
         "noul",
@@ -362,11 +403,12 @@ fn noul_spec_for(id: String, version: u64, ask: &FlowAsk) -> QuestionSpec {
         "Yes,No",
         ask.act,
         ask.timeout_ms,
+        ask.pack.as_ref(),
     )
 }
 
 fn is_yes(decision: &Decision, act: f64) -> bool {
-    match_text_label(&decision.label, &["yes", "no"]) == Some("yes") && decision.confidence >= act
+    match_text_label(&decision.label, &["yes", "no"]) == Some("yes") && confidence_act(decision, act)
 }
 
 /// [`semantic_all`]: conjunction over yes/no questions in one batch: `true` only when
@@ -381,7 +423,7 @@ pub async fn semantic_all(
     if questions.is_empty() {
         return false;
     }
-    let spec = noul_spec_for(format!("{}:all", ask.id), ask.version, ask);
+    let spec = noul_spec_for(&format!("{}:all", ask.id), ask.version, ask);
     if spec.validate().is_err() {
         return false;
     }
@@ -432,7 +474,7 @@ pub async fn semantic_any_with_stats(
     if questions.is_empty() {
         return (false, 0);
     }
-    let spec = noul_spec_for(format!("{}:any", ask.id), ask.version, ask);
+    let spec = noul_spec_for(&format!("{}:any", ask.id), ask.version, ask);
     if spec.validate().is_err() {
         return (false, 0);
     }
@@ -530,7 +572,7 @@ async fn prepare_set_op(
     ask: &FlowAsk,
     suffix: &str,
 ) -> Option<Vec<Result<Decision, crate::decision::DecisionError>>> {
-    let spec = noul_spec_for(format!("{}:{suffix}", ask.id), ask.version, ask);
+    let spec = noul_spec_for(&format!("{}:{suffix}", ask.id), ask.version, ask);
     if spec.validate().is_err() {
         return None;
     }
@@ -787,17 +829,16 @@ pub async fn sort_positions_with_prompt(
     if items.is_empty() {
         return Vec::new();
     }
-    let spec = QuestionSpec::new()
-        .id(format!("{}:sort", ask.id))
-        .version(ask.version)
-        .kind("score".to_string())
-        .prompt_template(prompt_template.to_string())
-        .options_csv(options_csv.to_string())
-        .act_threshold(ask.act)
-        .review_threshold(0.0)
-        .timeout_ms(ask.timeout_ms)
-        .cacheable(false)
-        .build();
+    let spec = super::prompts::pack_aware_spec(
+        &format!("{}:sort", ask.id),
+        ask.version,
+        "score",
+        prompt_template,
+        options_csv,
+        ask.act,
+        ask.timeout_ms,
+        ask.pack.as_ref(),
+    );
     if spec.validate().is_err() {
         return (0..items.len()).collect();
     }
@@ -812,12 +853,18 @@ pub async fn sort_positions_with_prompt(
             order.push(index);
         }
     }
-    for index in 0..items.len() {
-        if seen.insert(index) {
-            order.push(index);
-        }
-    }
+    retain_input_order(&mut order, items.len());
     order
+}
+
+/// Append every input position missing from `order`, in input order.
+/// Single home for the unscored-tail contract both rerank paths
+/// share (`flow::rerank_items` and `sort_positions_with_prompt`):
+/// every input appears exactly once, unscored tail in input order.
+pub(crate) fn retain_input_order(order: &mut Vec<usize>, len: usize) {
+    let mut seen = std::collections::HashSet::with_capacity(len);
+    seen.extend(order.iter().copied());
+    order.extend((0..len).filter(|index| seen.insert(*index)));
 }
 
 /// [`Ranked`]: score-ordered owned collection with iterator semantics: items stream

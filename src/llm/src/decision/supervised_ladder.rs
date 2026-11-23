@@ -559,11 +559,15 @@ pub struct SupervisedPureOutcome {
 
 /// Supervise the pure render → decode → policy stage with real units.
 ///
+/// The offline pure-scoring entry (kept: scored-log analysis with no live
+/// model; no in-repo callers yet, so no removal without a consumer).
 /// Wave one runs [`RenderQuestionUnit`](crate::decision::RenderQuestionUnit)
 /// and [`DecodeDecisionUnit`](crate::decision::DecodeDecisionUnit) under a
 /// [`SupervisedBatch`](fluent_concurrency::batch::SupervisedBatch) with
 /// typed seeds (`state`/`question` strings, the `raw_response` JSON value);
-/// wave two runs [`PolicyVerdictUnit`](crate::decision::PolicyVerdictUnit)
+/// the pair shares no typed channel (decode carries its own candidates),
+/// so concurrent wave-1 execution is sound. Wave two runs
+/// [`PolicyVerdictUnit`](crate::decision::PolicyVerdictUnit)
 /// over the supervised decision. Every handoff uses the typed
 /// [`OutputStore`](fluent_wvr::OutputStore) channel. A rung that produces
 /// no verdict surfaces as [`Dependency`](WorkError::Dependency) (its

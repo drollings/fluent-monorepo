@@ -48,10 +48,24 @@ fn score(expected_top: &str, top_p: f64) -> Decision {
 }
 
 fn client(script: Vec<Result<Decision, DecisionError>>) -> LlmClient {
-    let backend = Arc::new(ScriptedDecideBackend::new(script));
-    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decider.decide_backend = Some(backend);
-    client
+    LlmClient::deciding(
+        "http://127.0.0.1:9",
+        "stub",
+        Arc::new(ScriptedDecideBackend::new(script)),
+    )
+}
+
+#[test]
+fn deciding_pairs_model_with_backend_atomically() {
+    // The constructor is the single home for model+backend pairing:
+    // the rendered request must carry the constructor's model.
+    let backend = Arc::new(ScriptedDecideBackend::canned(choice("yes", 0.9)));
+    let probe = Arc::clone(&backend);
+    let client = LlmClient::deciding("http://127.0.0.1:9", "paired", backend);
+    assert!(block_on(semantic_if(&client, "st", "q?", &FlowAsk::ask(0.5), false)));
+    let requests = probe.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert_eq!(requests[0].model, "paired", "{requests:?}");
 }
 
 #[test]
@@ -250,4 +264,103 @@ fn descend_tree_unsettled_when_no_gate_clears() {
             .is_empty(),
         "expected empty"
     );
+}
+
+#[test]
+fn default_ask_gates_at_point_eight() {
+    // The conservative backstop: winners under 0.8 confidence do not act.
+    assert!((FlowAsk::default().act - 0.8).abs() < f64::EPSILON);
+}
+
+#[test]
+fn match_arm_below_gate_is_default_without_decision() {
+    // Same winner the gated test accepts at 0.8, rejected at 0.6:
+    // a doubtful winner is not a result, matching semantic_if.
+    let strict = FlowAsk::ask(0.8);
+    let arms = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+    let (index, decision) = block_on(match_arm(
+        &client(vec![Ok(choice("b", 0.9))]),
+        "st",
+        "q?",
+        &arms,
+        &strict,
+        0,
+    ));
+    assert_eq!(index, 1);
+    assert!(decision.is_some());
+    let (index, decision) = block_on(match_arm(
+        &client(vec![Ok(choice("b", 0.6))]),
+        "st",
+        "q?",
+        &arms,
+        &strict,
+        0,
+    ));
+    assert_eq!(index, 0);
+    assert!(decision.is_none());
+    // Unknown labels below the bar also resolve to no-decision now.
+    let (index, decision) = block_on(match_arm(
+        &client(vec![Ok(choice("zzz", 0.6))]),
+        "st",
+        "q?",
+        &arms,
+        &strict,
+        2,
+    ));
+    assert_eq!(index, 2);
+    assert!(decision.is_none());
+}
+
+#[test]
+fn semantic_if_rejects_degraded_high_mass() {
+    let ask = FlowAsk::ask(0.5);
+    let mut degraded = choice("yes", 0.95);
+    degraded.degraded = true;
+    assert!(!block_on(semantic_if(
+        &client(vec![Ok(degraded)]),
+        "st",
+        "q?",
+        &ask,
+        false
+    )));
+}
+
+#[test]
+fn match_arm_many_delegates_small_sets() {
+    use fluent_llm::decision::match_arm_many;
+    let ask = FlowAsk::ask(0.5);
+    let arms = vec!["a".to_string(), "b".to_string()];
+    let (index, decision) = block_on(match_arm_many(
+        &client(vec![Ok(choice("b", 0.9))]),
+        "st",
+        "q?",
+        &arms,
+        &ask,
+        0,
+    ));
+    assert_eq!(index, 1);
+    assert!(decision.is_some());
+}
+
+#[test]
+fn match_arm_many_tournaments_over_cap() {
+    use fluent_llm::decision::match_arm_many;
+    let ask = FlowAsk::ask(0.5);
+    let arms: Vec<String> = (0..12).map(|i| format!("a{i}")).collect();
+    // Round 1: chunk0 winner a1, chunk1 winner a10; final: a1 wins.
+    let script = vec![
+        Ok(choice("a1", 0.9)),
+        Ok(choice("a10", 0.9)),
+        Ok(choice("a1", 0.9)),
+    ];
+    let (index, decision) = block_on(match_arm_many(
+        &client(script),
+        "st",
+        "q?",
+        &arms,
+        &ask,
+        0,
+    ));
+    assert_eq!(index, 1);
+    assert_eq!(decision.expect("winner").label, "a1");
 }

@@ -133,3 +133,17 @@ fn no_ambient_tokio_spawn_in_production_paths() {
         "ambient `tokio::spawn` in production code (use the Runtime seam): {hits:?}",
     );
 }
+
+#[test]
+fn plan_walk_order_is_the_five_rung_chain() {
+    // Topology golden: the resolved plan walks sanitize → rule → cache
+    // → model → fallback. Any rung reorder must update the plan, both
+    // drivers (via `Rung::walk`), and this pin together.
+    let plan = ladder_plan();
+    let walked: Vec<Rung> = Rung::walk(&plan).collect();
+    assert_eq!(
+        walked,
+        vec![Rung::Sanitize, Rung::Rule, Rung::Cache, Rung::Model, Rung::Fallback]
+    );
+    assert_eq!(plan.order, vec![0, 1, 2, 3, 4]);
+}

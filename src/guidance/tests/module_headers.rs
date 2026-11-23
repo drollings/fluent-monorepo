@@ -96,6 +96,7 @@ fn sync_reprocess_query_surfaces_the_module_header() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(

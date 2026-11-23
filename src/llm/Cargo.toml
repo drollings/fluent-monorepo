@@ -150,6 +150,14 @@ name = "decision_eval"
 path = "tests/decision_eval.rs"
 
 [[test]]
+name = "decision_gate_calibration"
+path = "tests/decision_gate_calibration.rs"
+
+[[test]]
+name = "decision_prompts"
+path = "tests/decision_prompts.rs"
+
+[[test]]
 name = "decision_bulk"
 path = "tests/decision_bulk.rs"
 

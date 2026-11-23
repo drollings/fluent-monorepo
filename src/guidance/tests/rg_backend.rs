@@ -19,6 +19,7 @@ fn exact_intent_rg_findings_normalize_and_judge() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -52,6 +53,7 @@ fn broad_query_does_not_scan() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(

@@ -176,7 +176,7 @@ fn explain_fixture() -> (tempfile::TempDir, String, String, String) {
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir guidance");
     std::fs::write(
         root.join(".guidance").join("guidance-config.json"),
-        r#"{"generative": {"enabled": true, "base_url": "http://127.0.0.1:1", "model": "code", "timeout_ms": 1000}, "decision": {"enabled": true, "base_url": "http://127.0.0.1:1", "model": "decision", "timeout_ms": 1000}}"#,
+        r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:1", "chat_endpoint": "/api/chat", "enabled": true, "timeout_ms": 1000, "transport": "chat"}}, "models": {"default": "llama:code"}, "decision": {"enabled": true, "base_url": "http://127.0.0.1:1", "model": "decision", "timeout_ms": 1000}}"#,
     )
     .expect("write");
     let db = root.join(".explain.db").to_str().unwrap().to_string();

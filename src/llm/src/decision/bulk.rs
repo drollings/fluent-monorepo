@@ -13,7 +13,8 @@ use fluent_wvr::WvrRuntime;
 
 use crate::client::LlmClient;
 use crate::decision::{
-    decide_verdict, DecideRequest, Decision, DecisionError, DecisionOption, Question, QuestionSpec,
+    decide_verdict, CacheKeyInput, DecideRequest, Decision, DecisionCache, DecisionError,
+    DecisionOption, Question, QuestionSpec,
 };
 
 /// Owned bulk job: the rendered prompt plus everything decoding needs.
@@ -354,8 +355,6 @@ pub async fn decide_all(
 }
 
 /// Default-cap `decide_all`: `cap = len`, `queue = 2*len`.
-// Prefers the simple call; use `decide_all` only to bound the pool.
-/// Default-cap `decide_all`: `cap = len`, `queue = 2*len`.
 /// Prefers the simple call; use `decide_all` only to bound the pool.
 pub async fn decide_all_default(
     client: &LlmClient,
@@ -364,6 +363,109 @@ pub async fn decide_all_default(
 ) -> Vec<Result<Decision, DecisionError>> {
     let cap = questions.len().max(1);
     decide_all(client, questions, cap, cap.saturating_mul(2), abort).await
+}
+
+/// Cache-aware `decide_all`: same fan-out, but valid questions consult
+/// `cache` first via `CacheKeyInput` (spec id/version plus pack hash,
+/// state, question, model, endpoint, fingerprint). Hits return
+/// `cached=true` without a pool slot; misses fan out exactly like
+/// `decide_all` and only non-degraded successes populate. Additive:
+/// existing `decide_all` callers behave byte-identically until they
+/// opt into this entry.
+pub async fn decide_all_cached(
+    client: &LlmClient,
+    questions: &[Question<'_>],
+    cache: &DecisionCache,
+    fingerprint: Option<String>,
+    cap: usize,
+    queue_capacity: usize,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    let rendered = render_requests(client, questions);
+    if rendered.requests.is_empty() {
+        return finalize(rendered.outcomes);
+    }
+    let mut outcomes = rendered.outcomes;
+    let mut miss_order: Vec<usize> = Vec::new();
+    let mut miss_requests: Vec<DecideRequest> = Vec::new();
+    let mut miss_keys: Vec<(usize, String)> = Vec::new();
+    for (pos, slot) in rendered.order.into_iter().enumerate() {
+        let q = &questions[slot];
+        let key = CacheKeyInput {
+            state: q.state.to_string(),
+            question: q.question.to_string(),
+            question_id: q.spec.id.clone(),
+            version: q.spec.version,
+            model: client.decider.model.clone(),
+            endpoint: client.decider.api_base.clone(),
+            extras: serde_json::Value::Null,
+            think: None,
+            fingerprint: fingerprint.clone(),
+        }
+        .key();
+        if let Some(hit) = cache.get(&key) {
+            outcomes[slot] = Some(Ok(hit));
+        } else {
+            miss_order.push(slot);
+            miss_requests.push(rendered.requests[pos].clone());
+            miss_keys.push((slot, key));
+        }
+    }
+    if miss_requests.is_empty() {
+        return finalize(outcomes);
+    }
+    let results: Vec<Result<Decision, DecisionError>> =
+        if client.decider.decide_backend.is_some() {
+            client.decide_batch_requests(miss_requests, abort).await
+        } else {
+            let pool = DecidePool::new(
+                fluent_concurrency::tokio_runtime(),
+                client,
+                cap.max(1),
+                queue_capacity.max(1),
+            );
+            let jobs: Vec<OwnedJob> = miss_requests
+                .into_iter()
+                .map(|r| OwnedJob {
+                    prompt: r.prompt,
+                    candidates: r.options.into_iter().map(|o| o.label).collect(),
+                    kind: r.kind,
+                    version: r.version,
+                    timeout: r.timeout,
+                })
+                .collect();
+            let mut mapped: Vec<Result<Decision, DecisionError>> = Vec::new();
+            for result in pool.pool.submit_all(jobs, abort).await {
+                mapped.push(result.map_err(pool_error));
+            }
+            pool.shutdown().await;
+            mapped
+        };
+    // Misses fan out in shortlist order; unfilled slots fail closed.
+    for ((slot, key), result) in miss_keys.into_iter().zip(results) {
+        match result {
+            Ok(decision) => {
+                let mut stored = decision.clone();
+                stored.cached = false;
+                if !decision.degraded {
+                    cache.insert(key, decision.clone());
+                }
+                outcomes[slot] = Some(Ok(stored));
+            }
+            Err(error) => {
+                outcomes[slot] = Some(Err(error));
+            }
+        }
+    }
+    // Any unfilled order slot (pool-cancel short return) fails closed.
+    for index in miss_order {
+        if outcomes[index].is_none() {
+            outcomes[index] = Some(Err(DecisionError::Unavailable(
+                "bulk submit canceled".to_string(),
+            )));
+        }
+    }
+    finalize(outcomes)
 }
 
 /// Merge per-rotation decisions by summing label masses and renormalizing.

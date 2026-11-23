@@ -147,6 +147,7 @@ fn trace_reports_anchor_judge_outcome_per_candidate() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(&request("How does Alpha sync work"), &ctx, None);
@@ -208,6 +209,7 @@ fn trace_marks_extractive_consumption() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(&request("which crate owns alpha"), &ctx, None);
@@ -235,6 +237,7 @@ fn trace_marks_anchor_excluded() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(&request("which crate owns guidance-core"), &ctx, None);
@@ -278,6 +281,7 @@ fn trace_shows_judge_labels_without_filtering() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     fn decide(
@@ -293,16 +297,18 @@ fn trace_shows_judge_labels_without_filtering() {
         )
         .map_err(|_| fluent_llm::decision::DecisionError::Unavailable("bad".to_string()))
     }
-    // Consumption order for this query: doc (1 hit), scope (1),
-    // findings (1 hit). The scope verdict is cached process-wide by
-    // query, so this test uses a query no other test asks.
-    let script = vec![decide("strong"), decide("unknown"), decide("relevant")];
+    // Consumption order for this query: doc (1 hit), findings (1 hit).
+    // Scope short-circuits without sending when the crate shortlist
+    // has fewer than two candidates, so no scope entry appears here.
+    // This test uses a query no other test asks.
+    let script = vec![decide("strong"), decide("relevant")];
     let backend = fluent_llm::decision::ScriptedDecideBackend::new(script);
     let judge = crate::read::engine::JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: None,
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let answer = engine.explain_with_judge(
         &request("How does Alpha sync behave under trace"),
@@ -362,6 +368,7 @@ fn trace_marks_budget_cap() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(

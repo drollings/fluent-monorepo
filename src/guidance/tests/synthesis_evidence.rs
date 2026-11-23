@@ -89,6 +89,7 @@ fn prompt_uses_self_describing_tokens_only() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -130,6 +131,7 @@ fn prompt_covers_map_and_verified_doc_and_code() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -178,6 +180,7 @@ fn orientation_answer_comes_from_project_map() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -213,6 +216,7 @@ fn clean_safety_answer_survives_gating() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     struct Bound;
@@ -248,6 +252,7 @@ fn unshown_sync_citation_cannot_render() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     struct Invented;
@@ -284,6 +289,7 @@ fn refusal_needs_no_supporting_evidence() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     struct Never;
@@ -328,6 +334,7 @@ fn synthesis_failure_renders_gap_without_answer() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     struct Down;
@@ -374,6 +381,7 @@ fn empty_capability_corpus_renders_gap_without_section() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -416,6 +424,7 @@ fn unauthorized_judge_labels_do_not_render() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let decision = Decision::from_distribution(
@@ -429,10 +438,11 @@ fn unauthorized_judge_labels_do_not_render() {
     .expect("decision");
     let backend = ScriptedDecideBackend::canned(decision);
     let judge = crate::read::engine::JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "decision".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: None,
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let answer = engine.explain_with_judge(
         &ExplainRequest {
@@ -464,6 +474,7 @@ fn synthesis_mode_preserves_the_prose_path() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     struct Prose;
@@ -577,6 +588,7 @@ fn manifest_cache_serves_identical_bytes_without_a_second_call() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let synth = CountingSynth {
@@ -614,6 +626,7 @@ fn edited_source_misses_the_manifest() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let synth = CountingSynth {

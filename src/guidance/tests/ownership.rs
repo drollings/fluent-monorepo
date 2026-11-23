@@ -99,6 +99,7 @@ fn explain(query: &str) -> ReadAnswer {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     engine.explain(

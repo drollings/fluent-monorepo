@@ -194,3 +194,49 @@ async fn probe_maps_refused_port_to_unreachable() {
         SystemOneSupport::Unreachable { .. }
     ));
 }
+
+#[test]
+fn endpoint_passthrough_and_suffix_variants() {
+    assert_eq!(
+        SystemOneBackend::endpoint("http://localhost:8080/v1/systemone"),
+        "http://localhost:8080/v1/systemone"
+    );
+    assert_eq!(
+        SystemOneBackend::endpoint("http://localhost:8080/custom/systemone"),
+        "http://localhost:8080/custom/systemone"
+    );
+}
+
+#[test]
+fn batch_body_shape_per_kind() {
+    let choice = choice_request("Yes", "No");
+    let mut score = choice_request("0", "100");
+    score.kind = DecisionKind::Score;
+    let mut noul = choice_request("Yes", "No");
+    noul.kind = DecisionKind::Noul;
+    let body = batch_body("state", &[choice, score, noul]);
+    assert_eq!(body["model"], "decision");
+    assert_eq!(body["state"], "state");
+    for qid in ["q1", "q2", "q3"] {
+        let q = &body["questions"][qid];
+        assert!(q.get("type").is_some(), "{qid} has type");
+        assert!(q.get("instructions").is_some(), "{qid} has instructions");
+    }
+    assert!(body["questions"]["q1"].get("criteria").is_some());
+    assert!(body["questions"]["q3"].get("type").is_some());
+}
+
+#[test]
+fn choice_decode_preserves_dual_readout_range() {
+    let request = choice_request("Yes", "No");
+    let answer = serde_json::json!({
+        "type": "choice",
+        "choice": "Yes",
+        "probabilities": {"Yes": 0.7, "No": 0.3},
+        "confidence": 0.7,
+        "certainty": 0.12
+    });
+    let decision = decision_from_answer(&answer, &request, 2).expect("decision");
+    assert!((0.0..=1.0).contains(&decision.confidence));
+    assert!((0.0..=1.0).contains(&decision.certainty));
+}

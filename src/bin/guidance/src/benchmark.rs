@@ -602,6 +602,8 @@ pub fn explain_arm_with_envelope(
         workspace: &workspace_root,
         db: &db,
         nlp: None,
+        // Benchmark stays model-free: FTS + lemma only, no vector arm.
+        embedder: None,
         coverage: None,
     };
     let request = cli_explain_request(

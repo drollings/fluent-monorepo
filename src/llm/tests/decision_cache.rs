@@ -359,3 +359,48 @@ async fn cache_publish_wakes_waiter() {
         "publish after creation must wake the waiter"
     );
 }
+
+#[test]
+fn decide_all_cached_serves_second_call_without_backend() {
+    use fluent_llm::client::{block_on, LlmClient};
+    use fluent_llm::decision::{decide_all_cached, Question, QuestionSpec, ScriptedDecideBackend};
+    let spec = QuestionSpec::new()
+        .id("q".to_string()).version(1).kind("choice".to_string())
+        .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
+        .act_threshold(0.5).review_threshold(0.0)
+        .timeout_ms(1000).cacheable(false).build();
+    let backend = std::sync::Arc::new(ScriptedDecideBackend::canned(
+        Decision::from_distribution("A", vec![("A".to_string(), 0.9), ("B".to_string(), 0.1)], "m".to_string(), 1, 0, false).expect("canned"),
+    ));
+    let client = LlmClient::deciding("http://127.0.0.1:9", "m", backend);
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let questions = [Question { spec: &spec, state: "st", question: "qq?" }];
+    let first = block_on(decide_all_cached(&client, &questions, &cache, None, 2, 4, None));
+    assert_eq!(first.len(), 1);
+    assert!(first[0].is_ok());
+    assert!(!first[0].as_ref().expect("ok").cached);
+    // Backend script is exhausted (canned repeats, but probe counts sends):
+    // second call must hit without sending (cached=true).
+    let second = block_on(decide_all_cached(&client, &questions, &cache, None, 2, 4, None));
+    assert!(second[0].as_ref().expect("ok").cached);
+}
+
+#[test]
+fn decide_all_cached_never_stores_degraded() {
+    use fluent_llm::client::{block_on, LlmClient};
+    use fluent_llm::decision::{decide_all_cached, Question, QuestionSpec, ScriptedDecideBackend};
+    let spec = QuestionSpec::new()
+        .id("q".to_string()).version(1).kind("choice".to_string())
+        .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
+        .act_threshold(0.5).review_threshold(0.0)
+        .timeout_ms(1000).cacheable(false).build();
+    let mut degraded = Decision::from_distribution("A", vec![("A".to_string(), 0.9), ("B".to_string(), 0.1)], "m".to_string(), 1, 0, false).expect("canned");
+    degraded.degraded = true;
+    let backend = std::sync::Arc::new(ScriptedDecideBackend::canned(degraded));
+    let client = LlmClient::deciding("http://127.0.0.1:9", "m", backend);
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let questions = [Question { spec: &spec, state: "st", question: "qq?" }];
+    let first = block_on(decide_all_cached(&client, &questions, &cache, None, 2, 4, None));
+    assert!(!first[0].as_ref().expect("ok").cached);
+    assert_eq!(cache.len(), 0);
+}

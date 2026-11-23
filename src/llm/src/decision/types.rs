@@ -343,6 +343,15 @@ pub fn decide_verdict(decision: &Decision, thresholds: &ThresholdSet) -> Verdict
     }
 }
 
+/// Single gated-consideration core: producer self-doubt plus the
+/// uncalibrated-prior flag. Confidence says how peaked the output was;
+/// `degraded` says the mass is invented. Task-value trust comes only
+/// from calibration, never from this number alone.
+#[must_use]
+pub fn confidence_act(decision: &Decision, act: f64) -> bool {
+    !decision.degraded && decision.confidence >= act
+}
+
 /// P(yes) mass of a Noul decision: the normalized weight on the `Yes` label.
 /// `None` when the distribution names no `Yes` label.
 ///

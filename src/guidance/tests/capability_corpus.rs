@@ -67,6 +67,7 @@ fn imported_answer(query: &str) -> crate::read::engine::ReadAnswer {
         workspace: &root,
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     engine.explain(

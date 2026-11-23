@@ -36,6 +36,31 @@ pub fn cosine_similarity_f32(a: &[f32], b: &[f32]) -> f32 {
     }
 }
 
+/// Cosine similarity over int8 slices: the pure quantized kernel behind
+/// quantized KNN. Same degenerate contract as the fp32 kernel — `0.0`
+/// on length mismatch, empty input, or zero magnitude. Integer dot
+/// products accumulate in `i64` (matches the store's historical math
+/// bit-for-bit); the final ratio is `f32`.
+#[must_use]
+pub fn cosine_similarity_q8(a: &[i8], b: &[i8]) -> f32 {
+    if a.len() != b.len() || a.is_empty() {
+        return 0.0;
+    }
+    let (mut dot, mut na, mut nb) = (0i64, 0i64, 0i64);
+    for (x, y) in a.iter().zip(b.iter()) {
+        let (xi, yi) = (i64::from(*x), i64::from(*y));
+        dot += xi * yi;
+        na += xi * xi;
+        nb += yi * yi;
+    }
+    let mag = ((na as f64) * (nb as f64)).sqrt();
+    if mag == 0.0 {
+        0.0
+    } else {
+        (dot as f64 / mag) as f32
+    }
+}
+
 #[cfg(test)]
 #[path = "tests/math.rs"]
 mod math_tests;

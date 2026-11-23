@@ -14,6 +14,7 @@ fn explain_in(
         workspace: dir,
         db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     engine.explain(

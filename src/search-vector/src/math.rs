@@ -204,19 +204,9 @@ pub fn cosine_similarity_q8(a: &QuantizedEmbedding, b: &QuantizedEmbedding) -> f
     if a.dimensions != b.dimensions || a.dimensions == 0 {
         return 0.0;
     }
-    let (mut dot, mut na, mut nb) = (0i64, 0i64, 0i64);
-    for (x, y) in a.values.iter().zip(b.values.iter()) {
-        let (xi, yi) = (i64::from(*x), i64::from(*y));
-        dot += xi * yi;
-        na += xi * xi;
-        nb += yi * yi;
-    }
-    let mag = ((na as f64) * (nb as f64)).sqrt();
-    if mag == 0.0 {
-        0.0
-    } else {
-        (dot as f64 / mag) as f32
-    }
+    // Pure kernel lives in the `vector-math` leaf; the struct wrapper
+    // only enforces the dimension contract before delegating.
+    vector_math::cosine_similarity_q8(&a.values, &b.values)
 }
 
 /// int8 storage codec (P6): `scale` (f32 LE) + `dimensions` (u32 LE) + raw

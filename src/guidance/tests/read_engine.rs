@@ -173,6 +173,7 @@ fn explain_assembles_sections_in_order_without_a_model() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
     };
     let answer = engine.explain(
@@ -223,6 +224,7 @@ fn explain_synthesizes_support_gated_answers() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let synth = StubSynth {
@@ -244,6 +246,7 @@ fn explain_synthesizes_support_gated_answers() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let declined = StubSynth { reply: None };
@@ -348,6 +351,7 @@ fn soft_scope_orders_in_crate_first_with_split_budget() {
         workspace: root,
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
     };
     let answer = engine.explain(
@@ -433,6 +437,7 @@ fn same_file_callers_answer_extractively_in_every_mode() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
     };
     let answer = engine.explain(
@@ -493,6 +498,7 @@ fn call_graph_without_edges_is_an_explicit_gap() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
     };
     let answer = engine.explain(&explain_request("callers of no_such_fn", true), &ctx, None);
@@ -575,6 +581,7 @@ fn scoped_graph_query_narrows_to_the_named_crate() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
     };
     let answer = engine.explain(
@@ -606,6 +613,7 @@ fn scoped_graph_query_falls_back_when_scope_names_no_definition() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
     };
     let answer = engine.explain(
@@ -657,6 +665,7 @@ fn exact_fallback_finds_literal_without_an_index_row() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -699,6 +708,7 @@ fn shadow_judge_labels_without_filtering_or_reordering() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let plain = engine.explain(&explain_request("alpha_fn", true), &ctx, None);
@@ -724,10 +734,11 @@ fn shadow_judge_labels_without_filtering_or_reordering() {
         .expect("d")),
     ]);
     let judge = JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: None,
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let judged =
         engine.explain_with_judge(&explain_request("alpha_fn", true), &ctx, None, Some(&judge));
@@ -762,6 +773,7 @@ fn invented_model_path_is_dropped_not_rendered() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let synth = StubSynth {
@@ -789,6 +801,7 @@ fn unauthorized_judge_leaves_output_identical_except_labels() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let plain = engine.explain(&explain_request("alpha_fn", true), &ctx, None);
@@ -802,10 +815,11 @@ fn unauthorized_judge_leaves_output_identical_except_labels() {
     )
     .expect("d"))]);
     let judge = JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: None,
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let shadowed =
         engine.explain_with_judge(&explain_request("alpha_fn", true), &ctx, None, Some(&judge));
@@ -859,6 +873,7 @@ fn authorized_filtering_drops_irrelevant_keeps_exact() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     // Scripted judge: first finding irrelevant, second relevant.
@@ -883,10 +898,11 @@ fn authorized_filtering_drops_irrelevant_keeps_exact() {
         .expect("d")),
     ]);
     let judge = JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: Some("m7-test-fp".to_string()),
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let answer =
         engine.explain_with_judge(&explain_request("alpha_fn", true), &ctx, None, Some(&judge));
@@ -909,6 +925,7 @@ fn controls_abstain_with_none_found_gap() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     for query in [
@@ -1045,6 +1062,7 @@ fn ownership_scopes_to_the_anchored_crate() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -1094,6 +1112,7 @@ fn ownership_anchor_removing_every_card_falls_back_with_a_gap() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -1134,6 +1153,7 @@ fn mechanism_query_anchors_free_term_not_context_crate() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -1294,6 +1314,7 @@ fn uncalibrated_admission_keeps_today_order() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     // Scripted judge, no admission entry: verdicts demote only,
@@ -1306,10 +1327,11 @@ fn uncalibrated_admission_keeps_today_order() {
         scripted_decision("relevant", 0.9),
     ]);
     let judge = JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: Some("m4-uncalibrated-fp".to_string()),
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let answer = engine.explain_with_judge(
         &explain_request("alpha beta gamma", true),
@@ -1341,6 +1363,7 @@ fn calibrated_admission_filters_top_k_with_labels() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let backend = ScriptedDecideBackend::new(vec![
@@ -1351,10 +1374,11 @@ fn calibrated_admission_filters_top_k_with_labels() {
         scripted_decision("relevant", 0.9),
     ]);
     let judge = JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: Some("m4-test-fp".to_string()),
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let answer = engine.explain_with_judge(
         &explain_request("alpha beta gamma", true),
@@ -1392,6 +1416,7 @@ fn judge_outage_keeps_prior_without_admission() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let backend = ScriptedDecideBackend::new(vec![
@@ -1402,10 +1427,11 @@ fn judge_outage_keeps_prior_without_admission() {
         Err(DecisionError::Unavailable("down".to_string())),
     ]);
     let judge = JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: Some("m4-test-fp".to_string()),
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let answer = engine.explain_with_judge(
         &explain_request("alpha beta gamma", true),
@@ -1431,6 +1457,7 @@ fn golden_q2_ownership_extracts_docs_and_keeps_code() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     // Q2-style ownership: the verified doc answers, and the code
@@ -1495,6 +1522,7 @@ fn golden_q1_orientation_stays_evidence_only() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     // Q1-style orientation is not factual: evidence only, no model.
@@ -1523,6 +1551,7 @@ fn golden_q5_ownership_scopes_to_the_anchored_crate() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     // Q5-style ownership with a crate anchor: the scoped card answers
@@ -1553,6 +1582,7 @@ fn extractive_bodies_never_repeat_across_sections() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     for query in [
@@ -1615,6 +1645,7 @@ fn evidence_mode_never_synthesizes() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let synth = Counting {
@@ -1646,6 +1677,7 @@ fn extractive_answers_stay_within_budget() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     for (query, mode) in [
@@ -1742,16 +1774,17 @@ fn uncalibrated_support_leaves_unverified() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     // Finding verdicts then one supported claim verdict; no registry
     // entry, so the verdict stays shadow and the claim unverified.
     // The stub cites [C1], which binds whichever finding ranks first:
     // both findings share the claim vocabulary.
-    // Backend consumption order is fixed: scope hypothesis (1),
-    // doc judge (2), finding judge (2), support judge (1).
+    // Backend consumption order is fixed: doc judge (2), finding
+    // judge (2), support judge (1). Scope short-circuits without
+    // sending when the crate shortlist has fewer than two candidates.
     let backend = support_script(&[
-        "unknown",
         "strong",
         "strong",
         "relevant",
@@ -1759,10 +1792,11 @@ fn uncalibrated_support_leaves_unverified() {
         "supported",
     ]);
     let judge = JudgeCtx {
-        backend: &backend,
+        backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
         timeout: std::time::Duration::from_secs(2),
         fingerprint: Some("m8-uncalibrated-fp".to_string()),
+        endpoint: "http://127.0.0.1".to_string(),
     };
     let answer = engine.explain_with_judge(
         &ExplainRequest {
@@ -1810,18 +1844,21 @@ fn authorized_support_verifies_and_drops() {
             workspace: dir.path(),
             db: &db,
             nlp: None,
+            embedder: None,
             coverage: None,
         };
-        // Backend consumption order is fixed: scope (1), docs (2),
-        // findings (2), support (1).
+        // Backend consumption order is fixed: docs (2), findings (2),
+        // support (1). Scope short-circuits without sending when the
+        // crate shortlist has fewer than two candidates.
         let backend = support_script(&[
-            "unknown", "strong", "strong", "relevant", "relevant", verdict,
+            "strong", "strong", "relevant", "relevant", verdict,
         ]);
         let judge = JudgeCtx {
-            backend: &backend,
+            backend: std::sync::Arc::new(backend),
             model: "d".to_string(),
             timeout: std::time::Duration::from_secs(2),
             fingerprint: Some("m8-test-fp".to_string()),
+            endpoint: "http://127.0.0.1".to_string(),
         };
         let answer = engine.explain_with_judge(
             &ExplainRequest {
@@ -1918,6 +1955,7 @@ fn renamed_function_renders_live_text_marked_stale() {
         workspace: root,
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(
@@ -1958,4 +1996,111 @@ fn renamed_function_renders_live_text_marked_stale() {
         "citation carries the stale marker: {:?}",
         answer.citations
     );
+}
+
+#[test]
+fn embedder_without_indexed_vectors_falls_back_byte_identically() {
+    use crate::read::engine::{ExplainContext, ReadEngine};
+    use fluent_llm::embeddings::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
+    struct ScriptedEmbedder;
+    impl EmbeddingProvider for ScriptedEmbedder {
+        fn name(&self) -> &'static str {
+            "scripted"
+        }
+        fn dimensions(&self) -> u32 {
+            3
+        }
+        fn embed(&self, _text: &str) -> Result<Vec<f32>, EmbeddingError> {
+            Ok(vec![1.0, 0.0, 0.0])
+        }
+        fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+            Ok(BatchEmbedding {
+                flat: texts.iter().flat_map(|_| [1.0, 0.0, 0.0]).collect(),
+                count: texts.len(),
+                dims: 3,
+            })
+        }
+    }
+    let (dir, db) = explain_fixture();
+    let engine = ReadEngine::new();
+    let scripted = ScriptedEmbedder;
+    let plain = ExplainContext {
+        workspace: dir.path(),
+        db: &db,
+        nlp: None,
+        embedder: None,
+        coverage: Some(crate::read::readiness::Coverage::empty()),
+    };
+    let embedded = ExplainContext {
+        workspace: dir.path(),
+        db: &db,
+        nlp: None,
+        embedder: Some(&scripted),
+        coverage: Some(crate::read::readiness::Coverage::empty()),
+    };
+    // No vectors are indexed in this fixture, so the vector arm yields
+    // nothing and the embedder path must serve exactly the FTS + lemma
+    // rows the `None` path serves.
+    let without = engine.explain(&explain_request("what are the major components", true), &plain, None);
+    let with = engine.explain(&explain_request("what are the major components", true), &embedded, None);
+    assert_eq!(without.citations, with.citations);
+    assert_eq!(
+        crate::read::render::render_answer(&without),
+        crate::read::render::render_answer(&with)
+    );
+}
+
+#[test]
+fn wired_composed_path_goldens_resolve_controls_silent() {
+    use crate::read::engine::{ExplainContext, ReadEngine};
+    use fluent_llm::decision::{evaluate_point, gate_for_point, CaseProvenance, ScoredCase};
+    fn provenance() -> CaseProvenance {
+        CaseProvenance::human("wired-goldens", "2026-11-23")
+    }
+    let (dir, db) = admission_fixture();
+    let engine = ReadEngine::new();
+    let ctx = ExplainContext {
+        workspace: dir.path(),
+        db: &db,
+        nlp: None,
+        embedder: None,
+        coverage: None,
+    };
+    // Goldens over the real committed fixture index: exact-symbol
+    // queries must cite the row that defines them (task-value golden
+    // resolution at the recall level, no model involved).
+    let mut cases = Vec::new();
+    for (query, file) in [("alpha_probe", "a1.rs"), ("beta_probe", "b2.rs")] {
+        let answer = engine.explain(&explain_request(query, true), &ctx, None);
+        let resolved = answer
+            .citations
+            .iter()
+            .any(|cite| cite.source.display().contains(file));
+        assert!(resolved, "golden {query:?} must cite {file}: {:?}", answer.citations);
+        cases.push(ScoredCase {
+            score: 1.0,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        });
+    }
+    // Controls: off-topic queries must stay silent on fixture rows
+    // (task-value control silence — no fixture row may be cited).
+    for query in ["quantum sourdough starter", "martian cricket rules"] {
+        let answer = engine.explain(&explain_request(query, true), &ctx, None);
+        let silent = !answer.citations.iter().any(|cite| {
+            let source = cite.source.display();
+            source.contains("a1.rs") || source.contains("b2.rs")
+        });
+        assert!(silent, "control {query:?} must stay silent: {:?}", answer.citations);
+        cases.push(ScoredCase {
+            score: 0.0,
+            expected: false,
+            control: true,
+            provenance: provenance(),
+        });
+    }
+    let reports = evaluate_point(&cases, &[0.9]);
+    assert_eq!(reports.len(), 1);
+    assert!(gate_for_point(&cases, 0.9), "{reports:?}");
 }

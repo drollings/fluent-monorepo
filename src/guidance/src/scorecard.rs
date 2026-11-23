@@ -1114,6 +1114,7 @@ fn answer_read_question(
         workspace,
         db,
         nlp: None,
+        embedder: None,
         coverage: Some(coverage),
     };
     let start = Instant::now();
@@ -1599,6 +1600,7 @@ fn measure_answer_cache() -> Vec<Measured> {
         workspace: &dir,
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let synth = Counting {

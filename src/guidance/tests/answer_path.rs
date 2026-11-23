@@ -131,6 +131,7 @@ fn run_generation(
         workspace: dir,
         db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let mut request = request(query, mode);

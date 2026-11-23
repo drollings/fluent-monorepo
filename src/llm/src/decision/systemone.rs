@@ -4,7 +4,8 @@
 //! shared `state` plus named `questions` of type `choice`, `score`, or
 //! `noul`, and returns probabilities/confidence. This backend maps that
 //! wire shape onto the existing `DecideBackend` seam so decision points never
-//! send chat-completion JSON to a non-generative model.
+//! send chat-completion JSON to a non-generative model. `/v1/decision` is
+//! out of scope: no alias, no second backend.
 
 use std::future::Future;
 use std::pin::Pin;

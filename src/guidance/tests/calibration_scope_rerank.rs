@@ -244,6 +244,7 @@ fn shadow_only_serves_ranked_unfiltered_without_filtering() {
         workspace: root,
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let request = ExplainRequest {
@@ -268,10 +269,11 @@ fn shadow_only_serves_ranked_unfiltered_without_filtering() {
             .expect("decision"),
         );
         let judge = JudgeCtx {
-            backend: &backend,
+            backend: std::sync::Arc::new(backend),
             model: "d".to_string(),
             timeout: std::time::Duration::from_secs(2),
             fingerprint: None,
+            endpoint: "http://127.0.0.1".to_string(),
         };
         let judged = engine.explain_with_judge(&request, &ctx, None, Some(&judge));
         let mut plain_cites: Vec<String> = plain

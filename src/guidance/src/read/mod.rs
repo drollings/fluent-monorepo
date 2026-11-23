@@ -15,6 +15,7 @@ pub mod doc_cards;
 pub mod engine;
 pub mod evidence;
 pub mod intent;
+pub mod navigator;
 pub mod planes;
 pub mod project_map;
 pub mod readiness;

@@ -45,3 +45,16 @@ fn longer_vectors_agree_with_reference() {
         a.iter().map(|x| x * x).sum::<f32>().sqrt() * b.iter().map(|x| x * x).sum::<f32>().sqrt();
     assert!((cosine_similarity_f32(&a, &b) - dot / mag).abs() < 1e-6);
 }
+
+#[test]
+fn q8_identical_slices_score_one() {
+    assert!((super::cosine_similarity_q8(&[100, 0, -50], &[100, 0, -50]) - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn q8_degenerate_slices_yield_zero() {
+    assert_eq!(super::cosine_similarity_q8(&[], &[]), 0.0);
+    assert_eq!(super::cosine_similarity_q8(&[1], &[1, 2]), 0.0);
+    assert_eq!(super::cosine_similarity_q8(&[0, 0], &[0, 0]), 0.0);
+    assert_eq!(super::cosine_similarity_q8(&[0, 0], &[100, 0]), 0.0);
+}

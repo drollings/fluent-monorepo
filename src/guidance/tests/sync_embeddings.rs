@@ -503,3 +503,24 @@ fn embed_batch_retry_attempt_counts() {
     assert!(matches!(out, Err(super::EmbedFailure::Retryable(_))));
     assert_eq!(calls, 1);
 }
+
+#[test]
+fn embed_input_row_shape_is_pinned() {
+    // Golden: row text is metadata prefix plus trimmed content, capped
+    // at the input cap. Any compiler change that moves a byte must
+    // update this golden deliberately (keys rotate by design).
+    let input = super::embed_input_for_row(&frow("pinned")).expect("input");
+    assert_eq!(
+        input,
+        "symbol: function alpha\nsignature: fn alpha()\ndoc: Adds one.\nfn alpha() {}"
+    );
+}
+
+#[test]
+fn embed_input_row_truncates_content_to_cap() {
+    let mut fragment = frow("huge");
+    fragment.content_text = Some("x".repeat(5000));
+    let input = super::embed_input_for_row(&fragment).expect("input");
+    assert!(input.len() <= super::MAX_EMBEDDING_INPUT_CHARS, "{len}", len = input.len());
+    assert!(input.starts_with("symbol: function alpha\n"), "{input:?}");
+}

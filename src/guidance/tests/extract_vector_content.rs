@@ -108,3 +108,12 @@ fn one_line_matches_shared_collapse() {
         );
     }
 }
+
+#[test]
+fn search_terms_home_matches_vector_content_bytes() {
+    let meta = Some(code_meta());
+    let via_home = search_terms_for_fragment(&meta, "body", None);
+    let via_content = vector_content_for_fragment(&meta, "body", None);
+    assert_eq!(via_home, via_content);
+    assert!(via_home.starts_with("symbol: function add\n"), "{via_home:?}");
+}

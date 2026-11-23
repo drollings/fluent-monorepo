@@ -126,6 +126,7 @@ fn rendered(query: &str, include_fixtures: bool) -> String {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(

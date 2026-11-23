@@ -9,14 +9,17 @@
 //! verdict.
 
 use crate::decision::{
-    decide_all, match_text_label, rank_score, Decision, Question, QuestionSpec,
-    MAX_DECISION_OPTIONS,
+    confidence_act, decide_all, match_text_label, rank_score, route_hierarchical, Decision,
+    Question, QuestionSpec, MAX_DECISION_OPTIONS,
 };
 use crate::LlmClient;
 
 /// Shared ask parameters for the flow helpers: question identity,
-/// act gate, and per-call timeout. Thresholds stay explicit —
-/// there is no silent default gate.
+/// act gate, and per-call timeout. The act gate is producer self-doubt
+/// (whether to consider the winner), never a correctness claim — see
+/// the calibration story before trusting any bar in production.
+/// Prefer explicit `ask(...)` at call sites; the `Default` is a
+/// conservative 0.8 backstop, not a tuned value.
 #[derive(Debug, Clone)]
 pub struct FlowAsk {
     /// Question id base (`:if`, `:match`, … suffixed per helper).
@@ -27,10 +30,15 @@ pub struct FlowAsk {
     pub act: f64,
     /// Per-call timeout in ms.
     pub timeout_ms: u64,
+    /// Optional workflow prompt pack: overrides the built-in template
+    /// and folds `v{version}:{hash}` into the spec id, so a pack bump
+    /// rotates cache keys automatically. `None` behaves byte-identically
+    /// to the inline templates.
+    pub pack: Option<super::prompts::PromptPack>,
 }
 
 impl FlowAsk {
-    /// Minimal ask: gate at `act`, default identity and timeout.
+    /// Minimal ask: gate at `act`, default identity and timeout, no pack.
     #[must_use]
     pub fn ask(act: f64) -> Self {
         Self {
@@ -38,13 +46,38 @@ impl FlowAsk {
             version: 1,
             act,
             timeout_ms: crate::timeouts::PerAttemptTimeout::MILLIS,
+            pack: None,
         }
+    }
+
+    /// Ask with a cached workflow pack: the pack's template replaces the
+    /// built-in wording, and its id/version ride the ask identity so
+    /// cache keys and calibration points follow the pack.
+    #[must_use]
+    pub fn ask_packed(act: f64, pack: super::prompts::PromptPack) -> Self {
+        Self {
+            id: pack.id.clone(),
+            version: pack.version,
+            act,
+            timeout_ms: crate::timeouts::PerAttemptTimeout::MILLIS,
+            pack: Some(pack),
+        }
+    }
+
+    /// Attach a pack while keeping the caller's `id`/`version`: the
+    /// template still wins and the pack hash still rides the spec id,
+    /// but calibration points stay under the caller's identity.
+    #[must_use]
+    pub fn with_pack(mut self, pack: super::prompts::PromptPack) -> Self {
+        self.pack = Some(pack);
+        self
     }
 }
 
 impl Default for FlowAsk {
+    /// Default act gate: winners under 0.8 confidence do not act.
     fn default() -> Self {
-        Self::ask(0.5)
+        Self::ask(0.8)
     }
 }
 
@@ -55,7 +88,7 @@ fn choice_spec(
     options: &str,
     ask: &FlowAsk,
 ) -> QuestionSpec {
-    super::question::spec_for(
+    super::prompts::pack_aware_spec(
         id,
         version,
         "choice",
@@ -63,6 +96,7 @@ fn choice_spec(
         options,
         ask.act,
         ask.timeout_ms,
+        ask.pack.as_ref(),
     )
 }
 
@@ -99,7 +133,7 @@ pub async fn semantic_if(
     match outcome {
         Ok(decision)
             if match_text_label(&decision.label, &["yes", "no"]) == Some("yes")
-                && decision.confidence >= ask.act =>
+                && confidence_act(&decision, ask.act) =>
         {
             true
         }
@@ -109,9 +143,11 @@ pub async fn semantic_if(
 }
 
 /// Multi-arm match: one choice question over 2..=MAX options, return
-/// the winning arm index plus the decision. An unknown winner label
-/// falls back to `default` (kept with its decision); transport and
-/// validation failures return `(default, None)`.
+/// the winning arm index plus the decision — but only when the winner
+/// clears `ask.act`. A below-gate winner, an unknown winner label, and
+/// transport or validation failures all resolve to `(default, None)`:
+/// the gate is producer self-doubt, and a doubtful winner is not a
+/// result.
 pub async fn match_arm(
     client: &LlmClient,
     state: &str,
@@ -144,14 +180,55 @@ pub async fn match_arm(
         return (default, None);
     };
     match outcome {
-        Ok(decision) => {
+        Ok(decision) if confidence_act(&decision, ask.act) => {
             let options: Vec<&str> = arms.iter().map(String::as_str).collect();
             let index = match_text_label(&decision.label, &options)
                 .and_then(|label| arms.iter().position(|arm| arm == label))
                 .unwrap_or(default);
             (index, Some(decision))
         }
-        Err(_) => (default, None),
+        _ => (default, None),
+    }
+}
+
+/// Bounded hierarchical match: at-or-under-cap sets delegate to
+/// `match_arm` byte-identically; over-cap sets tournament through the
+/// shared `route_hierarchical` core (never a second tournament).
+/// Best-effort: a weak chunk winner can eliminate a strong runner-up;
+/// order within chunks is declared order, never a relevance claim.
+pub async fn match_arm_many(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    arms: &[String],
+    ask: &FlowAsk,
+    default: usize,
+) -> (usize, Option<Decision>) {
+    if arms.len() <= MAX_DECISION_OPTIONS {
+        return match_arm(client, state, question, arms, ask, default).await;
+    }
+    if arms.len() < 2 {
+        return (default, None);
+    }
+    let options = arms.join(",");
+    let spec = choice_spec(
+        &format!("{}:match", ask.id),
+        ask.version,
+        "Pick one.",
+        &options,
+        ask,
+    );
+    // Over-cap ballots cannot validate as one question by design; the
+    // tournament below validates each chunk instead.
+    match route_hierarchical(client, &spec, state, question, None).await {
+        Ok(decision) if confidence_act(&decision, ask.act) => {
+            let options: Vec<&str> = arms.iter().map(String::as_str).collect();
+            let index = match_text_label(&decision.label, &options)
+                .and_then(|label| arms.iter().position(|arm| arm == label))
+                .unwrap_or(default);
+            (index, Some(decision))
+        }
+        _ => (default, None),
     }
 }
 
@@ -165,7 +242,9 @@ pub struct RerankItem {
 }
 
 /// One-call rerank: score every item text on a 1–5 rung scale, order
-/// by expected rung descending, return input positions. Transport
+/// by expected rung descending, return input positions. Ordering only:
+/// scores are never gated, so a low-confidence order still returns —
+/// inspect per-item decisions separately when a bar matters. Transport
 /// failure fails open to input order (rank preserved, never
 /// reordered on no signal).
 pub async fn rerank_items(
@@ -177,17 +256,16 @@ pub async fn rerank_items(
     if items.is_empty() {
         return Vec::new();
     }
-    let spec = QuestionSpec::new()
-        .id(format!("{}:rerank", ask.id))
-        .version(ask.version)
-        .kind("score".to_string())
-        .prompt_template("Rate relevance from 1 to 5.".to_string())
-        .options_csv("1,2,3,4,5".to_string())
-        .act_threshold(ask.act)
-        .review_threshold(0.0)
-        .timeout_ms(ask.timeout_ms)
-        .cacheable(false)
-        .build();
+    let spec = super::prompts::pack_aware_spec(
+        &format!("{}:rerank", ask.id),
+        ask.version,
+        "score",
+        "Rate relevance from 1 to 5.",
+        "1,2,3,4,5",
+        ask.act,
+        ask.timeout_ms,
+        ask.pack.as_ref(),
+    );
     if spec.validate().is_err() {
         return (0..items.len()).collect();
     }
@@ -197,11 +275,7 @@ pub async fn rerank_items(
             let mut order: Vec<usize> = ranked.into_iter().map(|(index, _)| index).collect();
             // `rank_score` drops degraded/unscored items; keep every
             // input exactly once, unscored tail in input order.
-            for index in 0..items.len() {
-                if !order.contains(&index) {
-                    order.push(index);
-                }
-            }
+            super::logic::retain_input_order(&mut order, items.len());
             order
         }
         Err(_) => (0..items.len()).collect(),
@@ -217,7 +291,7 @@ pub struct TreeLevel {
     pub question: String,
     /// Closed option labels for this level.
     pub options: Vec<String>,
-    /// Act gate: descend while winners stay below it.
+    /// Act gate: settle on the first winner clearing it.
     pub act: f64,
 }
 
@@ -281,7 +355,7 @@ pub async fn descend_tree(
             .unwrap_or_default()
             .to_string();
         outcome.path.push((index, label));
-        if decision.confidence >= level.act {
+        if confidence_act(&decision, level.act) {
             outcome.decision = Some(decision);
             outcome.settled = true;
             return outcome;

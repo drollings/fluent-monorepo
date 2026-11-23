@@ -11,6 +11,13 @@
 //! tables), RRF fusion surface, and token/alias helpers live in
 //! `guidance-core::query` now; this crate keeps the reusable generic
 //! store, the salience math, and the vector-index harness.
+//!
+//! Canonical seams (one home each, never a second implementation):
+//! the stateless math seam over borrowed slices versus the stateful
+//! store seam over `NodeId` handles (with the generic math adapter and
+//! the `NodeId`-keyed store seam over `HnswIndex` plus brute-force KNN);
+//! scalar kernels in the dependency-free `vector_math` leaf; top-K in
+//! `common_core::score`; reciprocal-rank fusion in `search_vector::math`.
 
 pub mod db;
 pub mod hnsw;

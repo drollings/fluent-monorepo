@@ -129,6 +129,7 @@ fn callers_answer_leads_with_the_caller_not_the_definition() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(

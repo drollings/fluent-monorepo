@@ -6,7 +6,7 @@
 //! calibration, everything is `Considered` and never feeds
 //! synthesis or traversal (fail-closed, rank stays authoritative).
 
-use fluent_llm::decision::{DecideBackend, DecideRequest, DecisionKind, DecisionOption};
+use fluent_llm::decision::{DecideBackend, DecisionOption};
 
 /// One label family for the generic candidate judge. Each family
 /// preserves its prompt bytes, option order, and fail-closed default;
@@ -138,55 +138,19 @@ impl<'a, L: CandidateLabel> CandidateJudge<'a, L> {
 
     /// Judge candidates with one batched `choice` per candidate.
     pub fn judge(&self, query: &str, candidates: &[(String, String)]) -> Vec<CandidateVerdict<L>> {
-        if candidates.is_empty() {
+        let (ids, requests) = crate::read::navigator::judge_requests::<L>(
+            query,
+            candidates,
+            &self.model,
+            self.timeout,
+        );
+        if requests.is_empty() {
             return Vec::new();
         }
-        let capped: Vec<(String, String)> = candidates
-            .iter()
-            .take(JUDGE_MAX_FINDINGS)
-            .map(|(id, excerpt)| {
-                let excerpt = if excerpt.len() > JUDGE_MAX_EXCERPT_CHARS {
-                    common_core::string::truncate_utf8(excerpt, JUDGE_MAX_EXCERPT_CHARS)
-                } else {
-                    excerpt.clone()
-                };
-                (id.clone(), excerpt)
-            })
-            .collect();
-        let mut state = format!("Query: {query}\n");
-        for (index, (label, excerpt)) in capped.iter().enumerate() {
-            state.push_str(&L::state_line(index, label, excerpt));
-        }
-        let requests: Vec<DecideRequest> = capped
-            .iter()
-            .enumerate()
-            .map(|(index, (label, _))| DecideRequest {
-                prompt: L::prompt(index),
-                state: state.clone(),
-                question: L::question(index, label),
-                options: L::options(),
-                kind: DecisionKind::Choice,
-                version: 1,
-                timeout: self.timeout,
-                model: self.model.clone(),
-            })
-            .collect();
-        let ids: Vec<String> = capped.iter().map(|(id, _)| id.clone()).collect();
         let outcomes = fluent_llm::client::block_on(self.backend.decide_batch(requests));
         ids.into_iter()
             .zip(outcomes)
-            .map(|(id, outcome)| match outcome {
-                Ok(decision) => CandidateVerdict {
-                    id: id.clone(),
-                    label: L::from_label(&decision.label),
-                    confidence: decision.confidence,
-                },
-                Err(_) => CandidateVerdict {
-                    id,
-                    label: L::from_label(""),
-                    confidence: 0.0,
-                },
-            })
+            .map(|(id, outcome)| crate::read::navigator::verdict_for(id, outcome))
             .collect()
     }
 }

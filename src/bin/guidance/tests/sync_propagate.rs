@@ -644,7 +644,7 @@ fn sync_escalation_handoff_prints_complete_error() {
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir");
     std::fs::write(
         root.join(".guidance").join("guidance-config.json"),
-        r#"{"generative": {"enabled": false}}"#,
+        r#"{}"#,
     )
     .expect("write");
     std::fs::write(root.join("broken.rs"), "fn broken( {\n").expect("write");
@@ -676,7 +676,7 @@ fn sync_draft_failure_detail_reaches_handoff() {
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir");
     std::fs::write(
         root.join(".guidance").join("guidance-config.json"),
-        r#"{"generative": {"enabled": true, "base_url": "http://127.0.0.1:1", "model": "code", "timeout_ms": 1000}}"#,
+        r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:1", "chat_endpoint": "/api/chat", "enabled": true, "timeout_ms": 1000, "transport": "chat"}}, "models": {"default": "llama:code"}}"#,
     )
     .expect("write");
     std::fs::write(root.join("broken.rs"), "fn broken( {\n").expect("write");
@@ -700,7 +700,7 @@ fn sync_at_l2_skips_model_drafts() {
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir");
     std::fs::write(
         root.join(".guidance").join("guidance-config.json"),
-        r#"{"generative": {"enabled": true, "base_url": "http://127.0.0.1:1", "model": "code", "timeout_ms": 1000}}"#,
+        r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:1", "chat_endpoint": "/api/chat", "enabled": true, "timeout_ms": 1000, "transport": "chat"}}, "models": {"default": "llama:code"}}"#,
     )
     .expect("write");
     std::fs::write(root.join("broken.rs"), "fn broken( {\n").expect("write");

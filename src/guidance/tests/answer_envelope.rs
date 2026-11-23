@@ -185,6 +185,7 @@ fn synthesis_prompt_shows_only_shown_ids_and_drops_invented_paths() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     struct Invented;
@@ -222,6 +223,7 @@ fn envelope_intent_equals_routed_intent_and_coverage_mirrors() {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
     };
     let answer = engine.explain(

@@ -72,16 +72,16 @@ pub async fn run_summarize(
     if !has_work {
         return Ok(SummaryReport::default());
     }
-    let Some((base_url, model)) = cfg.generative.endpoint() else {
-        return Err("generative role is disabled; enable it to summarize".to_string());
+    let Some(resolved) = guidance_core::config::generative_endpoint(cfg) else {
+        return Err(
+            "generative model is not configured; enable a provider and set models.default (e.g. providers.llama + models.default = \"llama:code\")"
+                .to_string(),
+        );
     };
-    if model.is_empty() {
-        return Err("generative model is not configured".to_string());
-    }
     let config = fluent_llm::protocol::LlmConfig::new()
-        .api_url(base_url.to_string())
-        .model(model.to_string())
-        .timeout(cfg.generative.timeout)
+        .api_url(resolved.base_url)
+        .model(resolved.model)
+        .timeout(resolved.timeout)
         .build();
     let client = fluent_llm::client::LlmClient::with_config(config);
     let db = guidance_core::query::search_db::GuidanceSearchDb::open(Path::new(db_path))
@@ -93,7 +93,7 @@ pub async fn run_summarize(
         .map(|file| (file.absolute_path, file.id))
         .collect();
     let gate = LaneGate::with_defaults();
-    let mut pass = guidance_core::summary::SummaryPass::new(&client, model.to_string(), &gate, &db);
+    let mut pass = guidance_core::summary::SummaryPass::new(&client, client.model().to_string(), &gate, &db);
     let mut report = SummaryReport::default();
     for src_dir in src_dirs {
         if !src_dir.is_dir() {

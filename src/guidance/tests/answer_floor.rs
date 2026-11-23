@@ -16,6 +16,7 @@ fn explain_in(dir: &std::path::Path, db: &GuidanceSearchDb, query: &str) -> Read
         workspace: dir,
         db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     engine.explain(

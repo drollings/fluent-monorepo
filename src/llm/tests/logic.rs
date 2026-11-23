@@ -79,17 +79,19 @@ fn score(expected_top: &str, top_p: f64) -> Decision {
 }
 
 fn client(script: Vec<Result<Decision, DecisionError>>) -> LlmClient {
-    let backend = Arc::new(ScriptedDecideBackend::new(script));
-    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decider.decide_backend = Some(backend);
-    client
+    LlmClient::deciding(
+        "http://127.0.0.1:9",
+        "stub",
+        Arc::new(ScriptedDecideBackend::new(script)),
+    )
 }
 
 fn canned(decision: Decision) -> LlmClient {
-    let backend = Arc::new(ScriptedDecideBackend::canned(decision));
-    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-    client.decider.decide_backend = Some(backend);
-    client
+    LlmClient::deciding(
+        "http://127.0.0.1:9",
+        "stub",
+        Arc::new(ScriptedDecideBackend::canned(decision)),
+    )
 }
 
 // ── VTable ────────────────────────────────────────────────────────────────
@@ -574,4 +576,96 @@ fn ranked_streams_in_order_with_scores() {
     assert_eq!(ranked.len(), 1);
     assert!(dropped.contains(&9));
     assert!(dropped.contains(&0));
+}
+
+#[test]
+fn switch_and_switch_ref_agree_on_winner() {
+    // One resolve core behind both runners: the same winner must pick
+    // the same arm through the one-shot and the borrowed tables.
+    use fluent_llm::decision::switch_ref;
+    let ask = FlowAsk::ask(0.5);
+    let one_shot = VTable::new()
+        .arm(["red"], handler_fn(|d: Decision| async move {
+            format!("R:{}", d.label)
+        }))
+        .arm(["blue"], handler_fn(|_: Decision| async move {
+            "B".to_string()
+        }));
+    let (out, decision) = block_on(switch(
+        &client(vec![Ok(choice("blue", 0.9))]),
+        "st",
+        "pick?",
+        one_shot,
+        &ask,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "B");
+    assert_eq!(decision.expect("decision").label, "blue");
+    let handler = Arc::new(|d: Decision| {
+        Box::pin(async move { format!("H:{}", d.label) })
+            as std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send>>
+    });
+    let arm = VTable::new()
+        .arm(["red"], Arc::clone(&handler))
+        .arm(["blue"], Arc::clone(&handler));
+    let (out, decision) = block_on(switch_ref(
+        &client(vec![Ok(choice("blue", 0.9))]),
+        "st",
+        "pick?",
+        &arm,
+        &ask,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "H:blue");
+    assert_eq!(decision.expect("decision").label, "blue");
+}
+
+#[test]
+fn switch_below_gate_resolves_default_without_decision() {
+    let ask = FlowAsk::ask(0.8);
+    let table = VTable::new()
+        .arm(["red"], handler_fn(|_: Decision| async move { "R".to_string() }))
+        .arm(["blue"], handler_fn(|_: Decision| async move { "B".to_string() }));
+    let (out, decision) = block_on(switch(
+        &client(vec![Ok(choice("blue", 0.6))]),
+        "st",
+        "pick?",
+        table,
+        &ask,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "dflt");
+    assert!(decision.is_none());
+}
+
+#[test]
+fn switch_rejects_degraded_high_mass() {
+    let ask = FlowAsk::ask(0.5);
+    let mut degraded = choice("blue", 0.95);
+    degraded.degraded = true;
+    let table = VTable::new()
+        .arm(["red"], handler_fn(|_: Decision| async move { "R".to_string() }))
+        .arm(["blue"], handler_fn(|_: Decision| async move { "B".to_string() }));
+    let (out, decision) = block_on(switch(
+        &client(vec![Ok(degraded)]),
+        "st",
+        "pick?",
+        table,
+        &ask,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "dflt");
+    assert!(decision.is_none());
+}
+
+#[test]
+fn confidence_act_rejects_degraded_and_below_bar() {
+    use fluent_llm::decision::confidence_act;
+    let high = choice("a", 0.9);
+    assert!(confidence_act(&high, 0.8));
+    let low = choice("a", 0.6);
+    assert!(!confidence_act(&low, 0.8));
+    let mut degraded = choice("a", 0.95);
+    degraded.degraded = true;
+    assert!(!confidence_act(&degraded, 0.5));
 }

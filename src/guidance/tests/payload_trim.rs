@@ -90,6 +90,7 @@ fn project_map(query: &str, full_map: bool) -> String {
         workspace: dir.path(),
         db: &db,
         nlp: None,
+        embedder: None,
         coverage: None,
     };
     let answer = engine.explain(

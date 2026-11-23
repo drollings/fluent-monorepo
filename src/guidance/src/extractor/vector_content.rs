@@ -100,6 +100,25 @@ pub fn compact_metadata_lines(lines: &[String], max_chars: Option<usize>) -> Str
     }
 }
 
+/// Navigable-node search text: the single home for the text each
+/// compiled knowledge-base node contributes to recall indexing.
+///
+/// Today this is byte-identical to [`vector_content_for_fragment`];
+/// the home exists so the sync wave, the stored-row backfill, and any
+/// future arm (FTS columns, lemma postings, vector inputs) compose one
+/// compiler instead of growing a second prefix builder. It covers code
+/// fragments, doc sections, project cards, capability cards, and graph
+/// symbols; graph symbol calls are the known gap (today only in
+/// `graph_symbols.calls_json` with no FTS/lemma index).
+#[must_use]
+pub fn search_terms_for_fragment(
+    metadata: &Option<FragmentMetadata>,
+    content: &str,
+    max_chars: Option<usize>,
+) -> String {
+    vector_content_for_fragment(metadata, content, max_chars)
+}
+
 /// Embedding text for a fragment: metadata prefix + content (port of
 /// `vectorContentForFragment`). Widths are UTF-16 units (zvec parity).
 #[must_use]

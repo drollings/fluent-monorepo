@@ -1,7 +1,7 @@
 {
   "version": "1",
-  "guidance_dir": ".guidance",
-  "db_path": ".guidance.db",
+  "guidance_dir": ".guidance-context",
+  "db_path": ".guidance-context/guidance.db",
   "skills_dir": "doc/skills",
   "capabilities_dir": "doc/capabilities",
   "src_dirs": [
@@ -10,7 +10,11 @@
   "providers": {
     "llama": {
       "base_url": "http://localhost:8080",
-      "chat_endpoint": "/v1/chat/completions"
+      "chat_endpoint": "/v1/chat/completions",
+      "enabled": true,
+      "timeout_ms": 30000,
+      "max_tokens": 8192,
+      "transport": "chat"
     }
   },
   "models": {
@@ -85,14 +89,5 @@
       "fmt"
     ]
   },
-  "comment": "guidance: produces .guidance.db SQLite vector search database and .guidance/ JSON mirror.",
-  "generative": {
-    "base_url": "http://localhost:8080",
-    "model": "code",
-    "timeout_ms": 30000,
-    "enabled": true,
-    "transport": "chat",
-    "max_tokens": 2048,
-    "thinking": false
-  }
+  "comment": "guidance: produces .guidance-context/guidance.db SQLite vector search database and .guidance-context/ JSON mirror."
 }
