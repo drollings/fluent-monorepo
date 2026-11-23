@@ -1,7 +1,7 @@
 //! Soak-tier cost table for the reflection tiers (M8.t1).
 //!
 //! Measures direct field access vs `serde_json::from_value` vs `set_field`
-//! vs `HashMap` access on 3/12/40-field fixtures, plus one `dyn Component`
+//! vs `HashMap` access on 3/12/40-field fixtures, plus one `dyn WvrComponent`
 //! call, `Instrumented` overhead with and without a subscriber, and one
 //! `MiddlewareChain` layer. Each bench asserts one correctness property of
 //! its fixture first, so the harness fails only on harness breakage
@@ -117,7 +117,7 @@ struct S40 {
 
 macro_rules! impl_unit {
     ($ty:ty, $label:literal) => {
-        impl WorkUnit for $ty {
+        impl WvrWorkUnit for $ty {
             fn name(&self) -> &str {
                 $label
             }
@@ -131,7 +131,7 @@ macro_rules! impl_unit {
                 Ok(WorkOutput::ok($label))
             }
         }
-        fluent_wvr::impl_component!($ty);
+        fluent_wvr::impl_wvr_component!($ty);
     };
 }
 
@@ -309,7 +309,7 @@ fn bench_tier4_hashmap(c: &mut Criterion) {
 }
 
 fn bench_dyn_call(c: &mut Criterion) {
-    let comp: Arc<dyn Component> = Arc::new(S12::default());
+    let comp: Arc<dyn WvrComponent> = Arc::new(S12::default());
     let ctx = WorkContext::default();
     comp.execute(&ctx).expect("fixture executes");
     c.bench_function("dyn_component_execute", |b| {
@@ -341,8 +341,8 @@ impl tracing::Subscriber for CountingSubscriber {
 
 fn bench_instrumented(c: &mut Criterion) {
     let mut group = c.benchmark_group("instrumented_execute");
-    let bare: Arc<dyn Component> = Arc::new(S12::default());
-    let wrapped: Arc<dyn Component> = Arc::new(Instrumented::new(S12::default(), "bench"));
+    let bare: Arc<dyn WvrComponent> = Arc::new(S12::default());
+    let wrapped: Arc<dyn WvrComponent> = Arc::new(Instrumented::new(S12::default(), "bench"));
     let ctx = WorkContext::default();
     wrapped.execute(&ctx).expect("fixture executes");
     group.bench_function("bare_baseline", |b| {
@@ -367,15 +367,15 @@ fn bench_instrumented(c: &mut Criterion) {
 
 struct BenchMiddleware;
 
-impl Middleware for BenchMiddleware {
-    fn wrap(&self, inner: Arc<dyn Component>) -> Arc<dyn Component> {
+impl WvrMiddleware for BenchMiddleware {
+    fn wrap(&self, inner: Arc<dyn WvrComponent>) -> Arc<dyn WvrComponent> {
         Arc::new(Instrumented::new(inner, "bench-mw"))
     }
 }
 
 fn bench_middleware_chain(c: &mut Criterion) {
     let chain = MiddlewareChain::new().push(Box::new(BenchMiddleware));
-    let wrapped = chain.apply(Arc::new(S12::default()) as Arc<dyn Component>);
+    let wrapped = chain.apply(Arc::new(S12::default()) as Arc<dyn WvrComponent>);
     let ctx = WorkContext::default();
     wrapped.execute(&ctx).expect("fixture executes");
     c.bench_function("middleware_chain_one_layer_execute", |b| {

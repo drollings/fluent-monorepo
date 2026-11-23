@@ -189,7 +189,7 @@ mod tests {
         }
     }
 
-    impl FieldAccess for StubPlugin {
+    impl WvrFieldAccess for StubPlugin {
         fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
             Ok(())
         }
@@ -201,13 +201,13 @@ mod tests {
         }
     }
 
-    impl Describable for StubPlugin {
+    impl WvrDescribable for StubPlugin {
         fn describe(&self) -> serde_json::Value {
             json!({ "type": "object", "properties": {} })
         }
     }
 
-    impl WorkUnit for StubPlugin {
+    impl WvrWorkUnit for StubPlugin {
         fn name(&self) -> &str {
             self.name
         }
@@ -222,7 +222,7 @@ mod tests {
         }
     }
 
-    impl_component!(StubPlugin);
+    impl_wvr_component!(StubPlugin);
 
     // StubPlugin satisfies MemoryPlugin via our blanket impl.
 

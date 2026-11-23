@@ -19,7 +19,7 @@ pub struct PipelineRefStage {
     pipeline_name: String,
     /// Shared registry mapping pipeline names to their constructed components.
     /// Built once at config time and frozen thereafter.
-    registry: Arc<HashMap<String, Arc<dyn Component>>>,
+    registry: Arc<HashMap<String, Arc<dyn WvrComponent>>>,
     depends: Vec<ArcIntern<str>>,
     provides: Vec<ArcIntern<str>>,
 }
@@ -27,7 +27,7 @@ pub struct PipelineRefStage {
 impl PipelineRefStage {
     pub fn new(
         pipeline_name: impl Into<String>,
-        registry: Arc<HashMap<String, Arc<dyn Component>>>,
+        registry: Arc<HashMap<String, Arc<dyn WvrComponent>>>,
     ) -> Self {
         let pn = pipeline_name.into();
         Self {
@@ -57,7 +57,7 @@ impl PipelineRefStage {
         self
     }
 
-    fn resolve(&self) -> Result<&Arc<dyn Component>, WorkError> {
+    fn resolve(&self) -> Result<&Arc<dyn WvrComponent>, WorkError> {
         self.registry.get(&self.pipeline_name).ok_or_else(|| {
             WorkError::Dependency(format!(
                 "pipeline '{}' not found in registry ({} entries registered)",
@@ -68,7 +68,7 @@ impl PipelineRefStage {
     }
 }
 
-impl WorkUnit for PipelineRefStage {
+impl WvrWorkUnit for PipelineRefStage {
     fn name(&self) -> &str {
         &self.name
     }
@@ -92,9 +92,9 @@ impl WorkUnit for PipelineRefStage {
     }
 }
 
-impl_fieldless!(PipelineRefStage);
+impl_wvr_fieldless!(PipelineRefStage);
 
-impl Describable for PipelineRefStage {
+impl WvrDescribable for PipelineRefStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -106,7 +106,7 @@ impl Describable for PipelineRefStage {
     }
 }
 
-impl_component!(PipelineRefStage);
+impl_wvr_component!(PipelineRefStage);
 #[cfg(test)]
 #[path = "../../tests/stages_pipeline_ref.rs"]
 mod tests;

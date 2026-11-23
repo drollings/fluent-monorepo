@@ -4,10 +4,10 @@ use fluent_wvr::capability::*;
 #[allow(unused_imports)]
 use fluent_wvr::prelude::*;
 #[allow(unused_imports)]
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
 struct NetCapability;
-impl Capability for NetCapability {
+impl WvrCapability for NetCapability {
     fn name(&self) -> &'static str {
         "net"
     }

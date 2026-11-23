@@ -14,8 +14,7 @@ use std::collections::BTreeMap;
 
 use common_core::hash::fingerprint_framed;
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, Validate};
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::validate::{check_for_execute, WvrValidate};
 
 use crate::config::ThemeConfig;
 use crate::error::EguiError;
@@ -200,7 +199,7 @@ impl MaterialTokens {
     }
 }
 
-impl FieldAccess for MaterialTokens {
+impl WvrFieldAccess for MaterialTokens {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "mode" => match value.trim().to_ascii_lowercase().as_str() {
@@ -254,7 +253,7 @@ impl FieldAccess for MaterialTokens {
     }
 }
 
-impl Describable for MaterialTokens {
+impl WvrDescribable for MaterialTokens {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -270,14 +269,14 @@ impl Describable for MaterialTokens {
     }
 }
 
-impl Validate for MaterialTokens {
+impl WvrValidate for MaterialTokens {
     type Err = EguiError;
     fn validate(&self) -> Result<(), Self::Err> {
         MaterialTokens::validate(self)
     }
 }
 
-impl WorkUnit for MaterialTokens {
+impl WvrWorkUnit for MaterialTokens {
     fn name(&self) -> &str {
         "material_tokens"
     }
@@ -299,7 +298,7 @@ impl WorkUnit for MaterialTokens {
     }
 }
 
-impl_component!(MaterialTokens);
+impl_wvr_component!(MaterialTokens);
 
 /// One resolved scheme: every role parsed, immutable, fingerprinted for
 /// cache keys. Bit-identical token input resolves bit-identically.

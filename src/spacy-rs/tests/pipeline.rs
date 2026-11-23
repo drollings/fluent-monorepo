@@ -3,11 +3,11 @@ use crate::interlingua::InterlinguaResolver;
 use crate::labels::Upos;
 use fluent_concept::ConceptStore;
 use fluent_concept::InMemoryConceptStore;
-use fluent_wvr::{CapabilitySet, Runtime};
+use fluent_wvr::{CapabilitySet, WvrRuntime};
 use serde_json::json;
 use std::path::PathBuf;
 
-fn rt() -> Arc<dyn Runtime> {
+fn rt() -> Arc<dyn WvrRuntime> {
     fluent_concurrency::tokio_runtime()
 }
 

@@ -13,7 +13,7 @@ substituted, and every refusal carries a reason (`EguiError`).
 
 | Crate | Take from it | Where |
 |---|---|---|
-| `fluent-wvr` | `Component`/`WorkUnit` + `FieldAccess`/`Describable` derives, `bon::Builder`, `impl_component!`, `ComponentAdapter`, `check_for_execute` bridge | `config.rs`, timing |
+| `fluent-wvr` | `WvrComponent`/`WvrWorkUnit` + `WvrFieldAccess`/`WvrDescribable` derives, `bon::Builder`, `impl_wvr_component!`, `ComponentAdapter`, `check_for_execute` bridge | `config.rs`, timing |
 | `fluent-concurrency` | `Scope` (feed ownership), `SupervisedBatch` (recompute waves), `ResultPool` (heavy rebuilds), `Limiter` (refresh gate), `StreamAbort` (pane-close signal), `flow` credit (bounded intake), `first_accept_in_order` (history fallback), `retry_async` (transport retry) | `feed.rs` |
 | `fluent-dag` | `DependencyGraph` (pane ordering/readiness/cancellation), `CheckpointedStepGraph` (replay checkpoints/rewind) | `plan.rs`, `replay.rs` |
 | `common-core` | `hash :: fnv1a64, fingerprint_framed` (cache keys, content hashes), `retry`, `metrics :: LatencyHistogram`, `registry :: KeyedRegistry` (catalog ordering), `string :: LoweredHaystack` (single-lowering search) | `plan.rs`, `feed.rs`, `config.rs`, `modal.rs` |
@@ -119,8 +119,8 @@ let wave: Vec<String> = replay.ready();    // uncompleted-ready panes in plan or
 replay.publish(rerun_values);              // unchanged content keeps every revision
 ```
 
-`ReplayState` (`cursor`/`total_bars`/`mark`) is a `Component` with
-`Describable`: the toolbar renders from its schema. Domain export
+`ReplayState` (`cursor`/`total_bars`/`mark`) is a `WvrComponent` with
+`WvrDescribable`: the toolbar renders from its schema. Domain export
 (CSV/JSON in server shapes) composes the cache revisions.
 
 ## Wheel routing

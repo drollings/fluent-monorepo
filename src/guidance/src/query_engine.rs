@@ -2,7 +2,7 @@ use fluent_types::GuidanceDoc;
 use thiserror::Error;
 
 use fluent_concurrency::ladder::first_accept_in_order_sync;
-use fluent_wvr::{Component, WorkContext, WorkUnit};
+use fluent_wvr::{WorkContext, WvrComponent, WvrWorkUnit};
 
 use crate::ast_parser::AstParser;
 use fluent_concurrency::thread_resource::with_tlr;
@@ -444,7 +444,7 @@ impl QueryEngine {
     /// Format stages into the specified output format.
     ///
     /// M10.3: uniform presentation handle — the match only constructs the
-    /// `Arc<dyn Component>`; invocation is one `execute` through the
+    /// `Arc<dyn WvrComponent>`; invocation is one `execute` through the
     /// structured `stages` handoff (byte-identical per the M10.1 goldens).
     /// The handoff is infallible (encoded from `Serialize` stages here).
     pub fn format_stages(stages: &[Stage], format: OutputFormat) -> String {
@@ -452,7 +452,7 @@ impl QueryEngine {
         with_tlr(&FORMAT_PARSER, |parser| {
             resolve_stage_lines(&mut resolved, parser);
         });
-        let handle: std::sync::Arc<dyn Component> = match format {
+        let handle: std::sync::Arc<dyn WvrComponent> = match format {
             OutputFormat::Markdown => std::sync::Arc::new(MarkdownFormatter),
             OutputFormat::Json => std::sync::Arc::new(JsonFormatter),
             OutputFormat::Compact => std::sync::Arc::new(CompactFormatter),

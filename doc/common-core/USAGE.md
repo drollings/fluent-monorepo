@@ -15,7 +15,7 @@ use fluent_llm::tokens::TokenBudget;         // LLM policy lives in fluent-llm, 
 ```
 
 Do not put anything here that knows what a "node", "session", "target",
-"embedding", "WASM plugin", "Component", "WorkUnit", or "FieldAccess" is.
+"embedding", "WASM plugin", "WvrComponent", "WvrWorkUnit", or "WvrFieldAccess" is.
 
 ## Reusable primitives — use, never reimplement
 

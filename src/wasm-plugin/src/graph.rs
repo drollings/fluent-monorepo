@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn swap_bytes_updates_the_running_plugin() {
-        use fluent_wvr::WorkUnit;
+        use fluent_wvr::WvrWorkUnit;
         let mut ws = two_node_workspace();
         ws.swap_bytes("a", b"a2").expect("swap");
         // The recorded bytes follow the swap (snapshot lineage input).
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn restore_then_execute_matches_original() {
-        use fluent_wvr::WorkUnit;
+        use fluent_wvr::WvrWorkUnit;
         let mut ws = two_node_workspace();
         ws.swap_bytes("b", b"b2").expect("swap");
         let snap = ws.snapshot();

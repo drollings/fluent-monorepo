@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use common_core::capacity::nonzero_capacity;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -20,10 +20,10 @@ use super::traits::{PoolError, SinkPool};
 /// ```no_run
 /// use std::sync::Arc;
 /// use fluent_concurrency::pool::WorkerPool;
-/// use fluent_wvr::Runtime;
+/// use fluent_wvr::WvrRuntime;
 ///
 /// # async fn example() {
-/// let rt: Arc<dyn Runtime> = Arc::new(fluent_concurrency::runtime::tokio::TokioRuntime);
+/// let rt: Arc<dyn WvrRuntime> = Arc::new(fluent_concurrency::runtime::tokio::TokioRuntime);
 /// let pool = WorkerPool::new(rt, 4, 100, |n: i32| async move {
 ///     println!("processing {n}");
 /// });
@@ -48,7 +48,7 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
     /// drain submits, and no slots would hold them, hanging submitters.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         cap: usize,
         queue_capacity: usize,
         handler: F,

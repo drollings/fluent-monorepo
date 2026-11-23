@@ -8,9 +8,9 @@ fn pipeline_ref_resolves_and_delegates() {
         "inner",
         "produced by inner",
     ))]);
-    let target_arc: Arc<dyn Component> = Arc::new(target);
+    let target_arc: Arc<dyn WvrComponent> = Arc::new(target);
 
-    let mut registry: HashMap<String, Arc<dyn Component>> = HashMap::new();
+    let mut registry: HashMap<String, Arc<dyn WvrComponent>> = HashMap::new();
     registry.insert("code_router".into(), target_arc);
     let registry = Arc::new(registry);
 
@@ -23,7 +23,7 @@ fn pipeline_ref_resolves_and_delegates() {
 
 #[test]
 fn pipeline_ref_errors_on_unknown_name() {
-    let registry = Arc::new(HashMap::<String, Arc<dyn Component>>::new());
+    let registry = Arc::new(HashMap::<String, Arc<dyn WvrComponent>>::new());
     let ref_stage = PipelineRefStage::new("missing", registry);
     let ctx = WorkContext::default();
 

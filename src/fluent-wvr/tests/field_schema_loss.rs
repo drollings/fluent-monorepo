@@ -3,14 +3,14 @@
 //! `describe()` is the UI spec carrier: display hints (`x-tab`, `x-group`,
 //! `x-tooltip`, `x-step`, `x-inline`, `x-axis`, `x-visible-when`) and live
 //! `enum` lists (from `variants = "..."`) ride the property schemas.
-//! `FieldSchema` (via [`SchemaProvider`](fluent_wvr::SchemaProvider))
+//! `FieldSchema` (via [`WvrSchemaProvider`](fluent_wvr::WvrSchemaProvider))
 //! deliberately carries only the validation wire (bounds, formats,
 //! coercion, parse, visibility, items) — it has no display-hint or enum
 //! slots. This test pins the divergence in both directions so drift in
 //! either surface fails loudly: UI-only keys must stay in `describe()`
 //! and stay out of `FieldSchema`.
 
-use fluent_wvr::{Describable, FieldAccess, SchemaProvider};
+use fluent_wvr::{WvrDescribable, WvrFieldAccess, WvrSchemaProvider};
 
 fn kind_options() -> Vec<String> {
     vec!["a".to_string(), "b".to_string()]

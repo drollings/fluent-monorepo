@@ -473,42 +473,42 @@ impl CatalogEntryView {
     }
 }
 
-impl fluent_wvr::Validate for RemoteTextOptionsView {
+impl fluent_wvr::WvrValidate for RemoteTextOptionsView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         RemoteTextOptionsView::validate(self)
     }
 }
 
-impl fluent_wvr::Validate for DecomposerConfigView {
+impl fluent_wvr::WvrValidate for DecomposerConfigView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         DecomposerConfigView::validate(self)
     }
 }
 
-impl fluent_wvr::Validate for GgufModelOptionsView {
+impl fluent_wvr::WvrValidate for GgufModelOptionsView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         GgufModelOptionsView::validate(self)
     }
 }
 
-impl fluent_wvr::Validate for OnnxRoleConfigView {
+impl fluent_wvr::WvrValidate for OnnxRoleConfigView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         OnnxRoleConfigView::validate(self)
     }
 }
 
-impl fluent_wvr::Validate for CreateModelOptionsView {
+impl fluent_wvr::WvrValidate for CreateModelOptionsView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         CreateModelOptionsView::validate(self)
     }
 }
 
-impl fluent_wvr::Validate for CatalogEntryView {
+impl fluent_wvr::WvrValidate for CatalogEntryView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         CatalogEntryView::validate(self)
@@ -592,7 +592,7 @@ impl LlmConfigView {
     }
 }
 
-impl fluent_wvr::Validate for LlmConfigView {
+impl fluent_wvr::WvrValidate for LlmConfigView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         LlmConfigView::validate(self)
@@ -672,7 +672,7 @@ impl OnnxConfigView {
     }
 }
 
-impl fluent_wvr::Validate for OnnxConfigView {
+impl fluent_wvr::WvrValidate for OnnxConfigView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
         OnnxConfigView::validate(self)

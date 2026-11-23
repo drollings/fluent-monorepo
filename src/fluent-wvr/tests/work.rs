@@ -2,7 +2,7 @@
 use fluent_wvr::prelude::*;
 #[allow(unused_imports)]
 use fluent_wvr::work::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
 #[test]
 fn test_work_context_default() {

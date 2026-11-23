@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use common_core::capacity::nonzero_capacity;
 use common_core::sync::lock;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -101,7 +101,7 @@ type Handler<Item> = Arc<dyn Fn(Item) -> Pin<Box<dyn Future<Output = ()> + Send>
 /// is full. [`Self::drain`] stops accepting new items and lets queued items
 /// complete.
 pub struct CreditedFeedWorker<Item: Send + 'static> {
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     config: FeedConfig,
     handler: Handler<Item>,
     sender: Mutex<Option<mpsc::Sender<Item>>>,
@@ -124,7 +124,7 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
     /// Panics on a zero `queue_capacity`: the bounded channel would never
     /// carry an item, stalling producers at creation time instead.
     #[allow(clippy::needless_pass_by_value)]
-    pub fn new<F, Fut>(runtime: Arc<dyn Runtime>, config: FeedConfig, handler: F) -> Self
+    pub fn new<F, Fut>(runtime: Arc<dyn WvrRuntime>, config: FeedConfig, handler: F) -> Self
     where
         F: Fn(Item) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
@@ -253,7 +253,7 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
 
     /// Start the background drain loop, returning its join handle (the caller
     /// holds it so the worker lives for the process lifetime). Spawned through
-    /// the injected `Runtime` — no ambient `tokio::spawn`. Must be called at
+    /// the injected `WvrRuntime` — no ambient `tokio::spawn`. Must be called at
     /// most once.
     pub fn start(self: &Arc<Self>) -> JoinHandle<()> {
         let receiver = lock(&self.receiver)

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use common_core::sync::lock;
 use fluent_wvr::wrapper::{ComponentAdapter, ExecuteFn, Instrumented};
-use fluent_wvr::{Component, WorkContext, WorkOutput};
+use fluent_wvr::{WorkContext, WorkOutput, WvrComponent};
 
 use crate::decision::{decide_verdict, Decision, ThresholdSet, Verdict};
 
@@ -114,9 +114,9 @@ impl ShadowLog {
 /// use std::sync::Arc;
 /// use fluent_llm::decision::{Decision, ShadowLog, ShadowOutcome, ThresholdSet, shadow_adapter};
 /// use fluent_llm::testutil::StubBackend;
-/// use fluent_wvr::{Component, WorkContext, WorkUnit};
+/// use fluent_wvr::{WvrComponent, WorkContext, WvrWorkUnit};
 ///
-/// let inner: Arc<dyn Component> = Arc::new(StubBackend::new("stub", vec!["m"], "hi"));
+/// let inner: Arc<dyn WvrComponent> = Arc::new(StubBackend::new("stub", vec!["m"], "hi"));
 /// let d = Decision::from_distribution(
 ///     "B",
 ///     vec![("B".to_string(), 0.97), ("A".to_string(), 0.03)],
@@ -132,7 +132,7 @@ impl ShadowLog {
 /// ```
 #[must_use]
 pub fn shadow_adapter(
-    inner: Arc<dyn Component>,
+    inner: Arc<dyn WvrComponent>,
     log: Arc<ShadowLog>,
     outcome: ShadowOutcome,
 ) -> ComponentAdapter {
@@ -150,7 +150,7 @@ pub fn shadow_adapter(
 /// Wraps [`shadow_adapter`] in `Instrumented::with_metrics`; see
 /// `tests/decision_shadow.rs` for the byte-identical contract.
 pub fn instrumented_shadow(
-    inner: Arc<dyn Component>,
+    inner: Arc<dyn WvrComponent>,
     label: impl Into<String>,
     histogram: Arc<common_core::metrics::LatencyHistogram>,
     log: Arc<ShadowLog>,

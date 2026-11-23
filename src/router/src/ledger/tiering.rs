@@ -38,7 +38,7 @@ use fluent_concurrency::feed_worker::{CreditedFeedWorker, FeedConfig};
 use fluent_llm::client::ChatBackend;
 use fluent_llm::{ChatMessage, LlmError};
 use fluent_types::NodeId;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 
 use crate::node_store::ContentNodeStore;
 use fluent_concept::content_store::derive_label;
@@ -131,7 +131,7 @@ impl LedgerTierWorker {
         backend: Arc<dyn ChatBackend>,
         target_levels: Vec<u8>,
         config: TierConfig,
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
     ) -> Arc<Self> {
         Arc::new_cyclic(|weak: &std::sync::Weak<Self>| {
             let feed = Arc::new(CreditedFeedWorker::new(

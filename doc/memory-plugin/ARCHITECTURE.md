@@ -23,7 +23,7 @@ The result is three pluggable memory backends — `holographic`, `hindsight`, `h
 
 | Hermes Pattern | Rust Primitive | Rationale |
 |---|---|---|
-| `MemoryProvider` ABC | `MemoryPlugin: Component + MemoryOps` | Extends the existing `Component` supertrait with memory-specific lifecycle |
+| `MemoryProvider` ABC | `MemoryPlugin: WvrComponent + MemoryOps` | Extends the existing `WvrComponent` supertrait with memory-specific lifecycle |
 | `threading.Lock` / daemon threads | `tokio::sync::Mutex` + `SupervisedBatch` + `Scope` | Structured concurrency replaces ad-hoc threading |
 | Plugin discovery (filesystem scan) | Compile-time registration + `PluginDiscovery` trait | Deterministic; no runtime heuristic scanning |
 | Single-provider constraint | `MemoryPluginRegistry` with `active` slot | Configurable default, multiple plugins coexist |
@@ -45,13 +45,13 @@ All memory-specific behavior is captured in two traits: `MemoryOps` (domain oper
 // src/memory/src/traits.rs
 
 use crate::types::*;
-use fluent_wvr::{Component, FieldAccess, Describable, WorkUnit, WorkContext, WorkOutput, WorkError};
+use fluent_wvr::{WvrComponent, WvrFieldAccess, WvrDescribable, WvrWorkUnit, WorkContext, WorkOutput, WorkError};
 use internment::ArcIntern;
 use serde_json::Value;
 
 // ──────────────────────────────────────────────────────────────
 // MemoryOps — domain-specific operations that every memory plugin must support.
-// This is NOT a Component sub-trait; it is a separate concern that the
+// This is NOT a WvrComponent sub-trait; it is a separate concern that the
 // MemoryPlugin supertrait composes in.
 // ──────────────────────────────────────────────────────────────
 
@@ -105,11 +105,11 @@ pub trait MemoryOps: Send + Sync {
 
 // ──────────────────────────────────────────────────────────────
 // MemoryPlugin — the unified component boundary.
-// Any type implementing MemoryPlugin is automatically a Component.
+// Any type implementing MemoryPlugin is automatically a WvrComponent.
 // ──────────────────────────────────────────────────────────────
 
-pub trait MemoryPlugin: Component + MemoryOps {}
-impl<T: Component + MemoryOps> MemoryPlugin for T {}
+pub trait MemoryPlugin: WvrComponent + MemoryOps {}
+impl<T: WvrComponent + MemoryOps> MemoryPlugin for T {}
 ```
 
 ### 2.2 Supporting Types
@@ -135,7 +135,7 @@ pub struct MemoryInitContext {
 pub struct MemoryQueryContext {
     pub session_id: ArcIntern<str>,
     pub caps: fluent_concurrency::CapabilitySet,
-    pub rt: std::sync::Arc<dyn fluent_wvr::Runtime>,
+    pub rt: std::sync::Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 /// Search request envelope
@@ -206,14 +206,14 @@ pub enum MemoryError {
 }
 ```
 
-### 2.3 FieldAccess and Describable for MemoryPlugin
+### 2.3 WvrFieldAccess and WvrDescribable for MemoryPlugin
 
-Each concrete plugin implements `FieldAccess` and `Describable` manually (no derive macros for the plugin boundary — the schema is static per plugin type).
+Each concrete plugin implements `WvrFieldAccess` and `WvrDescribable` manually (no derive macros for the plugin boundary — the schema is static per plugin type).
 
 ```rust
 // Example for HolographicMemory:
 
-impl FieldAccess for HolographicMemory {
+impl WvrFieldAccess for HolographicMemory {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "db_path" => {
@@ -254,7 +254,7 @@ impl FieldAccess for HolographicMemory {
     }
 }
 
-impl Describable for HolographicMemory {
+impl WvrDescribable for HolographicMemory {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -461,17 +461,17 @@ src/memory/                    # New workspace member: guidance-memory
 │   ├── plugins/
 │   │   ├── mod.rs             # Plugin module declarations
 │   │   ├── holographic/
-│   │   │   ├── mod.rs         # HolographicMemory: Component + MemoryOps impl
+│   │   │   ├── mod.rs         # HolographicMemory: WvrComponent + MemoryOps impl
 │   │   │   ├── store.rs       # SQLite store with FTS5
 │   │   │   ├── hrr.rs         # HRR algebra (phase vectors, bind/unbind/bundle)
 │   │   │   └── retrieval.rs   # Hybrid search pipeline
 │   │   ├── hindsight/
-│   │   │   ├── mod.rs         # HindsightMemory: Component + MemoryOps impl
+│   │   │   ├── mod.rs         # HindsightMemory: WvrComponent + MemoryOps impl
 │   │   │   ├── graph.rs       # Knowledge graph data structures
 │   │   │   ├── entity.rs      # Entity resolution and deduplication
 │   │   │   └── retrieval.rs   # Structural traversal retrieval
 │   │   └── honcho/
-│   │       ├── mod.rs         # HonchoMemory: Component + MemoryOps impl
+│   │       ├── mod.rs         # HonchoMemory: WvrComponent + MemoryOps impl
 │   │       ├── analyzer.rs    # Cross-session reasoning compiler
 │   │       ├── session.rs     # Session tracking and summary generation
 │   │       └── retrieval.rs   # Behavioral memory retrieval
@@ -507,7 +507,7 @@ guidance-types = { path = "../types" }
 
 ### 5.1 Send + Sync Enforcement
 
-Every memory plugin struct must be `Send + Sync` to satisfy the `Component` supertrait bounds. This is enforced at compile time:
+Every memory plugin struct must be `Send + Sync` to satisfy the `WvrComponent` supertrait bounds. This is enforced at compile time:
 
 ```rust
 // Compile-time assertion (in each plugin's mod.rs or tests)
@@ -555,7 +555,7 @@ impl MemoryBatch {
     /// - `max_concurrent`: max simultaneous ingest tasks (prevents SQLite thrashing)
     /// - `credit_limit`: max queued items before producer blocks (prevents heap growth)
     pub fn new(
-        rt: std::sync::Arc<dyn fluent_wvr::Runtime>,
+        rt: std::sync::Arc<dyn fluent_wvr::WvrRuntime>,
         caps: fluent_concurrency::CapabilitySet,
         max_concurrent: usize,
         credit_limit: usize,
@@ -598,7 +598,7 @@ struct IngestUnit {
     job: IngestJob,
 }
 
-impl fluent_wvr::WorkUnit for IngestUnit {
+impl fluent_wvr::WvrWorkUnit for IngestUnit {
     fn name(&self) -> &str {
         match &self.job {
             IngestJob::SyncTurn { .. } => "memory.sync_turn",
@@ -974,10 +974,10 @@ Complete mapping of every `MemoryProvider` ABC method to the Rust `MemoryOps` tr
 | `on_pre_compress(messages)` | *(removed)* | Orchestration concern |
 | `on_delegation(task, result)` | *(removed)* | Orchestration concern |
 | `on_memory_write(action, target, content)` | *(removed)* | Orchestration concern |
-| `get_config_schema()` | *(replaced by `FieldAccess` + `Describable`)* | Trait-based reflection |
-| `save_config(values, hermes_home)` | *(replaced by `FieldAccess::set_field`)* | Unified field access |
+| `get_config_schema()` | *(replaced by `WvrFieldAccess` + `WvrDescribable`)* | Trait-based reflection |
+| `save_config(values, hermes_home)` | *(replaced by `WvrFieldAccess::set_field`)* | Unified field access |
 
-**Key design decision:** Hermes exposes 15+ lifecycle hooks because Python ABCs encourage "override what you need." In our architecture, the orchestrator owns lifecycle decisions. The plugin only implements `MemoryOps` (8 methods) and `Component` (3 traits). Orchestration hooks like `on_turn_start`, `on_session_switch`, `on_pre_compress`, and `on_delegation` are handled by the guidance query engine, not the memory plugin.
+**Key design decision:** Hermes exposes 15+ lifecycle hooks because Python ABCs encourage "override what you need." In our architecture, the orchestrator owns lifecycle decisions. The plugin only implements `MemoryOps` (8 methods) and `WvrComponent` (3 traits). Orchestration hooks like `on_turn_start`, `on_session_switch`, `on_pre_compress`, and `on_delegation` are handled by the guidance query engine, not the memory plugin.
 
 ---
 
@@ -990,7 +990,7 @@ Complete mapping of every `MemoryProvider` ABC method to the Rust `MemoryOps` tr
 | No `dyn Trait` in per-item loops | HRR algebra uses concrete `Vec<f64>`; graph traversal uses `BTreeMap` keys |
 | No `#[async_trait]` proc macros | `MemoryOps` uses `impl Future<Output = ...> + Send` (RPITIT) |
 | No `unsafe` code | `#![forbid(unsafe_code)]` at crate root |
-| No `serde` in hot loops | `FieldAccess` + `Describable` are `&self` instance methods, not serde deserialization |
+| No `serde` in hot loops | `WvrFieldAccess` + `WvrDescribable` are `&self` instance methods, not serde deserialization |
 | No type erasure after push | Plugins are wrapped in `Arc<dyn MemoryPlugin>` at registration, before insertion |
 | No ambient I/O | SQLite access requires `&MemoryCapability` token; no `rusqlite::Connection::open` outside of `initialize` |
 

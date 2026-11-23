@@ -80,7 +80,7 @@ fn skill_states_no_blanket_impl_as_coherence_limit() {
         "guide must state the coherence limit behind the rule"
     );
     assert!(
-        SKILL.contains("impl_component!"),
+        SKILL.contains("impl_wvr_component!"),
         "guide must name the macro mechanism for the rule"
     );
     assert!(

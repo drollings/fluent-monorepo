@@ -21,7 +21,7 @@ use std::sync::Arc;
 use fluent_concurrency::credit_pool::CreditGatedPool;
 use fluent_concurrency::pool::PoolError;
 use fluent_types::{InterlinguaId, NodeId};
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use thiserror::Error;
 
 use crate::ledger::overlay::OverlayCandidateStore;
@@ -117,7 +117,7 @@ impl EntityLinkWorker {
         entity_root: InterlinguaId,
         queue_capacity: usize,
         credit_limit: usize,
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
     ) -> Self {
         let candidates_h = candidates.clone();
         let concepts_h = Arc::clone(concepts);

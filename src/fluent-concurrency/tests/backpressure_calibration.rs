@@ -7,7 +7,7 @@ use crate::pool::PoolError;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn test_runtime() -> Arc<dyn fluent_wvr::Runtime> {
+fn test_runtime() -> Arc<dyn fluent_wvr::WvrRuntime> {
     crate::tokio_runtime()
 }
 

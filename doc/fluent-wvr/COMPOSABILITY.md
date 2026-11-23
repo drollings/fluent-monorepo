@@ -8,10 +8,10 @@
 
 ---
 
-## 1. Build a Component in 30 seconds
+## 1. Build a WvrComponent in 30 seconds
 
-Derive `FieldAccess` + `Describable`, implement `WorkUnit` manually, then add
-`impl_component!`. Never hand-write `FieldAccess` when the derive covers it,
+Derive `FieldAccess` + `Describable` (proc macros), implement `WvrWorkUnit` manually, then add
+`impl_wvr_component!`. Never hand-write `WvrFieldAccess` when the derive covers it,
 and never hand-roll `as_any`/`as_any_mut`.
 
 ```rust
@@ -28,7 +28,7 @@ pub struct MyConfig {
     pub tls: bool,
 }
 
-impl WorkUnit for MyConfig {
+impl WvrWorkUnit for MyConfig {
     fn name(&self) -> &str { "my_config" }
     fn depends(&self) -> &[ArcIntern<str>] { &[] }
     fn provides(&self) -> &[ArcIntern<str>] { &[] }
@@ -40,7 +40,7 @@ impl WorkUnit for MyConfig {
     }
 }
 
-fluent_wvr::impl_component!(MyConfig);
+fluent_wvr::impl_wvr_component!(MyConfig);
 ```
 
 `#[field(...)]` attributes (from `src/fluent-wvr-macros/src/lib.rs`):
@@ -50,7 +50,7 @@ fluent_wvr::impl_component!(MyConfig);
 | `desc = "..."` | Human description in `describe()` schema |
 | `min = N` / `max = N` | Numeric range enforced by `set_field` |
 | `clamp` | Clamp to `[min, max]` instead of rejecting |
-| `skip` | Exclude from `FieldAccess` + schema |
+| `skip` | Exclude from `WvrFieldAccess` + schema |
 | `required = false` | Optional in schema (default `true`) |
 | `format = "..."` | Informational `format` hint in schema |
 | `max_len = N` | Reject longer strings |
@@ -70,15 +70,15 @@ fluent_wvr::impl_component!(MyConfig);
 Rules:
 
 - `field_names()` and `describe()` are **instance** methods (`&self`), so
-  they dispatch through `Arc<dyn Component>`. Never use a static fn shape.
+  they dispatch through `Arc<dyn WvrComponent>`. Never use a static fn shape.
 - Configure Rust-struct components **before** wrapping in `Arc`
   (`component.set_field(...)` needs `&mut`). Components with interior
   mutability (`WasmComponent`, `DynamicComponent`) configure through their
   internal lock instead.
-- `set_field` on a shared `Arc<dyn Component>` fails with
-  `FieldError::ReadOnly` — use `ComponentArcExt::try_as_any_mut` for a
+- `set_field` on a shared `Arc<dyn WvrComponent>` fails with
+  `FieldError::ReadOnly` — use `WvrComponentArcExt::try_as_any_mut` for a
   fallible path, or `ComponentAdapter` (§8) for runtime overrides.
-- For units with no configurable fields, use `impl_fieldless!(T)` instead
+- For units with no configurable fields, use `impl_wvr_fieldless!(T)` instead
   of the derive.
 
 ---
@@ -93,12 +93,12 @@ auto-restarts.
 ```rust,ignore
 use std::sync::Arc;
 use fluent_concurrency::batch::SupervisedBatch;
-use fluent_wvr::{CapabilitySet, Runtime};
+use fluent_wvr::{CapabilitySet, WvrRuntime};
 use fluent_wvr::prelude::*;
 
 // Production runtime: fluent_concurrency::tokio_runtime().
 // Tests/record-replay: TestRuntime. Dry-run/init: NoopRuntime.
-let rt: Arc<dyn Runtime> = fluent_concurrency::tokio_runtime();
+let rt: Arc<dyn WvrRuntime> = fluent_concurrency::tokio_runtime();
 let caps = CapabilitySet::new();
 let mut batch = SupervisedBatch::new(Arc::clone(&rt), caps.clone());
 
@@ -123,7 +123,7 @@ assert_eq!(summary.completed.len(), 3);
 
 What the supervisor drives:
 
-- **Purity contract.** `WorkUnit::execute` is sync, non-blocking, no I/O:
+- **Purity contract.** `WvrWorkUnit::execute` is sync, non-blocking, no I/O:
   no `tokio::spawn`/`sleep`/`block_on`, no shared-state mutation without
   synchronization. Blocking DB work goes through `fluent_db::wvr::store_unit`
   (offloads via `block_in_place`), never inline.
@@ -220,9 +220,9 @@ control-plane callers that cannot `await`.
 ```rust,ignore
 use std::sync::Arc;
 use fluent_concurrency::pool::WorkerPool;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 
-let rt: Arc<dyn Runtime> = fluent_concurrency::tokio_runtime();
+let rt: Arc<dyn WvrRuntime> = fluent_concurrency::tokio_runtime();
 let pool = WorkerPool::new(rt, 4, 100, |job: MyJob| async move {
     process(job).await;
 });
@@ -422,7 +422,7 @@ batch. `WorkOutput::{ok, ok_with_data, fail}` are the plain constructors;
 use std::sync::Arc;
 use fluent_wvr::prelude::*;
 
-let adapted: Arc<dyn Component> = Arc::new(
+let adapted: Arc<dyn WvrComponent> = Arc::new(
     ComponentAdapter::new(wasm_unit)
         .with_name_override("custom_name")
         .with_execute_override(Arc::new(|_ctx| {
@@ -449,7 +449,7 @@ let output = cascade.execute_first_ok(&ctx)?; // first Ok short-circuits
 ```
 
 `Err` advances; exhaustion returns the last `Err` (empty cascade errors
-descriptively). The cascade is itself a `Component` (`component_cascade`),
+descriptively). The cascade is itself a `WvrComponent` (`component_cascade`),
 so it nests and registers like any unit.
 
 ### `MiddlewareChain` — post-erasure cross-cutting
@@ -457,7 +457,7 @@ so it nests and registers like any unit.
 Prefer newtype wrappers **before** erasure (inlinable); use middleware after.
 
 ```rust,ignore
-let wrapped: Arc<dyn Component> = MiddlewareChain::new()
+let wrapped: Arc<dyn WvrComponent> = MiddlewareChain::new()
     .push(Box::new(TimingMiddleware::new()))
     .apply(unit);
 ```
@@ -477,7 +477,7 @@ pipeline.run(&mut cfg)?;
 
 ### `SuffixedComponent` — scatter-gather shards
 
-Wraps a `Component` with a `name:suffix` identity and merges the batch
+Wraps a `WvrComponent` with a `name:suffix` identity and merges the batch
 runtime with per-task caps/metadata (the suffix also travels as
 `metadata["task_suffix"]`). Used when one component type registers N times
 under a batch.
@@ -499,7 +499,7 @@ let unit = Instrumented::with_metrics(my_component, "ingest", hist.clone());
 ```
 
 `Instrumented` delegates `name`/`depends`/`provides`/`type_name`,
-`FieldAccess`, and `Describable` to the inner — it adds observability only.
+`WvrFieldAccess`, and `WvrDescribable` to the inner — it adds observability only.
 Wrap **before** type erasure so the compiler can inline. In-tree shape:
 `protopyne-kernels::timed::instrumented_kernel` wraps every kernel evaluation
 before supervision.
@@ -514,7 +514,7 @@ task-local (a `tokio::task_local!` owned by `fluent-wvr`, re-exported by
 never a silent default.
 
 ```rust,ignore
-use fluent_wvr::{Capability, CapabilitySet, FsCapability, check_capability};
+use fluent_wvr::{WvrCapability, CapabilitySet, FsCapability, check_capability};
 
 // Install at the Scope/SupervisedBatch boundary; children inherit it.
 let caps = CapabilitySet::new().with(FsCapability::new());
@@ -548,7 +548,7 @@ structural damage (trailing commas, unquoted keys, single quotes, comments,
 bare literals, unterminated strings) and coerces members through `set_field`:
 
 ```rust,ignore
-use fluent_wvr::{decode_boundary_typed, BoundaryOptions, FieldAccess, Describable};
+use fluent_wvr::{decode_boundary_typed, BoundaryOptions, WvrFieldAccess, WvrDescribable};
 
 #[derive(Default, FieldAccess, Describable)]
 struct ToolArgs { action: String, retries: u32 }
@@ -576,27 +576,27 @@ pure structural repair.
 
 ## 12. Macros and small helpers
 
-- `impl_component!(T)` / `impl_component!(generic (U: Component + 'static)
-  for Wrapper<U>)` — the only way to satisfy `Component` (no blanket impl;
-  it would collide with `Arc<dyn Component>`). Never hand-roll `as_any`.
-- `impl_fieldless!(T)` (+ generic arm) — `FieldAccess` no-op trio for units
+- `impl_wvr_component!(T)` / `impl_wvr_component!(generic (U: WvrComponent + 'static)
+  for Wrapper<U>)` — the only way to satisfy `WvrComponent` (no blanket impl;
+  it would collide with `Arc<dyn WvrComponent>`). Never hand-roll `as_any`.
+- `impl_wvr_fieldless!(T)` (+ generic arm) — `WvrFieldAccess` no-op trio for units
   with no configurable fields (`ComponentCascade` uses it).
-- `describe_work_unit(name, depends, provides, purity)` — canonical
-  `Describable` document for stages; replaces hand-written JSON literals.
-- `component_downcast_ref::<T>` / `component_downcast_mut::<T>` /
-  `ComponentArcExt::try_as_any_mut()` — safe downcasts after erasure.
-- `FieldSchema` / `SchemaProvider` — compatibility scaffold (derive-only,
+- `describe_wvr_work_unit(name, depends, provides, purity)` — canonical
+  `WvrDescribable` document for stages; replaces hand-written JSON literals.
+- `wvr_component_downcast_ref::<T>` / `wvr_component_downcast_mut::<T>` /
+  `WvrComponentArcExt::try_as_any_mut()` — safe downcasts after erasure.
+- `FieldSchema` / `WvrSchemaProvider` — compatibility scaffold (derive-only,
   never invoked in production); do not prune as dead code.
 - `DynamicComponent` — compatibility scaffold for DB/HTTP-assembled configs
   (`new(name, executor).with_field_keys(...).with_config(rows)`); keeps the
-  `Component` interface uniform with no production consumer yet. In-tree
+  `WvrComponent` interface uniform with no production consumer yet. In-tree
   reference: `protopyne-kernels::component` documents runtime-assembled
   handles composing it.
 - `retry_call(max_attempts, base_ms, f)` — sync, explicitly-blocking retry
   with `common_core::retry::backoff_ms` schedule. Never call from
-  `WorkUnit::execute`; async transport retry is
+  `WvrWorkUnit::execute`; async transport retry is
   `common_core::retry::retry_async`, supervised retry is the batch.
-- `NoopRuntime` / `TokioRuntime` / `TestRuntime` (`Runtime` trait: `spawn`,
+- `NoopRuntime` / `TokioRuntime` / `TestRuntime` (`WvrRuntime` trait: `spawn`,
   `sleep`, `now`) — production, paused-time record-replay, and init/dry-run
   backends. Construct production via `fluent_concurrency::tokio_runtime()`.
 
@@ -621,19 +621,19 @@ Provides the 80% case: `backoff_ms`, `capped_backoff_ms`,
 use fluent_wvr::prelude::*;
 ```
 
-Provides: `Component`, `WorkUnit`, `FieldAccess`, `FieldError`, `Describable`,
-`describe_work_unit`, `WorkContext`, `WorkError`, `WorkOutput`, `OutputStore`,
-`Capability`, `CapabilitySet`, `MetadataValue`, `DynamicComponent`,
-`DynamicExecutor`, `impl_component`, `impl_fieldless`, `retry_call`,
+Provides: `WvrComponent`, `WvrWorkUnit`, `WvrFieldAccess`, `FieldError`, `WvrDescribable`,
+`describe_wvr_work_unit`, `WorkContext`, `WorkError`, `WorkOutput`, `OutputStore`,
+`WvrCapability`, `CapabilitySet`, `MetadataValue`, `DynamicComponent`,
+`DynamicExecutor`, `impl_wvr_component`, `impl_wvr_fieldless`, `retry_call`,
 `ComponentAdapter`, `ComponentCascade`, `ExecuteFn`, `Instrumented`,
-`Middleware`, `MiddlewareChain`, `Pipeline`, `SuffixedComponent`,
+`WvrMiddleware`, `MiddlewareChain`, `Pipeline`, `SuffixedComponent`,
 `ArcIntern`, plus the boundary helpers (`decode_boundary`,
 `decode_boundary_typed`, `extract_members`, `repair_boundary`,
 `BoundaryError`, `BoundaryOptions`). The `coerce` vocabulary (`Coercion`,
 `coerce`, `parse_number`/`parse_int`/`parse_bool`, `split_top_level`,
 `strip_outer_quotes`, `escape_control_chars`) is re-exported from the
 `fluent_wvr` crate root rather than the prelude.
-`Runtime`/`NoopRuntime` import from `fluent_wvr` directly; `TokioRuntime` /
+`WvrRuntime`/`NoopRuntime` import from `fluent_wvr` directly; `TokioRuntime` /
 `tokio_runtime()` / `StreamAbort` / pools / `Scope` / `SupervisedBatch` come
 from `fluent_concurrency`.
 
@@ -643,8 +643,8 @@ from `fluent_concurrency`.
 
 | What you want | Use |
 |---|---|
-| Define a component | `#[derive(FieldAccess, Describable)]` + `impl WorkUnit` + `impl_component!(T)` |
-| Fieldless unit | `impl_fieldless!(T)` |
+| Define a component | `#[derive(FieldAccess, Describable)]` + `impl WvrWorkUnit` + `impl_wvr_component!(T)` |
+| Fieldless unit | `impl_wvr_fieldless!(T)` |
 | Atomic file write | `common_core::io::write_atomic(path, data)` |
 | Read file with size cap | `common_core::io::read_to_string_err(path)` |
 | Content hash | `common_core::hash::blake3_hex(data)` |

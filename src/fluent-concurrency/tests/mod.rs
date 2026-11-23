@@ -6,7 +6,7 @@ use crate::batch::SupervisedBatch;
 use crate::runtime::test::TestRuntime;
 use crate::runtime::tokio::TokioRuntime;
 use fluent_wvr::prelude::*;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use fluent_wvr_testutil::StubComponent;
 use internment::ArcIntern;
 
@@ -23,14 +23,14 @@ pub fn make_batch_with_config(config: crate::batch::SupervisedBatchConfig) -> Su
 }
 
 struct TestCapA;
-impl Capability for TestCapA {
+impl WvrCapability for TestCapA {
     fn name(&self) -> &'static str {
         "cap_a"
     }
 }
 
 struct TestCapB;
-impl Capability for TestCapB {
+impl WvrCapability for TestCapB {
     fn name(&self) -> &'static str {
         "cap_b"
     }

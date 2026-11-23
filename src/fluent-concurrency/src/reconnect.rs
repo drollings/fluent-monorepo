@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use common_core::retry::capped_backoff_ms;
 use common_core::sync::lock;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::task::JoinHandle;
 
 use crate::feed_worker::{CreditedFeedWorker, FeedConfig};
@@ -156,12 +156,12 @@ pub struct ReconnectWorker<T: Send + Sync + 'static> {
     config: ReconnectConfig,
     state: Mutex<ReconnectState>,
     gate: tokio::sync::Mutex<()>,
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
 }
 
 impl<T: Send + Sync + 'static> ReconnectWorker<T> {
     /// Build a worker delivering to `handler` per sequenced item.
-    pub fn new<F, Fut>(runtime: Arc<dyn Runtime>, config: ReconnectConfig, handler: F) -> Self
+    pub fn new<F, Fut>(runtime: Arc<dyn WvrRuntime>, config: ReconnectConfig, handler: F) -> Self
     where
         F: Fn(Sequenced<T>) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = ()> + Send + 'static,
@@ -226,7 +226,7 @@ impl<T: Send + Sync + 'static> ReconnectWorker<T> {
                     state.drops = state.drops.saturating_add(1);
                     self.config.delay_for(state.drops)
                 };
-                // Paced through the injected `Runtime`, never ambient
+                // Paced through the injected `WvrRuntime`, never ambient
                 // `tokio::time::sleep`, so `TestRuntime` virtual time applies.
                 self.runtime.sleep(Duration::from_millis(delay)).await;
                 HandleReport::Dropped {

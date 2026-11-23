@@ -6,11 +6,11 @@ use internment::ArcIntern;
 use tracing::info;
 
 use crate::{
-    impl_component, Component, Describable, FieldAccess, FieldError, WorkContext, WorkError,
-    WorkOutput, WorkUnit,
+    impl_wvr_component, FieldError, WorkContext, WorkError, WorkOutput, WvrComponent,
+    WvrDescribable, WvrFieldAccess, WvrWorkUnit,
 };
 
-/// A `WorkUnit` wrapper that logs execution timing and optionally records
+/// A `WvrWorkUnit` wrapper that logs execution timing and optionally records
 /// durations into a shared `LatencyHistogram`.
 ///
 /// # Examples
@@ -19,10 +19,10 @@ use crate::{
 /// use std::sync::Arc;
 /// use fluent_wvr::wrapper::Instrumented;
 /// use common_core::metrics::LatencyHistogram;
-/// # use fluent_wvr::{WorkUnit, WorkContext, WorkOutput, WorkError};
+/// # use fluent_wvr::{WvrWorkUnit, WorkContext, WorkOutput, WorkError};
 /// # use internment::ArcIntern;
 /// # struct MyUnit;
-/// # impl WorkUnit for MyUnit {
+/// # impl WvrWorkUnit for MyUnit {
 /// #     fn name(&self) -> &str { "my_unit" }
 /// #     fn depends(&self) -> &[ArcIntern<str>] { &[] }
 /// #     fn provides(&self) -> &[ArcIntern<str>] { &[] }
@@ -40,7 +40,7 @@ pub struct Instrumented<U> {
     histogram: Option<Arc<LatencyHistogram>>,
 }
 
-impl<U: WorkUnit> Instrumented<U> {
+impl<U: WvrWorkUnit> Instrumented<U> {
     pub fn new(inner: U, label: impl Into<String>) -> Self {
         Self {
             inner,
@@ -57,7 +57,7 @@ impl<U: WorkUnit> Instrumented<U> {
     ///
     /// Coral's `QueueReactor` wraps each tier (`L3GraphUnit`,
     /// `L4SemanticUnit`, `L5FrontierUnit`) in `Instrumented::with_metrics`
-    /// before type erasure into `Arc<dyn Component>`. The per-tier
+    /// before type erasure into `Arc<dyn WvrComponent>`. The per-tier
     /// histograms are exposed via the `coral_stats` MCP method.
     pub fn with_metrics(
         inner: U,
@@ -82,18 +82,18 @@ impl<U: WorkUnit> Instrumented<U> {
     /// use fluent_wvr::prelude::*;
     /// use fluent_wvr::test_support::MockUnit;
     ///
-    /// let erased: Arc<dyn Component> = Arc::new(Instrumented::new(
+    /// let erased: Arc<dyn WvrComponent> = Arc::new(Instrumented::new(
     ///     ComponentAdapter::new(Arc::new(MockUnit::ok("leaf"))),
     ///     "layer",
     /// ));
     /// // Outermost wins: the leaf is invisible until each layer is peeled.
-    /// assert!(fluent_wvr::component_downcast_ref::<MockUnit>(&*erased).is_none());
+    /// assert!(fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&*erased).is_none());
     /// let outer =
-    ///     fluent_wvr::component_downcast_ref::<Instrumented<ComponentAdapter>>(&*erased)
+    ///     fluent_wvr::wvr_component_downcast_ref::<Instrumented<ComponentAdapter>>(&*erased)
     ///         .expect("outer wrapper");
     /// let mid: &ComponentAdapter = outer.inner();
     /// assert!(
-    ///     fluent_wvr::component_downcast_ref::<MockUnit>(&**mid.inner()).is_some(),
+    ///     fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&**mid.inner()).is_some(),
     ///     "two inner() hops reach the wrapped component"
     /// );
     /// ```
@@ -102,7 +102,7 @@ impl<U: WorkUnit> Instrumented<U> {
     }
 }
 
-impl<U: WorkUnit> WorkUnit for Instrumented<U> {
+impl<U: WvrWorkUnit> WvrWorkUnit for Instrumented<U> {
     fn name(&self) -> &str {
         self.inner.name()
     }
@@ -135,22 +135,22 @@ impl<U: WorkUnit> WorkUnit for Instrumented<U> {
     }
 }
 
-impl<U: Component> FieldAccess for Instrumented<U> {
+impl<U: WvrComponent> WvrFieldAccess for Instrumented<U> {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
-        <U as FieldAccess>::set_field(&mut self.inner, name, value)
+        <U as WvrFieldAccess>::set_field(&mut self.inner, name, value)
     }
     fn get_field(&self, name: &str) -> Result<String, FieldError> {
-        <U as FieldAccess>::get_field(&self.inner, name)
+        <U as WvrFieldAccess>::get_field(&self.inner, name)
     }
     fn field_names(&self) -> &'static [&'static str] {
-        <U as FieldAccess>::field_names(&self.inner)
+        <U as WvrFieldAccess>::field_names(&self.inner)
     }
 }
 
-impl<U: Component> Describable for Instrumented<U> {
+impl<U: WvrComponent> WvrDescribable for Instrumented<U> {
     fn describe(&self) -> serde_json::Value {
-        <U as Describable>::describe(&self.inner)
+        <U as WvrDescribable>::describe(&self.inner)
     }
 }
 
-impl_component!(generic (U: Component + 'static) for Instrumented<U>);
+impl_wvr_component!(generic (U: WvrComponent + 'static) for Instrumented<U>);

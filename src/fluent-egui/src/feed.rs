@@ -27,7 +27,6 @@ use fluent_concurrency::pool::{Limiter, ResultPool, ResultPoolError};
 use fluent_concurrency::stream::StreamAbort;
 use fluent_concurrency::tokio_runtime;
 use fluent_wvr::prelude::*;
-use fluent_wvr::{Describable, FieldAccess};
 
 use crate::error::EguiError;
 use crate::plan::PanePlan;
@@ -85,7 +84,7 @@ impl PaneWaveUnit {
     }
 }
 
-impl WorkUnit for PaneWaveUnit {
+impl WvrWorkUnit for PaneWaveUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -116,7 +115,7 @@ impl WorkUnit for PaneWaveUnit {
     }
 }
 
-impl_component!(PaneWaveUnit);
+impl_wvr_component!(PaneWaveUnit);
 
 /// Run one recompute wave: register every unit, then drain the batch to its
 /// summary. Duplicate pane names refuse at registration.

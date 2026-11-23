@@ -2,7 +2,7 @@
 
 use fluent_llm::client::LlmClient;
 use fluent_llm::decision::{Question, QuestionSpec, ThresholdSet, Verdict};
-use fluent_wvr::{WorkContext, WorkUnit};
+use fluent_wvr::{WorkContext, WvrWorkUnit};
 
 fn spec() -> QuestionSpec {
     QuestionSpec::new()

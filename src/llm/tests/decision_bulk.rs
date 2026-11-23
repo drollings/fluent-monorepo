@@ -346,7 +346,7 @@ fn shared_prefix_golden() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn invalid_spec_never_sends() {
-    use fluent_wvr::FieldAccess;
+    use fluent_wvr::WvrFieldAccess;
     let server = httpmock::MockServer::start();
     let mock = server.mock(|when, then| {
         when.method("POST").path("/chat/completions");
@@ -383,7 +383,7 @@ async fn invalid_spec_never_sends() {
 
 #[test]
 fn filter_route_fail_closed_on_invalid_thresholds() {
-    use fluent_wvr::FieldAccess;
+    use fluent_wvr::WvrFieldAccess;
     let mut bad = spec("bad", "A,B");
     bad.set_field("act_threshold", "0.5").expect("set act");
     bad.set_field("review_threshold", "0.8")

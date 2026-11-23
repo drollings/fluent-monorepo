@@ -3,7 +3,7 @@
 //! Characterization tests pin current behavior; desired tests marked #[ignore].
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::{Component, FieldAccess, FieldError};
+use fluent_wvr::{FieldError, WvrComponent, WvrFieldAccess};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ struct AuditPort {
     port: u16,
 }
 
-impl WorkUnit for AuditPort {
+impl WvrWorkUnit for AuditPort {
     fn name(&self) -> &str {
         "audit_port"
     }
@@ -27,7 +27,7 @@ impl WorkUnit for AuditPort {
         Ok(WorkOutput::ok(format!("port={}", self.port)))
     }
 }
-fluent_wvr::impl_component!(AuditPort);
+fluent_wvr::impl_wvr_component!(AuditPort);
 
 #[test]
 fn h1a_exclusive_set_field_validates() {
@@ -44,7 +44,7 @@ fn h1a_exclusive_set_field_validates() {
 
 #[test]
 fn h1a_shared_arc_set_field_is_readonly() {
-    let arc: Arc<dyn Component> = Arc::new(AuditPort { port: 8079 });
+    let arc: Arc<dyn WvrComponent> = Arc::new(AuditPort { port: 8079 });
     let _clone = Arc::clone(&arc);
     let mut arc_mut = arc;
     match arc_mut.set_field("port", "9000") {
@@ -55,11 +55,11 @@ fn h1a_shared_arc_set_field_is_readonly() {
 
 /// Fail-closed H1b: over a shared inner the adapter cannot validate (no
 /// exclusive access), so it returns `ReadOnly` without storing — mirroring
-/// the `Arc<dyn Component>` blanket impl. Exclusive inners still validate
+/// the `Arc<dyn WvrComponent>` blanket impl. Exclusive inners still validate
 /// (see the test below).
 #[test]
 fn h1b_adapter_shared_invalid_must_err_desired() {
-    let inner: Arc<dyn Component> = Arc::new(AuditPort { port: 8079 });
+    let inner: Arc<dyn WvrComponent> = Arc::new(AuditPort { port: 8079 });
     let _clone = Arc::clone(&inner);
     let mut adapter = ComponentAdapter::new(inner);
     let err = adapter.set_field("port", "0").unwrap_err();
@@ -74,7 +74,7 @@ fn h1b_adapter_shared_invalid_must_err_desired() {
 #[test]
 fn h1b_adapter_exclusive_validates_and_stores() {
     // exclusive inner (count==1): validates via inner, then stores
-    let inner: Arc<dyn Component> = Arc::new(AuditPort { port: 8079 });
+    let inner: Arc<dyn WvrComponent> = Arc::new(AuditPort { port: 8079 });
     let mut adapter = ComponentAdapter::new(inner);
     adapter.set_field("port", "9000").unwrap();
     assert_eq!(adapter.get_field("port").unwrap(), "9000");
@@ -88,7 +88,7 @@ fn h1b_adapter_exclusive_validates_and_stores() {
 /// A valid value must not fork the source of truth either.
 #[test]
 fn h1b_adapter_shared_valid_still_readonly_no_store() {
-    let inner: Arc<dyn Component> = Arc::new(AuditPort { port: 8079 });
+    let inner: Arc<dyn WvrComponent> = Arc::new(AuditPort { port: 8079 });
     let _clone = Arc::clone(&inner); // strong count >= 2 -> Arc::get_mut fails
     let mut adapter = ComponentAdapter::new(inner);
     match adapter.set_field("port", "9000") {
@@ -103,7 +103,7 @@ fn h1b_adapter_shared_valid_still_readonly_no_store() {
 /// deliberate unchecked path, even over a shared inner.
 #[test]
 fn h1b_with_field_overrides_builder_stays_unchecked_bypass() {
-    let inner: Arc<dyn Component> = Arc::new(AuditPort { port: 8079 });
+    let inner: Arc<dyn WvrComponent> = Arc::new(AuditPort { port: 8079 });
     let _clone = Arc::clone(&inner);
     let adapter = ComponentAdapter::new(inner)
         .with_field_overrides(HashMap::from([("port".to_string(), "0".to_string())]));

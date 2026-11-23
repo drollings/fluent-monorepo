@@ -2,7 +2,7 @@
 #[allow(unused_imports)]
 use fluent_wvr::coerce::*;
 use fluent_wvr::prelude::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
 #[test]
 fn coerce_pipeline_runs_in_order() {

@@ -7,7 +7,7 @@
 //! (`min_raw`/`max_raw`) alongside the legacy lossy `f64` bounds.
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::SchemaProvider;
+use fluent_wvr::WvrSchemaProvider;
 
 fn variant_ids() -> Vec<String> {
     vec!["a".to_string()]

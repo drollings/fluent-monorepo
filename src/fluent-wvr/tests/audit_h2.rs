@@ -1,7 +1,7 @@
 //! AUDIT-H2: describe() schema fidelity.
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::SchemaProvider;
+use fluent_wvr::WvrSchemaProvider;
 
 #[derive(fluent_wvr::FieldAccess, fluent_wvr::Describable)]
 #[allow(dead_code)]
@@ -24,7 +24,7 @@ struct FullAttrs {
     clamped: u32,
 }
 
-impl WorkUnit for FullAttrs {
+impl WvrWorkUnit for FullAttrs {
     fn name(&self) -> &str {
         "full"
     }
@@ -38,7 +38,7 @@ impl WorkUnit for FullAttrs {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(FullAttrs);
+fluent_wvr::impl_wvr_component!(FullAttrs);
 
 fn sample() -> FullAttrs {
     FullAttrs {

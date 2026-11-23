@@ -212,7 +212,7 @@ impl Spy {
     }
 }
 
-impl FieldAccess for Spy {
+impl WvrFieldAccess for Spy {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         self.seen.lock().expect("spy lock").push(name.to_string());
         if name == "port" {
@@ -237,7 +237,7 @@ impl FieldAccess for Spy {
     }
 }
 
-impl Describable for Spy {
+impl WvrDescribable for Spy {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }

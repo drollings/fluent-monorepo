@@ -27,7 +27,7 @@ use fluent_concurrency::credit_pool::CreditGatedPool;
 use fluent_concurrency::pool::PoolError;
 use fluent_llm::backend::{PiiSpan, PiiSpanDetector};
 use fluent_types::{AnnotationClaim, InterlinguaId, NodeId, ProvenanceTier};
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use spacy_rs::review::{apply_corrections, review_prompt, ParseReview};
 use spacy_rs::{AnnotationResult, CorrectionIndex};
 use thiserror::Error;
@@ -127,7 +127,7 @@ impl ReviewWorker {
         review_model: String,
         queue_capacity: usize,
         credit_limit: usize,
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
     ) -> Self {
         let index_h = Arc::clone(index);
         let concepts_h = Arc::clone(concepts);

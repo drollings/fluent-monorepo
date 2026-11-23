@@ -784,7 +784,7 @@ async fn warm_instances(
     }
 }
 
-impl WorkUnit for RouterServer {
+impl WvrWorkUnit for RouterServer {
     fn name(&self) -> &str {
         &self.name
     }
@@ -853,15 +853,15 @@ impl WorkUnit for RouterServer {
     }
 }
 
-impl_fieldless!(RouterServer);
+impl_wvr_fieldless!(RouterServer);
 
-impl Describable for RouterServer {
+impl WvrDescribable for RouterServer {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {}, "required": [] })
     }
 }
 
-impl_component!(RouterServer);
+impl_wvr_component!(RouterServer);
 
 async fn run_http(
     bind_addr: &str,

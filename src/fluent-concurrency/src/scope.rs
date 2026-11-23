@@ -197,13 +197,13 @@ impl Scope {
     }
 
     /// Runtime-paced graceful shutdown: the same drain as `close_graceful`
-    /// but paced through the injected `Runtime` sleep instead of the ambient
+    /// but paced through the injected `WvrRuntime` sleep instead of the ambient
     /// Tokio clock, so `TestRuntime` virtual time applies. New code prefers
     /// this; `close_graceful` stays for call sites without a runtime handle.
     pub async fn close_graceful_on(
         &mut self,
         timeout: Duration,
-        runtime: &std::sync::Arc<dyn fluent_wvr::Runtime>,
+        runtime: &std::sync::Arc<dyn fluent_wvr::WvrRuntime>,
     ) -> ScopeCloseReport {
         self.closed = true;
         let mut report = ScopeCloseReport::default();

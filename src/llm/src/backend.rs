@@ -20,7 +20,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use common_core::registry::KeyedRegistry;
-use fluent_wvr::Component;
+use fluent_wvr::WvrComponent;
 
 use crate::client::ChatBackend;
 use crate::embeddings::EmbeddingProvider;
@@ -191,7 +191,7 @@ pub enum BackendError {
 /// orchestration surface (field access, schema, work unit) and this trait
 /// carries the inference surface. The router stores
 /// `Arc<dyn InferenceBackend>` and never branches on implementation type.
-pub trait InferenceBackend: Component {
+pub trait InferenceBackend: WvrComponent {
     /// Short identifier: `"llama"`, `"onnx"`, … Used as the registry key.
     fn backend_id(&self) -> &'static str;
     /// Model keys this backend serves (e.g. `["lfm2.5-2.6b"]`, `["onnx/llm"]`).

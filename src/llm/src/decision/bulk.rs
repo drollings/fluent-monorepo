@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use fluent_concurrency::pool::{ResultPool, ResultPoolError};
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 
 use crate::client::LlmClient;
 use crate::decision::{
@@ -50,7 +50,7 @@ impl DecidePool {
     /// Build a pool bound to `client`'s prompt handler. Degenerate bounds
     /// clamp to 1, matching the ephemeral path.
     pub fn new(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         client: &LlmClient,
         cap: usize,
         queue_capacity: usize,

@@ -8,7 +8,7 @@ struct ConstrainedU16 {
     #[field(min = 1, max = 65535)]
     port: u16,
 }
-impl WorkUnit for ConstrainedU16 {
+impl WvrWorkUnit for ConstrainedU16 {
     fn name(&self) -> &str {
         "c16"
     }
@@ -22,7 +22,7 @@ impl WorkUnit for ConstrainedU16 {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(ConstrainedU16);
+fluent_wvr::impl_wvr_component!(ConstrainedU16);
 
 #[derive(fluent_wvr::FieldAccess, fluent_wvr::Describable)]
 #[allow(dead_code)]
@@ -30,7 +30,7 @@ struct ConstrainedU64 {
     #[field(min = 0, max = 18446744073709551615)]
     big: u64,
 }
-impl WorkUnit for ConstrainedU64 {
+impl WvrWorkUnit for ConstrainedU64 {
     fn name(&self) -> &str {
         "c64"
     }
@@ -44,14 +44,14 @@ impl WorkUnit for ConstrainedU64 {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(ConstrainedU64);
+fluent_wvr::impl_wvr_component!(ConstrainedU64);
 
 #[derive(fluent_wvr::FieldAccess, fluent_wvr::Describable)]
 #[allow(dead_code)]
 struct PlainU64 {
     big: u64,
 }
-impl WorkUnit for PlainU64 {
+impl WvrWorkUnit for PlainU64 {
     fn name(&self) -> &str {
         "p64"
     }
@@ -65,7 +65,7 @@ impl WorkUnit for PlainU64 {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(PlainU64);
+fluent_wvr::impl_wvr_component!(PlainU64);
 
 #[derive(fluent_wvr::FieldAccess, fluent_wvr::Describable)]
 #[allow(dead_code)]
@@ -73,7 +73,7 @@ struct ConstrainedI64 {
     #[field(min = -9223372036854775808, max = 9223372036854775807)]
     v: i64,
 }
-impl WorkUnit for ConstrainedI64 {
+impl WvrWorkUnit for ConstrainedI64 {
     fn name(&self) -> &str {
         "ci64"
     }
@@ -87,7 +87,7 @@ impl WorkUnit for ConstrainedI64 {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(ConstrainedI64);
+fluent_wvr::impl_wvr_component!(ConstrainedI64);
 
 #[test]
 fn h3_fraction_rejected_for_integer() {

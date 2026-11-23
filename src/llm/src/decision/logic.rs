@@ -29,7 +29,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use fluent_wvr::Component;
+use fluent_wvr::WvrComponent;
 
 use crate::client::LlmClient;
 use crate::decision::{
@@ -172,8 +172,8 @@ pub fn dispatch<'a, H>(decision: &Decision, table: &'a VTable<H>) -> Option<&'a 
 #[must_use]
 pub fn dispatch_component(
     decision: &Decision,
-    table: &VTable<Arc<dyn Component>>,
-) -> Option<Arc<dyn Component>> {
+    table: &VTable<Arc<dyn WvrComponent>>,
+) -> Option<Arc<dyn WvrComponent>> {
     table.resolve(&decision.label).map(Arc::clone)
 }
 

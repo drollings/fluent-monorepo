@@ -42,7 +42,7 @@ use std::time::Duration;
 
 use fluent_concurrency::feed_worker::{CreditedFeedWorker, FeedConfig};
 use fluent_types::{NodeId, OverlayKind, OverlayStatus};
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::task::JoinHandle;
 
 use crate::node_store::ContentNodeStore;
@@ -109,7 +109,7 @@ pub struct OverlayWorker {
     /// Injected runtime for the per-node sub-job fan-out. Cloned so the worker
     /// can spawn the three independent derivation jobs without ambient
     /// `tokio::spawn`.
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     /// The shared feed primitive owning the bounded `mpsc`, the `CreditFlow`
     /// gate, the `Limiter`, and the drain loop.
     feed: Arc<CreditedFeedWorker<NodeId>>,
@@ -128,7 +128,7 @@ impl OverlayWorker {
     pub fn new(
         store: Arc<ContentNodeStore>,
         config: OverlayWorkerConfig,
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
     ) -> Arc<Self> {
         Arc::new_cyclic(|weak: &std::sync::Weak<Self>| {
             let feed = Arc::new(CreditedFeedWorker::new(

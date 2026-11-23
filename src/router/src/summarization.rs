@@ -76,7 +76,7 @@ Score < 0.3: response is garbage or incoherent
 
 Only output valid JSON, no other text."#;
 
-impl WorkUnit for ResultScorer {
+impl WvrWorkUnit for ResultScorer {
     fn name(&self) -> &str {
         &self.name
     }
@@ -131,9 +131,9 @@ impl WorkUnit for ResultScorer {
     }
 }
 
-impl_fieldless!(ResultScorer);
+impl_wvr_fieldless!(ResultScorer);
 
-impl Describable for ResultScorer {
+impl WvrDescribable for ResultScorer {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -143,7 +143,7 @@ impl Describable for ResultScorer {
     }
 }
 
-impl_component!(ResultScorer);
+impl_wvr_component!(ResultScorer);
 
 /// Condenses a full agent/frontier response into a compact summary.
 ///
@@ -199,7 +199,7 @@ const SUMMARIZE_SYSTEM_PROMPT: &str = r"You are a text summarizer. Condense the 
 Preserve key facts, decisions, and action items. Be concise.
 Output only the summary, no preamble.";
 
-impl WorkUnit for Summarizer {
+impl WvrWorkUnit for Summarizer {
     fn name(&self) -> &str {
         &self.name
     }
@@ -239,9 +239,9 @@ impl WorkUnit for Summarizer {
     }
 }
 
-impl_fieldless!(Summarizer);
+impl_wvr_fieldless!(Summarizer);
 
-impl Describable for Summarizer {
+impl WvrDescribable for Summarizer {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -251,7 +251,7 @@ impl Describable for Summarizer {
     }
 }
 
-impl_component!(Summarizer);
+impl_wvr_component!(Summarizer);
 
 #[cfg(test)]
 #[path = "../tests/summarization.rs"]

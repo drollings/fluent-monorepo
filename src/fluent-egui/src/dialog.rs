@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use fluent_wvr::FieldAccess;
+use fluent_wvr::WvrFieldAccess;
 
 use crate::config::ThemeConfig;
 use crate::error::EguiError;
@@ -112,7 +112,7 @@ impl DialogState {
     /// Seed both draft buffers from the live authorities and open the
     /// dialog. Reopening reseeds, so abandoned drafts never leak across
     /// opens.
-    pub fn open_staged<C: FieldAccess + ?Sized, S: FieldAccess + ?Sized>(
+    pub fn open_staged<C: WvrFieldAccess + ?Sized, S: WvrFieldAccess + ?Sized>(
         &mut self,
         config: &C,
         style: &S,
@@ -151,7 +151,7 @@ impl DialogState {
     /// refused ones report per field, and one refusal never stops the pass.
     /// Drafts reseed from live afterwards, so further edits start from
     /// committed truth. The dialog stays open; closing is the caller's.
-    pub fn apply<C: FieldAccess + ?Sized, S: FieldAccess + ?Sized>(
+    pub fn apply<C: WvrFieldAccess + ?Sized, S: WvrFieldAccess + ?Sized>(
         &mut self,
         config: &mut C,
         style: &mut S,

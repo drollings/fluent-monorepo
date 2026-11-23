@@ -612,7 +612,7 @@ impl MemoryOps for HindsightMemory {
     }
 }
 
-impl FieldAccess for HindsightMemory {
+impl WvrFieldAccess for HindsightMemory {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "max_depth" => {
@@ -637,7 +637,7 @@ impl FieldAccess for HindsightMemory {
     }
 }
 
-impl Describable for HindsightMemory {
+impl WvrDescribable for HindsightMemory {
     fn describe(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -651,9 +651,9 @@ impl Describable for HindsightMemory {
     }
 }
 
-impl_component!(HindsightMemory);
+impl_wvr_component!(HindsightMemory);
 
-impl WorkUnit for HindsightMemory {
+impl WvrWorkUnit for HindsightMemory {
     fn name(&self) -> &str {
         "hindsight"
     }

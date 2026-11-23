@@ -20,7 +20,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::sync::{Mutex, Notify};
 
 use crate::flow::{self, CreditSender, CreditSpec};
@@ -99,7 +99,7 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
     /// values (worker cap `2`, floors `1`, refill divisor `2`).
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         credit_limit: usize,
         queue_capacity: usize,
         handler: F,
@@ -120,7 +120,7 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
     /// Construct the pool with explicit tuning (same semantics as [`new`](Self::new)).
     #[allow(clippy::needless_pass_by_value)]
     pub fn new_with_config<F, Fut>(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         credit_limit: usize,
         queue_capacity: usize,
         handler: F,

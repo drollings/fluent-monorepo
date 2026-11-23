@@ -759,7 +759,7 @@ impl ClassifierStage {
     }
 }
 
-impl WorkUnit for ClassifierStage {
+impl WvrWorkUnit for ClassifierStage {
     fn name(&self) -> &str {
         &self.name
     }
@@ -1318,9 +1318,9 @@ impl ClassifierStage {
     }
 }
 
-impl_fieldless!(ClassifierStage);
+impl_wvr_fieldless!(ClassifierStage);
 
-impl Describable for ClassifierStage {
+impl WvrDescribable for ClassifierStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -1332,4 +1332,4 @@ impl Describable for ClassifierStage {
 #[cfg(test)]
 #[path = "../../tests/stages_classifier.rs"]
 mod tests;
-impl_component!(ClassifierStage);
+impl_wvr_component!(ClassifierStage);

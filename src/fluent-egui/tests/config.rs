@@ -106,11 +106,11 @@ fn theme_resolves_style_keys() {
 
 #[test]
 fn configs_are_components_without_hand_rolled_downcasts() {
-    let pane: Arc<dyn Component> = Arc::new(PaneConfig::new().name("price".to_owned()).build());
-    assert!(fluent_wvr::component_downcast_ref::<PaneConfig>(&*pane).is_some());
-    let theme: Arc<dyn Component> = Arc::new(ThemeConfig::default());
-    assert!(fluent_wvr::component_downcast_ref::<ThemeConfig>(&*theme).is_some());
-    assert!(fluent_wvr::component_downcast_ref::<PaneConfig>(&*theme).is_none());
+    let pane: Arc<dyn WvrComponent> = Arc::new(PaneConfig::new().name("price".to_owned()).build());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<PaneConfig>(&*pane).is_some());
+    let theme: Arc<dyn WvrComponent> = Arc::new(ThemeConfig::default());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<ThemeConfig>(&*theme).is_some());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<PaneConfig>(&*theme).is_none());
 }
 
 #[test]

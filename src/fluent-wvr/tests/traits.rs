@@ -2,7 +2,7 @@
 use fluent_wvr::prelude::*;
 #[allow(unused_imports)]
 use fluent_wvr::traits::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 use std::sync::Arc;
 
 #[test]
@@ -82,19 +82,19 @@ fn field_schema_defaults_coerce_and_parse() {
 }
 
 #[test]
-fn component_downcast_round_trip() {
+fn wvr_component_downcast_round_trip() {
     let unit = fluent_wvr::test_support::MockUnit::ok("mock");
-    let mut comp: Arc<dyn Component> = Arc::new(unit);
-    assert!(component_downcast_ref::<fluent_wvr::test_support::MockUnit>(&*comp).is_some());
-    assert!(component_downcast_ref::<String>(&*comp).is_none());
+    let mut comp: Arc<dyn WvrComponent> = Arc::new(unit);
+    assert!(wvr_component_downcast_ref::<fluent_wvr::test_support::MockUnit>(&*comp).is_some());
+    assert!(wvr_component_downcast_ref::<String>(&*comp).is_none());
     // Mutable downcast works when the Arc is exclusively owned.
-    assert!(component_downcast_mut::<fluent_wvr::test_support::MockUnit>(&mut comp).is_some());
+    assert!(wvr_component_downcast_mut::<fluent_wvr::test_support::MockUnit>(&mut comp).is_some());
 }
 
 #[test]
 fn arc_component_ext_mutability() {
     let unit = fluent_wvr::test_support::MockUnit::ok("mock");
-    let mut arc: Arc<dyn Component> = Arc::new(unit);
+    let mut arc: Arc<dyn WvrComponent> = Arc::new(unit);
     // Exclusive ownership: mutable access is available.
     assert!(arc.try_as_any_mut().is_some());
     // Shared: no mutable access.

@@ -28,7 +28,7 @@
 use std::sync::Arc;
 
 use crate::protocol::{LlmError, LlmQueueConfig, LlmRequestQueue, LlmTask};
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 
 use crate::client::chat_complete_http_async;
 
@@ -73,7 +73,7 @@ pub fn default_handler() -> impl Fn(
 /// transport. The queue's worker pool has `config.worker_count` workers and a
 /// bounded queue of `config.queue_capacity` tasks.
 pub fn build_default_queue(
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     config: &LlmQueueConfig,
 ) -> Arc<LlmRequestQueue> {
     Arc::new(LlmRequestQueue::new(runtime, config, default_handler()))

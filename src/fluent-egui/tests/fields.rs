@@ -3,12 +3,12 @@
 //!
 //! The rule under test is that a control knows its fields only through its
 //! schema: every property becomes one editor, every write goes through the
-//! field's own `FieldAccess` contract, and a refused write leaves the value
+//! field's own `WvrFieldAccess` contract, and a refused write leaves the value
 //! alone instead of clamping it.
 
 use super::*;
 use crate::style::IndicatorStyle;
-use fluent_wvr::Describable;
+use fluent_wvr::{Describable, FieldAccess, WvrDescribable};
 
 /// A small control-plane value exercising every editor kind plus the
 /// constraints an operator can violate from the keyboard.
@@ -259,7 +259,7 @@ fn a_writable_whole_number_still_reaches_its_field() {
 #[test]
 fn the_editor_passes_replays_own_schema_shape() {
     // The real control this module exists for: the replay cursor is a
-    // `Component` with a schema, and the editor lifts it without knowing
+    // `WvrComponent` with a schema, and the editor lifts it without knowing
     // the field names.
     let state = crate::ReplayState::new()
         .cursor(3)
@@ -544,7 +544,7 @@ fn paint_tabbed_schema_fields_switches_tabs_and_writes_through_field_access() {
     };
     assert_eq!(names(SettingsTab::Visibility), vec!["show_line", "visible"]);
     assert_eq!(names(SettingsTab::Style), vec!["fill_alpha", "line_color"]);
-    // Writes flow through the same `FieldAccess` contract the single-tab
+    // Writes flow through the same `WvrFieldAccess` contract the single-tab
     // editor uses, on every tab.
     control
         .set_field("length", "21")
@@ -673,7 +673,7 @@ struct TintTarget {
     tint: String,
 }
 
-impl fluent_wvr::FieldAccess for TintTarget {
+impl fluent_wvr::WvrFieldAccess for TintTarget {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), fluent_wvr::FieldError> {
         assert_eq!(name, "tint");
         self.tint = value.to_owned();

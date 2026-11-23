@@ -10,7 +10,7 @@ struct OptionNumeric {
     count: Option<u32>,
     name: String,
 }
-impl WorkUnit for OptionNumeric {
+impl WvrWorkUnit for OptionNumeric {
     fn name(&self) -> &str {
         "optnum"
     }
@@ -24,7 +24,7 @@ impl WorkUnit for OptionNumeric {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(OptionNumeric);
+fluent_wvr::impl_wvr_component!(OptionNumeric);
 
 // Option<String> with max_len/pattern: string guards only apply when !is_option
 #[derive(fluent_wvr::FieldAccess, fluent_wvr::Describable)]
@@ -33,7 +33,7 @@ struct OptionStringConstrained {
     #[field(max_len = 3, pattern = "hi")]
     nick: Option<String>,
 }
-impl WorkUnit for OptionStringConstrained {
+impl WvrWorkUnit for OptionStringConstrained {
     fn name(&self) -> &str {
         "optstr"
     }
@@ -47,7 +47,7 @@ impl WorkUnit for OptionStringConstrained {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(OptionStringConstrained);
+fluent_wvr::impl_wvr_component!(OptionStringConstrained);
 
 #[test]
 fn h4_option_numeric_bounds_enforced() {
@@ -86,7 +86,7 @@ fn h4_option_string_guards_enforced() {
 struct InternedField {
     key: fluent_wvr::ArcIntern<str>,
 }
-impl WorkUnit for InternedField {
+impl WvrWorkUnit for InternedField {
     fn name(&self) -> &str {
         "interned"
     }
@@ -100,7 +100,7 @@ impl WorkUnit for InternedField {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(InternedField);
+fluent_wvr::impl_wvr_component!(InternedField);
 
 #[test]
 fn h4_arcintern_supported() {

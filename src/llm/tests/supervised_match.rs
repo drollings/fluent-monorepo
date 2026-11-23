@@ -4,8 +4,8 @@ use fluent_concurrency::pool::{ResultPool, ResultPoolError};
 use fluent_concurrency::scope::Scope;
 use fluent_concurrency::stream::StreamAbort;
 use fluent_wvr::{
-    ArcIntern, Component, Describable, FieldAccess, FieldError, WorkContext, WorkError, WorkOutput,
-    WorkUnit,
+    ArcIntern, FieldError, WorkContext, WorkError, WorkOutput, WvrComponent, WvrDescribable,
+    WvrFieldAccess, WvrWorkUnit,
 };
 
 #[tokio::test]
@@ -49,7 +49,7 @@ fn generation_counts_only_firing_cancels() {
 }
 
 struct PanicUnit;
-impl FieldAccess for PanicUnit {
+impl WvrFieldAccess for PanicUnit {
     fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -60,12 +60,12 @@ impl FieldAccess for PanicUnit {
         &[]
     }
 }
-impl Describable for PanicUnit {
+impl WvrDescribable for PanicUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {} })
     }
 }
-impl WorkUnit for PanicUnit {
+impl WvrWorkUnit for PanicUnit {
     fn name(&self) -> &str {
         "panic"
     }
@@ -79,10 +79,10 @@ impl WorkUnit for PanicUnit {
         panic!("boom");
     }
 }
-fluent_wvr::impl_component!(PanicUnit);
+fluent_wvr::impl_wvr_component!(PanicUnit);
 
 struct OkUnit;
-impl FieldAccess for OkUnit {
+impl WvrFieldAccess for OkUnit {
     fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -93,12 +93,12 @@ impl FieldAccess for OkUnit {
         &[]
     }
 }
-impl Describable for OkUnit {
+impl WvrDescribable for OkUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {} })
     }
 }
-impl WorkUnit for OkUnit {
+impl WvrWorkUnit for OkUnit {
     fn name(&self) -> &str {
         "ok"
     }
@@ -112,7 +112,7 @@ impl WorkUnit for OkUnit {
         Ok(WorkOutput::ok("fine".to_string()))
     }
 }
-fluent_wvr::impl_component!(OkUnit);
+fluent_wvr::impl_wvr_component!(OkUnit);
 
 #[tokio::test]
 async fn supervised_batch_contains_panic_to_dependents() {
@@ -120,10 +120,10 @@ async fn supervised_batch_contains_panic_to_dependents() {
     let caps = fluent_concurrency::capability::default_capability_set();
     let mut batch = fluent_concurrency::batch::SupervisedBatch::new(runtime, caps);
     batch
-        .register(Arc::new(PanicUnit) as Arc<dyn Component>)
+        .register(Arc::new(PanicUnit) as Arc<dyn WvrComponent>)
         .expect("register");
     batch
-        .register(Arc::new(OkUnit) as Arc<dyn Component>)
+        .register(Arc::new(OkUnit) as Arc<dyn WvrComponent>)
         .expect("register");
     let summary = batch.await;
     let mut ok_done = false;

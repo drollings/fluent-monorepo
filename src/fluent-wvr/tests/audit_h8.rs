@@ -2,13 +2,13 @@
 
 use fluent_wvr::prelude::*;
 
-fn ok_unit_msg(name: &str, msg: &str, success: bool) -> std::sync::Arc<dyn Component> {
+fn ok_unit_msg(name: &str, msg: &str, success: bool) -> std::sync::Arc<dyn WvrComponent> {
     struct U {
         n: String,
         m: String,
         s: bool,
     }
-    impl WorkUnit for U {
+    impl WvrWorkUnit for U {
         fn name(&self) -> &str {
             &self.n
         }
@@ -26,7 +26,7 @@ fn ok_unit_msg(name: &str, msg: &str, success: bool) -> std::sync::Arc<dyn Compo
             })
         }
     }
-    impl FieldAccess for U {
+    impl WvrFieldAccess for U {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -37,12 +37,12 @@ fn ok_unit_msg(name: &str, msg: &str, success: bool) -> std::sync::Arc<dyn Compo
             &[]
         }
     }
-    impl Describable for U {
+    impl WvrDescribable for U {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
-    fluent_wvr::impl_component!(U);
+    fluent_wvr::impl_wvr_component!(U);
     std::sync::Arc::new(U {
         n: name.to_string(),
         m: msg.to_string(),
@@ -50,11 +50,11 @@ fn ok_unit_msg(name: &str, msg: &str, success: bool) -> std::sync::Arc<dyn Compo
     })
 }
 
-fn err_unit(name: &str) -> std::sync::Arc<dyn Component> {
+fn err_unit(name: &str) -> std::sync::Arc<dyn WvrComponent> {
     struct E {
         n: String,
     }
-    impl WorkUnit for E {
+    impl WvrWorkUnit for E {
         fn name(&self) -> &str {
             &self.n
         }
@@ -68,7 +68,7 @@ fn err_unit(name: &str) -> std::sync::Arc<dyn Component> {
             Err(WorkError::execution_display("boom"))
         }
     }
-    impl FieldAccess for E {
+    impl WvrFieldAccess for E {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -79,12 +79,12 @@ fn err_unit(name: &str) -> std::sync::Arc<dyn Component> {
             &[]
         }
     }
-    impl Describable for E {
+    impl WvrDescribable for E {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
-    fluent_wvr::impl_component!(E);
+    fluent_wvr::impl_wvr_component!(E);
     std::sync::Arc::new(E {
         n: name.to_string(),
     })
@@ -119,12 +119,12 @@ fn h8_cascade_all_err_returns_last() {
     assert!(matches!(err, WorkError::Execution(_)));
 }
 
-fn err_unit_msg(name: &str, msg: &str) -> std::sync::Arc<dyn Component> {
+fn err_unit_msg(name: &str, msg: &str) -> std::sync::Arc<dyn WvrComponent> {
     struct E {
         n: String,
         m: String,
     }
-    impl WorkUnit for E {
+    impl WvrWorkUnit for E {
         fn name(&self) -> &str {
             &self.n
         }
@@ -138,7 +138,7 @@ fn err_unit_msg(name: &str, msg: &str) -> std::sync::Arc<dyn Component> {
             Err(WorkError::execution_display(self.m.clone()))
         }
     }
-    impl FieldAccess for E {
+    impl WvrFieldAccess for E {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -149,12 +149,12 @@ fn err_unit_msg(name: &str, msg: &str) -> std::sync::Arc<dyn Component> {
             &[]
         }
     }
-    impl Describable for E {
+    impl WvrDescribable for E {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
-    fluent_wvr::impl_component!(E);
+    fluent_wvr::impl_wvr_component!(E);
     std::sync::Arc::new(E {
         n: name.to_string(),
         m: msg.to_string(),
@@ -186,7 +186,7 @@ fn rung_step(
 }
 
 fn ladder_outcome(
-    units: &[std::sync::Arc<dyn Component>],
+    units: &[std::sync::Arc<dyn WvrComponent>],
     stop: impl FnMut(&WorkError) -> bool,
     last_fail: &mut Option<WorkOutput>,
 ) -> Result<Option<WorkOutput>, WorkError> {
@@ -198,7 +198,7 @@ fn ladder_outcome(
     )
 }
 
-fn cascade_outcome(units: Vec<std::sync::Arc<dyn Component>>) -> Result<WorkOutput, WorkError> {
+fn cascade_outcome(units: Vec<std::sync::Arc<dyn WvrComponent>>) -> Result<WorkOutput, WorkError> {
     let mut cascade = ComponentCascade::new();
     for unit in units {
         cascade.push(unit);

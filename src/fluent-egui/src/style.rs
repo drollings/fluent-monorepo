@@ -18,15 +18,14 @@
 //! a control never reports holding something it does not.
 //!
 //! The schema is projected from one const, [`STYLE_FIELDS`] — the flat
-//! `FieldAccess` key set, the `Describable` document, and the key lookup all
+//! `WvrFieldAccess` key set, the `WvrDescribable` document, and the key lookup all
 //! read it, so a new overridable key appears in the settings pane, in the
 //! resolver, and in the schema together instead of drifting apart.
 
 use std::collections::BTreeMap;
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, Validate};
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::validate::{check_for_execute, WvrValidate};
 
 use crate::config::ThemeConfig;
 use crate::error::EguiError;
@@ -48,7 +47,7 @@ pub const LINE_WIDTH_FIELD: &str = "line_width";
 /// The Style tab's flat field names: the stroke width, then one color per
 /// overridable theme key in theme order.
 ///
-/// This list is the single schema source. `FieldAccess` answers for exactly
+/// This list is the single schema source. `WvrFieldAccess` answers for exactly
 /// these names, `describe()` declares exactly these properties, and
 /// [`style_key`] strips the `color_` prefix to recover the theme key a field
 /// overrides — so a field cannot exist without a key behind it, and a key
@@ -171,14 +170,14 @@ impl Default for IndicatorStyle {
     }
 }
 
-impl Validate for IndicatorStyle {
+impl WvrValidate for IndicatorStyle {
     type Err = EguiError;
     fn validate(&self) -> Result<(), Self::Err> {
         IndicatorStyle::validate(self)
     }
 }
 
-impl FieldAccess for IndicatorStyle {
+impl WvrFieldAccess for IndicatorStyle {
     /// Write one Style field. An empty color clears the override so the theme
     /// shows through again; a malformed color or an out-of-band width is
     /// refused with the field named, leaving the style exactly as it was.
@@ -220,7 +219,7 @@ impl FieldAccess for IndicatorStyle {
     }
 }
 
-impl Describable for IndicatorStyle {
+impl WvrDescribable for IndicatorStyle {
     /// The schema the settings pane renders: one `number` property for the
     /// stroke width and one `color`-formatted string per overridable key,
     /// built from [`STYLE_FIELDS`] so the document and the accessor cannot
@@ -256,7 +255,7 @@ impl Describable for IndicatorStyle {
     }
 }
 
-impl WorkUnit for IndicatorStyle {
+impl WvrWorkUnit for IndicatorStyle {
     fn name(&self) -> &str {
         "indicator_style"
     }
@@ -279,7 +278,7 @@ impl WorkUnit for IndicatorStyle {
     }
 }
 
-impl_component!(IndicatorStyle);
+impl_wvr_component!(IndicatorStyle);
 
 #[cfg(test)]
 #[path = "../tests/style.rs"]

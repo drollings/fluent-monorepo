@@ -49,7 +49,7 @@ pub(crate) async fn record_dispatch_outcome(
     ledger_node_id: Option<fluent_types::NodeId>,
     session_step: Option<&SessionStepHandle>,
     wait_timeout: std::time::Duration,
-    runtime: &Arc<dyn fluent_wvr::Runtime>,
+    runtime: &Arc<dyn fluent_wvr::WvrRuntime>,
     accepted: bool,
 ) {
     let Some(finalizer) = stream_answer else {

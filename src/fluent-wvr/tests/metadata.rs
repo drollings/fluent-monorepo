@@ -2,7 +2,7 @@
 #[allow(unused_imports)]
 use fluent_wvr::metadata::*;
 use fluent_wvr::prelude::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
 #[test]
 fn metadata_value_from_strings_and_numbers() {

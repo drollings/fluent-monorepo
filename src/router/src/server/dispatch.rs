@@ -71,7 +71,7 @@ pub struct DispatchDeps {
     pub workflow_recorder: Option<Arc<crate::ledger::workflow_replay::WorkflowRecorder>>,
     /// Injected async runtime for the detached abort-watcher task (no
     /// ambient `tokio::spawn`).
-    pub runtime: Arc<dyn fluent_wvr::Runtime>,
+    pub runtime: Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 /// Per-role admission gates for `roles.<role>.max_parallel`:

@@ -7,7 +7,7 @@ struct Mini {
     action: String,
     count: u32,
 }
-impl WorkUnit for Mini {
+impl WvrWorkUnit for Mini {
     fn name(&self) -> &str {
         "mini"
     }
@@ -21,7 +21,7 @@ impl WorkUnit for Mini {
         Ok(WorkOutput::ok("done"))
     }
 }
-fluent_wvr::impl_component!(Mini);
+fluent_wvr::impl_wvr_component!(Mini);
 
 #[test]
 fn h13_never_panics_on_arbitrary_bytes() {

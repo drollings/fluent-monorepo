@@ -2,8 +2,8 @@
 //! controls, and an isolated tabbed settings pane.
 //!
 //! Each [`HotSlot`] owns one indicator's configuration *and* one
-//! [`IndicatorStyle`] behind isolated `Box<dyn Component>`s: editing one
-//! slot's fields through [`FieldAccess`] never reaches another slot, and
+//! [`IndicatorStyle`] behind isolated `Box<dyn WvrComponent>`s: editing one
+//! slot's fields through [`WvrFieldAccess`] never reaches another slot, and
 //! every slot carries its own parameter fingerprint for cache keys plus its
 //! own [`PaneHandle`] abort line. The two staged buffers are committed
 //! together, so the Style tab's colors and stroke width land on the same
@@ -21,8 +21,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use fluent_wvr::component_downcast_ref;
 use fluent_wvr::prelude::*;
+use fluent_wvr::wvr_component_downcast_ref;
 
 use crate::config::ThemeConfig;
 use crate::error::EguiError;
@@ -114,16 +114,16 @@ pub struct HotSlot {
     id: String,
     title: String,
     attachment: SlotAttachment,
-    config: Box<dyn Component>,
+    config: Box<dyn WvrComponent>,
     /// Live style component. Public so the terminal crate's contract tests
     /// can read staged values without reimplementing slot internals.
-    pub style: Box<dyn Component>,
+    pub style: Box<dyn WvrComponent>,
     visible: bool,
     settings_open: bool,
     settings_tab: SettingsTab,
     /// Staged settings edits, seeded from the live config and style when the
     /// pane opens. Edits land here until Apply/OK commits them through the
-    /// live `FieldAccess` contracts, so Cancel discards them without ever
+    /// live `WvrFieldAccess` contracts, so Cancel discards them without ever
     /// touching the chart. `None` while the pane is closed.
     ///
     /// Public so the terminal crate's contract tests can stage edits
@@ -156,7 +156,7 @@ impl HotSlot {
 
     /// The slot's paint overrides — the Style tab's live target.
     #[must_use]
-    pub fn style(&self) -> &dyn Component {
+    pub fn style(&self) -> &dyn WvrComponent {
         &*self.style
     }
 
@@ -169,7 +169,7 @@ impl HotSlot {
     /// the theme rather than failing the frame.
     #[must_use]
     pub fn indicator_style(&self) -> Cow<'_, IndicatorStyle> {
-        component_downcast_ref::<IndicatorStyle>(&*self.style)
+        wvr_component_downcast_ref::<IndicatorStyle>(&*self.style)
             .map_or(Cow::Owned(IndicatorStyle::default()), Cow::Borrowed)
     }
 
@@ -380,7 +380,7 @@ impl HotSlotStack {
         id: &str,
         title: &str,
         attachment: SlotAttachment,
-        config: Box<dyn Component>,
+        config: Box<dyn WvrComponent>,
         plan_nodes: &[&str],
         plan_deps: &[&str],
         fingerprint: u64,
@@ -415,8 +415,8 @@ impl HotSlotStack {
         id: &str,
         title: &str,
         attachment: SlotAttachment,
-        config: Box<dyn Component>,
-        style: Box<dyn Component>,
+        config: Box<dyn WvrComponent>,
+        style: Box<dyn WvrComponent>,
         plan_nodes: &[&str],
         plan_deps: &[&str],
         fingerprint: u64,
@@ -573,7 +573,7 @@ impl HotSlotStack {
         Ok(())
     }
 
-    /// Commit the slot's staged edits through the live `FieldAccess` contracts
+    /// Commit the slot's staged edits through the live `WvrFieldAccess` contracts
     /// of its configuration *and* its style component, then drop the staged
     /// buffers. Returns the per-field refusal reasons (each naming its
     /// field); a field the live contract refuses is left at its committed
@@ -646,7 +646,7 @@ impl HotSlotStack {
     /// edits, so an edit and its recompute never diverge. Unknown ids answer
     /// `None`.
     #[must_use]
-    pub fn config(&self, id: &str) -> Option<&dyn Component> {
+    pub fn config(&self, id: &str) -> Option<&dyn WvrComponent> {
         self.slots.get(id).map(|slot| &*slot.config)
     }
 
@@ -654,7 +654,7 @@ impl HotSlotStack {
     /// authority, isolated exactly like the config beside it. Unknown ids
     /// answer `None`.
     #[must_use]
-    pub fn style(&self, id: &str) -> Option<&dyn Component> {
+    pub fn style(&self, id: &str) -> Option<&dyn WvrComponent> {
         self.slots.get(id).map(|slot| &*slot.style)
     }
 
@@ -669,7 +669,7 @@ impl HotSlotStack {
         )
     }
 
-    /// Write one field through the slot's own `FieldAccess` contract; the
+    /// Write one field through the slot's own `WvrFieldAccess` contract; the
     /// field's own validation refuses, never the stack. Unknown ids refuse.
     pub fn set_slot_field(&mut self, id: &str, name: &str, value: &str) -> Result<(), EguiError> {
         let slot = self.slots.get_mut(id).ok_or_else(|| unknown_slot(id))?;
@@ -682,7 +682,7 @@ impl HotSlotStack {
     }
 
     /// Write one Style field straight through the slot's style component's own
-    /// `FieldAccess` contract; the field's own validation refuses, never the
+    /// `WvrFieldAccess` contract; the field's own validation refuses, never the
     /// stack. This is the live path a caller uses outside the settings pane —
     /// inside the pane the same write arrives through
     /// [`commit_settings`](Self::commit_settings) on Apply. Unknown ids refuse.
@@ -701,7 +701,7 @@ impl HotSlotStack {
     }
 
     /// Read one Style field through the slot's style component's own
-    /// `FieldAccess` contract. Unknown ids refuse.
+    /// `WvrFieldAccess` contract. Unknown ids refuse.
     pub fn get_style_field(&self, id: &str, name: &str) -> Result<String, EguiError> {
         let slot = self.slots.get(id).ok_or_else(|| unknown_slot(id))?;
         slot.style
@@ -712,7 +712,7 @@ impl HotSlotStack {
             })
     }
 
-    /// Read one field through the slot's own `FieldAccess` contract.
+    /// Read one field through the slot's own `WvrFieldAccess` contract.
     pub fn get_slot_field(&self, id: &str, name: &str) -> Result<String, EguiError> {
         let slot = self.slots.get(id).ok_or_else(|| unknown_slot(id))?;
         slot.config
@@ -907,9 +907,9 @@ pub fn badge_dot(
 }
 
 /// Seed a staged settings buffer from a live config: one string per declared
-/// field, read through the config's own `FieldAccess` contract. A field whose
+/// field, read through the config's own `WvrFieldAccess` contract. A field whose
 /// value cannot be read is skipped rather than staged as a substitute.
-pub fn seed_fields(config: &dyn Component) -> HashMap<String, String> {
+pub fn seed_fields(config: &dyn WvrComponent) -> HashMap<String, String> {
     config
         .field_names()
         .iter()
@@ -933,17 +933,17 @@ pub struct PendingSettings {
 }
 
 /// Seed a staged buffer pair from a live config and style: one string per
-/// declared field, each read through that component's own `FieldAccess`
+/// declared field, each read through that component's own `WvrFieldAccess`
 /// contract. A field whose value cannot be read is skipped rather than staged
 /// as a substitute.
-pub fn seed_pending(config: &dyn Component, style: &dyn Component) -> PendingSettings {
+pub fn seed_pending(config: &dyn WvrComponent, style: &dyn WvrComponent) -> PendingSettings {
     PendingSettings {
         config: seed_fields(config),
         style: seed_fields(style),
     }
 }
 
-/// The staged settings buffers' `FieldAccess` face: edits land in an owned
+/// The staged settings buffers' `WvrFieldAccess` face: edits land in an owned
 /// map until the pane commits them, so the live components and the chart are
 /// untouched by a draft.
 ///
@@ -958,7 +958,7 @@ pub struct StagedFields<'a> {
     pub style_names: &'static [&'static str],
 }
 
-impl FieldAccess for StagedFields<'_> {
+impl WvrFieldAccess for StagedFields<'_> {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         let buffer = if self.style_names.contains(&name) {
             &mut *self.style

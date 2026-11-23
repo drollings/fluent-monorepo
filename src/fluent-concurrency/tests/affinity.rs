@@ -160,7 +160,7 @@ async fn affinity_never_deadlocks_submit_vs_age_now() {
 #[tokio::test(start_paused = true)]
 async fn affinity_virtual_time_deterministic() {
     let rt = crate::runtime::test::TestRuntime::new(tokio::runtime::Handle::current(), 42);
-    let runtime: Arc<dyn fluent_wvr::Runtime> = Arc::new(rt);
+    let runtime: Arc<dyn fluent_wvr::WvrRuntime> = Arc::new(rt);
     let p = Arc::new(PriorityResultPool::new(
         Arc::clone(&runtime),
         1,

@@ -2,19 +2,19 @@
 #[allow(unused_imports)]
 use fluent_wvr::macros::*;
 use fluent_wvr::prelude::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
-use fluent_wvr::component_downcast_mut;
-use fluent_wvr::component_downcast_ref;
 use fluent_wvr::prelude::*;
+use fluent_wvr::wvr_component_downcast_mut;
+use fluent_wvr::wvr_component_downcast_ref;
 use internment::ArcIntern;
 use std::sync::Arc;
 
-// A concrete component for the concrete `impl_component!` arm.
+// A concrete component for the concrete `impl_wvr_component!` arm.
 struct DemoUnit {
     name: String,
 }
-impl WorkUnit for DemoUnit {
+impl WvrWorkUnit for DemoUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -28,7 +28,7 @@ impl WorkUnit for DemoUnit {
         Ok(WorkOutput::ok("demo"))
     }
 }
-impl FieldAccess for DemoUnit {
+impl WvrFieldAccess for DemoUnit {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -39,41 +39,41 @@ impl FieldAccess for DemoUnit {
         &[]
     }
 }
-impl Describable for DemoUnit {
+impl WvrDescribable for DemoUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-impl_component!(DemoUnit);
+impl_wvr_component!(DemoUnit);
 
 #[test]
-fn impl_component_concrete_enables_downcast() {
-    let comp: Arc<dyn Component> = Arc::new(DemoUnit {
+fn impl_wvr_component_concrete_enables_downcast() {
+    let comp: Arc<dyn WvrComponent> = Arc::new(DemoUnit {
         name: "demo".into(),
     });
-    assert!(component_downcast_ref::<DemoUnit>(&*comp).is_some());
-    assert!(component_downcast_ref::<String>(&*comp).is_none());
+    assert!(wvr_component_downcast_ref::<DemoUnit>(&*comp).is_some());
+    assert!(wvr_component_downcast_ref::<String>(&*comp).is_none());
     assert_eq!(comp.name(), "demo");
     let out = comp.execute(&WorkContext::default()).expect("execute");
     assert_eq!(out.message, "demo");
 }
 
 #[test]
-fn impl_component_concrete_mut_downcast() {
-    let mut comp: Arc<dyn Component> = Arc::new(DemoUnit { name: "d".into() });
-    let down = component_downcast_mut::<DemoUnit>(&mut comp).expect("downcast");
+fn impl_wvr_component_concrete_mut_downcast() {
+    let mut comp: Arc<dyn WvrComponent> = Arc::new(DemoUnit { name: "d".into() });
+    let down = wvr_component_downcast_mut::<DemoUnit>(&mut comp).expect("downcast");
     down.name = "renamed".into();
     assert_eq!(
-        component_downcast_ref::<DemoUnit>(&*comp)
+        wvr_component_downcast_ref::<DemoUnit>(&*comp)
             .expect("ref")
             .name,
         "renamed"
     );
 }
 
-// A fieldless unit for the concrete `impl_fieldless!` arm.
+// A fieldless unit for the concrete `impl_wvr_fieldless!` arm.
 struct Fieldless;
-impl WorkUnit for Fieldless {
+impl WvrWorkUnit for Fieldless {
     fn name(&self) -> &str {
         "fieldless"
     }
@@ -87,16 +87,16 @@ impl WorkUnit for Fieldless {
         Ok(WorkOutput::ok("fieldless"))
     }
 }
-impl Describable for Fieldless {
+impl WvrDescribable for Fieldless {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-impl_component!(Fieldless);
-impl_fieldless!(Fieldless);
+impl_wvr_component!(Fieldless);
+impl_wvr_fieldless!(Fieldless);
 
 #[test]
-fn impl_fieldless_rejects_all_fields() {
+fn impl_wvr_fieldless_rejects_all_fields() {
     let mut f = Fieldless;
     assert!(matches!(
         f.set_field("x", "y"),
@@ -106,9 +106,9 @@ fn impl_fieldless_rejects_all_fields() {
     assert!(f.field_names().is_empty(), "fieldless struct names nothing");
 }
 
-// A generic wrapper for the generic `impl_component!` arm.
+// A generic wrapper for the generic `impl_wvr_component!` arm.
 struct Wrap<U>(U);
-impl<U: Component> WorkUnit for Wrap<U> {
+impl<U: WvrComponent> WvrWorkUnit for Wrap<U> {
     fn name(&self) -> &str {
         self.0.name()
     }
@@ -122,7 +122,7 @@ impl<U: Component> WorkUnit for Wrap<U> {
         self.0.execute(ctx)
     }
 }
-impl<U: Component> FieldAccess for Wrap<U> {
+impl<U: WvrComponent> WvrFieldAccess for Wrap<U> {
     fn set_field(&mut self, n: &str, v: &str) -> Result<(), FieldError> {
         self.0.set_field(n, v)
     }
@@ -133,27 +133,27 @@ impl<U: Component> FieldAccess for Wrap<U> {
         self.0.field_names()
     }
 }
-impl<U: Component> Describable for Wrap<U> {
+impl<U: WvrComponent> WvrDescribable for Wrap<U> {
     fn describe(&self) -> serde_json::Value {
         self.0.describe()
     }
 }
-impl_component!(generic (U: Component + 'static) for Wrap<U>);
+impl_wvr_component!(generic (U: WvrComponent + 'static) for Wrap<U>);
 
 #[test]
-fn impl_component_generic_expands_for_wrapper() {
-    let inner: Arc<dyn Component> = Arc::new(DemoUnit {
+fn impl_wvr_component_generic_expands_for_wrapper() {
+    let inner: Arc<dyn WvrComponent> = Arc::new(DemoUnit {
         name: "inner".into(),
     });
-    let comp: Arc<dyn Component> = Arc::new(Wrap(Arc::clone(&inner)));
-    assert!(component_downcast_ref::<Wrap<Arc<dyn Component>>>(&*comp).is_some());
+    let comp: Arc<dyn WvrComponent> = Arc::new(Wrap(Arc::clone(&inner)));
+    assert!(wvr_component_downcast_ref::<Wrap<Arc<dyn WvrComponent>>>(&*comp).is_some());
     assert_eq!(comp.name(), "inner");
 }
 
 struct Inner {
     val: String,
 }
-impl FieldAccess for Inner {
+impl WvrFieldAccess for Inner {
     fn set_field(&mut self, n: &str, v: &str) -> Result<(), FieldError> {
         assert_eq!(n, "k");
         v.clone_into(&mut self.val);
@@ -167,7 +167,7 @@ impl FieldAccess for Inner {
         &["k"]
     }
 }
-impl Describable for Inner {
+impl WvrDescribable for Inner {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({"inner": true})
     }
@@ -175,10 +175,10 @@ impl Describable for Inner {
 struct Outer {
     config: Inner,
 }
-fluent_wvr::delegate_component_fields!(Outer, config);
+fluent_wvr::delegate_wvr_component_fields!(Outer, config);
 
 #[test]
-fn delegate_component_fields_forwards_verbatim() {
+fn delegate_wvr_component_fields_forwards_verbatim() {
     let mut o = Outer {
         config: Inner { val: "a".into() },
     };

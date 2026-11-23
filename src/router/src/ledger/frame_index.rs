@@ -23,7 +23,7 @@ use fluent_concurrency::pool::PoolError;
 use fluent_db::error::DbError;
 use fluent_db::store::SqliteStore;
 use fluent_types::InterlinguaId;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use rusqlite::params;
 use spacy_rs::{AmbiguityKind, Resolution};
 use thiserror::Error;
@@ -255,7 +255,7 @@ impl FrameResolutionWorker {
         model: String,
         queue_capacity: usize,
         credit_limit: usize,
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         gate: &FrameResolutionGate,
     ) -> Self {
         let index_h = Arc::clone(index);

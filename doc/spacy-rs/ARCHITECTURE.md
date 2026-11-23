@@ -256,7 +256,7 @@ the **`yago_resolve` stage** (`YagoResolveStage`) runs right after attach
 (scoring `semantic_plausibility` through the owner-injected `PlausibilityFetch`;
 M5 — the shell is constructed in-crate but the knowledge-half scoring arrives
 from `fluent-concept`, unwired it stamps `None`); the **`frame` stage** (a `FrameStage`
-WorkUnit) depends on `yago_resolved` and derives per-predicate `Frame`s + a
+WvrWorkUnit) depends on `yago_resolved` and derives per-predicate `Frame`s + a
 typed `AmbiguityEntry` list, minting provisional-vs-permanent `FrameKey`s; the
 **read-only `resolve` stage** then stamps `interlingua_lemma_id` +
 `confidence` on every token before sentencize. Without a resolver, the graph
@@ -448,7 +448,7 @@ lexeme-flag + closed function-word/verb maps; PROPN fires on `is_upper()` only
   an open ambiguity mints only a provisional `FrameKey`; only ambiguity-free
   (permanent) keys reach the ledger/graph. Resolved patterns promote into the
   ledger-owned `PreferredSenseIndex`, never back into the deterministic extractor's output.
-- **`Arc<dyn Runtime>`** everywhere async (WVR); no ambient `tokio::spawn`.
+- **`Arc<dyn WvrRuntime>`** everywhere async (WVR); no ambient `tokio::spawn`.
 - **No `guidance`/`coral`/`wasm_ipc` imports** in this crate.
 
 ## Known gaps

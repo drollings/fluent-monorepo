@@ -8,8 +8,8 @@
 //! backdating keeps every revision, proving the re-run reproduced the
 //! cached panes exactly.
 //!
-//! [`ReplayState`] is the toolbar-facing cursor: a `Component` with
-//! `Describable`, so the replay toolbar renders from its schema like every
+//! [`ReplayState`] is the toolbar-facing cursor: a `WvrComponent` with
+//! `WvrDescribable`, so the replay toolbar renders from its schema like every
 //! other control-plane struct. Domain export (server-shaped CSV/JSON)
 //! composes the cache revisions in the terminal crate.
 //!
@@ -17,20 +17,20 @@
 //! [`ready`]: ReplayController::ready
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, Validate};
+use fluent_wvr::validate::{check_for_execute, WvrValidate};
 
 use crate::error::EguiError;
 use crate::plan::{PaneCache, PanePlan};
 
 /// Toolbar-facing replay cursor: which bar is on screen, over how many, at
-/// which named mark. Renders from [`Describable`] schema; `execute`
+/// which named mark. Renders from [`WvrDescribable`] schema; `execute`
 /// validates through the shared bridge and reports the cursor.
 #[derive(
     Debug, Clone, bon::Builder, serde::Serialize, serde::Deserialize, FieldAccess, Describable,
 )]
 #[builder(start_fn = new)]
 /// Toolbar-facing replay cursor: which bar is on screen, over how many, at
-/// which named mark. Renders from [`Describable`] schema; `execute`
+/// which named mark. Renders from [`WvrDescribable`] schema; `execute`
 /// validates through the shared bridge and reports the cursor.
 pub struct ReplayState {
     /// Bar index on screen (0-based, at most `total_bars`).
@@ -80,14 +80,14 @@ impl ReplayState {
     }
 }
 
-impl Validate for ReplayState {
+impl WvrValidate for ReplayState {
     type Err = EguiError;
     fn validate(&self) -> Result<(), Self::Err> {
         ReplayState::validate(self)
     }
 }
 
-impl WorkUnit for ReplayState {
+impl WvrWorkUnit for ReplayState {
     fn name(&self) -> &str {
         "replay_state"
     }
@@ -109,7 +109,7 @@ impl WorkUnit for ReplayState {
     }
 }
 
-impl_component!(ReplayState);
+impl_wvr_component!(ReplayState);
 
 /// Scrub-back controller over one pane plan plus its series cache.
 ///

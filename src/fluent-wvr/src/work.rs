@@ -7,9 +7,9 @@ use thiserror::Error;
 
 use crate::capability::CapabilitySet;
 use crate::metadata::MetadataValue;
-use crate::runtime::{NoopRuntime, Runtime};
+use crate::runtime::{NoopRuntime, WvrRuntime};
 use crate::store::OutputStore;
-use crate::traits::WorkUnit;
+use crate::traits::WvrWorkUnit;
 
 #[derive(Error, Debug, Clone, PartialEq, Eq)]
 pub enum ExecutionKind {
@@ -79,7 +79,7 @@ impl WorkError {
     /// exhausted, e.g. by transient overload) are retryable.
     ///
     /// This is the canonical predicate for retry loops that drive
-    /// `WorkUnit::execute` (the `SupervisedBatch` supervisor and any future caller);
+    /// `WvrWorkUnit::execute` (the `SupervisedBatch` supervisor and any future caller);
     /// `common_core::retry::retry_async` short-circuits on `false`.
     pub fn is_retryable(&self) -> bool {
         matches!(self, WorkError::Dependency(_) | WorkError::Timeout { .. })
@@ -183,7 +183,7 @@ impl std::fmt::Display for WorkOutput {
     }
 }
 
-/// Execution context passed to `WorkUnit::execute`. Carries configuration
+/// Execution context passed to `WvrWorkUnit::execute`. Carries configuration
 /// (dry-run, retries, timeout), typed metadata, a runtime, and a capability set.
 ///
 /// # Data channels — the decision rule
@@ -198,7 +198,7 @@ impl std::fmt::Display for WorkOutput {
 ///    round-trip happens between producers and consumers in the same process.
 /// 2. **`WorkOutput.data` (`serde_json::Value`)** — reserved exclusively for
 ///    payloads that genuinely cross a serialization boundary: WASM units,
-///    network dispatch, and a `WorkUnit`'s output consumed by a generic
+///    network dispatch, and a `WvrWorkUnit`'s output consumed by a generic
 ///    orchestrator. Do not use it for same-process handoffs.
 /// 3. **`metadata` (`HashMap<String, MetadataValue>`)** — only for genuinely
 ///    dynamic / stringly-typed fields such as debug annotations, where the
@@ -252,7 +252,7 @@ pub struct WorkContext {
     /// [`WorkContext::get::<T>`] / [`OutputStore::get`]. See the struct-level
     /// decision rule for when this is preferred over `data`/`metadata`.
     pub outputs: OutputStore,
-    pub rt: Arc<dyn Runtime>,
+    pub rt: Arc<dyn WvrRuntime>,
     pub caps: CapabilitySet,
 }
 
@@ -265,7 +265,7 @@ impl std::fmt::Debug for WorkContext {
             .field("metadata", &self.metadata)
             .field("structured", &self.structured)
             .field("outputs", &self.outputs)
-            .field("rt", &"<dyn Runtime>")
+            .field("rt", &"<dyn WvrRuntime>")
             .field("caps", &self.caps)
             .finish()
     }
@@ -289,7 +289,7 @@ impl Default for WorkContext {
 impl WorkContext {
     /// Construct a `WorkContext` for a specific unit with a given capability set.
     /// Uses the unit's `default_timeout()` and a default runtime.
-    pub fn for_unit(unit: &dyn WorkUnit, caps: CapabilitySet) -> Self {
+    pub fn for_unit(unit: &dyn WvrWorkUnit, caps: CapabilitySet) -> Self {
         Self {
             dry_run: false,
             max_retries: 0,
@@ -361,7 +361,7 @@ impl WorkContext {
     /// For batched registration of identical contexts, construct one `WorkContext`
     /// and reuse it with `register_with_context` directly.
     pub fn for_unit_in_batch(
-        batch_rt: &Arc<dyn Runtime>,
+        batch_rt: &Arc<dyn WvrRuntime>,
         batch_caps: &CapabilitySet,
         mutate: impl FnOnce(&mut WorkContext),
     ) -> Self {

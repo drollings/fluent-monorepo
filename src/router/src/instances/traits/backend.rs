@@ -56,7 +56,7 @@ impl LlamaBackend {
     }
 }
 
-impl FieldAccess for LlamaBackend {
+impl WvrFieldAccess for LlamaBackend {
     fn set_field(&mut self, name: &str, _value: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound(name.into()))
     }
@@ -68,7 +68,7 @@ impl FieldAccess for LlamaBackend {
     }
 }
 
-impl Describable for LlamaBackend {
+impl WvrDescribable for LlamaBackend {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -80,7 +80,7 @@ impl Describable for LlamaBackend {
 
 /// Inventory-only adapter: routing goes through [`InferenceBackend`]
 /// (`weights`/`chat_backend`), never through supervised execution.
-impl WorkUnit for LlamaBackend {
+impl WvrWorkUnit for LlamaBackend {
     fn name(&self) -> &str {
         "llama"
     }
@@ -99,7 +99,7 @@ impl WorkUnit for LlamaBackend {
     }
 }
 
-impl_component!(LlamaBackend);
+impl_wvr_component!(LlamaBackend);
 
 impl InferenceBackend for LlamaBackend {
     fn backend_id(&self) -> &'static str {

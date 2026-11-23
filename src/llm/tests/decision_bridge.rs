@@ -158,7 +158,7 @@ async fn replay_never_logs_state() {
 async fn with_runtime_drives_bounds_through_the_seam() {
     // Injected TestRuntime: the per-job bound fires on virtual time.
     use fluent_concurrency::runtime::test::TestRuntime;
-    let runtime: std::sync::Arc<dyn fluent_wvr::Runtime> =
+    let runtime: std::sync::Arc<dyn fluent_wvr::WvrRuntime> =
         std::sync::Arc::new(TestRuntime::new(tokio::runtime::Handle::current(), 0x5eed));
     let mut bridge = ShadowBridge::with_runtime(runtime, 8, std::time::Duration::from_millis(50));
     assert!(bridge.submit(job("slow", || ok_slow(500))));

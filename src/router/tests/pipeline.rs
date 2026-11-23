@@ -312,7 +312,7 @@ fn json_only_payload_no_longer_dispatches() {
         metadata: meta.into_value(),
     };
     let expected = decision.clone();
-    let stage: std::sync::Arc<dyn fluent_wvr::prelude::Component> =
+    let stage: std::sync::Arc<dyn fluent_wvr::prelude::WvrComponent> =
         std::sync::Arc::new(crate::test_stubs::SimplePassStage::new("stub", "legacy"));
     let producer: StageProducer = std::sync::Arc::new(move |_, _| Ok((expected.clone(), None)));
     let orch = PipelineOrchestrator::builder()
@@ -330,10 +330,10 @@ fn json_only_payload_no_longer_dispatches() {
 
 #[test]
 fn error_branch_propagates_err_without_decision() {
-    // A stage failure propagates the `WorkError` through the `WorkUnit`
+    // A stage failure propagates the `WorkError` through the `WvrWorkUnit`
     // contract; no synthetic decision is recorded (the error arm returns
     // `Err` directly).
-    let stage: std::sync::Arc<dyn fluent_wvr::prelude::Component> =
+    let stage: std::sync::Arc<dyn fluent_wvr::prelude::WvrComponent> =
         std::sync::Arc::new(crate::test_stubs::SimplePassStage::new("stub", "boom"));
     let producer: StageProducer =
         std::sync::Arc::new(move |_, _| Err(fluent_wvr::WorkError::execution_display("boom")));
@@ -355,7 +355,7 @@ fn error_branch_propagates_err_without_decision() {
 fn cache_probe_stage(
     name: &'static str,
     seen: Arc<Mutex<Vec<(u64, String)>>>,
-) -> Arc<dyn Component> {
+) -> Arc<dyn WvrComponent> {
     Arc::new(fluent_wvr_testutil::StubComponent::new(name).with_handler(
         move |ctx: &WorkContext| match crate::stages::common::typed_request(ctx) {
             Some(req) => {
@@ -443,7 +443,7 @@ fn reroute_invalidates_typed_request_cache() {
         Arc::new(
             fluent_wvr_testutil::StubComponent::new("rerouter")
                 .with_handler(move |_| Ok(WorkOutput::typed_lossy("rerouted", &decision))),
-        ) as Arc<dyn Component>
+        ) as Arc<dyn WvrComponent>
     };
     let downstream = cache_probe_stage("downstream", Arc::clone(&seen));
     let pipeline = PipelineOrchestrator::builder()

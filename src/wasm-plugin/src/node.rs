@@ -84,7 +84,7 @@ impl WasmWorkUnit {
     }
 }
 
-impl WorkUnit for WasmWorkUnit {
+impl WvrWorkUnit for WasmWorkUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -121,7 +121,7 @@ impl WorkUnit for WasmWorkUnit {
     }
 }
 
-impl FieldAccess for WasmWorkUnit {
+impl WvrFieldAccess for WasmWorkUnit {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "fuel" => {
@@ -179,9 +179,9 @@ impl FieldAccess for WasmWorkUnit {
     }
 }
 
-impl Describable for WasmWorkUnit {
+impl WvrDescribable for WasmWorkUnit {
     fn describe(&self) -> serde_json::Value {
-        let mut doc = describe_work_unit(self.name(), self.depends(), self.provides(), None);
+        let mut doc = describe_wvr_work_unit(self.name(), self.depends(), self.provides(), None);
         doc["fuel"] = serde_json::json!(self.fuel);
         doc["deadline_ms"] = serde_json::json!(self.deadline_ms);
         doc["version"] = serde_json::json!(self.version);
@@ -189,7 +189,7 @@ impl Describable for WasmWorkUnit {
     }
 }
 
-impl_component!(WasmWorkUnit);
+impl_wvr_component!(WasmWorkUnit);
 
 #[cfg(test)]
 mod tests {

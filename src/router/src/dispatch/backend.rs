@@ -477,7 +477,7 @@ pub struct OpenAiChatBackend {
     /// Injected async runtime for the stream fan-out tasks (no ambient
     /// `tokio::spawn` — spawned work stays visible to the owner's shutdown
     /// and capability accounting).
-    runtime: Arc<dyn fluent_wvr::Runtime>,
+    runtime: Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 impl OpenAiChatBackend {
@@ -501,7 +501,7 @@ impl OpenAiChatBackend {
     /// Route stream fan-out tasks through `runtime` (tests substitute a
     /// recording runtime to prove the routing).
     #[must_use]
-    pub fn with_runtime(mut self, runtime: Arc<dyn fluent_wvr::Runtime>) -> Self {
+    pub fn with_runtime(mut self, runtime: Arc<dyn fluent_wvr::WvrRuntime>) -> Self {
         self.runtime = runtime;
         self
     }
@@ -1050,7 +1050,7 @@ pub struct OnnxDispatchBackend {
     backend: Arc<dyn fluent_llm::client::ChatBackend>,
     /// Injected async runtime for the stream fan-out task (same rationale
     /// as `OpenAiChatBackend::runtime`).
-    runtime: Arc<dyn fluent_wvr::Runtime>,
+    runtime: Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 impl OnnxDispatchBackend {
@@ -1063,7 +1063,7 @@ impl OnnxDispatchBackend {
 
     /// Route the stream fan-out task through `runtime`.
     #[must_use]
-    pub fn with_runtime(mut self, runtime: Arc<dyn fluent_wvr::Runtime>) -> Self {
+    pub fn with_runtime(mut self, runtime: Arc<dyn fluent_wvr::WvrRuntime>) -> Self {
         self.runtime = runtime;
         self
     }

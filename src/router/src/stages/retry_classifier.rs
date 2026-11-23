@@ -38,7 +38,7 @@ pub const METADATA_SYSTEM_PROMPT: &str = "classifier_system_prompt";
 pub struct RetryClassifier {
     name: ArcIntern<str>,
     /// Uniform handle for the `WorkUnit::execute` path.
-    inner_component: Arc<dyn Component>,
+    inner_component: Arc<dyn WvrComponent>,
     /// Second handle to the same allocation for the typed producer path.
     inner_producer: Arc<dyn StageDecisionProducer>,
     /// Maximum number of retry attempts (total attempts = 1 + max_retries).
@@ -56,7 +56,7 @@ impl RetryClassifier {
     /// Both handles must point at the same allocation: clone one
     /// `Arc<ClassifierStage>` into each trait object at the call site.
     pub fn new(
-        inner_component: Arc<dyn Component>,
+        inner_component: Arc<dyn WvrComponent>,
         inner_producer: Arc<dyn StageDecisionProducer>,
         max_retries: usize,
         retry_prompts: Vec<String>,
@@ -205,7 +205,7 @@ impl RetryClassifier {
     }
 }
 
-impl WorkUnit for RetryClassifier {
+impl WvrWorkUnit for RetryClassifier {
     fn name(&self) -> &str {
         &self.name
     }
@@ -260,9 +260,9 @@ impl WorkUnit for RetryClassifier {
     }
 }
 
-impl_fieldless!(RetryClassifier);
+impl_wvr_fieldless!(RetryClassifier);
 
-impl Describable for RetryClassifier {
+impl WvrDescribable for RetryClassifier {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -275,7 +275,7 @@ impl Describable for RetryClassifier {
     }
 }
 
-impl_component!(RetryClassifier);
+impl_wvr_component!(RetryClassifier);
 #[cfg(test)]
 #[path = "../../tests/stages_retry_classifier.rs"]
 mod tests;

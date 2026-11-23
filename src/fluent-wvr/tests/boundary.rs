@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use fluent_wvr::boundary::*;
 use fluent_wvr::prelude::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
 use fluent_wvr::coerce::{coerce, Coercion};
 
@@ -18,7 +18,7 @@ struct Verdict {
     tags: Option<String>,
 }
 
-impl FieldAccess for Verdict {
+impl WvrFieldAccess for Verdict {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         let value = coerce(
             value,
@@ -79,7 +79,7 @@ impl FieldAccess for Verdict {
     }
 }
 
-impl Describable for Verdict {
+impl WvrDescribable for Verdict {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -305,7 +305,7 @@ struct BoundaryLeaf {
     label: String,
 }
 
-impl FieldAccess for BoundaryLeaf {
+impl WvrFieldAccess for BoundaryLeaf {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "amount" => {
@@ -333,7 +333,7 @@ impl FieldAccess for BoundaryLeaf {
     }
 }
 
-impl Describable for BoundaryLeaf {
+impl WvrDescribable for BoundaryLeaf {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",

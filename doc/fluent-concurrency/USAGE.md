@@ -26,13 +26,13 @@ enums.
   `tokio::spawn`/`spawn_blocking` that bypasses these two entry
   points sees an empty set and fails closed (`PermissionDenied`) —
   there is no ambient fallback.
-- **Deterministic testing is record-replay.** The `Runtime` trait
+- **Deterministic testing is record-replay.** The `WvrRuntime` trait
   supports a `TestRuntime` (Tokio `start_paused` virtual time + a
   seeded `fastrand::Rng`).
 
 ## 3. Core primitives
 
-**`Capability` — bounded resource access.** Every high-overhead
+**`WvrCapability` — bounded resource access.** Every high-overhead
 effect (file system, database, AI inference endpoint, blocking
 thread pool) requires a non-cloneable capability token.
 
@@ -132,10 +132,10 @@ flow::new(CreditSpec { initial, more_after })`. Producer:
 and awaits a bump). Consumer: `receiver.recv()` (counts; sends a
 `more_after`-sized bump when the counter crosses the threshold).
 
-**`Runtime` trait** (`fluent_wvr::runtime`): `spawn`, `sleep`,
+**`WvrRuntime` trait** (`fluent_wvr::runtime`): `spawn`, `sleep`,
 `now`. Backends: `NoopRuntime` (dry-run/default contexts),
 `TokioRuntime` (production; `fluent_concurrency::tokio_runtime()`
-gives `Arc<dyn Runtime>`), `TestRuntime` (handle + seeded RNG for
+gives `Arc<dyn WvrRuntime>`), `TestRuntime` (handle + seeded RNG for
 record-replay tests).
 
 **`ResultPool<T, R, E>`** — result-returning `WorkerPool`
@@ -200,8 +200,8 @@ internally).
 `Instrumented<U>` (`with_metrics` for latency histograms);
 `ComponentAdapter` (runtime name/`execute`/field overrides);
 `retry_call` (sync blocking retry — never in `execute` bodies);
-`impl_component!`; `#[derive(FieldAccess, Describable)]`;
-`Arc<dyn Component>` blanket impls as the universal wire type.
+`impl_wvr_component!`; `#[derive(FieldAccess, Describable)]`;
+`Arc<dyn WvrComponent>` blanket impls as the universal wire type.
 
 ## When to use which
 

@@ -107,7 +107,7 @@ Two homes only — no ad-hoc third:
 
 The dependency-inversion rule: **tests depend on the shared trait, never on
 another crate's private test harness.** A stub for `ChatBackend`,
-`EmbeddingProvider`, or `WorkUnit` that two crates need goes to
+`EmbeddingProvider`, or `WvrWorkUnit` that two crates need goes to
 `fluent-wvr-testutil` (or its trait's own crate, e.g. `fluent-llm::testing`,
 matching the router `testing` precedent). A stub that one crate needs is local.
 

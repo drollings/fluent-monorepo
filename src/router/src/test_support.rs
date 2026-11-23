@@ -134,12 +134,12 @@ pub(crate) fn capture_logs<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
 /// behavior is identical to the inner runtime, so existing behavior tests
 /// stay green while the count pins which runtime a site used.
 pub(crate) struct CountingRuntime {
-    inner: Arc<dyn fluent_wvr::Runtime>,
+    inner: Arc<dyn fluent_wvr::WvrRuntime>,
     spawns: std::sync::atomic::AtomicUsize,
 }
 
 impl CountingRuntime {
-    pub(crate) fn new(inner: Arc<dyn fluent_wvr::Runtime>) -> Self {
+    pub(crate) fn new(inner: Arc<dyn fluent_wvr::WvrRuntime>) -> Self {
         Self {
             inner,
             spawns: std::sync::atomic::AtomicUsize::new(0),
@@ -151,7 +151,7 @@ impl CountingRuntime {
     }
 }
 
-impl fluent_wvr::Runtime for CountingRuntime {
+impl fluent_wvr::WvrRuntime for CountingRuntime {
     fn spawn(
         &self,
         future: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,

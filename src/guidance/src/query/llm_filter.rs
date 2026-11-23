@@ -1,6 +1,6 @@
 use common_core::string::contains_ignore_case;
 use fluent_types::GuidanceDoc;
-use fluent_wvr::{ArcIntern, Describable, WorkContext, WorkError, WorkOutput, WorkUnit};
+use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WvrDescribable, WvrWorkUnit};
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -37,7 +37,7 @@ pub struct RelevanceScore {
 /// with `NoopLlmFilter` kept as the fail-open default; `BatchLlmFilter`
 /// batching belongs to M11.2 (`ResultPool`), not this milestone. Stays —
 /// pinned by the noop-score goldens and the ConceptBackend 0.5 gate.
-pub trait LlmFilterBackend: fluent_wvr::Component {
+pub trait LlmFilterBackend: fluent_wvr::WvrComponent {
     fn score_relevance(
         &self,
         query: &str,
@@ -117,13 +117,13 @@ impl LlmFilterBackend for NoopLlmFilter {
 
 // --- M10.2: uniform handle (additive; native scoring untouched) -------------
 //
-// `NoopLlmFilter` is a `fluent_wvr::Component` so the orchestrator can hold
-// an `Arc<dyn Component>` handle. Scoring is pure, so `execute` runs it for
+// `NoopLlmFilter` is a `fluent_wvr::WvrComponent` so the orchestrator can hold
+// an `Arc<dyn WvrComponent>` handle. Scoring is pure, so `execute` runs it for
 // real through the structured handoff (`ctx.structured["query"]` string +
 // `ctx.structured["candidates"]` JSON string array) and returns the typed
 // scores.
 
-impl WorkUnit for NoopLlmFilter {
+impl WvrWorkUnit for NoopLlmFilter {
     fn name(&self) -> &str {
         "filter.noop"
     }
@@ -157,7 +157,7 @@ impl WorkUnit for NoopLlmFilter {
     }
 }
 
-impl Describable for NoopLlmFilter {
+impl WvrDescribable for NoopLlmFilter {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "kind": "llm_filter_backend",
@@ -167,8 +167,8 @@ impl Describable for NoopLlmFilter {
     }
 }
 
-fluent_wvr::impl_fieldless!(NoopLlmFilter);
-fluent_wvr::impl_component!(NoopLlmFilter);
+fluent_wvr::impl_wvr_fieldless!(NoopLlmFilter);
+fluent_wvr::impl_wvr_component!(NoopLlmFilter);
 
 #[cfg(test)]
 mod tests {
@@ -258,12 +258,12 @@ mod tests {
 
     // --- M10.2: uniform-handle contract ------------------------------------
 
-    use fluent_wvr::{Component, FieldAccess, WorkContext};
+    use fluent_wvr::{WorkContext, WvrComponent, WvrFieldAccess};
 
     #[test]
     fn m10_noop_filter_handle_executes_native_scores() {
         let filter = NoopLlmFilter;
-        let handle: std::sync::Arc<dyn Component> = std::sync::Arc::new(NoopLlmFilter);
+        let handle: std::sync::Arc<dyn WvrComponent> = std::sync::Arc::new(NoopLlmFilter);
         assert_eq!(handle.name(), "filter.noop");
         let mut ctx = WorkContext::default();
         ctx.structured.insert(
@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn m10_noop_filter_execute_needs_handoff() {
-        let handle: std::sync::Arc<dyn Component> = std::sync::Arc::new(NoopLlmFilter);
+        let handle: std::sync::Arc<dyn WvrComponent> = std::sync::Arc::new(NoopLlmFilter);
         let err = handle
             .execute(&WorkContext::default())
             .expect_err("missing query");
@@ -306,7 +306,7 @@ mod tests {
         assert!(handle.get_field("backend").is_err());
         assert!(handle.set_field("backend", "noop").is_err());
         assert_eq!(
-            fluent_wvr::Describable::describe(&handle)["backend"],
+            fluent_wvr::WvrDescribable::describe(&handle)["backend"],
             serde_json::json!("noop")
         );
     }

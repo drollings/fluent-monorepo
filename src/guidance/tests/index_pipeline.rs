@@ -898,7 +898,7 @@ fn single_body_edit_census_keeps_cost_at_the_seed() {
 
 #[test]
 fn wave_unit_reports_per_file_outcomes_through_outputs() {
-    use fluent_wvr::{ArcIntern, WorkContext, WorkUnit};
+    use fluent_wvr::{ArcIntern, WorkContext, WvrWorkUnit};
 
     let dir = TempDir::new().expect("tempdir");
     let root = dir.path();

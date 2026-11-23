@@ -75,7 +75,7 @@ impl fluent_llm::EmbeddingProvider for MarkerEmbedder {
     }
 }
 
-impl fluent_wvr::FieldAccess for CountingBackend {
+impl fluent_wvr::WvrFieldAccess for CountingBackend {
     fn set_field(&mut self, name: &str, _v: &str) -> Result<(), fluent_wvr::FieldError> {
         Err(fluent_wvr::FieldError::NotFound(name.into()))
     }
@@ -87,13 +87,13 @@ impl fluent_wvr::FieldAccess for CountingBackend {
     }
 }
 
-impl fluent_wvr::Describable for CountingBackend {
+impl fluent_wvr::WvrDescribable for CountingBackend {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {} })
     }
 }
 
-impl fluent_wvr::WorkUnit for CountingBackend {
+impl fluent_wvr::WvrWorkUnit for CountingBackend {
     fn name(&self) -> &str {
         self.id
     }
@@ -111,7 +111,7 @@ impl fluent_wvr::WorkUnit for CountingBackend {
     }
 }
 
-fluent_wvr::impl_component!(CountingBackend);
+fluent_wvr::impl_wvr_component!(CountingBackend);
 
 impl fluent_llm::backend::InferenceBackend for CountingBackend {
     fn backend_id(&self) -> &'static str {

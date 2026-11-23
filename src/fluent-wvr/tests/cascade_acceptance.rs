@@ -10,7 +10,7 @@
 //! ship-blocker, not a note.
 //!
 //! Fixtures are built from `fluent_wvr_testutil::StubComponent` (no new
-//! harness, no hand-rolled `WorkUnit` quads).
+//! harness, no hand-rolled `WvrWorkUnit` quads).
 
 use fluent_wvr::prelude::*;
 use fluent_wvr_testutil::StubComponent;
@@ -337,7 +337,7 @@ fn corpus() -> Vec<Case> {
     ]
 }
 
-fn build_rungs(rungs: &[RungKind]) -> (Vec<Arc<dyn Component>>, Vec<Arc<AtomicUsize>>) {
+fn build_rungs(rungs: &[RungKind]) -> (Vec<Arc<dyn WvrComponent>>, Vec<Arc<AtomicUsize>>) {
     let mut units = Vec::with_capacity(rungs.len());
     let mut calls = Vec::with_capacity(rungs.len());
     for (index, rung) in rungs.iter().enumerate() {
@@ -375,7 +375,7 @@ fn build_rungs(rungs: &[RungKind]) -> (Vec<Arc<dyn Component>>, Vec<Arc<AtomicUs
                 })
             }
         };
-        units.push(Arc::new(stub) as Arc<dyn Component>);
+        units.push(Arc::new(stub) as Arc<dyn WvrComponent>);
         calls.push(count);
     }
     (units, calls)
@@ -559,7 +559,7 @@ fn run_case(case: &Case, report: &mut Report) {
         let walk: Result<Option<WorkOutput>, WorkError> =
             fluent_wvr::ladder::first_accept_in_order_sync(
                 &units,
-                |unit: &Arc<dyn Component>| {
+                |unit: &Arc<dyn WvrComponent>| {
                     let result = unit.execute(&ctx);
                     match result {
                         Ok(output) if output.is_accept() => Ok(Some(output)),

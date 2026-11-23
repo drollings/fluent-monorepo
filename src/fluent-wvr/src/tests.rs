@@ -20,7 +20,7 @@ fn test_component_trait_object() {
         name: ArcIntern::from("test"),
         value: 10,
     };
-    let boxed: Box<dyn Component> = Box::new(comp);
+    let boxed: Box<dyn WvrComponent> = Box::new(comp);
     assert_eq!(boxed.name(), "test");
 }
 
@@ -34,7 +34,7 @@ struct BasicConfig {
     enabled: bool,
 }
 
-impl WorkUnit for BasicConfig {
+impl WvrWorkUnit for BasicConfig {
     fn name(&self) -> &str {
         &self.name
     }
@@ -49,7 +49,7 @@ impl WorkUnit for BasicConfig {
     }
 }
 
-impl_component!(BasicConfig);
+impl_wvr_component!(BasicConfig);
 
 #[test]
 fn test_derive_field_access_basic() {
@@ -106,7 +106,7 @@ struct ConstrainedConfig {
     host: String,
 }
 
-impl WorkUnit for ConstrainedConfig {
+impl WvrWorkUnit for ConstrainedConfig {
     fn name(&self) -> &str {
         &self.host
     }
@@ -121,7 +121,7 @@ impl WorkUnit for ConstrainedConfig {
     }
 }
 
-impl_component!(ConstrainedConfig);
+impl_wvr_component!(ConstrainedConfig);
 
 #[test]
 fn test_derive_field_access_constraint_valid() {
@@ -225,7 +225,7 @@ fn test_derive_component_blanket_impl() {
         retries: 3,
         host: "localhost".into(),
     };
-    let boxed: Box<dyn Component> = Box::new(cfg);
+    let boxed: Box<dyn WvrComponent> = Box::new(cfg);
     assert_eq!(boxed.field_names().len(), 3);
 }
 
@@ -251,7 +251,7 @@ struct OptionalConfig {
     nickname: Option<String>,
 }
 
-impl WorkUnit for OptionalConfig {
+impl WvrWorkUnit for OptionalConfig {
     fn name(&self) -> &str {
         &self.name
     }
@@ -266,7 +266,7 @@ impl WorkUnit for OptionalConfig {
     }
 }
 
-impl_component!(OptionalConfig);
+impl_wvr_component!(OptionalConfig);
 
 #[test]
 fn describable_required_false_excludes_from_required_array() {
@@ -309,7 +309,7 @@ struct FormatConfig {
     name: String,
 }
 
-impl WorkUnit for FormatConfig {
+impl WvrWorkUnit for FormatConfig {
     fn name(&self) -> &str {
         &self.name
     }
@@ -324,7 +324,7 @@ impl WorkUnit for FormatConfig {
     }
 }
 
-impl_component!(FormatConfig);
+impl_wvr_component!(FormatConfig);
 
 #[test]
 fn format_attribute_reaches_describable_json() {
@@ -373,7 +373,7 @@ struct SanitizedConfig {
     name: String,
 }
 
-impl WorkUnit for SanitizedConfig {
+impl WvrWorkUnit for SanitizedConfig {
     fn name(&self) -> &str {
         &self.name
     }
@@ -388,7 +388,7 @@ impl WorkUnit for SanitizedConfig {
     }
 }
 
-impl_component!(SanitizedConfig);
+impl_wvr_component!(SanitizedConfig);
 
 #[test]
 fn max_len_rejects_long_string() {
@@ -487,7 +487,7 @@ struct OptionConfig {
     nickname: Option<String>,
 }
 
-impl WorkUnit for OptionConfig {
+impl WvrWorkUnit for OptionConfig {
     fn name(&self) -> &str {
         &self.name
     }
@@ -502,7 +502,7 @@ impl WorkUnit for OptionConfig {
     }
 }
 
-impl_component!(OptionConfig);
+impl_wvr_component!(OptionConfig);
 
 #[derive(FieldAccess, Describable)]
 struct EmptyIsNoneConfig {
@@ -513,7 +513,7 @@ struct EmptyIsNoneConfig {
     email: Option<String>,
 }
 
-impl WorkUnit for EmptyIsNoneConfig {
+impl WvrWorkUnit for EmptyIsNoneConfig {
     fn name(&self) -> &str {
         &self.name
     }
@@ -528,7 +528,7 @@ impl WorkUnit for EmptyIsNoneConfig {
     }
 }
 
-impl_component!(EmptyIsNoneConfig);
+impl_wvr_component!(EmptyIsNoneConfig);
 
 #[test]
 fn option_string_empty_is_none_default() {
@@ -641,7 +641,7 @@ fn as_any_returns_correct_concrete_type() {
         name: ArcIntern::from("test"),
         value: 42,
     };
-    let arc: Arc<dyn Component> = Arc::new(comp);
+    let arc: Arc<dyn WvrComponent> = Arc::new(comp);
     let any_ref = arc.as_any();
     let downcasted = any_ref.downcast_ref::<TestComponent>();
     assert!(downcasted.is_some());
@@ -654,8 +654,8 @@ fn downcast_ref_succeeds_for_correct_type() {
         name: ArcIntern::from("test"),
         value: 10,
     };
-    let arc: Arc<dyn Component> = Arc::new(comp);
-    assert!(component_downcast_ref::<TestComponent>(&*arc).is_some());
+    let arc: Arc<dyn WvrComponent> = Arc::new(comp);
+    assert!(wvr_component_downcast_ref::<TestComponent>(&*arc).is_some());
 }
 
 #[test]
@@ -664,8 +664,8 @@ fn downcast_ref_fails_for_wrong_type() {
         name: ArcIntern::from("test"),
         value: 10,
     };
-    let arc: Arc<dyn Component> = Arc::new(comp);
-    assert!(component_downcast_ref::<ConstrainedConfig>(&*arc).is_none());
+    let arc: Arc<dyn WvrComponent> = Arc::new(comp);
+    assert!(wvr_component_downcast_ref::<ConstrainedConfig>(&*arc).is_none());
 }
 
 #[test]
@@ -674,7 +674,7 @@ fn type_name_returns_concrete_type_through_arc_dyn() {
         name: ArcIntern::from("test"),
         value: 10,
     };
-    let arc: Arc<dyn Component> = Arc::new(comp);
+    let arc: Arc<dyn WvrComponent> = Arc::new(comp);
     let name = arc.type_name();
     assert!(
         name.contains("TestComponent"),
@@ -684,29 +684,29 @@ fn type_name_returns_concrete_type_through_arc_dyn() {
 
 #[test]
 fn try_as_any_mut_succeeds_with_single_owner() {
-    let mut arc: Arc<dyn Component> = Arc::new(TestComponent {
+    let mut arc: Arc<dyn WvrComponent> = Arc::new(TestComponent {
         name: ArcIntern::from("t"),
         value: 1,
     });
-    let result = ComponentArcExt::try_as_any_mut(&mut arc);
+    let result = WvrComponentArcExt::try_as_any_mut(&mut arc);
     assert!(result.is_some());
 }
 
 #[test]
 fn try_as_any_mut_returns_none_with_multiple_owners() {
-    let arc: Arc<dyn Component> = Arc::new(TestComponent {
+    let arc: Arc<dyn WvrComponent> = Arc::new(TestComponent {
         name: ArcIntern::from("t"),
         value: 1,
     });
     let _clone = Arc::clone(&arc);
     let mut arc_mut = arc;
-    let result = ComponentArcExt::try_as_any_mut(&mut arc_mut);
+    let result = WvrComponentArcExt::try_as_any_mut(&mut arc_mut);
     assert!(result.is_none());
 }
 
 #[test]
 fn shared_arc_as_any_mut_returns_arc_handle_not_panic() {
-    let arc: Arc<dyn Component> = Arc::new(TestComponent {
+    let arc: Arc<dyn WvrComponent> = Arc::new(TestComponent {
         name: ArcIntern::from("t"),
         value: 1,
     });
@@ -714,7 +714,7 @@ fn shared_arc_as_any_mut_returns_arc_handle_not_panic() {
     let mut arc_mut = arc;
     let any = arc_mut.as_any_mut();
     assert!(
-        any.downcast_ref::<Arc<dyn Component>>().is_some(),
+        any.downcast_ref::<Arc<dyn WvrComponent>>().is_some(),
         "shared handle must yield the Arc, not the inner"
     );
     assert!(
@@ -725,7 +725,7 @@ fn shared_arc_as_any_mut_returns_arc_handle_not_panic() {
 
 #[test]
 fn unique_arc_as_any_mut_returns_inner() {
-    let mut arc: Arc<dyn Component> = Arc::new(TestComponent {
+    let mut arc: Arc<dyn WvrComponent> = Arc::new(TestComponent {
         name: ArcIntern::from("t"),
         value: 1,
     });
@@ -738,13 +738,13 @@ fn unique_arc_as_any_mut_returns_inner() {
 }
 
 #[test]
-fn component_downcast_ref_still_reaches_inner_through_arc() {
-    let arc: Arc<dyn Component> = Arc::new(TestComponent {
+fn wvr_component_downcast_ref_still_reaches_inner_through_arc() {
+    let arc: Arc<dyn WvrComponent> = Arc::new(TestComponent {
         name: ArcIntern::from("t"),
         value: 7,
     });
     let _clone = Arc::clone(&arc);
-    let inner = component_downcast_ref::<TestComponent>(&*arc)
+    let inner = wvr_component_downcast_ref::<TestComponent>(&*arc)
         .expect("shared-arc downcast_ref must reach the inner component");
     assert_eq!(inner.value, 7);
 }
@@ -755,7 +755,7 @@ fn test_work_unit_delegates_to_inner_for_arc_dyn_work_unit() {
         name: ArcIntern::from("test"),
         value: 10,
     };
-    let arc: Arc<dyn WorkUnit> = Arc::new(inner);
+    let arc: Arc<dyn WvrWorkUnit> = Arc::new(inner);
     assert_eq!(arc.name(), "test");
     let ctx = WorkContext::default();
     let result = arc.execute(&ctx).unwrap();
@@ -768,7 +768,7 @@ fn test_work_unit_delegates_to_inner_for_arc_dyn_component() {
         name: ArcIntern::from("test"),
         value: 10,
     };
-    let arc: Arc<dyn Component> = Arc::new(inner);
+    let arc: Arc<dyn WvrComponent> = Arc::new(inner);
     assert_eq!(arc.name(), "test");
     let ctx = WorkContext::default();
     let result = arc.execute(&ctx).unwrap();
@@ -777,7 +777,7 @@ fn test_work_unit_delegates_to_inner_for_arc_dyn_component() {
 
 #[test]
 fn set_field_on_shared_arc_returns_readonly() {
-    let arc: Arc<dyn Component> = Arc::new(TestComponent {
+    let arc: Arc<dyn WvrComponent> = Arc::new(TestComponent {
         name: ArcIntern::from("shared"),
         value: 1,
     });
@@ -792,12 +792,12 @@ fn set_field_on_shared_arc_returns_readonly() {
     }
 }
 
-// --- `impl_fieldless!` macro tests ---
+// --- `impl_wvr_fieldless!` macro tests ---
 
-/// --- `impl_fieldless!` macro tests ---
+/// --- `impl_wvr_fieldless!` macro tests ---
 struct FieldlessUnit;
 
-impl WorkUnit for FieldlessUnit {
+impl WvrWorkUnit for FieldlessUnit {
     fn name(&self) -> &str {
         "fieldless"
     }
@@ -812,14 +812,14 @@ impl WorkUnit for FieldlessUnit {
     }
 }
 
-impl Describable for FieldlessUnit {
+impl WvrDescribable for FieldlessUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
 
-impl_component!(FieldlessUnit);
-impl_fieldless!(FieldlessUnit);
+impl_wvr_component!(FieldlessUnit);
+impl_wvr_fieldless!(FieldlessUnit);
 
 #[test]
 fn impl_fieldless_produces_fieldless_no_ops() {
@@ -845,7 +845,7 @@ fn impl_fieldless_produces_fieldless_no_ops() {
 struct GenericFieldlessWrapper<U> {
     inner: U,
 }
-impl<U: Component> WorkUnit for GenericFieldlessWrapper<U> {
+impl<U: WvrComponent> WvrWorkUnit for GenericFieldlessWrapper<U> {
     fn name(&self) -> &str {
         self.inner.name()
     }
@@ -859,7 +859,7 @@ impl<U: Component> WorkUnit for GenericFieldlessWrapper<U> {
         self.inner.execute(ctx)
     }
 }
-impl_fieldless!(generic (U: Component + 'static) for GenericFieldlessWrapper<U>);
+impl_wvr_fieldless!(generic (U: WvrComponent + 'static) for GenericFieldlessWrapper<U>);
 
 #[test]
 fn impl_fieldless_generic_arm_works() {
@@ -878,7 +878,7 @@ fn scaffold_types_still_compile() {
     assert_send_sync::<crate::dynamic::DynamicComponent>();
     // Ensure scaffold trait names exist (compiles if traits exist, even without impls).
     #[allow(dead_code)]
-    fn assert_schema_provider<T: crate::traits::SchemaProvider + Send + Sync>() {}
+    fn assert_schema_provider<T: crate::traits::WvrSchemaProvider + Send + Sync>() {}
     // Types from fluent-concurrency are checked via their own crate tests; here we just ensure this crate's scaffolds compile.
     let _ = crate::traits::FieldSchema {
         name: "x".into(),
@@ -903,13 +903,13 @@ fn scaffold_types_still_compile() {
 }
 
 #[test]
-fn describe_work_unit_matches_hand_written_shape() {
+fn describe_wvr_work_unit_matches_hand_written_shape() {
     // The exact document shape the pipeline stages historically hand-wrote:
     // name + depends/provides arrays in slice order + purity note.
     let deps = [ArcIntern::from("annotations")];
     let provs = [ArcIntern::from("validated")];
     assert_eq!(
-        describe_work_unit("validate", &deps, &provs, Some("pure predict: gate")),
+        describe_wvr_work_unit("validate", &deps, &provs, Some("pure predict: gate")),
         serde_json::json!({
             "name": "validate",
             "depends": ["annotations"],
@@ -920,12 +920,12 @@ fn describe_work_unit_matches_hand_written_shape() {
 }
 
 #[test]
-fn describe_work_unit_without_purity_omits_the_key() {
+fn describe_wvr_work_unit_without_purity_omits_the_key() {
     // Audit-only stages describe {name, depends, provides} with no purity
     // claim — the key must be absent, not null.
     let deps = [ArcIntern::from("annotated_doc")];
     let provs = [ArcIntern::from("yago_resolved")];
-    let doc = describe_work_unit("yago_resolve", &deps, &provs, None);
+    let doc = describe_wvr_work_unit("yago_resolve", &deps, &provs, None);
     assert_eq!(
         doc,
         serde_json::json!({
@@ -938,13 +938,13 @@ fn describe_work_unit_without_purity_omits_the_key() {
 }
 
 #[test]
-fn describe_work_unit_handles_empty_and_multi_edges() {
+fn describe_wvr_work_unit_handles_empty_and_multi_edges() {
     let empty: [ArcIntern<str>; 0] = [];
-    let doc = describe_work_unit("source", &empty, &empty, Some("origin"));
+    let doc = describe_wvr_work_unit("source", &empty, &empty, Some("origin"));
     assert_eq!(doc["depends"], serde_json::json!([]));
     assert_eq!(doc["provides"], serde_json::json!([]));
     let deps = [ArcIntern::from("a"), ArcIntern::from("b")];
     let provs = [ArcIntern::from("c")];
-    let doc = describe_work_unit("multi", &deps, &provs, Some("fan"));
+    let doc = describe_wvr_work_unit("multi", &deps, &provs, Some("fan"));
     assert_eq!(doc["depends"], serde_json::json!(["a", "b"]));
 }

@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 
-fn runtime() -> Arc<dyn Runtime> {
+fn runtime() -> Arc<dyn WvrRuntime> {
     crate::tokio_runtime()
 }
 

@@ -10,7 +10,7 @@ use crate::error::RegistryError;
 /// Resolver-plane record: bitset capabilities plus identity.
 ///
 /// `depends`/`provides` are `BitVec` indexed by [`CapabilityInterner`]
-/// bit index (compact, O(1) membership). Execution-plane [`WorkUnit`]s use
+/// bit index (compact, O(1) membership). Execution-plane [`WvrWorkUnit`]s use
 /// `Vec<ArcIntern<str>>` for the same names instead.
 /// `executor` records the intended runtime (`Native` for yamake-loaded
 /// targets); dispatch reads it, the resolver itself does not execute.

@@ -3,7 +3,7 @@ use common_core::metrics::LatencyHistogram;
 use fluent_wvr::prelude::*;
 #[allow(unused_imports)]
 use fluent_wvr::wrapper::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
 use fluent_wvr::test_support::{
     failing_unit, ok_unit, AdapterHost, CloneableUnit, ConstrainedHost, DepProvider, FieldedHost,
@@ -82,7 +82,7 @@ fn instrumented_with_metrics_records_duration() {
 #[test]
 fn arc_dyn_work_unit_delegates() {
     let inner = MockUnit::ok("mock");
-    let arc: Arc<dyn WorkUnit> = Arc::new(inner);
+    let arc: Arc<dyn WvrWorkUnit> = Arc::new(inner);
     let ctx = WorkContext::default();
     assert_eq!(arc.name(), "mock");
     let result = arc.execute(&ctx);
@@ -95,10 +95,10 @@ fn arc_dyn_work_unit_delegates() {
 fn instrumented_downcast_roundtrip() {
     let inner = MockUnit::ok("mock");
     let instr = Instrumented::new(inner, "test");
-    let arc: Arc<dyn Component> = Arc::new(instr);
-    assert!(fluent_wvr::component_downcast_ref::<Instrumented<MockUnit>>(&*arc).is_some());
+    let arc: Arc<dyn WvrComponent> = Arc::new(instr);
+    assert!(fluent_wvr::wvr_component_downcast_ref::<Instrumented<MockUnit>>(&*arc).is_some());
     // Instrumented does not auto-leak the inner type
-    assert!(fluent_wvr::component_downcast_ref::<MockUnit>(&*arc).is_none());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&*arc).is_none());
 }
 
 /// Downcast matrix through 0/1/2 wrapper layers: `as_any` always yields
@@ -108,56 +108,59 @@ fn instrumented_downcast_roundtrip() {
 #[test]
 fn downcast_matrix_outermost_wins_per_layer_unwrap() {
     // 0 layers: the bare component downcasts to itself.
-    let bare: Arc<dyn Component> = Arc::new(MockUnit::ok("bare"));
-    assert!(fluent_wvr::component_downcast_ref::<MockUnit>(&*bare).is_some());
+    let bare: Arc<dyn WvrComponent> = Arc::new(MockUnit::ok("bare"));
+    assert!(fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&*bare).is_some());
 
     // 1 layer (Instrumented): outermost wins; inner() unwraps one layer.
-    let one: Arc<dyn Component> = Arc::new(Instrumented::new(MockUnit::ok("one"), "l1"));
-    assert!(fluent_wvr::component_downcast_ref::<Instrumented<MockUnit>>(&*one).is_some());
-    assert!(fluent_wvr::component_downcast_ref::<MockUnit>(&*one).is_none());
-    let outer = fluent_wvr::component_downcast_ref::<Instrumented<MockUnit>>(&*one).expect("outer");
+    let one: Arc<dyn WvrComponent> = Arc::new(Instrumented::new(MockUnit::ok("one"), "l1"));
+    assert!(fluent_wvr::wvr_component_downcast_ref::<Instrumented<MockUnit>>(&*one).is_some());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&*one).is_none());
+    let outer =
+        fluent_wvr::wvr_component_downcast_ref::<Instrumented<MockUnit>>(&*one).expect("outer");
     assert_eq!(outer.inner().name(), "one");
 
     // 1 layer (ComponentAdapter): outermost wins; inner() yields the wrapped Arc.
-    let adapted: Arc<dyn Component> =
+    let adapted: Arc<dyn WvrComponent> =
         Arc::new(ComponentAdapter::new(Arc::new(MockUnit::ok("adapted"))));
-    assert!(fluent_wvr::component_downcast_ref::<ComponentAdapter>(&*adapted).is_some());
-    assert!(fluent_wvr::component_downcast_ref::<MockUnit>(&*adapted).is_none());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<ComponentAdapter>(&*adapted).is_some());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&*adapted).is_none());
     let adapter =
-        fluent_wvr::component_downcast_ref::<ComponentAdapter>(&*adapted).expect("adapter");
+        fluent_wvr::wvr_component_downcast_ref::<ComponentAdapter>(&*adapted).expect("adapter");
     assert!(
-        fluent_wvr::component_downcast_ref::<MockUnit>(&**adapter.inner()).is_some(),
+        fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&**adapter.inner()).is_some(),
         "one inner() hop must reach the wrapped component"
     );
 
     // 1 layer (SuffixedComponent): outermost wins; inner() yields the wrapped Arc.
-    let suffixed: Arc<dyn Component> = Arc::new(SuffixedComponent::new(
+    let suffixed: Arc<dyn WvrComponent> = Arc::new(SuffixedComponent::new(
         Arc::new(MockUnit::ok("sfx")),
         "shard",
         WorkContext::default(),
     ));
-    assert!(fluent_wvr::component_downcast_ref::<SuffixedComponent>(&*suffixed).is_some());
-    assert!(fluent_wvr::component_downcast_ref::<MockUnit>(&*suffixed).is_none());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<SuffixedComponent>(&*suffixed).is_some());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&*suffixed).is_none());
     let suffix_holder =
-        fluent_wvr::component_downcast_ref::<SuffixedComponent>(&*suffixed).expect("suffixed");
+        fluent_wvr::wvr_component_downcast_ref::<SuffixedComponent>(&*suffixed).expect("suffixed");
     assert!(
-        fluent_wvr::component_downcast_ref::<MockUnit>(&**suffix_holder.inner()).is_some(),
+        fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&**suffix_holder.inner()).is_some(),
         "one inner() hop must reach the wrapped component"
     );
 
     // 2 layers (Instrumented over ComponentAdapter): unwrap one layer at a time.
-    let two: Arc<dyn Component> = Arc::new(Instrumented::new(
+    let two: Arc<dyn WvrComponent> = Arc::new(Instrumented::new(
         ComponentAdapter::new(Arc::new(MockUnit::ok("two"))),
         "l2",
     ));
-    assert!(fluent_wvr::component_downcast_ref::<Instrumented<ComponentAdapter>>(&*two).is_some());
-    assert!(fluent_wvr::component_downcast_ref::<ComponentAdapter>(&*two).is_none());
-    assert!(fluent_wvr::component_downcast_ref::<MockUnit>(&*two).is_none());
-    let outer2 = fluent_wvr::component_downcast_ref::<Instrumented<ComponentAdapter>>(&*two)
+    assert!(
+        fluent_wvr::wvr_component_downcast_ref::<Instrumented<ComponentAdapter>>(&*two).is_some()
+    );
+    assert!(fluent_wvr::wvr_component_downcast_ref::<ComponentAdapter>(&*two).is_none());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&*two).is_none());
+    let outer2 = fluent_wvr::wvr_component_downcast_ref::<Instrumented<ComponentAdapter>>(&*two)
         .expect("outer2");
     let mid: &ComponentAdapter = outer2.inner();
     assert!(
-        fluent_wvr::component_downcast_ref::<MockUnit>(&**mid.inner()).is_some(),
+        fluent_wvr::wvr_component_downcast_ref::<MockUnit>(&**mid.inner()).is_some(),
         "two inner() hops must reach the wrapped component"
     );
 }
@@ -219,11 +222,11 @@ fn adapter_field_not_found() {
 }
 
 #[test]
-fn adapter_is_itself_a_component() {
+fn adapter_is_itself_a_wvr_component() {
     let host = AdapterHost::new("inner");
     let adapter = ComponentAdapter::new(Arc::new(host));
-    // Box as dyn Component — proves the blanket impl fires.
-    let boxed: Box<dyn Component> = Box::new(adapter);
+    // Box as dyn WvrComponent — proves the blanket impl fires.
+    let boxed: Box<dyn WvrComponent> = Box::new(adapter);
     assert_eq!(boxed.name(), "inner");
 }
 
@@ -246,7 +249,7 @@ fn adapter_describe_includes_overrides() {
 fn adapter_inner_accessor_returns_wrapped_component() {
     let host = AdapterHost::new("inner");
     let adapter = ComponentAdapter::new(Arc::new(host));
-    let inner: &Arc<dyn Component> = adapter.inner();
+    let inner: &Arc<dyn WvrComponent> = adapter.inner();
     assert_eq!(inner.name(), "inner");
 }
 
@@ -412,7 +415,7 @@ fn cascade_returns_first_ok_and_short_circuits() {
     let mut cascade = ComponentCascade::new();
     cascade.push(failing_unit("fail-1"));
     cascade.push(ok_unit("ok-1"));
-    let ok: Arc<dyn Component> = ok_unit("ok-2");
+    let ok: Arc<dyn WvrComponent> = ok_unit("ok-2");
     cascade.push(Arc::clone(&ok));
 
     let result = cascade
@@ -463,7 +466,7 @@ fn cascade_len_and_is_empty() {
 fn cascade_is_itself_a_component() {
     let mut cascade = ComponentCascade::new();
     cascade.push(ok_unit("a"));
-    let boxed: Box<dyn Component> = Box::new(cascade);
+    let boxed: Box<dyn WvrComponent> = Box::new(cascade);
     assert_eq!(boxed.name(), "component_cascade");
     let result = boxed.execute(&WorkContext::default()).expect("delegates");
     assert_eq!(result.message, "done");

@@ -1,6 +1,6 @@
 //! Pass case: every composition shape the derive supports expands and runs.
 
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::{Describable, FieldAccess, WvrDescribable, WvrFieldAccess};
 
 #[derive(FieldAccess, Describable, Default, Clone)]
 struct Leaf {

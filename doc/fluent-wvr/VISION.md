@@ -7,21 +7,21 @@
 ## Mission
 
 `fluent-wvr` is the workspace control plane: one compiler-checked interface
-(`Component` = `FieldAccess` + `Describable` + `WorkUnit` + downcast) behind
+(`WvrComponent` = `WvrFieldAccess` + `WvrDescribable` + `WvrWorkUnit` + downcast) behind
 which a native struct, a WASM plugin, or a database-driven config can all be
 driven uniformly by any orchestrator. Construction reads like configuration
 (`bon` builders), validation surfaces once, dispatch is uniform (`Arc<dyn
-Component>`), and cross-cutting concerns (`Instrumented` timing,
+WvrComponent>`), and cross-cutting concerns (`Instrumented` timing,
 `first_accept_in_order` fallback) compose without touching business logic.
 
 ## What belongs / what does not belong
 
-Belongs: `Component`, `WorkUnit`, `FieldAccess`, `Describable` traits;
+Belongs: `WvrComponent`, `WvrWorkUnit`, `WvrFieldAccess`, `WvrDescribable` traits;
 `WorkContext`, `WorkError`, `WorkOutput`, `OutputStore` channel types;
-`CapabilitySet` + `CURRENT_CAPS` task-local gating; `Runtime` trait;
+`CapabilitySet` + `CURRENT_CAPS` task-local gating; `WvrRuntime` trait;
 `Instrumented` / `ComponentAdapter` / `ComponentCascade` wrappers;
 `first_accept_in_order` canonical fallback combinator; the
-`FieldAccess`/`Describable` derive macros (`fluent-wvr-macros`).
+`WvrFieldAccess`/`WvrDescribable` derive macros (`fluent-wvr-macros`).
 
 Does not belong: domain logic, I/O drivers, retry math (owned by
 `common-core::retry`), graph algorithms (owned by `fluent-dag`). Thin
@@ -43,8 +43,8 @@ logic.
 
 ## Non-goals
 
-- No blanket `impl<T> Component for T` (would collide with the
-  `Arc<dyn Component>` impl; `impl_component!` is the mechanism).
-- No persistence trait on `Component` until a second consumer needs it.
+- No blanket `impl<T> WvrComponent for T` (would collide with the
+  `Arc<dyn WvrComponent>` impl; `impl_wvr_component!` is the mechanism).
+- No persistence trait on `WvrComponent` until a second consumer needs it.
 - `dyn` at the request boundary, concrete types in the tight loop — never
   a vtable per element in bulk paths.

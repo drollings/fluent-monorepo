@@ -27,7 +27,7 @@ use fluent_concurrency::pool::Limiter;
 use fluent_dag::dep_graph::DependencyGraph;
 use fluent_llm::client::ChatBackend;
 use fluent_wvr::prelude::*;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use serde::Serialize;
 
 use crate::charts::compile::{compile_chart_stages, CompiledTarget};
@@ -94,7 +94,7 @@ fn chart_retry_predicate(err: &WorkError) -> bool {
 #[derive(Clone)]
 pub struct ChartExecOptions {
     /// Async runtime driving the SupervisedBatch (production: `fluent_concurrency::tokio_runtime()`).
-    pub runtime: Arc<dyn Runtime>,
+    pub runtime: Arc<dyn WvrRuntime>,
     /// LLM judge backend for rubrics that declare `judge_model`. `None`
     /// degrades a judge-declaring rubric to the deterministic gate.
     pub judge: Option<Arc<dyn ChatBackend>>,
@@ -285,7 +285,7 @@ impl ChartExecutionPlan {
                     ctx.caps = CapabilitySet::default();
                 }
 
-                let wrapped: Arc<dyn Component> = match &opts.metrics {
+                let wrapped: Arc<dyn WvrComponent> = match &opts.metrics {
                     Some(hist) => Arc::new(Instrumented::with_metrics(
                         target.stage.clone(),
                         format!("chart.{}.{}", self.chart_name, target.name),

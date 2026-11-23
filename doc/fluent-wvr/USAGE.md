@@ -16,16 +16,16 @@ index: `doc/fluent-wvr/ARCHITECTURE.md`.
 | **Binary IPC** | Executing untrusted code across a WASM boundary | Verified FlatBuffers decode, no `unsafe` | `src/wasm-plugin/src/ipc.rs` (`schema/wasm_ipc.fbs`, `src/wasm-plugin/src/gen/`) |
 | **Scoped Ownership** | Repeated malloc/free in batch processing | Zero — RAII scope drop | Throughout |
 | **Newtype Handles** | ID type confusion across module boundaries | Zero — same representation | `guidance-types/src/lib.rs` |
-| **Unit of Work** | Uniform orchestration of heterogeneous tasks | One trait impl per task | `fluent-wvr/src/traits.rs` (`WorkUnit`; `dag/src/wvr.rs` re-exports the trait surface) |
+| **Unit of Work** | Uniform orchestration of heterogeneous tasks | One trait impl per task | `fluent-wvr/src/traits.rs` (`WvrWorkUnit`; `dag/src/wvr.rs` re-exports the trait surface) |
 | **Middleware Chain** | Composable cross-cutting on trait objects | One allocation per layer | `fluent-wvr/src/wrapper.rs` |
 | **Component Adapter** | Runtime type adaptation without losing uniform interface | One `Arc` per adapter | `fluent-wvr/src/wrapper.rs` |
 | **Structured Logging Context** | Request-scoped observability without manual context passing | Thread-local storage | `fluent-wvr/src/wrapper.rs` (Instrumented) |
 | **Runtime Composition** | Full lifecycle: build → configure → wrap → execute → inspect | Zero — uses above patterns | Throughout |
 
-## The Component interface
+## The WvrComponent interface
 
 ```rust
-pub trait WorkUnit: Send + Sync {
+pub trait WvrWorkUnit: Send + Sync {
     fn name(&self) -> &str;
     fn depends(&self) -> &[ArcIntern<str>];   // assets this unit needs
     fn provides(&self) -> &[ArcIntern<str>];  // assets this unit produces
@@ -34,31 +34,31 @@ pub trait WorkUnit: Send + Sync {
     fn type_name(&self) -> &'static str { std::any::type_name::<Self>() }
 }
 
-pub trait FieldAccess {
+pub trait WvrFieldAccess {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError>;
     fn get_field(&self, name: &str) -> Result<String, FieldError>;
     fn field_names(&self) -> &'static [&'static str];
 }
 
-pub trait Describable {
+pub trait WvrDescribable {
     fn describe(&self) -> serde_json::Value;
 }
 
-pub trait Component: FieldAccess + Describable + WorkUnit + Send + Sync {
+pub trait WvrComponent: WvrFieldAccess + WvrDescribable + WvrWorkUnit + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-// `impl_component!` writes the as_any/as_any_mut body — never hand-roll it.
-impl_component!(MyConfig);
+// `impl_wvr_component!` writes the as_any/as_any_mut body — never hand-roll it.
+impl_wvr_component!(MyConfig);
 ```
 
 `field_names` and `describe` are `&self` instance methods (not
-statics) so they stay object-safe through `Arc<dyn Component>`.
+statics) so they stay object-safe through `Arc<dyn WvrComponent>`.
 
 ### Purity contract of `execute`
 
-`WorkUnit::execute` MUST be synchronous, non-blocking, and free of
+`WvrWorkUnit::execute` MUST be synchronous, non-blocking, and free of
 side effects beyond its return value: no `tokio::spawn` /
 `sleep` / `Handle::block_on`, no blocking I/O (emit a `WorkError`
 and let the `SupervisedBatch` supervisor handle retry/backoff/timeout),
@@ -83,7 +83,7 @@ Only a task *panic* lands in `summary.panicked`. `WorkOutput` carries
 
 ### `WorkContext`
 
-Per-execution environment: `rt: Arc<dyn Runtime>`, `caps:
+Per-execution environment: `rt: Arc<dyn WvrRuntime>`, `caps:
 CapabilitySet`, `metadata: HashMap<String, MetadataValue>`,
 `structured: HashMap<String, serde_json::Value>` (JSON handoff for
 payloads whose type is unknown at compile time),
@@ -99,9 +99,9 @@ internally).
 ### Prelude and interior mutability
 
 ```rust
-use fluent_wvr::prelude::*;   // Component, WorkUnit, FieldAccess, Describable,
+use fluent_wvr::prelude::*;   // WvrComponent, WvrWorkUnit, WvrFieldAccess, WvrDescribable,
 // FieldError, WorkContext, WorkError, WorkOutput, CapabilitySet, DynamicComponent,
-// impl_component, retry_call, ComponentAdapter, Instrumented, and more
+// impl_wvr_component, retry_call, ComponentAdapter, Instrumented, and more
 ```
 
 `set_field` takes `&mut self`: configure Rust structs before wrapping
@@ -141,9 +141,9 @@ pub struct ToolConfig {
 }
 ```
 
-Every `FieldAccess` impl must also implement `Describable` (the
+Every `WvrFieldAccess` impl must also implement `WvrDescribable` (the
 schema is the single source of truth). Never call `set_field` in a
-hot loop; never add `FieldAccess` to a type that never crosses a
+hot loop; never add `WvrFieldAccess` to a type that never crosses a
 boundary.
 
 Boundary codec (`fluent_wvr::boundary`): `repair_boundary` /
@@ -223,13 +223,13 @@ cannot confuse them. Zero cost (same representation).
 
 ## Pattern 8 — Unit of Work
 
-Every orchestratable task implements `WorkUnit` (and
-`FieldAccess` + `Describable` + `impl_component!` when runtime
-configurable); registries hold `Arc<dyn Component>` and dispatch
+Every orchestratable task implements `WvrWorkUnit` (and
+`WvrFieldAccess` + `WvrDescribable` + `impl_wvr_component!` when runtime
+configurable); registries hold `Arc<dyn WvrComponent>` and dispatch
 uniformly:
 
 ```rust
-let mut registry: Vec<Arc<dyn Component>> = Vec::new();
+let mut registry: Vec<Arc<dyn WvrComponent>> = Vec::new();
 registry.push(Arc::new(Instrumented::new(CommandUnit { /* … */ }, "build")));
 registry.push(Arc::new(WasmWorkUnit::new("tool", plugin)));
 for unit in &registry {
@@ -255,9 +255,9 @@ on workspace-registered units behind `Arc`.
 
 ## Pattern 9 — Middleware Chain
 
-For cross-cutting logic *after* type erasure: `Middleware` /
+For cross-cutting logic *after* type erasure: `WvrMiddleware` /
 `MiddlewareChain` layers (one allocation per layer) around
-`Arc<dyn Component>`. Before erasure, prefer newtype wrappers.
+`Arc<dyn WvrComponent>`. Before erasure, prefer newtype wrappers.
 Sequential chains compose `Pipeline<'a, T, E>` (single-argument
 transforms over one value).
 
@@ -277,7 +277,7 @@ ladder's stop predicate fires.
 
 ## Pattern 11 — Structured Logging Context
 
-`Instrumented<U>` wraps any `WorkUnit`/`Component` with a
+`Instrumented<U>` wraps any `WvrWorkUnit`/`WvrComponent` with a
 `tracing::info!` per `execute` (plus optional latency histogram via
 `with_metrics`). Usage:
 
@@ -299,7 +299,7 @@ Rust structs and runtime-assembled units:
 // Compile-time: builder, configure, erase, execute, inspect
 let mut component = ToolConfig::builder().port(8080).build()?;
 component.set_field("port", "9000")?;
-let handle: Arc<dyn Component> = Arc::new(component);
+let handle: Arc<dyn WvrComponent> = Arc::new(component);
 let output = handle.execute(&ctx)?;
 let schema = handle.describe();
 
@@ -307,7 +307,7 @@ let schema = handle.describe();
 let plugin = runtime.load_plugin(&wasm_bytes)?;
 let mut unit = WasmWorkUnit::new("my_tool", plugin);
 unit.set_field("deadline_ms", "5000")?;
-let handle: Arc<dyn Component> = Arc::new(unit);
+let handle: Arc<dyn WvrComponent> = Arc::new(unit);
 
 // Runtime (workspace-registered): per-execution inputs ride shared config,
 // staged before snapshotting so the frozen wave carries them
@@ -321,25 +321,25 @@ workspace.get("my_tool").expect("registered")
 4+ constructor params?
   YES → #[derive(bon::Builder)] | NO → fn new() / struct literal
 Data arrives as strings from outside the process?
-  YES → type known at compile time? YES → serde | NO → schema known at runtime? YES → FieldAccess | NO → HashMap fallback
-  NO  → hot loop? YES → direct fields | NO → field name from runtime data? YES → FieldAccess | NO → direct fields
+  YES → type known at compile time? YES → serde | NO → schema known at runtime? YES → WvrFieldAccess | NO → HashMap fallback
+  NO  → hot loop? YES → direct fields | NO → field name from runtime data? YES → WvrFieldAccess | NO → direct fields
 2+ implementations? YES → dyn Trait + Arc | NO → concrete type
 Crosses the WASM boundary? YES → FlatBuffers table + verified ipc::decode | NO → normal struct
 Batch allocates short-lived intermediates? YES → scoped fn + local Vecs | NO → normal ownership
 Integer ID across modules? YES → newtype | NO → plain integer
-Needs uniform orchestration (DAG, MCP, WASM)? YES → WorkUnit (+ FieldAccess/Describable → Component) | NO → concrete type
+Needs uniform orchestration (DAG, MCP, WASM)? YES → WvrWorkUnit (+ WvrFieldAccess/WvrDescribable → WvrComponent) | NO → concrete type
 Shared execute body differing only in a predicate? YES → fn-pointer array | NO → trait
-Cross-cutting concern? Not yet erased → newtype wrapper | already erased → Middleware
+Cross-cutting concern? Not yet erased → newtype wrapper | already erased → WvrMiddleware
 Runtime adaptation? YES → ComponentAdapter | NO → use directly
 ```
 
 ## Thread safety
 
 `dyn Trait` in `Arc` requires `Send + Sync` on every impl.
-`FieldAccess` on Rust structs configures before sharing (`&mut`);
+`WvrFieldAccess` on Rust structs configures before sharing (`&mut`);
 on WASM/dynamic components it goes through interior `Mutex`
 (`set_config_shared` on shared units); on shared
-`Arc<dyn Component>` a non-exclusive `set_field` is `ReadOnly`.
+`Arc<dyn WvrComponent>` a non-exclusive `set_field` is `ReadOnly`.
 Newtype wrappers hold no state. `bon::Builder` is per-request and
 lock-free until `build()`. Create trait objects on one thread during
 init; guard shared registries (`Mutex`/`RwLock` — prefer
@@ -366,8 +366,8 @@ drop.
   **Planned, not implemented** — using it fails to compile (the
   unknown-argument fence rejects it), never a silent no-op.
 - Binary IPC: append slots, never reuse; bump handling is additive.
-- Component rule: never hand-write `as_any`/`as_any_mut` — there is
-  **no blanket impl** (coherence, E0119, forbids it); `impl_component!`
+- WvrComponent rule: never hand-write `as_any`/`as_any_mut` — there is
+  **no blanket impl** (coherence, E0119, forbids it); `impl_wvr_component!`
   is the mechanism.
 
 ## Quick reference
@@ -375,17 +375,17 @@ drop.
 1. **Check the source first.** `dag/src/target.rs` for builders, `coral/src/tier_units.rs` for trait objects, `src/wasm-plugin/src/ipc.rs` (+ `schema/wasm_ipc.fbs`) for binary IPC, `fluent-wvr/src/wrapper.rs` for adapters and wrappers.
 2. **New multi-parameter construction** → `#[derive(bon::Builder)]` with `#[builder(default)]` for optionals. Never manual builders; never for 2–3 params.
 3. **New boundary serialization** → `#[derive(Serialize, Deserialize)]` with `#[serde(default)]` and `#[serde(skip_serializing_if = "Option::is_none")]`.
-4. **New runtime-configurable component** → `FieldAccess` (instance `field_names(&self)`), `Describable` (instance `describe(&self)`), `WorkUnit`, then `impl_component!(MyType);` — there is **no blanket impl**. Instance methods only.
-5. **New cross-cutting logic** → newtype wrapper *before* type erasure; Middleware after. `Instrumented::new(inner, label)` for timing; `common_core::retry` for retry — never a blocking sleep in `execute`.
+4. **New runtime-configurable component** → `WvrFieldAccess` (instance `field_names(&self)`), `WvrDescribable` (instance `describe(&self)`), `WvrWorkUnit`, then `impl_wvr_component!(MyType);` — there is **no blanket impl**. Instance methods only.
+5. **New cross-cutting logic** → newtype wrapper *before* type erasure; WvrMiddleware after. `Instrumented::new(inner, label)` for timing; `common_core::retry` for retry — never a blocking sleep in `execute`.
 6. **New subsystem, 2+ implementations** → trait with `Send + Sync`, stored as `Arc<dyn Trait>`. Never single-implementation `dyn`.
 7. **New WASM/binary IPC type** → append `schema/wasm_ipc.fbs` slots, regenerate `gen/`, extend golden vectors. Verify-first decode, never raw casts.
 8. **New batch loop** → scoped function with local `Vec`s; long-lived async groups use `Scope::defer()`.
-9. **New orchestratable task** → `WorkUnit` (+ `FieldAccess`/`Describable`/`impl_component!` when configurable); register via `SupervisedBatch::register` for supervisor timeout/retry/panic-fail tracking.
+9. **New orchestratable task** → `WvrWorkUnit` (+ `WvrFieldAccess`/`WvrDescribable`/`impl_wvr_component!` when configurable); register via `SupervisedBatch::register` for supervisor timeout/retry/panic-fail tracking.
 10. **New request-scoped observability** → `Instrumented::with_metrics(inner, label, histogram)`.
 11. **New runtime adaptation** → `ComponentAdapter::new(arc)` with name/execute/field overrides.
 12. **New test component** → `fluent_wvr_testutil::StubComponent` builders, never a hand-rolled quad.
 
-Never: raw pointers for vtables; `transmute`/raw casts for IPC; single-implementation `dyn`; `serde`/`FieldAccess` in hot loops; stack-allocated vtable structs (use `Arc::new`); wrapping after type erasure; string reflection in hot loops; `FieldAccess` on types that never cross a boundary; speculative traits; static `field_names`/`describe`; hand-written `as_any`; dropping a `Scope` unclosed; reading `WorkError::Execution` as a panic.
+Never: raw pointers for vtables; `transmute`/raw casts for IPC; single-implementation `dyn`; `serde`/`WvrFieldAccess` in hot loops; stack-allocated vtable structs (use `Arc::new`); wrapping after type erasure; string reflection in hot loops; `WvrFieldAccess` on types that never cross a boundary; speculative traits; static `field_names`/`describe`; hand-written `as_any`; dropping a `Scope` unclosed; reading `WorkError::Execution` as a panic.
 
 Never add a public API surface without an in-tree production consumer (throwaway rule); scaffold kept for forward compatibility must be explicitly marked as such. Before finishing: `cargo clippy --workspace -- -D warnings`, `cargo test --workspace`, no new `unsafe` without justification, `cargo doc --workspace --no-deps`.
 

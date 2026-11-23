@@ -160,7 +160,7 @@ fn llm_fetch_failure_falls_back_to_star_parse() {
     assert_eq!(signals[0].direct_object.as_deref(), Some("report"));
 }
 
-#[ignore = "heavy (~1.2s): per-test NlpPipeline build for a thin WorkUnit typed-wrapper over the decide path pinned by parses_and_publishes_signals; run via `make test-heavy`"]
+#[ignore = "heavy (~1.2s): per-test NlpPipeline build for a thin WvrWorkUnit typed-wrapper over the decide path pinned by parses_and_publishes_signals; run via `make test-heavy`"]
 #[test]
 fn execute_produces_typed_decision() {
     let stage = en_stage();

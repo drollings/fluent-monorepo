@@ -1,6 +1,6 @@
 //! The capability-gated async database surface (D5, D2.2).
 //!
-//! `DbCapability` is a `fluent_wvr::Capability` token over a shared
+//! `DbCapability` is a `fluent_wvr::WvrCapability` token over a shared
 //! `SqlitePool`. It is the successor to `fluent-concurrency::io::db`'s
 //! `DbCapability`: the pooled connection machinery now lives in
 //! `fluent-db::pool`, and the token is re-exported from
@@ -15,7 +15,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use fluent_wvr::capability::{Capability, CapabilitySet, CURRENT_CAPS};
+use fluent_wvr::capability::{CapabilitySet, WvrCapability, CURRENT_CAPS};
 
 use crate::error::DbError;
 use crate::pool::{PoolConfig, SqlitePool};
@@ -41,7 +41,7 @@ pub struct DbCapability {
     pool: Arc<SqlitePool>,
 }
 
-impl Capability for DbCapability {
+impl WvrCapability for DbCapability {
     fn name(&self) -> &'static str {
         "db"
     }

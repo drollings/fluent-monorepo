@@ -35,23 +35,23 @@ impl FieldError {
 }
 use thiserror::Error;
 
-pub trait FieldAccess {
+pub trait WvrFieldAccess {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError>;
     fn get_field(&self, name: &str) -> Result<String, FieldError>;
     fn field_names(&self) -> &'static [&'static str];
 }
 
-pub trait Describable {
+pub trait WvrDescribable {
     fn describe(&self) -> serde_json::Value;
 }
 
-/// Canonical [`Describable::describe`] document from `name`/`depends`/`provides`.
+/// Canonical [`WvrDescribable::describe`] document from `name`/`depends`/`provides`.
 /// Replaces hand-written literals; differs from pre-migration
 /// `{type, description}` by design.
 ///
 /// `purity` is [`None`] for audit-only stages (`{name, depends, provides}`).
 #[must_use]
-pub fn describe_work_unit(
+pub fn describe_wvr_work_unit(
     name: &str,
     depends: &[ArcIntern<str>],
     provides: &[ArcIntern<str>],
@@ -175,12 +175,12 @@ pub struct FieldSchema {
 /// Compatibility surface (scaffold).
 #[doc(hidden)]
 #[allow(dead_code)]
-pub trait SchemaProvider {
+pub trait WvrSchemaProvider {
     fn schema(&self) -> Vec<FieldSchema>;
 }
 
-/// The core execution unit in the component system. Every `Component` implements
-/// this trait. The `SupervisedBatch` supervisor and `MiddlewareChain` operate on `WorkUnit`s.
+/// The core execution unit in the component system. Every `WvrComponent` implements
+/// this trait. The `SupervisedBatch` supervisor and `MiddlewareChain` operate on `WvrWorkUnit`s.
 ///
 /// ## Purity contract
 ///
@@ -215,12 +215,12 @@ pub trait SchemaProvider {
 /// # Examples
 ///
 /// ```
-/// use fluent_wvr::{WorkUnit, WorkContext, WorkOutput, WorkError};
+/// use fluent_wvr::{WvrWorkUnit, WorkContext, WorkOutput, WorkError};
 /// use internment::ArcIntern;
 ///
 /// struct PingUnit;
 ///
-/// impl WorkUnit for PingUnit {
+/// impl WvrWorkUnit for PingUnit {
 ///     fn name(&self) -> &str { "ping" }
 ///     fn depends(&self) -> &[ArcIntern<str>] { &[] }
 ///     fn provides(&self) -> &[ArcIntern<str>] { &[] }
@@ -241,7 +241,7 @@ pub trait SchemaProvider {
 /// //     Ok(WorkOutput::ok("done"))
 /// // }
 /// ```
-pub trait WorkUnit: Send + Sync {
+pub trait WvrWorkUnit: Send + Sync {
     fn name(&self) -> &str;
     fn depends(&self) -> &[ArcIntern<str>];
     fn provides(&self) -> &[ArcIntern<str>];
@@ -261,23 +261,23 @@ pub trait WorkUnit: Send + Sync {
 }
 use crate::work::WorkContext;
 
-/// A fully-featured component: `FieldAccess` + `Describable` + `WorkUnit` + `Send + Sync`.
+/// A fully-featured component: `WvrFieldAccess` + `WvrDescribable` + `WvrWorkUnit` + `Send + Sync`.
 ///
-/// Any type that implements all four traits can implement `Component`. The derive
-/// macros (`#[derive(FieldAccess, Describable)]`) plus a manual `WorkUnit` impl
-/// is the 80% path. `Component` requires `as_any()`/`as_any_mut()` for runtime
+/// Any type that implements all four traits can implement `WvrComponent`. The derive
+/// macros (`#[derive(FieldAccess, Describable)]`) plus a manual `WvrWorkUnit` impl
+/// is the 80% path. `WvrComponent` requires `as_any()`/`as_any_mut()` for runtime
 /// type identification.
 ///
 /// # Examples
 ///
 /// ```no_run
-/// use fluent_wvr::{Component, WorkUnit, WorkContext, WorkOutput, WorkError,
-///     FieldAccess, Describable, FieldError, impl_component};
+/// use fluent_wvr::{WvrComponent, WvrWorkUnit, WorkContext, WorkOutput, WorkError,
+///     WvrFieldAccess, WvrDescribable, FieldError, impl_wvr_component};
 /// use internment::ArcIntern;
 ///
 /// struct MyUnit { port: u16 }
 ///
-/// impl WorkUnit for MyUnit {
+/// impl WvrWorkUnit for MyUnit {
 ///     fn name(&self) -> &str { "my_unit" }
 ///     fn depends(&self) -> &[ArcIntern<str>] { &[] }
 ///     fn provides(&self) -> &[ArcIntern<str>] { &[] }
@@ -285,45 +285,45 @@ use crate::work::WorkContext;
 ///         Ok(WorkOutput::ok("done"))
 ///     }
 /// }
-/// impl FieldAccess for MyUnit {
+/// impl WvrFieldAccess for MyUnit {
 ///     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> { Ok(()) }
 ///     fn get_field(&self, _: &str) -> Result<String, FieldError> { Err(FieldError::NotFound("none".into())) }
 ///     fn field_names(&self) -> &'static [&'static str] { &[] }
 /// }
-/// impl Describable for MyUnit {
+/// impl WvrDescribable for MyUnit {
 ///     fn describe(&self) -> serde_json::Value { serde_json::json!({}) }
 /// }
-/// impl_component!(MyUnit);
+/// impl_wvr_component!(MyUnit);
 ///
-/// // MyUnit is now a Component — can be wrapped in Arc<dyn Component>.
-/// let _comp: std::sync::Arc<dyn Component> = std::sync::Arc::new(MyUnit { port: 8079 });
+/// // MyUnit is now a WvrComponent — can be wrapped in Arc<dyn WvrComponent>.
+/// let _comp: std::sync::Arc<dyn WvrComponent> = std::sync::Arc::new(MyUnit { port: 8079 });
 /// ```
-pub trait Component: FieldAccess + Describable + WorkUnit + Send + Sync {
+pub trait WvrComponent: WvrFieldAccess + WvrDescribable + WvrWorkUnit + Send + Sync {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-/// Downcast a `dyn Component` to a concrete type. Returns `None` if the type doesn't match.
-pub fn component_downcast_ref<T: 'static>(comp: &dyn Component) -> Option<&T> {
+/// Downcast a `dyn WvrComponent` to a concrete type. Returns `None` if the type doesn't match.
+pub fn wvr_component_downcast_ref<T: 'static>(comp: &dyn WvrComponent) -> Option<&T> {
     comp.as_any().downcast_ref::<T>()
 }
 
-/// Mutable downcast a `dyn Component` to a concrete type. Returns `None` if the type doesn't match.
-pub fn component_downcast_mut<T: 'static>(comp: &mut dyn Component) -> Option<&mut T> {
+/// Mutable downcast a `dyn WvrComponent` to a concrete type. Returns `None` if the type doesn't match.
+pub fn wvr_component_downcast_mut<T: 'static>(comp: &mut dyn WvrComponent) -> Option<&mut T> {
     comp.as_any_mut().downcast_mut::<T>()
 }
 
-/// Extension trait for safe mutable access through `Arc<dyn Component>`.
+/// Extension trait for safe mutable access through `Arc<dyn WvrComponent>`.
 ///
 /// Use this when you can't guarantee exclusive ownership of the `Arc`.
 /// If the `Arc` is shared, `try_as_any_mut` returns `None` and you can
 /// decide whether to clone-and-mutate, defer, or error.
-pub trait ComponentArcExt {
+pub trait WvrComponentArcExt {
     fn try_as_any_mut(&mut self) -> Option<&mut dyn std::any::Any>;
 }
 
-impl ComponentArcExt for Arc<dyn Component> {
+impl WvrComponentArcExt for Arc<dyn WvrComponent> {
     fn try_as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
-        Arc::get_mut(self).map(Component::as_any_mut)
+        Arc::get_mut(self).map(WvrComponent::as_any_mut)
     }
 }

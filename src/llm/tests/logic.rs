@@ -11,7 +11,7 @@ use fluent_llm::decision::{
     partition_set, semantic_all, semantic_any, sort_positions, switch, switch_stable, Decision,
     DecisionError, FilterFallback, FlowAsk, Ranked, SetItem, SortItem, VTable,
 };
-use fluent_wvr::{Component, WorkContext, WorkOutput, WorkUnit};
+use fluent_wvr::{WorkContext, WorkOutput, WvrComponent, WvrWorkUnit};
 
 fn choice(label: &str, confidence: f64) -> Decision {
     let (top, top_p, rest_p) = if confidence >= 0.5 {
@@ -124,7 +124,7 @@ fn dispatch_reads_winner_label() {
 
 struct StubUnit(&'static str);
 
-impl WorkUnit for StubUnit {
+impl WvrWorkUnit for StubUnit {
     fn name(&self) -> &str {
         "stub"
     }
@@ -140,20 +140,20 @@ impl WorkUnit for StubUnit {
 }
 
 use fluent_wvr::WorkError;
-fluent_wvr::impl_fieldless!(StubUnit);
+fluent_wvr::impl_wvr_fieldless!(StubUnit);
 
-impl fluent_wvr::Describable for StubUnit {
+impl fluent_wvr::WvrDescribable for StubUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({"name": "stub"})
     }
 }
 
-fluent_wvr::impl_component!(StubUnit);
+fluent_wvr::impl_wvr_component!(StubUnit);
 
 #[test]
 fn dispatch_component_clones_winning_arc() {
-    let a: Arc<dyn Component> = Arc::new(StubUnit("a"));
-    let b: Arc<dyn Component> = Arc::new(StubUnit("b"));
+    let a: Arc<dyn WvrComponent> = Arc::new(StubUnit("a"));
+    let b: Arc<dyn WvrComponent> = Arc::new(StubUnit("b"));
     let table = VTable::new().arm(["x"], Arc::clone(&a)).arm(["y"], b);
     let d = choice("x", 0.9);
     let got = dispatch_component(&d, &table).expect("x wins");

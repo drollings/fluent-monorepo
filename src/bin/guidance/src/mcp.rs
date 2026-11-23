@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common_core::jsonrpc::{JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse};
 use common_core::string::truncate_chars;
-use fluent_wvr::{WorkContext, WorkUnit};
+use fluent_wvr::{WorkContext, WvrWorkUnit};
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
 use guidance_core::query::ingest::LazyNlp;

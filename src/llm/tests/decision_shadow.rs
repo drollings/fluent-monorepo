@@ -5,11 +5,11 @@ use std::sync::Arc;
 use fluent_llm::decision::{
     instrumented_shadow, shadow_adapter, Decision, ShadowLog, ShadowOutcome, ThresholdSet,
 };
-use fluent_wvr::{Component, WorkContext, WorkOutput, WorkUnit};
+use fluent_wvr::{WorkContext, WorkOutput, WvrComponent, WvrWorkUnit};
 
 struct StubUnit;
 
-impl WorkUnit for StubUnit {
+impl WvrWorkUnit for StubUnit {
     fn name(&self) -> &str {
         "stub"
     }
@@ -25,15 +25,15 @@ impl WorkUnit for StubUnit {
 }
 
 use fluent_wvr::WorkError;
-fluent_wvr::impl_fieldless!(StubUnit);
+fluent_wvr::impl_wvr_fieldless!(StubUnit);
 
-impl fluent_wvr::Describable for StubUnit {
+impl fluent_wvr::WvrDescribable for StubUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({"name": "stub"})
     }
 }
 
-fluent_wvr::impl_component!(StubUnit);
+fluent_wvr::impl_wvr_component!(StubUnit);
 
 fn outcome() -> ShadowOutcome {
     let d = Decision::from_distribution(
@@ -57,7 +57,7 @@ fn outcome() -> ShadowOutcome {
 
 #[test]
 fn shadow_never_alters_response() {
-    let inner: Arc<dyn Component> = Arc::new(StubUnit);
+    let inner: Arc<dyn WvrComponent> = Arc::new(StubUnit);
     let plain = inner.execute(&WorkContext::default()).expect("plain");
     let log = Arc::new(ShadowLog::new());
     let shadowed = shadow_adapter(inner, Arc::clone(&log), outcome());
@@ -70,7 +70,7 @@ fn shadow_never_alters_response() {
 
 #[test]
 fn shadow_log_golden_records_would_have_acted() {
-    let inner: Arc<dyn Component> = Arc::new(StubUnit);
+    let inner: Arc<dyn WvrComponent> = Arc::new(StubUnit);
     let log = Arc::new(ShadowLog::new());
     let shadowed = shadow_adapter(inner, Arc::clone(&log), outcome());
     let _ = shadowed.execute(&WorkContext::default()).expect("shadow");
@@ -84,7 +84,7 @@ fn shadow_log_golden_records_would_have_acted() {
 
 #[test]
 fn instrumented_shadow_times_and_logs() {
-    let inner: Arc<dyn Component> = Arc::new(StubUnit);
+    let inner: Arc<dyn WvrComponent> = Arc::new(StubUnit);
     let log = Arc::new(ShadowLog::new());
     let hist = Arc::new(common_core::metrics::LatencyHistogram::new());
     let wrapped = instrumented_shadow(
@@ -105,7 +105,7 @@ fn instrumented_shadow_times_and_logs() {
 fn inner_error_propagates_without_logging() {
     use fluent_wvr::WorkError;
     struct FailUnit;
-    impl WorkUnit for FailUnit {
+    impl WvrWorkUnit for FailUnit {
         fn name(&self) -> &str {
             "fail"
         }
@@ -119,15 +119,15 @@ fn inner_error_propagates_without_logging() {
             Err(WorkError::execution_display("boom".to_string()))
         }
     }
-    fluent_wvr::impl_fieldless!(FailUnit);
-    impl fluent_wvr::Describable for FailUnit {
+    fluent_wvr::impl_wvr_fieldless!(FailUnit);
+    impl fluent_wvr::WvrDescribable for FailUnit {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({"name": "fail"})
         }
     }
-    fluent_wvr::impl_component!(FailUnit);
+    fluent_wvr::impl_wvr_component!(FailUnit);
 
-    let inner: Arc<dyn Component> = Arc::new(FailUnit);
+    let inner: Arc<dyn WvrComponent> = Arc::new(FailUnit);
     let log = Arc::new(ShadowLog::new());
     let shadowed = shadow_adapter(inner, Arc::clone(&log), outcome());
     assert!(shadowed.execute(&WorkContext::default()).is_err());
@@ -136,7 +136,7 @@ fn inner_error_propagates_without_logging() {
 
 #[test]
 fn shadow_records_carry_no_state_bytes() {
-    let inner: Arc<dyn Component> = Arc::new(StubUnit);
+    let inner: Arc<dyn WvrComponent> = Arc::new(StubUnit);
     let log = Arc::new(ShadowLog::new());
     let shadowed = shadow_adapter(inner, Arc::clone(&log), outcome());
     let _ = shadowed.execute(&WorkContext::default()).expect("exec");

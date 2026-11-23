@@ -2,7 +2,7 @@
 use fluent_wvr::prelude::*;
 #[allow(unused_imports)]
 use fluent_wvr::runtime::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 use std::time::Duration;
 
 #[test]

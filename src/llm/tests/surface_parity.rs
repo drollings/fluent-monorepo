@@ -1,6 +1,6 @@
 use super::*;
 use crate::metadata::DecomposerConfigView;
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::{WvrDescribable, WvrFieldAccess};
 
 fn view() -> DecomposerConfigView {
     DecomposerConfigView {

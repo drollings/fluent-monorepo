@@ -50,7 +50,7 @@ impl StubBackend {
     }
 }
 
-impl FieldAccess for StubBackend {
+impl WvrFieldAccess for StubBackend {
     fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -62,13 +62,13 @@ impl FieldAccess for StubBackend {
     }
 }
 
-impl Describable for StubBackend {
+impl WvrDescribable for StubBackend {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {} })
     }
 }
 
-impl WorkUnit for StubBackend {
+impl WvrWorkUnit for StubBackend {
     fn name(&self) -> &str {
         self.id
     }
@@ -83,7 +83,7 @@ impl WorkUnit for StubBackend {
     }
 }
 
-fluent_wvr::impl_component!(StubBackend);
+fluent_wvr::impl_wvr_component!(StubBackend);
 
 impl InferenceBackend for StubBackend {
     fn backend_id(&self) -> &'static str {
@@ -148,7 +148,7 @@ impl CountingStubBackend {
     }
 }
 
-impl FieldAccess for CountingStubBackend {
+impl WvrFieldAccess for CountingStubBackend {
     fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -160,13 +160,13 @@ impl FieldAccess for CountingStubBackend {
     }
 }
 
-impl Describable for CountingStubBackend {
+impl WvrDescribable for CountingStubBackend {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {} })
     }
 }
 
-impl WorkUnit for CountingStubBackend {
+impl WvrWorkUnit for CountingStubBackend {
     fn name(&self) -> &str {
         self.inner.id
     }
@@ -181,7 +181,7 @@ impl WorkUnit for CountingStubBackend {
     }
 }
 
-fluent_wvr::impl_component!(CountingStubBackend);
+fluent_wvr::impl_wvr_component!(CountingStubBackend);
 
 impl InferenceBackend for CountingStubBackend {
     fn backend_id(&self) -> &'static str {

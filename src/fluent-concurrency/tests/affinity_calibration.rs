@@ -15,7 +15,7 @@ use crate::pool::PriorityResultPool;
 
 /// Helper: build scheduler with default aging and a no-op pool.
 fn make_scheduler(
-    runtime: Arc<dyn fluent_wvr::Runtime>,
+    runtime: Arc<dyn fluent_wvr::WvrRuntime>,
     aging: AgingConfig,
 ) -> Arc<AffinityScheduler<String, String, String>> {
     let pool = Arc::new(PriorityResultPool::new(

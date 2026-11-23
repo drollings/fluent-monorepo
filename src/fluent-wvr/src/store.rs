@@ -1,6 +1,6 @@
 //! Typed in-process handoff accumulator.
 //!
-//! `OutputStore` is the primary channel for passing data between `WorkUnit`s
+//! `OutputStore` is the primary channel for passing data between `WvrWorkUnit`s
 //! and pipeline stages that live in the same process. Unlike
 //! `WorkOutput.data` (a `serde_json::Value` that forces a serialize /
 //! deserialize round-trip at every boundary) and `WorkContext.metadata`
@@ -54,7 +54,7 @@ impl OutputStore {
     /// The value's concrete type is captured by `Arc<dyn Any>` at the call
     /// site; a later [`OutputStore::get::<T>`](Self::get) must use the same
     /// `T` to retrieve it. Takes `&self`: the map is shared, so this works
-    /// from `WorkUnit::execute`'s shared context reference.
+    /// from `WvrWorkUnit::execute`'s shared context reference.
     pub fn set<T: Send + Sync + 'static>(&self, key: impl Into<String>, value: T) {
         lock_write(&self.inner).insert(key.into(), Arc::new(value));
     }

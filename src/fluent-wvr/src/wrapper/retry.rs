@@ -12,8 +12,8 @@ pub struct RetryResult<T> {
 /// The delay schedule is delegated to `common_core::retry::backoff_ms`
 /// (base × 2^(attempt-1) plus 100% jitter). This is the synchronous,
 /// explicitly-blocking counterpart to `common_core::retry::retry_async`;
-/// it is documented as such and must NOT be called from a `WorkUnit::execute`
-/// body (the WorkUnit purity contract — see `WorkUnit`'s doc comment).
+/// it is documented as such and must NOT be called from a `WvrWorkUnit::execute`
+/// body (the WvrWorkUnit purity contract — see `WvrWorkUnit`'s doc comment).
 pub fn retry_call<F, T, E>(max_attempts: usize, base_ms: u64, f: F) -> Result<RetryResult<T>, E>
 where
     F: Fn() -> Result<T, E>,
@@ -53,7 +53,7 @@ where
 /// next attempt, and a non-retryable error or an exhausted budget
 /// returns the error. `on_attempt` fires after every attempt with the
 /// 1-based attempt number, its start time, and whether it succeeded.
-/// Explicitly blocking — never call it from a `WorkUnit::execute` body.
+/// Explicitly blocking — never call it from a `WvrWorkUnit::execute` body.
 pub fn retry_call_verdict<T, E>(
     max_attempts: u32,
     base_ms: u64,

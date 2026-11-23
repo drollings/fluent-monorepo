@@ -36,7 +36,7 @@ pub struct DecisionBreaker {
     /// Injectable clock: production reads wall time through the runtime
     /// seam, tests substitute paused virtual time for deterministic
     /// cooldown assertions (no sleeps).
-    clock: Arc<dyn fluent_wvr::Runtime>,
+    clock: Arc<dyn fluent_wvr::WvrRuntime>,
     state: Mutex<BreakerState>,
 }
 
@@ -55,7 +55,7 @@ impl DecisionBreaker {
     pub fn with_runtime(
         threshold: u32,
         cooldown_ms: u64,
-        clock: Arc<dyn fluent_wvr::Runtime>,
+        clock: Arc<dyn fluent_wvr::WvrRuntime>,
     ) -> Result<Self, String> {
         if threshold == 0 {
             return Err("breaker threshold must be >= 1".to_string());

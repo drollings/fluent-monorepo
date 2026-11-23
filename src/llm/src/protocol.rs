@@ -56,7 +56,7 @@ use bon::Builder;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 
 use fluent_concurrency::pool::{ResultPool, ResultPoolError};
 
@@ -229,7 +229,7 @@ impl LlmRequestQueue {
     /// Creates a new queue with `config.worker_count` workers and a queue
     /// capacity of `config.queue_capacity`. The `handler` closure is invoked
     /// for each submitted task; its return value is the LLM response.
-    pub fn new<F, Fut>(runtime: Arc<dyn Runtime>, config: &LlmQueueConfig, handler: F) -> Self
+    pub fn new<F, Fut>(runtime: Arc<dyn WvrRuntime>, config: &LlmQueueConfig, handler: F) -> Self
     where
         F: Fn(LlmTask) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<String, LlmError>> + Send,

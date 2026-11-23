@@ -55,7 +55,7 @@ pub struct ManagedServer {
     /// visible to the owner's shutdown and capability accounting).
     /// Abort/stop/unload semantics are unchanged: the supervision handle's
     /// `AbortHandle` accounting is identical, only the spawner differs.
-    runtime: Arc<dyn fluent_wvr::Runtime>,
+    runtime: Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 struct ServerInner {
@@ -136,7 +136,7 @@ impl ManagedServer {
     /// Route supervision/log-pump tasks through `runtime` (tests substitute
     /// a recording runtime to prove the routing).
     #[must_use]
-    pub fn with_runtime(mut self, runtime: Arc<dyn fluent_wvr::Runtime>) -> Self {
+    pub fn with_runtime(mut self, runtime: Arc<dyn fluent_wvr::WvrRuntime>) -> Self {
         self.runtime = runtime;
         self
     }

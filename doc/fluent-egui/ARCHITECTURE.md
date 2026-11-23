@@ -7,7 +7,7 @@
 
 This crate is a **fluent-wvr control pane over egui components** — it is
 not a UI framework and must never become one. Every user-facing value is a
-`Component` (`FieldAccess` + `Describable` + `WorkUnit`): editors render
+`WvrComponent` (`WvrFieldAccess` + `WvrDescribable` + `WvrWorkUnit`): editors render
 from the `describe()` schema, compute rides DAG plans, concurrency rides
 `SupervisedBatch` and bounded pools. What the user sees is egui widgets;
 what the workspace drives is the uniform component face. UI primitives
@@ -25,8 +25,8 @@ none exists.
 | `config` | `PaneConfig` / `ThemeConfig` control-plane components (theme file loading, JSON) | `src/fluent-egui/src/config.rs` |
 | `tokens` | Material token component: validated role table → one immutable scheme → `egui` visuals | `src/fluent-egui/src/tokens.rs` |
 | `style` | `IndicatorStyle` component (colors, strokes as fields) | `src/fluent-egui/src/style.rs` |
-| `fields` | Schema-driven editors: one editor per `describe()` field over `FieldAccess` (sliders never clamp, refusals return named errors) | `src/fluent-egui/src/fields.rs` |
-| `slot` | Hot-slot stack: isolated per-indicator configs behind `Box<dyn Component>`, overlay cards, settings panes | `src/fluent-egui/src/slot.rs` |
+| `fields` | Schema-driven editors: one editor per `describe()` field over `WvrFieldAccess` (sliders never clamp, refusals return named errors) | `src/fluent-egui/src/fields.rs` |
+| `slot` | Hot-slot stack: isolated per-indicator configs behind `Box<dyn WvrComponent>`, overlay cards, settings panes | `src/fluent-egui/src/slot.rs` |
 | `dialog` | Staged dialog lifecycle (drafts seed from live contracts, commit through them) | `src/fluent-egui/src/dialog.rs` |
 | `modal` | Generic searchable catalog modal over shared registry + lowered-haystack primitives | `src/fluent-egui/src/modal.rs` |
 | `notice` | Bounded notice queue (`Notice` component, dedupe, expiry, aborts) | `src/fluent-egui/src/notice.rs` |

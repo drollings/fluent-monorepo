@@ -3,8 +3,8 @@ use std::sync::Arc;
 use internment::ArcIntern;
 
 use crate::{
-    impl_component, Component, Describable, FieldAccess, FieldError, MetadataValue, WorkContext,
-    WorkError, WorkOutput, WorkUnit,
+    impl_wvr_component, FieldError, MetadataValue, WorkContext, WorkError, WorkOutput,
+    WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit,
 };
 
 // Structural split (backward-compatible facade): retry helpers,
@@ -19,17 +19,17 @@ pub use self::cascade::{ComponentAdapter, ComponentCascade, ExecuteFn};
 pub use self::instrumented::Instrumented;
 pub use self::retry::{retry_call, retry_call_verdict, RetryResult};
 
-/// Post-erasure Component wrapper. Unlike the newtype wrappers
+/// Post-erasure WvrComponent wrapper. Unlike the newtype wrappers
 /// (`Instrumented`, `ComponentAdapter`), middleware wraps an
-/// already-erased `Arc<dyn Component>`.
-pub trait Middleware: Send + Sync {
-    fn wrap(&self, inner: Arc<dyn Component>) -> Arc<dyn Component>;
+/// already-erased `Arc<dyn WvrComponent>`.
+pub trait WvrMiddleware: Send + Sync {
+    fn wrap(&self, inner: Arc<dyn WvrComponent>) -> Arc<dyn WvrComponent>;
 }
 
-/// Ordered chain of `Middleware` layers.  `apply` folds the component
+/// Ordered chain of `WvrMiddleware` layers.  `apply` folds the component
 /// through each layer: `result = inner; for mw in &middlewares { result = mw.wrap(result); }`.
 pub struct MiddlewareChain {
-    middlewares: Vec<Box<dyn Middleware>>,
+    middlewares: Vec<Box<dyn WvrMiddleware>>,
 }
 
 impl MiddlewareChain {
@@ -39,11 +39,11 @@ impl MiddlewareChain {
         }
     }
     #[must_use]
-    pub fn push(mut self, m: Box<dyn Middleware>) -> Self {
+    pub fn push(mut self, m: Box<dyn WvrMiddleware>) -> Self {
         self.middlewares.push(m);
         self
     }
-    pub fn apply(&self, unit: Arc<dyn Component>) -> Arc<dyn Component> {
+    pub fn apply(&self, unit: Arc<dyn WvrComponent>) -> Arc<dyn WvrComponent> {
         let mut result = unit;
         for mw in &self.middlewares {
             result = mw.wrap(result);
@@ -121,7 +121,7 @@ impl<'a, T: 'a, E> Default for Pipeline<'a, T, E> {
     }
 }
 
-/// Wraps a `Component` with a name suffix (useful for scatter-gather SupervisedBatch
+/// Wraps a `WvrComponent` with a name suffix (useful for scatter-gather SupervisedBatch
 /// dispatch where the same component type is registered multiple times).
 ///
 /// `execute` merges the batch-supplied runtime (`ctx.rt`) with per-task
@@ -130,14 +130,14 @@ impl<'a, T: 'a, E> Default for Pipeline<'a, T, E> {
 /// travels in the merged context's metadata under `"task_suffix"`, so the
 /// inner unit can observe which shard it runs as without any extra channel.
 pub struct SuffixedComponent {
-    inner: Arc<dyn Component>,
+    inner: Arc<dyn WvrComponent>,
     name: String,
     suffix: String,
     ctx: WorkContext,
 }
 
 impl SuffixedComponent {
-    pub fn new(inner: Arc<dyn Component>, suffix: impl AsRef<str>, ctx: WorkContext) -> Self {
+    pub fn new(inner: Arc<dyn WvrComponent>, suffix: impl AsRef<str>, ctx: WorkContext) -> Self {
         let suffix = suffix.as_ref().to_owned();
         let name = format!("{}:{suffix}", inner.name());
         Self {
@@ -151,12 +151,12 @@ impl SuffixedComponent {
     /// Borrow the wrapped component. Pairs with `Instrumented::inner` and
     /// `ComponentAdapter::inner` for layer-by-layer unwrapping after
     /// type erasure: each call peels exactly one wrapper.
-    pub fn inner(&self) -> &Arc<dyn Component> {
+    pub fn inner(&self) -> &Arc<dyn WvrComponent> {
         &self.inner
     }
 }
 
-impl WorkUnit for SuffixedComponent {
+impl WvrWorkUnit for SuffixedComponent {
     fn name(&self) -> &str {
         &self.name
     }
@@ -185,7 +185,7 @@ impl WorkUnit for SuffixedComponent {
     }
 }
 
-impl FieldAccess for SuffixedComponent {
+impl WvrFieldAccess for SuffixedComponent {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         self.inner.set_field(name, value)
     }
@@ -197,10 +197,10 @@ impl FieldAccess for SuffixedComponent {
     }
 }
 
-impl Describable for SuffixedComponent {
+impl WvrDescribable for SuffixedComponent {
     fn describe(&self) -> serde_json::Value {
         self.inner.describe()
     }
 }
 
-impl_component!(SuffixedComponent);
+impl_wvr_component!(SuffixedComponent);

@@ -10,8 +10,7 @@
 //! cursor wiring) compose these shapes in the terminal crate.
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, Validate};
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::validate::{check_for_execute, WvrValidate};
 
 use crate::error::EguiError;
 use crate::paint::parse_hex_color;
@@ -139,14 +138,14 @@ impl PaneConfig {
     }
 }
 
-impl Validate for PaneConfig {
+impl WvrValidate for PaneConfig {
     type Err = EguiError;
     fn validate(&self) -> Result<(), Self::Err> {
         PaneConfig::validate(self)
     }
 }
 
-impl WorkUnit for PaneConfig {
+impl WvrWorkUnit for PaneConfig {
     fn name(&self) -> &str {
         "pane_config"
     }
@@ -165,7 +164,7 @@ impl WorkUnit for PaneConfig {
     }
 }
 
-impl_component!(PaneConfig);
+impl_wvr_component!(PaneConfig);
 
 /// Named theme: style keys resolved to `#RRGGBB` colors at paint time.
 ///
@@ -303,8 +302,8 @@ impl ThemeConfig {
     /// Every series style key this theme resolves, in the derive's own field
     /// order, minus the identity field.
     ///
-    /// Derived from [`FieldAccess::field_names`] — the same declarative field
-    /// list the `Describable` schema is projected from — so a picker entry, the
+    /// Derived from [`WvrFieldAccess::field_names`] — the same declarative field
+    /// list the `WvrDescribable` schema is projected from — so a picker entry, the
     /// resolver, and the settings pane cannot drift apart: a new color field is
     /// a key the moment it is added to the struct.
     #[must_use]
@@ -389,14 +388,14 @@ impl ThemeConfig {
     }
 }
 
-impl Validate for ThemeConfig {
+impl WvrValidate for ThemeConfig {
     type Err = EguiError;
     fn validate(&self) -> Result<(), Self::Err> {
         ThemeConfig::validate(self)
     }
 }
 
-impl WorkUnit for ThemeConfig {
+impl WvrWorkUnit for ThemeConfig {
     fn name(&self) -> &str {
         "theme_config"
     }
@@ -415,7 +414,7 @@ impl WorkUnit for ThemeConfig {
     }
 }
 
-impl_component!(ThemeConfig);
+impl_wvr_component!(ThemeConfig);
 
 /// Deserialize a theme file body, then validate: a theme that parses but
 /// fails its own slots refuses instead of painting half a palette.

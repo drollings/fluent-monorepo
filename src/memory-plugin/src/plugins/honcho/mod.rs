@@ -429,7 +429,7 @@ impl MemoryOps for HonchoMemory {
     }
 }
 
-impl FieldAccess for HonchoMemory {
+impl WvrFieldAccess for HonchoMemory {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "max_sessions" => {
@@ -461,7 +461,7 @@ impl FieldAccess for HonchoMemory {
     }
 }
 
-impl Describable for HonchoMemory {
+impl WvrDescribable for HonchoMemory {
     fn describe(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -479,9 +479,9 @@ impl Describable for HonchoMemory {
     }
 }
 
-impl_component!(HonchoMemory);
+impl_wvr_component!(HonchoMemory);
 
-impl WorkUnit for HonchoMemory {
+impl WvrWorkUnit for HonchoMemory {
     fn name(&self) -> &str {
         "honcho"
     }

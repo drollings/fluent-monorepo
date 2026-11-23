@@ -12,12 +12,12 @@ use tokio::task::JoinHandle;
 ///
 /// ```no_run
 /// use std::sync::Arc;
-/// use fluent_wvr::{Runtime, NoopRuntime};
+/// use fluent_wvr::{WvrRuntime, NoopRuntime};
 ///
-/// let rt: Arc<dyn Runtime> = Arc::new(NoopRuntime);
+/// let rt: Arc<dyn WvrRuntime> = Arc::new(NoopRuntime);
 /// rt.spawn(Box::pin(async { /* background work */ }));
 /// ```
-pub trait Runtime: Send + Sync + 'static {
+pub trait WvrRuntime: Send + Sync + 'static {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) -> JoinHandle<()>;
     fn sleep(&self, duration: Duration) -> Pin<Box<dyn Future<Output = ()> + Send>>;
     fn now(&self) -> Instant;
@@ -27,12 +27,12 @@ pub trait Runtime: Send + Sync + 'static {
 ///
 /// `spawn` requires a tokio context and spawns the caller's future
 /// unchanged (no work is dropped). Outside a tokio runtime it panics with
-/// a message directing the caller to provide a real `Runtime`. `sleep`
+/// a message directing the caller to provide a real `WvrRuntime`. `sleep`
 /// returns immediately. This runtime is intended for testing or
 /// initialization code that doesn't actually need async execution.
 pub struct NoopRuntime;
 
-impl Runtime for NoopRuntime {
+impl WvrRuntime for NoopRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) -> JoinHandle<()> {
         assert!(
             tokio::runtime::Handle::try_current().is_ok(),

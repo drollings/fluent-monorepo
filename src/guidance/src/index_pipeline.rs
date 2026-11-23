@@ -19,8 +19,8 @@ use fluent_llm::embeddings::{
     BatchEmbedding, CachedEmbeddingProvider, EmbeddingError, EmbeddingProvider,
 };
 use fluent_wvr::{
-    impl_component, Describable, FieldAccess, FieldError, OutputStore, WorkContext, WorkError,
-    WorkOutput, WorkUnit,
+    impl_wvr_component, FieldError, OutputStore, WorkContext, WorkError, WorkOutput,
+    WvrDescribable, WvrFieldAccess, WvrWorkUnit,
 };
 use internment::ArcIntern;
 
@@ -639,7 +639,7 @@ where
     // sequential: provider seams that `block_in_place` get a multi-thread
     // driver without a per-wave runtime build.
     let summary = common_core::runtime::block_on_shared(async {
-        let rt: Arc<dyn fluent_wvr::Runtime> = Arc::new(TokioRuntime);
+        let rt: Arc<dyn fluent_wvr::WvrRuntime> = Arc::new(TokioRuntime);
         let caps = fluent_wvr::CapabilitySet::new();
         let ctx = WorkContext::for_unit_in_batch(&rt, &caps, |ctx| {
             ctx.outputs = outputs.clone();
@@ -728,7 +728,7 @@ struct SharedPipeline<P: EmbeddingProvider> {
 /// `execute` back to the wave driver (no side mutex).
 pub(crate) const WAVE_OUTCOMES_KEY: &str = "file-outcomes";
 
-/// One bounded wave as a `Component` (N.wvr: concrete unit over the
+/// One bounded wave as a `WvrComponent` (N.wvr: concrete unit over the
 /// provider type; hot loops monomorphized).
 struct IndexWaveUnit<P: EmbeddingProvider> {
     name: String,
@@ -738,7 +738,7 @@ struct IndexWaveUnit<P: EmbeddingProvider> {
     shared: Arc<SharedPipeline<P>>,
 }
 
-impl<P: EmbeddingProvider> WorkUnit for IndexWaveUnit<P>
+impl<P: EmbeddingProvider> WvrWorkUnit for IndexWaveUnit<P>
 where
     P: Sync + 'static,
 {
@@ -767,7 +767,7 @@ where
     P: Sync + 'static,
 {
     /// The blocking wave body (parse → embed → commit). Runs off the
-    /// executor via [`execute`](WorkUnit::execute); per-file outcomes travel
+    /// executor via [`execute`](WvrWorkUnit::execute); per-file outcomes travel
     /// back through the typed [`OutputStore`](fluent_wvr::store::OutputStore)
     /// channel, never a side mutex.
     fn execute_blocking(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
@@ -825,7 +825,7 @@ where
     }
 }
 
-impl<P: EmbeddingProvider> FieldAccess for IndexWaveUnit<P> {
+impl<P: EmbeddingProvider> WvrFieldAccess for IndexWaveUnit<P> {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound("read-only".into()))
     }
@@ -837,13 +837,13 @@ impl<P: EmbeddingProvider> FieldAccess for IndexWaveUnit<P> {
     }
 }
 
-impl<P: EmbeddingProvider> Describable for IndexWaveUnit<P> {
+impl<P: EmbeddingProvider> WvrDescribable for IndexWaveUnit<P> {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "wave": self.name, "files": self.files.len() })
     }
 }
 
-impl_component!(generic (P: fluent_llm::embeddings::EmbeddingProvider + 'static) for IndexWaveUnit<P>);
+impl_wvr_component!(generic (P: fluent_llm::embeddings::EmbeddingProvider + 'static) for IndexWaveUnit<P>);
 
 /// A prepared file awaiting embedding.
 struct PreparedFile {

@@ -647,7 +647,7 @@ async fn passing_run_promotes_draft_and_resets_streak() {
 /// when the caller's `FsCapability` flows through the batch and context.
 struct GatedStage;
 
-impl WorkUnit for GatedStage {
+impl WvrWorkUnit for GatedStage {
     fn name(&self) -> &str {
         "gated"
     }
@@ -675,14 +675,14 @@ impl WorkUnit for GatedStage {
     }
 }
 
-impl_fieldless!(GatedStage);
+impl_wvr_fieldless!(GatedStage);
 
-impl Describable for GatedStage {
+impl WvrDescribable for GatedStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-impl_component!(GatedStage);
+impl_wvr_component!(GatedStage);
 
 /// A single-target plan wrapping the gated stage (fields are private to
 /// the executor module, which this test module is a child of).

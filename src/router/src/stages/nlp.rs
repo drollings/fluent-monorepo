@@ -374,7 +374,7 @@ pub(crate) fn confidence_summary_with_reason(
     }
 }
 
-impl WorkUnit for NlpStage {
+impl WvrWorkUnit for NlpStage {
     fn name(&self) -> &str {
         "nlp"
     }
@@ -407,9 +407,9 @@ impl StageDecisionProducer for NlpStage {
     }
 }
 
-impl_fieldless!(NlpStage);
+impl_wvr_fieldless!(NlpStage);
 
-impl Describable for NlpStage {
+impl WvrDescribable for NlpStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "name": "nlp",
@@ -442,7 +442,7 @@ pub fn reset_refine_metrics() {
     GLOBAL_REFINE_METRICS.reset();
 }
 
-impl_component!(NlpStage);
+impl_wvr_component!(NlpStage);
 #[cfg(test)]
 #[path = "../../tests/stages_nlp.rs"]
 mod tests;

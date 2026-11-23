@@ -1,11 +1,11 @@
-//! Test `Runtime` implementation with paused time support and seeded PRNG for reproducibility.
+//! Test `WvrRuntime` implementation with paused time support and seeded PRNG for reproducibility.
 
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::task::JoinHandle;
 
 /// Test runtime that delegates to a `tokio::runtime::Handle` for deterministic time control.
@@ -41,7 +41,7 @@ impl Clone for TestRuntime {
     }
 }
 
-impl Runtime for TestRuntime {
+impl WvrRuntime for TestRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) -> JoinHandle<()> {
         self.handle.spawn(future)
     }

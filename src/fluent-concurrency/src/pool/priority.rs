@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use common_core::capacity::nonzero_capacity;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::task::JoinHandle;
 
 use super::common::{run_wrapped, spawn_priority_workers, WrappedJob};
@@ -45,7 +45,7 @@ where
     /// `cap * 4` slots (the documented default; bounded growth).
     /// The handler receives a job and returns `Result<R, E>`.
     #[allow(clippy::needless_pass_by_value)]
-    pub fn new<F, Fut>(runtime: Arc<dyn Runtime>, cap: usize, handler: F) -> Self
+    pub fn new<F, Fut>(runtime: Arc<dyn WvrRuntime>, cap: usize, handler: F) -> Self
     where
         F: Fn(T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<R, E>> + Send,
@@ -69,7 +69,7 @@ where
     /// drain submits, and no slots would hold them, hanging submitters.
     #[allow(clippy::needless_pass_by_value)]
     pub fn with_queue_capacity<F, Fut>(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         cap: usize,
         queue_capacity: usize,
         handler: F,

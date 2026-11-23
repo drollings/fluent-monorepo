@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use fluent_concurrency::batch::{SupervisedBatch, SupervisedBatchConfig, SupervisedBatchEvent};
 use fluent_concurrency::scope::Scope;
-use fluent_wvr::{CapabilitySet, Component, WorkContext, WorkError, WorkOutput, WorkUnit};
+use fluent_wvr::{CapabilitySet, WorkContext, WorkError, WorkOutput, WvrComponent, WvrWorkUnit};
 use internment::ArcIntern;
 
 use crate::graph::{DispatchSnapshot, WasmWorkspace};
@@ -54,13 +54,13 @@ pub struct ExecutionReport {
 }
 
 pub struct Executor {
-    runtime: Arc<dyn fluent_wvr::Runtime>,
+    runtime: Arc<dyn fluent_wvr::WvrRuntime>,
     caps: CapabilitySet,
     config: SupervisedBatchConfig,
 }
 
 impl Executor {
-    pub fn new(runtime: Arc<dyn fluent_wvr::Runtime>, caps: CapabilitySet) -> Self {
+    pub fn new(runtime: Arc<dyn fluent_wvr::WvrRuntime>, caps: CapabilitySet) -> Self {
         Self {
             runtime,
             caps,
@@ -69,7 +69,7 @@ impl Executor {
     }
 
     pub fn with_config(
-        runtime: Arc<dyn fluent_wvr::Runtime>,
+        runtime: Arc<dyn fluent_wvr::WvrRuntime>,
         caps: CapabilitySet,
         config: SupervisedBatchConfig,
     ) -> Self {
@@ -106,7 +106,7 @@ impl Executor {
                 let Some(unit) = workspace.get(name) else {
                     continue;
                 };
-                let comp: Arc<dyn Component> = unit.clone();
+                let comp: Arc<dyn WvrComponent> = unit.clone();
                 let timeout = unit.default_timeout();
                 let ctx = WorkContext::for_unit_in_batch(&self.runtime, &self.caps, |c| {
                     c.timeout = timeout;
@@ -357,7 +357,7 @@ mod tests {
         timeout_ms: u64,
     }
 
-    impl WorkUnit for FailUnit {
+    impl WvrWorkUnit for FailUnit {
         fn name(&self) -> &str {
             &self.name
         }
@@ -379,7 +379,7 @@ mod tests {
         }
     }
 
-    impl FieldAccess for FailUnit {
+    impl WvrFieldAccess for FailUnit {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -391,13 +391,13 @@ mod tests {
         }
     }
 
-    impl Describable for FailUnit {
+    impl WvrDescribable for FailUnit {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
 
-    impl_component!(FailUnit);
+    impl_wvr_component!(FailUnit);
 
     // Host fuel bounds the await/retry loop, never a blocking body: a
     // synchronous plugin that overruns its deadline still completes (late)
@@ -412,7 +412,7 @@ mod tests {
         let rt = Arc::new(BehaviorRuntime::new());
         rt.register(b"slow", 200, b"late");
         let plugin = rt.load_plugin(b"slow").expect("load");
-        let unit: Arc<dyn Component> = Arc::new(WasmWorkUnit::new("slow", plugin));
+        let unit: Arc<dyn WvrComponent> = Arc::new(WasmWorkUnit::new("slow", plugin));
         let mut batch =
             SupervisedBatch::new(fluent_concurrency::tokio_runtime(), CapabilitySet::new());
         let ctx = WorkContext::for_unit_in_batch(
@@ -440,7 +440,7 @@ mod tests {
             CapabilitySet::new(),
             config,
         );
-        let comp: Arc<dyn Component> = Arc::new(FailUnit {
+        let comp: Arc<dyn WvrComponent> = Arc::new(FailUnit {
             name: ArcIntern::from("flaky"),
             timeout_ms: 100,
         });
@@ -467,7 +467,7 @@ mod tests {
 
     struct CapUnit;
 
-    impl WorkUnit for CapUnit {
+    impl WvrWorkUnit for CapUnit {
         fn name(&self) -> &str {
             "cap_protected"
         }
@@ -484,7 +484,7 @@ mod tests {
         }
     }
 
-    impl FieldAccess for CapUnit {
+    impl WvrFieldAccess for CapUnit {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -496,16 +496,16 @@ mod tests {
         }
     }
 
-    impl Describable for CapUnit {
+    impl WvrDescribable for CapUnit {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
 
-    impl_component!(CapUnit);
+    impl_wvr_component!(CapUnit);
 
     async fn run_single(
-        unit: Arc<dyn Component>,
+        unit: Arc<dyn WvrComponent>,
         caps: CapabilitySet,
     ) -> Result<WorkOutput, WorkError> {
         let caps_for_ctx = caps.clone();
@@ -537,7 +537,7 @@ mod tests {
 
     #[tokio::test]
     async fn denied_capability_fails_closed() {
-        let unit: Arc<dyn Component> = Arc::new(CapUnit);
+        let unit: Arc<dyn WvrComponent> = Arc::new(CapUnit);
         assert!(
             run_single(unit, CapabilitySet::new()).await.is_err(),
             "no grant means no execution"
@@ -546,7 +546,7 @@ mod tests {
 
     #[tokio::test]
     async fn granted_capability_executes() {
-        let unit: Arc<dyn Component> = Arc::new(CapUnit);
+        let unit: Arc<dyn WvrComponent> = Arc::new(CapUnit);
         let caps = CapabilitySet::new().with(FsCapability::new());
         let output = run_single(unit, caps).await.expect("granted runs");
         assert!(output.success);

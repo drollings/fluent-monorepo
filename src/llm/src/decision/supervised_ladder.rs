@@ -9,7 +9,7 @@
 //!
 //! 1. **Supervised wave.** The real [`SanitizeUnit`](crate::decision::SanitizeUnit)
 //!    plus three value-rung carriers ([`LadderRuleUnit`], [`LadderCacheUnit`],
-//!    [`LadderFallbackUnit`]) register as `Arc<dyn Component>` in a
+//!    [`LadderFallbackUnit`]) register as `Arc<dyn WvrComponent>` in a
 //!    [`SupervisedBatch`](fluent_concurrency::batch::SupervisedBatch) whose
 //!    `depends`/`provides` edges mirror the ladder capabilities, so a
 //!    sanitize refusal cancels the dependents through the shared
@@ -40,7 +40,9 @@ use std::future::Future;
 use std::sync::{Arc, LazyLock};
 
 use fluent_dag::resolver::ExecutionPlan;
-use fluent_wvr::{ArcIntern, Component, Describable, WorkContext, WorkError, WorkOutput, WorkUnit};
+use fluent_wvr::{
+    ArcIntern, WorkContext, WorkError, WorkOutput, WvrComponent, WvrDescribable, WvrWorkUnit,
+};
 
 use crate::decision::rungs::{
     batch_registration_error, completed_output, LadderInputs, ModelRung, Rung, PREFIX_WAVE_SIZE,
@@ -57,7 +59,7 @@ const REDACTED_KEY: &str = "redacted";
 /// Typed-channel key recording the winning decision.
 const DECISION_KEY: &str = "decision";
 
-/// Rule rung as a supervised `Component`: carries the deterministic verdict.
+/// Rule rung as a supervised `WvrComponent`: carries the deterministic verdict.
 pub struct LadderRuleUnit {
     verdict: Option<Decision>,
 }
@@ -73,7 +75,7 @@ impl LadderRuleUnit {
     }
 }
 
-impl WorkUnit for LadderRuleUnit {
+impl WvrWorkUnit for LadderRuleUnit {
     fn name(&self) -> &str {
         Self::NAME
     }
@@ -99,17 +101,22 @@ impl WorkUnit for LadderRuleUnit {
     }
 }
 
-fluent_wvr::impl_fieldless!(LadderRuleUnit);
+fluent_wvr::impl_wvr_fieldless!(LadderRuleUnit);
 
-impl Describable for LadderRuleUnit {
+impl WvrDescribable for LadderRuleUnit {
     fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+        fluent_wvr::describe_wvr_work_unit(
+            self.name(),
+            self.depends(),
+            self.provides(),
+            Some("pure"),
+        )
     }
 }
 
-fluent_wvr::impl_component!(LadderRuleUnit);
+fluent_wvr::impl_wvr_component!(LadderRuleUnit);
 
-/// Cache rung as a supervised `Component`: carries the pre-wave lookup hit.
+/// Cache rung as a supervised `WvrComponent`: carries the pre-wave lookup hit.
 pub struct LadderCacheUnit {
     hit: Option<Decision>,
 }
@@ -126,7 +133,7 @@ impl LadderCacheUnit {
     }
 }
 
-impl WorkUnit for LadderCacheUnit {
+impl WvrWorkUnit for LadderCacheUnit {
     fn name(&self) -> &str {
         Self::NAME
     }
@@ -148,17 +155,22 @@ impl WorkUnit for LadderCacheUnit {
     }
 }
 
-fluent_wvr::impl_fieldless!(LadderCacheUnit);
+fluent_wvr::impl_wvr_fieldless!(LadderCacheUnit);
 
-impl Describable for LadderCacheUnit {
+impl WvrDescribable for LadderCacheUnit {
     fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+        fluent_wvr::describe_wvr_work_unit(
+            self.name(),
+            self.depends(),
+            self.provides(),
+            Some("pure"),
+        )
     }
 }
 
-fluent_wvr::impl_component!(LadderCacheUnit);
+fluent_wvr::impl_wvr_component!(LadderCacheUnit);
 
-/// Fallback rung as a supervised `Component`: carries the static decision.
+/// Fallback rung as a supervised `WvrComponent`: carries the static decision.
 pub struct LadderFallbackUnit {
     fallback: Decision,
 }
@@ -174,7 +186,7 @@ impl LadderFallbackUnit {
     }
 }
 
-impl WorkUnit for LadderFallbackUnit {
+impl WvrWorkUnit for LadderFallbackUnit {
     fn name(&self) -> &str {
         Self::NAME
     }
@@ -191,15 +203,20 @@ impl WorkUnit for LadderFallbackUnit {
     }
 }
 
-fluent_wvr::impl_fieldless!(LadderFallbackUnit);
+fluent_wvr::impl_wvr_fieldless!(LadderFallbackUnit);
 
-impl Describable for LadderFallbackUnit {
+impl WvrDescribable for LadderFallbackUnit {
     fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+        fluent_wvr::describe_wvr_work_unit(
+            self.name(),
+            self.depends(),
+            self.provides(),
+            Some("pure"),
+        )
     }
 }
 
-fluent_wvr::impl_component!(LadderFallbackUnit);
+fluent_wvr::impl_wvr_component!(LadderFallbackUnit);
 
 /// Build the supervised ladder [`ExecutionPlan`]: the canonical five rungs.
 ///
@@ -293,14 +310,14 @@ where
     if let Some(seed) = ladder_ctx.get::<String>(PROMPT_KEY) {
         sanitize_ctx.set(PROMPT_KEY, (*seed).clone());
     }
-    let sanitize: Arc<dyn Component> = Arc::new(SanitizeUnit::new(
+    let sanitize: Arc<dyn WvrComponent> = Arc::new(SanitizeUnit::new(
         transport.clone(),
         base_url.to_string(),
         model_name.to_string(),
     ));
-    let rule_unit: Arc<dyn Component> = Arc::new(LadderRuleUnit::new(rule));
-    let cache_unit: Arc<dyn Component> = Arc::new(LadderCacheUnit::new(cache_hit));
-    let fallback_unit: Arc<dyn Component> = Arc::new(LadderFallbackUnit::new(fallback));
+    let rule_unit: Arc<dyn WvrComponent> = Arc::new(LadderRuleUnit::new(rule));
+    let cache_unit: Arc<dyn WvrComponent> = Arc::new(LadderCacheUnit::new(cache_hit));
+    let fallback_unit: Arc<dyn WvrComponent> = Arc::new(LadderFallbackUnit::new(fallback));
     batch
         .register_with_context(Arc::clone(&sanitize), sanitize_ctx)
         .map_err(|error| batch_registration_error(&error))?

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::{WvrDescribable, WvrFieldAccess};
 
 /// Unknown tool name.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -15,9 +15,9 @@ pub enum ToolError {
 }
 
 /// Combined metadata surface for tool lookup (one trait, not two).
-pub trait ToolDescribe: FieldAccess + Describable {}
+pub trait ToolDescribe: WvrFieldAccess + WvrDescribable {}
 
-impl<T: FieldAccess + Describable> ToolDescribe for T {}
+impl<T: WvrFieldAccess + WvrDescribable> ToolDescribe for T {}
 
 /// Read-only registry: name → JSON schema plus stored field names.
 #[derive(Debug, Default, Clone)]

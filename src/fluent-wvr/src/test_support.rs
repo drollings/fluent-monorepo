@@ -19,7 +19,7 @@ use internment::ArcIntern;
 
 use crate::prelude::*;
 
-/// A `Component` with a mutable `value` field and a `name`.
+/// A `WvrComponent` with a mutable `value` field and a `name`.
 ///
 /// `execute` returns `computed: {value * 2}` so tests can observe field
 /// mutation through the return message.
@@ -28,7 +28,7 @@ pub struct TestComponent {
     pub value: i32,
 }
 
-impl FieldAccess for TestComponent {
+impl WvrFieldAccess for TestComponent {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "value" => {
@@ -52,13 +52,13 @@ impl FieldAccess for TestComponent {
     }
 }
 
-impl Describable for TestComponent {
+impl WvrDescribable for TestComponent {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({"name": &*self.name, "value": self.value})
     }
 }
 
-impl WorkUnit for TestComponent {
+impl WvrWorkUnit for TestComponent {
     fn name(&self) -> &str {
         &self.name
     }
@@ -73,13 +73,13 @@ impl WorkUnit for TestComponent {
     }
 }
 
-impl_component!(TestComponent);
+impl_wvr_component!(TestComponent);
 
 /// A `Clone`-able fieldless unit, used by `Instrumented::clone` tests.
 #[derive(Clone)]
 pub struct CloneableUnit;
 
-impl WorkUnit for CloneableUnit {
+impl WvrWorkUnit for CloneableUnit {
     fn name(&self) -> &str {
         "cloneable"
     }
@@ -94,7 +94,7 @@ impl WorkUnit for CloneableUnit {
     }
 }
 
-impl FieldAccess for CloneableUnit {
+impl WvrFieldAccess for CloneableUnit {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -106,15 +106,15 @@ impl FieldAccess for CloneableUnit {
     }
 }
 
-impl Describable for CloneableUnit {
+impl WvrDescribable for CloneableUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::Value::Object(serde_json::Map::new())
     }
 }
 
-impl_component!(CloneableUnit);
+impl_wvr_component!(CloneableUnit);
 
-/// A configurable stub `Component`: succeeds or fails on `execute` and tracks
+/// A configurable stub `WvrComponent`: succeeds or fails on `execute` and tracks
 /// how many times it ran (via `call_count`).
 pub struct MockUnit {
     pub name: ArcIntern<str>,
@@ -140,7 +140,7 @@ impl MockUnit {
     }
 }
 
-impl WorkUnit for MockUnit {
+impl WvrWorkUnit for MockUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -160,7 +160,7 @@ impl WorkUnit for MockUnit {
     }
 }
 
-impl FieldAccess for MockUnit {
+impl WvrFieldAccess for MockUnit {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -172,26 +172,26 @@ impl FieldAccess for MockUnit {
     }
 }
 
-impl Describable for MockUnit {
+impl WvrDescribable for MockUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
 
-impl_component!(MockUnit);
+impl_wvr_component!(MockUnit);
 
-/// A succeeding unit erased to `Arc<dyn Component>` (testutil-style shorthand).
-pub fn ok_unit(name: &str) -> Arc<dyn Component> {
+/// A succeeding unit erased to `Arc<dyn WvrComponent>` (testutil-style shorthand).
+pub fn ok_unit(name: &str) -> Arc<dyn WvrComponent> {
     Arc::new(MockUnit::ok(name))
 }
 
-/// A failing unit erased to `Arc<dyn Component>` (testutil-style shorthand).
-pub fn failing_unit(name: &str) -> Arc<dyn Component> {
+/// A failing unit erased to `Arc<dyn WvrComponent>` (testutil-style shorthand).
+pub fn failing_unit(name: &str) -> Arc<dyn WvrComponent> {
     Arc::new(MockUnit::fail(name))
 }
 
-/// A `Component` that is deliberately NOT a `MockUnit`, used to confirm the
-/// `ComponentAdapter` works when wrapping an arbitrary `Arc<dyn Component>`.
+/// A `WvrComponent` that is deliberately NOT a `MockUnit`, used to confirm the
+/// `ComponentAdapter` works when wrapping an arbitrary `Arc<dyn WvrComponent>`.
 pub struct AdapterHost {
     pub name: ArcIntern<str>,
     pub last_message: Arc<std::sync::Mutex<String>>,
@@ -206,7 +206,7 @@ impl AdapterHost {
     }
 }
 
-impl FieldAccess for AdapterHost {
+impl WvrFieldAccess for AdapterHost {
     fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -218,15 +218,15 @@ impl FieldAccess for AdapterHost {
     }
 }
 
-impl Describable for AdapterHost {
+impl WvrDescribable for AdapterHost {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({"name": &*self.name})
     }
 }
 
-impl_component!(AdapterHost);
+impl_wvr_component!(AdapterHost);
 
-impl WorkUnit for AdapterHost {
+impl WvrWorkUnit for AdapterHost {
     fn name(&self) -> &str {
         &self.name
     }
@@ -243,7 +243,7 @@ impl WorkUnit for AdapterHost {
     }
 }
 
-/// A `Component` with non-empty `depends`/`provides`, for the adapter's
+/// A `WvrComponent` with non-empty `depends`/`provides`, for the adapter's
 /// dependency-forwarding tests.
 pub struct DepProvider {
     pub name: ArcIntern<str>,
@@ -251,7 +251,7 @@ pub struct DepProvider {
     pub provs: Vec<ArcIntern<str>>,
 }
 
-impl WorkUnit for DepProvider {
+impl WvrWorkUnit for DepProvider {
     fn name(&self) -> &str {
         &self.name
     }
@@ -266,7 +266,7 @@ impl WorkUnit for DepProvider {
     }
 }
 
-impl FieldAccess for DepProvider {
+impl WvrFieldAccess for DepProvider {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -278,21 +278,21 @@ impl FieldAccess for DepProvider {
     }
 }
 
-impl Describable for DepProvider {
+impl WvrDescribable for DepProvider {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
 
-impl_component!(DepProvider);
+impl_wvr_component!(DepProvider);
 
-/// A `Component` with three `field_names`, for the adapter's
+/// A `WvrComponent` with three `field_names`, for the adapter's
 /// `field_names`-forwarding tests.
 pub struct FieldedHost {
     pub name: ArcIntern<str>,
 }
 
-impl WorkUnit for FieldedHost {
+impl WvrWorkUnit for FieldedHost {
     fn name(&self) -> &str {
         &self.name
     }
@@ -307,7 +307,7 @@ impl WorkUnit for FieldedHost {
     }
 }
 
-impl FieldAccess for FieldedHost {
+impl WvrFieldAccess for FieldedHost {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Ok(())
     }
@@ -319,21 +319,21 @@ impl FieldAccess for FieldedHost {
     }
 }
 
-impl Describable for FieldedHost {
+impl WvrDescribable for FieldedHost {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
 
-impl_component!(FieldedHost);
+impl_wvr_component!(FieldedHost);
 
-/// A `Component` whose `port` field is constrained to `<= 1024`, for the
+/// A `WvrComponent` whose `port` field is constrained to `<= 1024`, for the
 /// adapter's constraint/parse error-propagation tests.
 pub struct ConstrainedHost {
     pub port: u16,
 }
 
-impl FieldAccess for ConstrainedHost {
+impl WvrFieldAccess for ConstrainedHost {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         if name == "port" {
             let v: u16 = value.parse().map_err(|_| FieldError::Parse {
@@ -363,15 +363,15 @@ impl FieldAccess for ConstrainedHost {
     }
 }
 
-impl Describable for ConstrainedHost {
+impl WvrDescribable for ConstrainedHost {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
 
-impl_component!(ConstrainedHost);
+impl_wvr_component!(ConstrainedHost);
 
-impl WorkUnit for ConstrainedHost {
+impl WvrWorkUnit for ConstrainedHost {
     fn name(&self) -> &str {
         "constrained_host"
     }

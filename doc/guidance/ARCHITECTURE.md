@@ -208,7 +208,7 @@ result stays authoritative until measurement says otherwise.
 | Concern | Home | Used in guidance as |
 |---|---|---|
 | Hashing, file I/O, walking, paths, retry math, locking, histograms, citations | `common-core` (`src/common-core`) | Everywhere; the zero-domain helper crate |
-| Control plane (`Component`, `WorkUnit`, ladder, capabilities, pipeline, wrappers) | `fluent-wvr` (`src/fluent-wvr`) | Sync pipeline, wave units, step units, query dispatch |
+| Control plane (`WvrComponent`, `WvrWorkUnit`, ladder, capabilities, pipeline, wrappers) | `fluent-wvr` (`src/fluent-wvr`) | Sync pipeline, wave units, step units, query dispatch |
 | Owned concurrency (supervision batches, pools, abort, runtimes) | `fluent-concurrency` (`src/fluent-concurrency`) | Index waves, maintenance steps, pools, watcher/coordinator plumbing |
 | Ordering and proof trails | `fluent-dag` (`src/dag`) | Dependency and checkpointed step graphs |
 | Tokens, packing, embeddings, rerank parsing, decision ladder | `fluent-llm` (`src/llm`, `decision/` module) | Envelopes, packs, embed cache, ladder, registry, triage metrics |

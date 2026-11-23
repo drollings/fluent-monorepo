@@ -1,6 +1,8 @@
 use common_core::string::contains_ignore_case;
 use fluent_types::GuidanceDoc;
-use fluent_wvr::{ArcIntern, Component, Describable, WorkContext, WorkError, WorkOutput, WorkUnit};
+use fluent_wvr::{
+    ArcIntern, WorkContext, WorkError, WorkOutput, WvrComponent, WvrDescribable, WvrWorkUnit,
+};
 
 use super::identifier;
 use super::llm_filter::LlmFilter;
@@ -342,7 +344,7 @@ struct BackendInventory {
     kind: &'static str,
 }
 
-impl WorkUnit for BackendInventory {
+impl WvrWorkUnit for BackendInventory {
     fn name(&self) -> &str {
         self.name
     }
@@ -361,7 +363,7 @@ impl WorkUnit for BackendInventory {
     }
 }
 
-impl Describable for BackendInventory {
+impl WvrDescribable for BackendInventory {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "kind": "search_backend",
@@ -371,8 +373,8 @@ impl Describable for BackendInventory {
     }
 }
 
-fluent_wvr::impl_fieldless!(BackendInventory);
-fluent_wvr::impl_component!(BackendInventory);
+fluent_wvr::impl_wvr_fieldless!(BackendInventory);
+fluent_wvr::impl_wvr_component!(BackendInventory);
 
 /// One registered backend: native dispatch view + inventory handle.
 ///
@@ -386,7 +388,7 @@ pub struct RegisteredBackend {
     /// Native dispatch (`matches` + `search` through the ladder).
     pub backend: std::sync::Arc<dyn SearchBackend>,
     /// Inventory handle (name, schema, fieldless config surface).
-    pub component: std::sync::Arc<dyn Component>,
+    pub component: std::sync::Arc<dyn WvrComponent>,
 }
 
 impl RegisteredBackend {
@@ -400,9 +402,9 @@ impl RegisteredBackend {
             name: shared.name(),
             kind: shared.kind(),
         };
-        let component: std::sync::Arc<dyn Component> = std::sync::Arc::new(
+        let component: std::sync::Arc<dyn WvrComponent> = std::sync::Arc::new(
             fluent_wvr::wrapper::ComponentAdapter::new(
-                std::sync::Arc::new(inventory) as std::sync::Arc<dyn Component>
+                std::sync::Arc::new(inventory) as std::sync::Arc<dyn WvrComponent>
             )
             .with_execute_override(std::sync::Arc::new({
                 let name = shared.name();
@@ -504,7 +506,7 @@ mod tests {
     }
 
     // M10.3: test stub joins the uniform contract (native-only execute).
-    impl WorkUnit for StubFilter {
+    impl WvrWorkUnit for StubFilter {
         fn name(&self) -> &str {
             "filter.stub"
         }
@@ -521,7 +523,7 @@ mod tests {
         }
     }
 
-    impl Describable for StubFilter {
+    impl WvrDescribable for StubFilter {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({
                 "kind": "llm_filter_backend",
@@ -531,8 +533,8 @@ mod tests {
         }
     }
 
-    fluent_wvr::impl_fieldless!(StubFilter);
-    fluent_wvr::impl_component!(StubFilter);
+    fluent_wvr::impl_wvr_fieldless!(StubFilter);
+    fluent_wvr::impl_wvr_component!(StubFilter);
 
     #[test]
     fn concept_backend_matches_and_filters_by_score() {
@@ -922,11 +924,11 @@ mod tests {
 
     // --- Uniform-handle contract (Option B: honest handles) ----------------
     //
-    // Backends are not `Component`s: `execute` cannot run without a live
+    // Backends are not `WvrComponent`s: `execute` cannot run without a live
     // `SearchContext`, so each registration pairs the native dispatch view
     // with an inventory-only adapter handle. These tests pin that shape.
 
-    use fluent_wvr::{FieldAccess, WorkContext};
+    use fluent_wvr::{WorkContext, WvrFieldAccess};
 
     /// A `SearchBackend` with no `Component` impl must still register:
     /// the uniform contract never required executability.
@@ -965,7 +967,7 @@ mod tests {
         assert_eq!(names, vec!["backend.identifier", "backend.search-only"]);
         let kinds: Vec<serde_json::Value> = registrations
             .iter()
-            .map(|r| fluent_wvr::Describable::describe(r.component.as_ref())["backend"].clone())
+            .map(|r| fluent_wvr::WvrDescribable::describe(r.component.as_ref())["backend"].clone())
             .collect();
         assert_eq!(
             kinds,
@@ -1002,7 +1004,7 @@ mod tests {
         assert!(component.set_field("intent", "x").is_err());
     }
 
-    /// Source guard: no `component_downcast_ref::<*Backend>` may exist in
+    /// Source guard: no `wvr_component_downcast_ref::<*Backend>` may exist in
     /// the guidance tree — native dispatch needs no downcast, and the
     /// router pipeline is the only sanctioned exception (other crate).
     #[test]
@@ -1021,7 +1023,7 @@ mod tests {
         let mut files = Vec::new();
         rs_files(&root, &mut files);
         // Split the needle so this guard's own source never matches it.
-        let needle = ["component_downcast_ref", "::<"].concat();
+        let needle = ["wvr_component_downcast_ref", "::<"].concat();
         let mut hits = Vec::new();
         for file in files {
             let content = std::fs::read_to_string(&file).expect("read rs file");

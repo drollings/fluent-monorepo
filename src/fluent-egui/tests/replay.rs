@@ -183,14 +183,14 @@ fn replay_state_renders_from_schema_and_validates() {
 
 #[test]
 fn replay_state_is_a_component_without_hand_rolled_downcasts() {
-    let state: Arc<dyn Component> = Arc::new(
+    let state: Arc<dyn WvrComponent> = Arc::new(
         ReplayState::new()
             .cursor(1)
             .total_bars(4)
             .mark("q1".to_owned())
             .build(),
     );
-    assert!(fluent_wvr::component_downcast_ref::<ReplayState>(&*state).is_some());
-    let pane: Arc<dyn Component> = Arc::new(PaneConfig::new().name("price".to_owned()).build());
-    assert!(fluent_wvr::component_downcast_ref::<ReplayState>(&*pane).is_none());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<ReplayState>(&*state).is_some());
+    let pane: Arc<dyn WvrComponent> = Arc::new(PaneConfig::new().name("price".to_owned()).build());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<ReplayState>(&*pane).is_none());
 }

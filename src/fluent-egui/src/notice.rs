@@ -2,7 +2,7 @@
 //!
 //! A [`Notice`] is one display item (text, optional action label, dwell,
 //! dedupe key) behind the uniform component face, so a future command palette
-//! stages it through `FieldAccess` like every other control-plane value. The
+//! stages it through `WvrFieldAccess` like every other control-plane value. The
 //! [`NoticeCenter`] owns the live list: offers merge on a repeated
 //! non-empty dedupe key (the flapping source refreshes instead of flooding),
 //! refuse past the bound instead of growing, expire on the owner's tick, and
@@ -19,8 +19,7 @@ use std::time::Instant;
 use common_core::sync::lock;
 use fluent_concurrency::stream::StreamAbort;
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, Validate};
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::validate::{check_for_execute, WvrValidate};
 
 use crate::error::EguiError;
 
@@ -86,14 +85,14 @@ impl Notice {
     }
 }
 
-impl Validate for Notice {
+impl WvrValidate for Notice {
     type Err = EguiError;
     fn validate(&self) -> Result<(), Self::Err> {
         Notice::validate(self)
     }
 }
 
-impl WorkUnit for Notice {
+impl WvrWorkUnit for Notice {
     fn name(&self) -> &str {
         "notice"
     }
@@ -112,7 +111,7 @@ impl WorkUnit for Notice {
     }
 }
 
-impl_component!(Notice);
+impl_wvr_component!(Notice);
 
 /// One live notice: the display value, its dismissal line, and its deadline.
 struct LiveNotice {

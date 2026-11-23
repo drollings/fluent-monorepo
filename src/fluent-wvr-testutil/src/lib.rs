@@ -7,19 +7,19 @@ use std::sync::Arc;
 
 pub use fluent_wvr::prelude::*;
 
-/// Generates trivial `FieldAccess` + `Describable` impls so test types
-/// satisfy the `Component` supertrait bound.
+/// Generates trivial `WvrFieldAccess` + `WvrDescribable` impls so test types
+/// satisfy the `WvrComponent` supertrait bound.
 ///
-/// The target type must already implement `WorkUnit` (the macro only fills
+/// The target type must already implement `WvrWorkUnit` (the macro only fills
 /// the config surface, never the execution body).
 ///
 /// # Example
 /// ```
-/// use fluent_wvr_testutil::{impl_component_for_test, WorkUnit, WorkOutput, WorkError, WorkContext};
+/// use fluent_wvr_testutil::{impl_component_for_test, WvrWorkUnit, WorkOutput, WorkError, WorkContext};
 /// use internment::ArcIntern;
 ///
 /// struct MyTestType;
-/// impl WorkUnit for MyTestType {
+/// impl WvrWorkUnit for MyTestType {
 ///     fn name(&self) -> &str { "my-test" }
 ///     fn depends(&self) -> &[ArcIntern<str>] { &[] }
 ///     fn provides(&self) -> &[ArcIntern<str>] { &[] }
@@ -32,7 +32,7 @@ pub use fluent_wvr::prelude::*;
 #[macro_export]
 macro_rules! impl_component_for_test {
     ($type:ty) => {
-        impl $crate::FieldAccess for $type {
+        impl $crate::WvrFieldAccess for $type {
             fn set_field(&mut self, _: &str, _: &str) -> Result<(), $crate::FieldError> {
                 Ok(())
             }
@@ -43,16 +43,16 @@ macro_rules! impl_component_for_test {
                 &[]
             }
         }
-        impl $crate::Describable for $type {
+        impl $crate::WvrDescribable for $type {
             fn describe(&self) -> serde_json::Value {
                 serde_json::json!({})
             }
         }
-        ::fluent_wvr::impl_component!($type);
+        ::fluent_wvr::impl_wvr_component!($type);
     };
 }
 
-/// A trivial `WorkUnit` + `Component` for tests that need a passthrough target.
+/// A trivial `WvrWorkUnit` + `WvrComponent` for tests that need a passthrough target.
 pub struct PassthroughUnit {
     pub name: String,
 }
@@ -65,7 +65,7 @@ impl PassthroughUnit {
     }
 }
 
-impl WorkUnit for PassthroughUnit {
+impl WvrWorkUnit for PassthroughUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -82,7 +82,7 @@ impl WorkUnit for PassthroughUnit {
 
 impl_component_for_test!(PassthroughUnit);
 
-/// A configurable stub `Component` for tests that replaces ad‑hoc test structs.
+/// A configurable stub `WvrComponent` for tests that replaces ad‑hoc test structs.
 ///
 /// # Examples
 ///
@@ -170,7 +170,7 @@ impl StubComponent {
     }
 }
 
-impl WorkUnit for StubComponent {
+impl WvrWorkUnit for StubComponent {
     fn name(&self) -> &str {
         &self.name
     }

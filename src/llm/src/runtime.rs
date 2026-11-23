@@ -36,7 +36,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use fluent_wvr::runtime::Runtime;
+use fluent_wvr::runtime::WvrRuntime;
 
 /// The runtime that owns a weights instance: a spawned `llama-server` process
 /// or an in-process ort session. Data for `ps` / envelope rendering — never a
@@ -1007,7 +1007,7 @@ impl LlmResidencyEngine {
     /// drains it on graceful shutdown). No ambient `tokio::spawn`.
     pub fn start(
         self: &Arc<Self>,
-        runtime: &Arc<dyn Runtime>,
+        runtime: &Arc<dyn WvrRuntime>,
         weights: Arc<Vec<Arc<dyn LlmWeights>>>,
     ) -> tokio::task::JoinHandle<()> {
         let me = Arc::clone(self);

@@ -23,8 +23,8 @@ use fluent_concurrency::runtime::tokio::TokioRuntime;
 use fluent_concurrency::stream::StreamAbort;
 use fluent_dag::checkpointed::CheckpointedStepGraph;
 use fluent_wvr::{
-    impl_component, impl_fieldless, Describable, OutputStore, WorkContext, WorkError, WorkOutput,
-    WorkUnit,
+    impl_wvr_component, impl_wvr_fieldless, OutputStore, WorkContext, WorkError, WorkOutput,
+    WvrDescribable, WvrWorkUnit,
 };
 
 use crate::offload::{ApplyReport, EscalationPacket, ReviewSummary};
@@ -688,7 +688,7 @@ struct StepUnit {
     act: Arc<dyn Fn(Tier) -> ActOutcome + Send + Sync>,
 }
 
-impl WorkUnit for StepUnit {
+impl WvrWorkUnit for StepUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -708,15 +708,15 @@ impl WorkUnit for StepUnit {
     }
 }
 
-impl_fieldless!(StepUnit);
+impl_wvr_fieldless!(StepUnit);
 
-impl Describable for StepUnit {
+impl WvrDescribable for StepUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "step": self.name })
     }
 }
 
-impl_component!(StepUnit);
+impl_wvr_component!(StepUnit);
 
 /// First-run ratchet for a dirty tree: record the ledger baseline,
 /// then converge leaf-first in capped waves. The baseline lets a later
@@ -922,7 +922,7 @@ fn execute_step(id: &str, tier: Tier, act: &ActFn) -> Option<ActOutcome> {
     };
     let outputs = OutputStore::default();
     let summary = common_core::runtime::block_on_shared(async {
-        let rt: Arc<dyn fluent_wvr::Runtime> = Arc::new(TokioRuntime);
+        let rt: Arc<dyn fluent_wvr::WvrRuntime> = Arc::new(TokioRuntime);
         let caps = fluent_wvr::CapabilitySet::new();
         let ctx = WorkContext::for_unit_in_batch(&rt, &caps, |ctx| {
             ctx.outputs = outputs.clone();

@@ -68,7 +68,7 @@ pub struct AffinityScheduler<T: Send + 'static, R: Send + 'static, E: Send + 'st
     /// the record step writes, all under the same critical section, so no
     /// lock ordering exists to get wrong.
     state: Mutex<State>,
-    runtime: Arc<dyn fluent_wvr::Runtime>,
+    runtime: Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 struct State {
@@ -93,7 +93,7 @@ where
     /// Create a new affinity scheduler with an explicit runtime (for virtual-time tests).
     pub fn new_with_runtime(
         pool: Arc<PriorityResultPool<T, R, E>>,
-        runtime: Arc<dyn fluent_wvr::Runtime>,
+        runtime: Arc<dyn fluent_wvr::WvrRuntime>,
     ) -> Self {
         let cap = NonZeroUsize::new(DEFAULT_MAX_IDENTITIES).unwrap();
         let now = runtime.now();
@@ -112,7 +112,7 @@ where
     /// Create with explicit LRU cap (for testing eviction).
     pub fn new_with_cap(
         pool: Arc<PriorityResultPool<T, R, E>>,
-        runtime: Arc<dyn fluent_wvr::Runtime>,
+        runtime: Arc<dyn fluent_wvr::WvrRuntime>,
         cap: usize,
         aging: AgingConfig,
     ) -> Self {

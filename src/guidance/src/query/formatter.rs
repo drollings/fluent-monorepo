@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use crate::query::synthesize::Stage;
 use fluent_types::StageKind;
-use fluent_wvr::{ArcIntern, Describable, WorkContext, WorkError, WorkOutput, WorkUnit};
+use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WvrDescribable, WvrWorkUnit};
 
 /// Output formatter — the fluent-wvr control plane for result presentation.
 ///
@@ -11,9 +11,9 @@ use fluent_wvr::{ArcIntern, Describable, WorkContext, WorkError, WorkOutput, Wor
 /// on format type.
 ///
 /// M10.3: uniformity is compiler-enforced — every formatter is a
-/// `fluent_wvr::Component`, so registration sites hold `Arc<dyn Component>`
+/// `fluent_wvr::WvrComponent`, so registration sites hold `Arc<dyn WvrComponent>`
 /// handles and invoke through `execute` (structured `stages` handoff).
-pub trait Formatter: fluent_wvr::Component {
+pub trait Formatter: fluent_wvr::WvrComponent {
     /// Format stages into the target representation.
     fn format(&self, stages: &[Stage]) -> String;
 }
@@ -240,7 +240,7 @@ mod tests {
 
     // --- M10.2: uniform-handle contract ------------------------------------
 
-    use fluent_wvr::{Component, FieldAccess, WorkContext};
+    use fluent_wvr::{WorkContext, WvrComponent, WvrFieldAccess};
 
     fn ctx_with_stages(stages: &[Stage]) -> WorkContext {
         let mut ctx = WorkContext::default();
@@ -255,7 +255,7 @@ mod tests {
     fn m10_formatter_handles_execute_byte_identical_to_native() {
         // Uniform handle runs the same `format`: byte-identical outputs,
         // no orchestrator branch on format type.
-        let cases: Vec<(&str, std::sync::Arc<dyn Component>)> = vec![
+        let cases: Vec<(&str, std::sync::Arc<dyn WvrComponent>)> = vec![
             ("formatter.markdown", std::sync::Arc::new(MarkdownFormatter)),
             ("formatter.json", std::sync::Arc::new(JsonFormatter)),
             ("formatter.compact", std::sync::Arc::new(CompactFormatter)),
@@ -291,7 +291,7 @@ mod tests {
         assert!(handle.get_field("format").is_err());
         assert!(handle.set_field("format", "json").is_err());
         assert_eq!(
-            fluent_wvr::Describable::describe(&handle)["format"],
+            fluent_wvr::WvrDescribable::describe(&handle)["format"],
             serde_json::json!("markdown")
         );
     }
@@ -299,8 +299,8 @@ mod tests {
 
 // --- M10.2: uniform handles (additive; native `format` untouched) ----------
 //
-// Each formatter is a `fluent_wvr::Component` so the orchestrator can hold
-// `Arc<dyn Component>` handles. `execute` runs the same `format` through
+// Each formatter is a `fluent_wvr::WvrComponent` so the orchestrator can hold
+// `Arc<dyn WvrComponent>` handles. `execute` runs the same `format` through
 // the structured handoff (`ctx.structured["stages"]`, JSON array of
 // `Stage`); the native call sites keep calling `format` directly (no
 // serialize round-trip on the presentation path).
@@ -316,7 +316,7 @@ fn stages_from_ctx(ctx: &WorkContext) -> Result<Vec<Stage>, WorkError> {
 
 macro_rules! impl_formatter_component {
     ($type:ty, $name:literal, $format:literal) => {
-        impl WorkUnit for $type {
+        impl WvrWorkUnit for $type {
             fn name(&self) -> &str {
                 $name
             }
@@ -332,7 +332,7 @@ macro_rules! impl_formatter_component {
             }
         }
 
-        impl Describable for $type {
+        impl WvrDescribable for $type {
             fn describe(&self) -> serde_json::Value {
                 serde_json::json!({
                     "kind": "formatter",
@@ -342,8 +342,8 @@ macro_rules! impl_formatter_component {
             }
         }
 
-        fluent_wvr::impl_fieldless!($type);
-        fluent_wvr::impl_component!($type);
+        fluent_wvr::impl_wvr_fieldless!($type);
+        fluent_wvr::impl_wvr_component!($type);
     };
 }
 

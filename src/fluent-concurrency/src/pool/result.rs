@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use common_core::capacity::nonzero_capacity;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use thiserror::Error;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -76,7 +76,7 @@ where
     /// drain submits, and no slots would hold them, hanging submitters.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         cap: usize,
         queue_capacity: usize,
         handler: F,

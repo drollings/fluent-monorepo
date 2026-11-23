@@ -39,10 +39,10 @@ pub mod thread_resource;
 
 use std::sync::Arc;
 
-/// Returns a new `Arc<dyn Runtime>` wrapping the production Tokio runtime.
+/// Returns a new `Arc<dyn WvrRuntime>` wrapping the production Tokio runtime.
 ///
 /// Prefer this seam over `tokio::spawn` so tests can substitute a fake.
-pub fn tokio_runtime() -> Arc<dyn fluent_wvr::Runtime> {
+pub fn tokio_runtime() -> Arc<dyn fluent_wvr::WvrRuntime> {
     Arc::new(runtime::tokio::TokioRuntime)
 }
 #[cfg(test)]

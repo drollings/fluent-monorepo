@@ -159,7 +159,7 @@ where
 
 /// Validates that the current task-local `CapabilitySet` contains the requested
 /// capability. Returns `Err(PermissionDenied)` if the capability is absent.
-pub fn check_capability<C: Capability>(cap: &C) -> Result<(), std::io::Error> {
+pub fn check_capability<C: WvrCapability>(cap: &C) -> Result<(), std::io::Error> {
     let present = CURRENT_CAPS
         .try_with(|caps| caps.get::<C>().is_some())
         .unwrap_or(false);
@@ -176,14 +176,14 @@ pub fn check_capability<C: Capability>(cap: &C) -> Result<(), std::io::Error> {
 /// # Examples
 ///
 /// ```
-/// use fluent_wvr::Capability;
+/// use fluent_wvr::WvrCapability;
 ///
 /// struct NetCapability;
-/// impl Capability for NetCapability {
+/// impl WvrCapability for NetCapability {
 ///     fn name(&self) -> &'static str { "net" }
 /// }
 /// ```
-pub trait Capability: Send + Sync + 'static {
+pub trait WvrCapability: Send + Sync + 'static {
     fn name(&self) -> &'static str;
 }
 
@@ -197,10 +197,10 @@ pub trait Capability: Send + Sync + 'static {
 /// # Examples
 ///
 /// ```
-/// use fluent_wvr::{Capability, CapabilitySet};
+/// use fluent_wvr::{WvrCapability, CapabilitySet};
 ///
 /// struct FsCapability;
-/// impl Capability for FsCapability {
+/// impl WvrCapability for FsCapability {
 ///     fn name(&self) -> &'static str { "fs" }
 /// }
 ///
@@ -220,19 +220,19 @@ impl CapabilitySet {
     }
 
     #[must_use]
-    pub fn with<C: Capability>(mut self, cap: C) -> Self {
+    pub fn with<C: WvrCapability>(mut self, cap: C) -> Self {
         self.caps.insert(TypeId::of::<C>(), Arc::new(cap));
         self
     }
 
-    pub fn get<C: Capability>(&self) -> Option<&C> {
+    pub fn get<C: WvrCapability>(&self) -> Option<&C> {
         self.caps
             .get(&TypeId::of::<C>())
             .and_then(|arc| (&**arc as &dyn Any).downcast_ref::<C>())
     }
 
     /// Remove a capability by type. Returns the removed capability if present.
-    pub fn remove<C: Capability>(&mut self) -> Option<Arc<dyn Any + Send + Sync>> {
+    pub fn remove<C: WvrCapability>(&mut self) -> Option<Arc<dyn Any + Send + Sync>> {
         self.caps.remove(&TypeId::of::<C>())
     }
 
@@ -242,7 +242,7 @@ impl CapabilitySet {
     /// multiple `Arc`s (via clone of the inner), this returns `None`.
     /// Use `remove::<C>()` to get the `Arc` directly without the ownership
     /// requirement.
-    pub fn remove_as<C: Capability>(&mut self) -> Option<C> {
+    pub fn remove_as<C: WvrCapability>(&mut self) -> Option<C> {
         self.caps
             .remove(&TypeId::of::<C>())
             .and_then(|arc| Arc::downcast::<C>(arc).ok())
@@ -250,7 +250,7 @@ impl CapabilitySet {
     }
 
     /// Check whether a capability of type `C` is present.
-    pub fn contains<C: Capability>(&self) -> bool {
+    pub fn contains<C: WvrCapability>(&self) -> bool {
         self.caps.contains_key(&TypeId::of::<C>())
     }
 
@@ -319,7 +319,7 @@ impl Default for FsCapability {
     }
 }
 
-impl Capability for FsCapability {
+impl WvrCapability for FsCapability {
     fn name(&self) -> &'static str {
         "fs"
     }

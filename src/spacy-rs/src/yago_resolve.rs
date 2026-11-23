@@ -130,7 +130,7 @@ impl YagoResolveStage {
     }
 }
 
-impl WorkUnit for YagoResolveStage {
+impl WvrWorkUnit for YagoResolveStage {
     fn name(&self) -> &str {
         "yago_resolve"
     }
@@ -181,14 +181,14 @@ impl WorkUnit for YagoResolveStage {
     }
 }
 
-impl Describable for YagoResolveStage {
+impl WvrDescribable for YagoResolveStage {
     fn describe(&self) -> serde_json::Value {
         // No `purity` key today (audit-only spike shell): `None` preserves
         // the document byte-for-byte.
-        describe_work_unit(self.name(), self.depends(), self.provides(), None)
+        describe_wvr_work_unit(self.name(), self.depends(), self.provides(), None)
     }
 }
-impl FieldAccess for YagoResolveStage {
+impl WvrFieldAccess for YagoResolveStage {
     fn set_field(&mut self, n: &str, _v: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound(n.into()))
     }
@@ -199,7 +199,7 @@ impl FieldAccess for YagoResolveStage {
         &[]
     }
 }
-impl_component!(YagoResolveStage);
+impl_wvr_component!(YagoResolveStage);
 
 #[cfg(test)]
 #[path = "../tests/yago_resolve.rs"]

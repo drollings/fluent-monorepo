@@ -44,7 +44,7 @@ pub struct SelectToolUnit {
     policy: SelectionPolicy,
     client: LlmClient,
     wasm_runtime: Arc<dyn WasmRuntime>,
-    exec_runtime: Arc<dyn fluent_wvr::Runtime>,
+    exec_runtime: Arc<dyn fluent_wvr::WvrRuntime>,
     caps: CapabilitySet,
     recall_k: usize,
     embedder: Option<Arc<dyn fluent_llm::EmbeddingProvider>>,
@@ -57,7 +57,7 @@ impl SelectToolUnit {
         policy: SelectionPolicy,
         client: LlmClient,
         wasm_runtime: Arc<dyn WasmRuntime>,
-        exec_runtime: Arc<dyn fluent_wvr::Runtime>,
+        exec_runtime: Arc<dyn fluent_wvr::WvrRuntime>,
         caps: CapabilitySet,
     ) -> Self {
         Self {
@@ -201,7 +201,7 @@ impl SelectToolUnit {
     }
 }
 
-impl WorkUnit for SelectToolUnit {
+impl WvrWorkUnit for SelectToolUnit {
     fn name(&self) -> &str {
         "wasm_tools.select_tool"
     }
@@ -243,17 +243,17 @@ impl WorkUnit for SelectToolUnit {
     }
 }
 
-impl_fieldless!(SelectToolUnit);
+impl_wvr_fieldless!(SelectToolUnit);
 
-impl Describable for SelectToolUnit {
+impl WvrDescribable for SelectToolUnit {
     fn describe(&self) -> serde_json::Value {
-        let mut doc = describe_work_unit(self.name(), self.depends(), self.provides(), None);
+        let mut doc = describe_wvr_work_unit(self.name(), self.depends(), self.provides(), None);
         doc["type"] = serde_json::json!("object");
         doc
     }
 }
 
-impl_component!(SelectToolUnit);
+impl_wvr_component!(SelectToolUnit);
 
 #[cfg(test)]
 #[path = "../tests/execution.rs"]

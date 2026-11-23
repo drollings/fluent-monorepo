@@ -798,7 +798,7 @@ fn expand_enum_field_access(input: &DeriveInput) -> TokenStream2 {
     });
 
     quote! {
-        impl #impl_generics fluent_wvr::FieldAccess for #name #ty_generics #where_clause {
+        impl #impl_generics fluent_wvr::WvrFieldAccess for #name #ty_generics #where_clause {
             #[allow(unused_variables)]
             fn set_field(&mut self, name: &str, value: &str) -> Result<(), fluent_wvr::FieldError> {
                 if name == "kind" {
@@ -858,7 +858,7 @@ fn expand_enum_describable(input: &DeriveInput) -> TokenStream2 {
         });
     }
     quote! {
-        impl #impl_generics fluent_wvr::Describable for #name #ty_generics #where_clause {
+        impl #impl_generics fluent_wvr::WvrDescribable for #name #ty_generics #where_clause {
             fn describe(&self) -> serde_json::Value {
                 let mut properties = serde_json::Map::new();
                 properties.insert(
@@ -877,7 +877,7 @@ fn expand_enum_describable(input: &DeriveInput) -> TokenStream2 {
     }
 }
 
-/// Derive macro for `fluent_wvr::FieldAccess`.
+/// Derive macro for `fluent_wvr::WvrFieldAccess`.
 ///
 /// Generates `set_field`, `get_field`, and `field_names` implementations
 /// that intern property names via `ArcIntern<str>` for O(1) pointer-sized
@@ -1635,7 +1635,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
     };
 
     let expanded = quote! {
-        impl #impl_generics fluent_wvr::FieldAccess for #name #ty_generics #where_clause {
+        impl #impl_generics fluent_wvr::WvrFieldAccess for #name #ty_generics #where_clause {
             #[allow(unused_variables)]
             fn set_field(&mut self, name: &str, value: &str) -> Result<(), fluent_wvr::FieldError> {
                 #set_impl
@@ -1652,7 +1652,7 @@ pub fn derive_field_access(input: TokenStream) -> TokenStream {
     TokenStream::from(expanded)
 }
 
-/// Derive macro for `fluent_wvr::Describable`.
+/// Derive macro for `fluent_wvr::WvrDescribable`.
 ///
 /// Generates a `describe()` method that returns a JSON Schema representation
 /// of the struct, using `#[field(...)]` attributes for descriptions and constraints.
@@ -2092,7 +2092,7 @@ pub fn derive_describable(input: TokenStream) -> TokenStream {
     }
 
     let expanded = quote! {
-        impl #impl_generics fluent_wvr::Describable for #name #ty_generics #where_clause {
+        impl #impl_generics fluent_wvr::WvrDescribable for #name #ty_generics #where_clause {
             fn describe(&self) -> serde_json::Value {
                 // Imperative assembly, not one nested `json!` document:
                 // the macro muncher recurses per literal, so a wide schema
@@ -2112,7 +2112,7 @@ pub fn derive_describable(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl #impl_generics fluent_wvr::SchemaProvider for #name #ty_generics #where_clause {
+        impl #impl_generics fluent_wvr::WvrSchemaProvider for #name #ty_generics #where_clause {
             fn schema(&self) -> Vec<fluent_wvr::FieldSchema> {
                 vec![#(#schema_fields),*]
             }

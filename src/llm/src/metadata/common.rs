@@ -122,7 +122,7 @@ impl FromStr for DurationMs {
     }
 }
 
-impl fluent_wvr::Validate for DurationMs {
+impl fluent_wvr::WvrValidate for DurationMs {
     type Err = MetadataError;
 
     fn validate(&self) -> Result<(), Self::Err> {
@@ -149,7 +149,7 @@ impl FromStr for HeadersCsv {
     }
 }
 
-impl fluent_wvr::Validate for HeadersCsv {
+impl fluent_wvr::WvrValidate for HeadersCsv {
     type Err = MetadataError;
 
     fn validate(&self) -> Result<(), Self::Err> {
@@ -181,7 +181,7 @@ impl FromStr for JsonObject {
     }
 }
 
-impl fluent_wvr::Validate for JsonObject {
+impl fluent_wvr::WvrValidate for JsonObject {
     type Err = MetadataError;
 
     fn validate(&self) -> Result<(), Self::Err> {
@@ -201,7 +201,9 @@ impl fluent_wvr::Validate for JsonObject {
 /// existing inherent `from_*`/`to_*` methods (which keep their names and
 /// behavior; the impls below delegate to them).
 pub trait View:
-    fluent_wvr::Validate<Err = MetadataError> + fluent_wvr::FieldAccess + fluent_wvr::Describable
+    fluent_wvr::WvrValidate<Err = MetadataError>
+    + fluent_wvr::WvrFieldAccess
+    + fluent_wvr::WvrDescribable
 {
     /// Rich option/config type this view edits.
     type Source: core::fmt::Debug;

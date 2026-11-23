@@ -11,7 +11,7 @@ struct BlockingUnit {
     finished: Arc<AtomicBool>,
 }
 
-impl WorkUnit for BlockingUnit {
+impl WvrWorkUnit for BlockingUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -28,7 +28,7 @@ impl WorkUnit for BlockingUnit {
     }
 }
 
-impl FieldAccess for BlockingUnit {
+impl WvrFieldAccess for BlockingUnit {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound("none".into()))
     }
@@ -40,18 +40,18 @@ impl FieldAccess for BlockingUnit {
     }
 }
 
-impl Describable for BlockingUnit {
+impl WvrDescribable for BlockingUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
 
-fluent_wvr::impl_component!(BlockingUnit);
+fluent_wvr::impl_wvr_component!(BlockingUnit);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn whole_unit_budget_reports_late_completed_never_cancelled() {
     let finished = Arc::new(AtomicBool::new(false));
-    let unit: Arc<dyn Component> = Arc::new(BlockingUnit {
+    let unit: Arc<dyn WvrComponent> = Arc::new(BlockingUnit {
         name: ArcIntern::from("blocking-twice-budget"),
         sleep_ms: 100,
         finished: Arc::clone(&finished),

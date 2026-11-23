@@ -113,7 +113,7 @@ pub struct ServerDeps {
     /// Injected async runtime for detached server tasks (abort watcher,
     /// ledger finalizer): no ambient `tokio::spawn`, so spawned work stays
     /// visible to the owner's shutdown and capability accounting.
-    pub runtime: Arc<dyn fluent_wvr::Runtime>,
+    pub runtime: Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 impl ServerDeps {

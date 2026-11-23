@@ -5,7 +5,7 @@ struct StubStage {
     name: &'static str,
 }
 
-impl WorkUnit for StubStage {
+impl WvrWorkUnit for StubStage {
     fn name(&self) -> &str {
         self.name
     }
@@ -20,17 +20,17 @@ impl WorkUnit for StubStage {
     }
 }
 
-impl_fieldless!(StubStage);
+impl_wvr_fieldless!(StubStage);
 
-impl Describable for StubStage {
+impl WvrDescribable for StubStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
 
-impl_component!(StubStage);
+impl_wvr_component!(StubStage);
 
-fn stub(name: &'static str) -> Arc<dyn Component> {
+fn stub(name: &'static str) -> Arc<dyn WvrComponent> {
     Arc::new(StubStage { name })
 }
 
@@ -45,7 +45,7 @@ fn orchestrator_with(
     names: &[&'static str],
     producers: Vec<Option<StageProducer>>,
 ) -> PipelineOrchestrator {
-    let stages: Vec<Arc<dyn Component>> = names.iter().map(|n| stub(n)).collect();
+    let stages: Vec<Arc<dyn WvrComponent>> = names.iter().map(|n| stub(n)).collect();
     PipelineOrchestrator::with_producers(stages, producers)
 }
 

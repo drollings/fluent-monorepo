@@ -1,5 +1,5 @@
 use super::*;
-use fluent_wvr::Describable;
+use fluent_wvr::WvrDescribable;
 
 fn names_of(value: &serde_json::Value) -> Vec<String> {
     if let Some(props) = value.get("properties").and_then(|props| props.as_object()) {
@@ -33,7 +33,7 @@ fn names_of(value: &serde_json::Value) -> Vec<String> {
 
 fn assert_describe_matches_fields<T>(mut value: T, good_fields: &[(&str, &str)])
 where
-    T: fluent_wvr::FieldAccess + fluent_wvr::Describable + Clone,
+    T: fluent_wvr::WvrFieldAccess + fluent_wvr::WvrDescribable + Clone,
 {
     let mut described: Vec<String> = names_of(&value.describe());
     let mut listed: Vec<String> = value

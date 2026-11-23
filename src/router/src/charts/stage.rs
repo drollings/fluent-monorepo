@@ -110,7 +110,7 @@ impl ChartPromptStage {
     }
 }
 
-impl WorkUnit for ChartPromptStage {
+impl WvrWorkUnit for ChartPromptStage {
     fn name(&self) -> &str {
         &self.name
     }
@@ -238,9 +238,9 @@ impl WorkUnit for ChartPromptStage {
     }
 }
 
-impl_fieldless!(ChartPromptStage);
+impl_wvr_fieldless!(ChartPromptStage);
 
-impl Describable for ChartPromptStage {
+impl WvrDescribable for ChartPromptStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -255,7 +255,7 @@ impl Describable for ChartPromptStage {
     }
 }
 
-impl_component!(ChartPromptStage);
+impl_wvr_component!(ChartPromptStage);
 
 // ── helpers ──────────────────────────────────────────────────────────────
 

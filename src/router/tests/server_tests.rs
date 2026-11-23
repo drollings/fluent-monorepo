@@ -13,7 +13,7 @@ mod server_tests {
     use crate::server::RouterServer;
 
     fn make_echo_pipeline() -> Arc<PipelineOrchestrator> {
-        let stages: Vec<Arc<dyn Component>> = vec![];
+        let stages: Vec<Arc<dyn WvrComponent>> = vec![];
         Arc::new(PipelineOrchestrator::new(stages))
     }
 

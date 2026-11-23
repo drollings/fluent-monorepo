@@ -9,7 +9,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -38,7 +38,7 @@ pub(crate) struct WrappedJob<T, R, E> {
 /// worker loop every public pool type parameterizes.
 #[allow(clippy::needless_pass_by_value)]
 pub(crate) fn spawn_workers<J, F, Fut, H, HFut>(
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     cap: usize,
     next_job: F,
     handle: H,
@@ -109,7 +109,7 @@ where
 /// preempt a pending pop; `handle` runs each job. Shared by `WorkerPool`
 /// and `ResultPool`.
 pub(crate) fn spawn_queue_workers<J, H, HFut>(
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     cap: usize,
     queue: &Arc<Queue<J>>,
     shutdown: &Arc<Notify>,
@@ -153,7 +153,7 @@ where
 /// means `BoundedPriorityQueue::close` cannot be the only shutdown path for a
 /// worker mid-`pop` — the outer sticky watch closes that race.)
 pub(crate) fn spawn_priority_workers<T, R, E, H, HFut>(
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     cap: usize,
     queue: &Arc<crate::queue::BoundedPriorityQueue<WrappedJob<T, R, E>>>,
     shutdown: &tokio::sync::watch::Receiver<bool>,

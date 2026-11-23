@@ -1,17 +1,17 @@
-use fluent_wvr::validate::{check_for_execute, Validate};
+use fluent_wvr::validate::{check_for_execute, WvrValidate};
 use fluent_wvr::{WorkError, WorkOutput};
 
 #[test]
 fn stub_validates() {
     struct Good;
     struct Bad;
-    impl Validate for Good {
+    impl WvrValidate for Good {
         type Err = String;
         fn validate(&self) -> Result<(), String> {
             Ok(())
         }
     }
-    impl Validate for Bad {
+    impl WvrValidate for Bad {
         type Err = String;
         fn validate(&self) -> Result<(), String> {
             Err("empty symbol".to_owned())

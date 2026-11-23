@@ -14,7 +14,7 @@ use std::sync::Arc;
 use fluent_concurrency::pool::Limiter;
 use fluent_dag::dep_graph::DependencyGraph;
 use fluent_llm::client::ChatBackend;
-use fluent_wvr::prelude::Component;
+use fluent_wvr::prelude::WvrComponent;
 
 use crate::charts::stage::ChartPromptStage;
 
@@ -30,7 +30,7 @@ use super::{ChartDef, ChartError, ChartRubric, ChartTarget, DepSpec};
 #[derive(Clone)]
 pub struct CompiledTarget {
     /// The executable `ChartPromptStage` (also a `Component`).
-    pub stage: Arc<dyn Component>,
+    pub stage: Arc<dyn WvrComponent>,
     /// Target name == stage id == self-provided asset.
     pub name: String,
     /// `essential` flag — a failed essential target fails the whole chart.
@@ -184,7 +184,7 @@ pub fn compile_chart_stages(
             })
             .collect();
 
-        let stage: Arc<dyn Component> = Arc::new(ChartPromptStage::new(
+        let stage: Arc<dyn WvrComponent> = Arc::new(ChartPromptStage::new(
             backend.clone(),
             limiter.clone(),
             target.name.clone(),

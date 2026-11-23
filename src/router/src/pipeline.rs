@@ -305,13 +305,13 @@ pub type StageProducer = Arc<
         + Sync,
 >;
 
-/// Holds pipeline stages as `Arc<dyn Component>` and executes them sequentially.
+/// Holds pipeline stages as `Arc<dyn WvrComponent>` and executes them sequentially.
 ///
 /// NOTE (M3.4 non-move): the orchestrator sequences router stages over router
 /// state (`StageDecision`, `RoutingTarget`, typed store) — behavioral, stays.
 pub struct PipelineOrchestrator {
     name: ArcIntern<str>,
-    stages: Vec<Arc<dyn Component>>,
+    stages: Vec<Arc<dyn WvrComponent>>,
     producers: Vec<Option<StageProducer>>,
     depends: Vec<ArcIntern<str>>,
     provides: Vec<ArcIntern<str>>,
@@ -327,7 +327,7 @@ pub struct PipelineOrchestrator {
 pub const STAGE_DECISION_KEY: &str = "stage.decision";
 
 impl PipelineOrchestrator {
-    pub fn new(stages: Vec<Arc<dyn Component>>) -> Self {
+    pub fn new(stages: Vec<Arc<dyn WvrComponent>>) -> Self {
         Self {
             name: ArcIntern::from("pipeline.orchestrator"),
             stages,
@@ -338,7 +338,7 @@ impl PipelineOrchestrator {
     }
 
     pub fn with_producers(
-        stages: Vec<Arc<dyn Component>>,
+        stages: Vec<Arc<dyn WvrComponent>>,
         producers: Vec<Option<StageProducer>>,
     ) -> Self {
         Self {
@@ -543,13 +543,13 @@ impl PipelineOrchestrator {
 
 #[derive(Default)]
 pub struct PipelineOrchestratorBuilder {
-    stages: Vec<Arc<dyn Component>>,
+    stages: Vec<Arc<dyn WvrComponent>>,
     producers: Vec<Option<StageProducer>>,
 }
 
 impl PipelineOrchestratorBuilder {
     #[must_use]
-    pub fn push(mut self, stage: Arc<dyn Component>) -> Self {
+    pub fn push(mut self, stage: Arc<dyn WvrComponent>) -> Self {
         self.stages.push(stage);
         self.producers.push(None);
         self
@@ -558,7 +558,7 @@ impl PipelineOrchestratorBuilder {
     #[must_use]
     pub fn push_with_producer(
         mut self,
-        stage: Arc<dyn Component>,
+        stage: Arc<dyn WvrComponent>,
         producer: StageProducer,
     ) -> Self {
         self.stages.push(stage);
@@ -572,7 +572,7 @@ impl PipelineOrchestratorBuilder {
     }
 }
 
-impl WorkUnit for PipelineOrchestrator {
+impl WvrWorkUnit for PipelineOrchestrator {
     fn name(&self) -> &str {
         &self.name
     }
@@ -733,9 +733,9 @@ impl WorkUnit for PipelineOrchestrator {
     }
 }
 
-impl_fieldless!(PipelineOrchestrator);
+impl_wvr_fieldless!(PipelineOrchestrator);
 
-impl Describable for PipelineOrchestrator {
+impl WvrDescribable for PipelineOrchestrator {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -745,7 +745,7 @@ impl Describable for PipelineOrchestrator {
     }
 }
 
-impl_component!(PipelineOrchestrator);
+impl_wvr_component!(PipelineOrchestrator);
 
 #[cfg(test)]
 #[path = "../tests/pipeline.rs"]

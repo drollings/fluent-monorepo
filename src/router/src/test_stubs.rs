@@ -87,7 +87,7 @@ impl SimplePassStage {
     }
 }
 
-impl WorkUnit for SimplePassStage {
+impl WvrWorkUnit for SimplePassStage {
     fn name(&self) -> &str {
         &self.name
     }
@@ -113,14 +113,14 @@ impl WorkUnit for SimplePassStage {
     }
 }
 
-impl_fieldless!(SimplePassStage);
+impl_wvr_fieldless!(SimplePassStage);
 
-impl Describable for SimplePassStage {
+impl WvrDescribable for SimplePassStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-impl_component!(SimplePassStage);
+impl_wvr_component!(SimplePassStage);
 
 // ── Deterministic test embedder (DRY: shared by charts store/select/plan) ──
 
@@ -246,7 +246,7 @@ impl ChatBackend for StubMarkerBackend {
     }
 }
 
-impl FieldAccess for StubInferenceBackend {
+impl WvrFieldAccess for StubInferenceBackend {
     fn set_field(&mut self, name: &str, _v: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound(name.into()))
     }
@@ -258,13 +258,13 @@ impl FieldAccess for StubInferenceBackend {
     }
 }
 
-impl Describable for StubInferenceBackend {
+impl WvrDescribable for StubInferenceBackend {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {} })
     }
 }
 
-impl WorkUnit for StubInferenceBackend {
+impl WvrWorkUnit for StubInferenceBackend {
     fn name(&self) -> &str {
         self.id
     }
@@ -279,7 +279,7 @@ impl WorkUnit for StubInferenceBackend {
     }
 }
 
-impl_component!(StubInferenceBackend);
+impl_wvr_component!(StubInferenceBackend);
 
 impl InferenceBackend for StubInferenceBackend {
     fn backend_id(&self) -> &'static str {

@@ -4,17 +4,17 @@ use std::sync::Arc;
 use internment::ArcIntern;
 
 use crate::{
-    impl_component, impl_fieldless, Component, Describable, FieldAccess, FieldError, WorkContext,
-    WorkError, WorkOutput,
+    impl_wvr_component, impl_wvr_fieldless, FieldError, WorkContext, WorkError, WorkOutput,
+    WvrComponent, WvrDescribable, WvrFieldAccess,
 };
 
-/// Override for one `Component` facet: runs in place of the inner `execute`.
+/// Override for one `WvrComponent` facet: runs in place of the inner `execute`.
 pub type ExecuteFn = Arc<dyn Fn(&WorkContext) -> Result<WorkOutput, WorkError> + Send + Sync>;
 
-/// A wrapper that adapts any `Arc<dyn Component>` at runtime.
+/// A wrapper that adapts any `Arc<dyn WvrComponent>` at runtime.
 ///
 /// `ComponentAdapter` lets callers override one or more of the four
-/// `Component` facets — `name`, `execute`, and any field — without
+/// `WvrComponent` facets — `name`, `execute`, and any field — without
 /// subclassing or owning the inner component. Overrides stack in
 /// reverse order of insertion (last override wins), so a caller that
 /// wraps a component multiple times can layer configuration.
@@ -36,16 +36,16 @@ pub type ExecuteFn = Arc<dyn Fn(&WorkContext) -> Result<WorkOutput, WorkError> +
 /// - If the override is permanent, add it to the inner type's impl.
 #[derive(Clone)]
 pub struct ComponentAdapter {
-    inner: Arc<dyn Component>,
+    inner: Arc<dyn WvrComponent>,
     name_override: Option<String>,
     execute_override: Option<ExecuteFn>,
     field_overrides: HashMap<String, String>,
 }
 
 impl ComponentAdapter {
-    /// Wrap an `Arc<dyn Component>` with no overrides — delegates every
+    /// Wrap an `Arc<dyn WvrComponent>` with no overrides — delegates every
     /// call to the inner component.
-    pub fn new(inner: Arc<dyn Component>) -> Self {
+    pub fn new(inner: Arc<dyn WvrComponent>) -> Self {
         Self {
             inner,
             name_override: None,
@@ -54,7 +54,7 @@ impl ComponentAdapter {
         }
     }
 
-    /// Override the name returned by `WorkUnit::name`. Pass-through to
+    /// Override the name returned by `WvrWorkUnit::name`. Pass-through to
     /// the inner component if no override is set.
     #[must_use]
     pub fn with_name_override(mut self, name: impl Into<String>) -> Self {
@@ -72,7 +72,7 @@ impl ComponentAdapter {
     }
 
     /// Borrow the wrapped component.
-    pub fn inner(&self) -> &Arc<dyn Component> {
+    pub fn inner(&self) -> &Arc<dyn WvrComponent> {
         &self.inner
     }
 
@@ -92,7 +92,7 @@ impl ComponentAdapter {
     }
 }
 
-impl crate::WorkUnit for ComponentAdapter {
+impl crate::WvrWorkUnit for ComponentAdapter {
     fn name(&self) -> &str {
         self.name_override
             .as_deref()
@@ -123,7 +123,7 @@ impl crate::WorkUnit for ComponentAdapter {
     }
 }
 
-impl FieldAccess for ComponentAdapter {
+impl WvrFieldAccess for ComponentAdapter {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         // Fail closed when the inner handle is shared: without exclusive
         // access the write cannot be validated against the inner component,
@@ -153,7 +153,7 @@ impl FieldAccess for ComponentAdapter {
     }
 }
 
-impl Describable for ComponentAdapter {
+impl WvrDescribable for ComponentAdapter {
     fn describe(&self) -> serde_json::Value {
         let mut schema = self.inner.describe();
         if let Some(name) = &self.name_override {
@@ -173,9 +173,9 @@ impl Describable for ComponentAdapter {
     }
 }
 
-impl_component!(ComponentAdapter);
+impl_wvr_component!(ComponentAdapter);
 
-/// A first-accepted-wins cascade of `Arc<dyn Component>` units.
+/// A first-accepted-wins cascade of `Arc<dyn WvrComponent>` units.
 ///
 /// Runs units in registration order and returns the first *accepted*
 /// `WorkOutput` (`WorkOutput::is_accept`, the task-value verdict). An
@@ -186,11 +186,11 @@ impl_component!(ComponentAdapter);
 /// is returned (falling back to a descriptive error when the cascade
 /// is empty).
 ///
-/// The cascade itself is a `Component`, so it can be registered, wrapped, or
+/// The cascade itself is a `WvrComponent`, so it can be registered, wrapped, or
 /// nested like any other unit. `depends`/`provides` are empty — the cascade
 /// is a dispatch container, not a producer of assets.
 pub struct ComponentCascade {
-    units: Vec<Arc<dyn Component>>,
+    units: Vec<Arc<dyn WvrComponent>>,
 }
 
 impl ComponentCascade {
@@ -199,7 +199,7 @@ impl ComponentCascade {
     }
 
     /// Build a cascade from a pre-registered unit list.
-    pub fn with_units(units: Vec<Arc<dyn Component>>) -> Self {
+    pub fn with_units(units: Vec<Arc<dyn WvrComponent>>) -> Self {
         Self { units }
     }
 
@@ -208,7 +208,7 @@ impl ComponentCascade {
     /// Canonical insertion name. [`register`](Self::register) is the
     /// backward-compatible alias (it does not build a `WorkContext` or
     /// supervise, unlike `SupervisedBatch::register`).
-    pub fn push(&mut self, unit: Arc<dyn Component>) {
+    pub fn push(&mut self, unit: Arc<dyn WvrComponent>) {
         self.units.push(unit);
     }
 
@@ -240,7 +240,7 @@ impl ComponentCascade {
         let mut last_fail: Option<WorkOutput> = None;
         match crate::ladder::first_accept_in_order_sync(
             &self.units,
-            |unit: &Arc<dyn Component>| match unit.execute(ctx) {
+            |unit: &Arc<dyn WvrComponent>| match unit.execute(ctx) {
                 Ok(output) if output.is_accept() => Ok(Some(output)),
                 Ok(output) => {
                     last_fail = Some(output);
@@ -283,7 +283,7 @@ impl Default for ComponentCascade {
     }
 }
 
-impl crate::WorkUnit for ComponentCascade {
+impl crate::WvrWorkUnit for ComponentCascade {
     fn name(&self) -> &str {
         "component_cascade"
     }
@@ -298,9 +298,9 @@ impl crate::WorkUnit for ComponentCascade {
     }
 }
 
-impl_fieldless!(ComponentCascade);
+impl_wvr_fieldless!(ComponentCascade);
 
-impl Describable for ComponentCascade {
+impl WvrDescribable for ComponentCascade {
     fn describe(&self) -> serde_json::Value {
         let units: Vec<String> = self.units.iter().map(|u| u.name().to_string()).collect();
         serde_json::json!({
@@ -315,4 +315,4 @@ impl Describable for ComponentCascade {
     }
 }
 
-impl_component!(ComponentCascade);
+impl_wvr_component!(ComponentCascade);

@@ -81,12 +81,12 @@ pub use self::sidecar::{detect_device_vram_total, EvictionPolicy, SidecarConfig}
 pub use common_core::constants::default_true;
 
 /// Derived config schema inventory: assembled from the config types'
-/// [`Describable`](fluent_wvr::Describable) documents — the single source of
+/// [`WvrDescribable`](fluent_wvr::WvrDescribable) documents — the single source of
 /// truth, never a hand-kept file. The `coral-router schema` subcommand
 /// prints this document; the boot gate validates through the same types, so
 /// the schema cannot drift from what the loader accepts.
 pub fn config_schema() -> serde_json::Value {
-    use fluent_wvr::Describable;
+    use fluent_wvr::WvrDescribable;
     serde_json::json!({
         "source": "derived from config types via Describable",
         "sections": {

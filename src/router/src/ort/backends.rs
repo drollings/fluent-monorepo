@@ -641,7 +641,7 @@ impl OnnxBackend {
     }
 }
 
-impl FieldAccess for OnnxBackend {
+impl WvrFieldAccess for OnnxBackend {
     fn set_field(&mut self, name: &str, _value: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound(name.into()))
     }
@@ -653,7 +653,7 @@ impl FieldAccess for OnnxBackend {
     }
 }
 
-impl Describable for OnnxBackend {
+impl WvrDescribable for OnnxBackend {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -666,7 +666,7 @@ impl Describable for OnnxBackend {
 /// Inventory-only adapter: routing goes through [`InferenceBackend`]
 /// (`weights`/`chat_backend`/`single_shot`), never through supervised
 /// execution.
-impl WorkUnit for OnnxBackend {
+impl WvrWorkUnit for OnnxBackend {
     fn name(&self) -> &str {
         "onnx"
     }
@@ -685,7 +685,7 @@ impl WorkUnit for OnnxBackend {
     }
 }
 
-fluent_wvr::impl_component!(OnnxBackend);
+fluent_wvr::impl_wvr_component!(OnnxBackend);
 
 impl InferenceBackend for OnnxBackend {
     fn backend_id(&self) -> &'static str {

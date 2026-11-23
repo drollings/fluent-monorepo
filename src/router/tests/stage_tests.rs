@@ -891,7 +891,7 @@ mod tests {
         let mut orchestrator = PipelineOrchestrator::builder();
         orchestrator = orchestrator.push(Arc::new(DeterministicPreFilter::new()));
         if params.classifier_retry_max > 0 {
-            let component = Arc::clone(&classifier) as Arc<dyn Component>;
+            let component = Arc::clone(&classifier) as Arc<dyn WvrComponent>;
             let producer_handle = Arc::clone(&classifier) as Arc<dyn StageDecisionProducer>;
             let retry: Arc<crate::stages::retry_classifier::RetryClassifier> =
                 Arc::new(crate::stages::retry_classifier::RetryClassifier::new(
@@ -1980,7 +1980,7 @@ mod tests {
         // producer (as the boot path does) so the target reaches the
         // orchestrator through the typed channel.
         let producer_stage = Arc::new(filter);
-        let stage_for_push = Arc::clone(&producer_stage) as Arc<dyn fluent_wvr::Component>;
+        let stage_for_push = Arc::clone(&producer_stage) as Arc<dyn fluent_wvr::WvrComponent>;
         let producer: crate::pipeline::StageProducer =
             Arc::new(move |ctx, prior| producer_stage.evaluate_with_target(ctx, prior));
         let pipeline = PipelineOrchestrator::builder()

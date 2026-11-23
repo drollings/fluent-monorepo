@@ -179,7 +179,7 @@ pub enum AttemptOutcome<T, E> {
 /// pass zero base and jitter for a latency-sensitive walk with no
 /// inter-attempt sleep. On exhaustion the last value settles or the
 /// last error fails. Explicitly blocking — never call it from a
-/// `WorkUnit::execute` body.
+/// `WvrWorkUnit::execute` body.
 pub fn retry_until_sync<V, E>(
     max_attempts: u32,
     base_ms: u64,

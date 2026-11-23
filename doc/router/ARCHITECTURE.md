@@ -14,8 +14,8 @@ Coral Router exposes an OpenAI-compatible HTTP endpoint (`POST /v1/chat/completi
 on `:8079` — the reference `env/coral-router.json` value; the code default is
 `bind_addr: ""`) and runs every request through an **ordered stage pipeline**
 (deterministic pre-filter → optional NLP/overlay → classifier) before dispatching
-to a model. Stages are `Arc<dyn Component>` units (the Fluent WVR uniform
-interface) and the server itself is a `WorkUnit` — everything composes. The
+to a model. Stages are `Arc<dyn WvrComponent>` units (the Fluent WVR uniform
+interface) and the server itself is a `WvrWorkUnit` — everything composes. The
 design principles: deterministic before probabilistic, cheap before expensive,
 condensed context via a ledger, and frontier as a bounded, audited exception.
 
@@ -40,7 +40,7 @@ POST /v1/chat/completions {model, messages, ...}  (+ query routing fields)
    /health /stats /v1/plan /v1/rigor /metrics; POST /admin/cache/invalidate (+ DELETE /admin/cache/*);
    POST /models/unload (top-level, not under /admin); POST /admin/coordinator/rollback + /admin/frame/rollback
 
-PipelineOrchestrator: Vec<Arc<dyn Component>>, sequential; known stages call
+PipelineOrchestrator: Vec<Arc<dyn WvrComponent>>, sequential; known stages call
 StageDecisionProducer::evaluate (typed handoff, STAGE_DECISION_KEY); arbitrary
 components via WorkOutput.data; short-circuits on Rejected/Error.
   1. DeterministicPreFilter — deterministic filter engine (no model call)
@@ -62,7 +62,7 @@ contexts KV-snapshotted before they drop (auto mode; manual destroys without sav
 
 ## Pipeline: ordered stage list
 
-The pipeline is an **ordered list** of `Arc<dyn Component>` stages built from
+The pipeline is an **ordered list** of `Arc<dyn WvrComponent>` stages built from
 config (`config/builder.rs::build_named_pipeline_*`). The two decision stages —
 deterministic pre-filter and classifier — are the load-bearing core; NLP and
 overlay are opt-in **enrichment** between them (they publish parse/route context,
@@ -73,7 +73,7 @@ never a verdict). The removed `PipelineStage::Router` variant no longer exists
 `PipelineStage::{DeterministicPreFilter, Nlp, Overlay, Classifier}` are the
 enum values (config strings `"DeterministicPreFilter"`, `"Nlp"`, `"Overlay"`,
 `"Classifier"`, plus historical `"Router"` → `Classifier`); `NlpStage` /
-`OverlayStage` are the `Component` struct names implementing the middle rungs.
+`OverlayStage` are the `WvrComponent` struct names implementing the middle rungs.
 
 | Stage | File | Model call? | Produces |
 |-------|------|-------------|----------|
@@ -98,18 +98,18 @@ gone; route selection is the tree's job.
 
 ## Design invariants (contract: `VISION.md`)
 
-Every stage implements `Component` (the Fluent WVR supertrait); the orchestrator
+Every stage implements `WvrComponent` (the Fluent WVR supertrait); the orchestrator
 never branches on concrete type:
 
 ```rust
-impl WorkUnit for DeterministicPreFilter { … }
-impl FieldAccess for DeterministicPreFilter { … }
-impl Describable for DeterministicPreFilter { … }
-impl_component!(DeterministicPreFilter);
+impl WvrWorkUnit for DeterministicPreFilter { … }
+impl WvrFieldAccess for DeterministicPreFilter { … }
+impl WvrDescribable for DeterministicPreFilter { … }
+impl_wvr_component!(DeterministicPreFilter);
 ```
 
 **Typed handoff.** The two known stages implement `StageDecisionProducer`
-(`pipeline_types.rs`); the orchestrator downcasts via `component_downcast_ref` and
+(`pipeline_types.rs`); the orchestrator downcasts via `wvr_component_downcast_ref` and
 calls `evaluate(ctx, prior)` directly, publishing the decision to the in-process
 typed store under `STAGE_DECISION_KEY` (`pipeline.rs`). Arbitrary components flow
 through the `WorkOutput` channel (the genuine serialization boundary); their
@@ -168,7 +168,7 @@ serialized decision is deserialized once and published to the same store.
 | `ledger.rs` | `ContentNodeLedger` — **thin facade** over the shared `ContentNodeStore`; owns LOD lifecycle (LOD0/LOD5 eager, LOD1–4 lazy from LOD0 via `Summarizer`, at most once); `CompactionStrategy`/`RecencyCompaction`; routes all writes through the write-path scrub; `write_annotation` is the tiered-annotation facade |
 | `ledger/nlp.rs` | Ledger writer for the NLP parse — `record_parse_node_with_confidence` writes the parse `ContentNode` **and** the per-sentence × role `interlingua_index` rows in one transaction, so "requests whose `direct_object_id` is X" is a real SQL query |
 | `ledger/overlay.rs` | `OverlayCandidateStore` over `overlay_candidates` — the durable candidate plane for async overlay outputs. The **only** surface overlays write (boot-only registration is an invariant) |
-| `ledger/overlay_worker.rs` | `OverlayWorker` — background node-annotation worker composing the shared `CreditedFeedWorker<NodeId>` (the **same** feed shape as `LedgerTierWorker`, deliberately not reimplemented): per node it fans out three independent derivations (`annotation_for`/`embedding_for`/`llm_overlay_for`, each from LOD0, at-most-once, fail-open) **in parallel** on the injected `Runtime`, so a slow LLM never delays the spacy/embedding overlays. Emits a `kind = "overlay"` audit record per derived overlay; boot backfill via `node_ids_needing_overlays()`. Acceptance bar lives in the private `ledger/overlay_acceptance.rs` suite |
+| `ledger/overlay_worker.rs` | `OverlayWorker` — background node-annotation worker composing the shared `CreditedFeedWorker<NodeId>` (the **same** feed shape as `LedgerTierWorker`, deliberately not reimplemented): per node it fans out three independent derivations (`annotation_for`/`embedding_for`/`llm_overlay_for`, each from LOD0, at-most-once, fail-open) **in parallel** on the injected `WvrRuntime`, so a slow LLM never delays the spacy/embedding overlays. Emits a `kind = "overlay"` audit record per derived overlay; boot backfill via `node_ids_needing_overlays()`. Acceptance bar lives in the private `ledger/overlay_acceptance.rs` suite |
 | `ledger/entity_promotion.rs` | `EntityPromotion` — flag-gated seam accepting worker-plane entity-link candidates through the calibrated stamp gate into parse-time `interlingua_entity_id` stamps (refused stay pending; human review owns dismissal) |
 | `ledger/workflow_replay.rs` + `ledger/workflow_store.rs` | Solved question-mode runs distilled into an embedding-keyed library (`WorkflowStore`/`InMemoryWorkflowStore`, gated inserts) and replayed when a new query is close enough (`WorkflowReplay`/`WorkflowRecorder`, calibrated gate, reuse audited) — the dispatch learning loop's memory |
 | `ledger/correction_index.rs` | `SqliteCorrectionIndex` — the router's `spacy_rs::CorrectionIndex` over `interlingua_index`; pattern-cache rows use `PATTERN_NODE` + `role = "correction"` so they never collide with parse-node audit rows |
@@ -193,7 +193,7 @@ serialized decision is deserialized once and published to the same store.
 
 | File | Role |
 |------|------|
-| `server.rs` | `RouterServer` (`WorkUnit`) — hyper HTTP/1.1 accept loop on tokio; assembles `ServerDeps` and fans out to `server/`; `serve_http` is `pub(crate)` for integration tests; runs each `InstanceManager`'s boot reconcile + residency task from the attached `InstancePool` (in a drained `JoinSet`, never detached) |
+| `server.rs` | `RouterServer` (`WvrWorkUnit`) — hyper HTTP/1.1 accept loop on tokio; assembles `ServerDeps` and fans out to `server/`; `serve_http` is `pub(crate)` for integration tests; runs each `InstanceManager`'s boot reconcile + residency task from the attached `InstancePool` (in a drained `JoinSet`, never detached) |
 | `server/handler.rs` | HTTP routing + request orchestration; `ServerDeps` (pipelines, routes, models, stats, `max_payload`, classifier, cache, ledger, plan/rigor, sessions, ladders, context_cache, mock_dispatch, http_client, `instance_pool`, `api_key_env_name`, `supervisor`, `onnx`(+`onnx_llm_backend`), `fleet`, `coordinator`+`coordinator_gate`, `review_worker`+`review_fetch`, `entity_link_worker`, `roles`, `workflow_recorder`, `frame_gate`, `runtime`). Merges query routing fields into the body (`RoutingContext`: body wins), resolves the `<model_id>[:<instance\|group\|latest>]` grammar in `resolve_pipeline`, routes management/model-less endpoints |
 | `server/cors.rs` | Permissive CORS header helpers (`CORS_ALLOW_*`, `add_cors_headers`) |
 | `server/instances_api.rs` | Public `/instances` management facade: aggregate envelope across models, `POST /instances`, per-instance ops (delete/pin/unpin/resume/no-resume/resize/snapshot), `/memory` compat reshape, `/v1/models`, `/props`, model-less proxies (`/tokenize`/`/detokenize`/`/apply-template`/`/control`); management API-key enforcement; query parse/percent-decode helpers |
@@ -209,7 +209,7 @@ serialized decision is deserialized once and published to the same store.
 | `ort.rs` + `ort/` | Thin facade re-exporting `ort/{registry,weights,backends,prefilter}` (stable `crate::ort::X` paths). Onnx composition root (crate `fluent-onnx`). `build_onnx_registry(config)` (defined in `ort/registry.rs`) turns the top-level `onnx` section into a boot-built `OrtSessionRegistry` (`resident: true` loads at boot, else lazily; fail-open to empty/plain-HTTP when the feature is off). `onnx_chat_backend(key)` (defined in `ort/backends.rs`) wraps a `CausalLm` session as the generative `ChatBackend` (`OnnxRole::Llm`) — the single wiring point for the LLM rung, review, enrichment, tiering, summarization, ranking, retrieval; `grammar_from_json_schema` constrains structured decodes. Onnx CPU-RAM residency rides the shared `LlmResidencyEngine`. Encoder-role builders (`disambiguation_overlays`, `nlp_encoder_fetch`, `pii_prefilter`, `colbert_entity_scorer`, `onnx_colbert_reranker`) stay feature-gated legacy seams; no encoder-role model is configured in the reference deployment |
 | `concept_store_sqlite.rs` | `SqliteConceptStore` — durable `fluent_concept::ConceptStore` over the shared ledger SQLite connection (`interlingua_concepts`, keyed `(namespace, canonical_name)` with content-addressed `id` + coral `node_id`). The **second home** of the one-loader/two-homes YaGO design; boot reconciliation locks it equal to coral's graph |
 | `ledger/orchestrator.rs` (affinity) | Composes `AffinityScheduler`/`ScheduledTask` from `fluent_concurrency::affinity` directly (no router shim) — opt-in via `ledger.orchestrator.affinity_cap` |
-| `summarization.rs` | `ResultScorer` + `Summarizer` — `WorkUnit`s calling an LLM (`Arc<dyn ChatBackend>`) to score/condense responses; feeds the ledger's lazy LOD tiers |
+| `summarization.rs` | `ResultScorer` + `Summarizer` — `WvrWorkUnit`s calling an LLM (`Arc<dyn ChatBackend>`) to score/condense responses; feeds the ledger's lazy LOD tiers |
 | `score_matrix.rs` | `ScoreMatrix` — multi-dimensional weighted scoring (coherence/complexity/completeness/risk) with per-route dimension bands |
 | `metrics.rs` | `FailureClass` + `classify_error` — typed-first error classification with a string-regex fallback for opaque output (D10) |
 | `audit.rs` | Canonical durable-audit surface — single `tracing` target `router.audit`; `AuditRecord` + `emit(kind, detail)`; kinds distinguished by the `kind` field (`route`, `filter`, `tree_node`, `escalation`, `rigor`, `chart_target`, …) |
@@ -301,7 +301,7 @@ pipeline pre-filter and the write-path scrubber (`ledger_guard.rs`).
 
 | Primitive | Source | Used by router at |
 |-----------|--------|-------------------|
-| `Component` / `WorkUnit` | `fluent-wvr` | Every pipeline stage, `PipelineOrchestrator`, `RouterServer`, `ResultScorer`/`Summarizer` |
+| `WvrComponent` / `WvrWorkUnit` | `fluent-wvr` | Every pipeline stage, `PipelineOrchestrator`, `RouterServer`, `ResultScorer`/`Summarizer` |
 | `DependencyGraph<K>` | `fluent-dag::dep_graph` | `DependencySession` |
 | `ResultPool` | `fluent-concurrency::pool` | `dispatch/escalation/modes.rs` — parallel classifier slots (team) and hypotheticals (question) |
 | `PriorityResultPool` | `fluent-concurrency::pool` | `AffinityScheduler` — priority dispatch with aging |
@@ -309,7 +309,7 @@ pipeline pre-filter and the write-path scrubber (`ledger_guard.rs`).
 | `CreditedFeedWorker<Item>` | `fluent-concurrency::feed_worker` | `LedgerTierWorker` + `ledger/overlay_worker.rs` |
 | `Limiter` | `fluent-concurrency::pool` | `ClassifierStage` cap; `charts/{compile,execute}.rs`; `PlanRoute` |
 | `WorkContext` | `fluent-wvr` | Carries request, caps, runtime through every stage |
-| `Runtime` trait | `fluent-wvr` | Plugged via `fluent_concurrency::tokio_runtime()` |
+| `WvrRuntime` trait | `fluent-wvr` | Plugged via `fluent_concurrency::tokio_runtime()` |
 | `LoadCache<K,V,E>` | `common-core::cache` | `HotSnapshotIndex` — bounded get-or-load LRU |
 | `ArcIntern<str>` | `internment` | `ContentNodeStore` index keys; work-unit/graph asset names |
 | `LatencyHistogram` | `common-core::metrics` | `Instrumented::with_metrics` |
@@ -727,7 +727,7 @@ nodes stay covered by the credit-gated enqueue, boot backfill catches stragglers
 **at-most-once** from LOD0 only (an overlay never reads another overlay). It is
 the **second consumer** of `CreditedFeedWorker<NodeId>` and deliberately composes
 that primitive rather than reimplementing `LedgerTierWorker`'s shape. Per node it
-**fans out the three derivations in parallel** on the injected `Runtime` (no
+**fans out the three derivations in parallel** on the injected `WvrRuntime` (no
 ambient `tokio::spawn`) and joins them, so a slow/down LLM never delays the spacy
 or embedding overlays. Each derivation goes through the store's at-most-once,
 fail-open `annotation_for`/`embedding_for`/`llm_overlay_for` (a missing/failing

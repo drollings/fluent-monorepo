@@ -151,7 +151,7 @@ impl ScriptedClassifier {
     }
 }
 
-impl WorkUnit for ScriptedClassifier {
+impl WvrWorkUnit for ScriptedClassifier {
     fn name(&self) -> &str {
         &self.name
     }
@@ -191,14 +191,14 @@ impl StageDecisionProducer for ScriptedClassifier {
     }
 }
 
-impl_fieldless!(ScriptedClassifier);
+impl_wvr_fieldless!(ScriptedClassifier);
 
-impl Describable for ScriptedClassifier {
+impl WvrDescribable for ScriptedClassifier {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-impl_component!(ScriptedClassifier);
+impl_wvr_component!(ScriptedClassifier);
 
 #[test]
 fn success_first_try_makes_no_second_call() {
@@ -321,7 +321,7 @@ impl TargetScriptedProducer {
     }
 }
 
-impl WorkUnit for TargetScriptedProducer {
+impl WvrWorkUnit for TargetScriptedProducer {
     fn name(&self) -> &str {
         &self.name
     }
@@ -344,14 +344,14 @@ impl WorkUnit for TargetScriptedProducer {
     }
 }
 
-impl_fieldless!(TargetScriptedProducer);
+impl_wvr_fieldless!(TargetScriptedProducer);
 
-impl Describable for TargetScriptedProducer {
+impl WvrDescribable for TargetScriptedProducer {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-impl_component!(TargetScriptedProducer);
+impl_wvr_component!(TargetScriptedProducer);
 
 impl StageDecisionProducer for TargetScriptedProducer {
     fn stage_kind(&self) -> PipelineStage {
@@ -427,7 +427,7 @@ impl EvaluateOnlyProducer {
     }
 }
 
-impl WorkUnit for EvaluateOnlyProducer {
+impl WvrWorkUnit for EvaluateOnlyProducer {
     fn name(&self) -> &str {
         &self.name
     }
@@ -446,14 +446,14 @@ impl WorkUnit for EvaluateOnlyProducer {
     }
 }
 
-impl_fieldless!(EvaluateOnlyProducer);
+impl_wvr_fieldless!(EvaluateOnlyProducer);
 
-impl Describable for EvaluateOnlyProducer {
+impl WvrDescribable for EvaluateOnlyProducer {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-impl_component!(EvaluateOnlyProducer);
+impl_wvr_component!(EvaluateOnlyProducer);
 
 impl StageDecisionProducer for EvaluateOnlyProducer {
     fn stage_kind(&self) -> PipelineStage {

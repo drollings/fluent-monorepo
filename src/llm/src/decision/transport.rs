@@ -17,7 +17,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use fluent_wvr::ArcIntern;
-use fluent_wvr::WorkUnit;
+use fluent_wvr::WvrWorkUnit;
 
 use crate::decision::DecisionError;
 
@@ -305,7 +305,7 @@ impl DecisionTransport {
     }
 }
 
-/// Sanitize rung as a `WorkUnit`: typed `prompt` String in, `redacted` String out.
+/// Sanitize rung as a `WvrWorkUnit`: typed `prompt` String in, `redacted` String out.
 ///
 /// Runs the transport gate (`prepare`) over the prompt: local-only without a
 /// hook is byte-identical passthrough, while a configured hook redacts before
@@ -314,7 +314,7 @@ impl DecisionTransport {
 ///
 /// ```rust
 /// use fluent_llm::decision::{DecisionTransport, SanitizeUnit};
-/// use fluent_wvr::{WorkContext, WorkUnit};
+/// use fluent_wvr::{WorkContext, WvrWorkUnit};
 ///
 /// let unit = SanitizeUnit::new(
 ///     DecisionTransport::local_only(),
@@ -344,7 +344,7 @@ impl SanitizeUnit {
     }
 }
 
-impl fluent_wvr::WorkUnit for SanitizeUnit {
+impl fluent_wvr::WvrWorkUnit for SanitizeUnit {
     fn name(&self) -> &str {
         "decision.sanitize"
     }
@@ -380,12 +380,17 @@ impl fluent_wvr::WorkUnit for SanitizeUnit {
     }
 }
 
-fluent_wvr::impl_fieldless!(SanitizeUnit);
+fluent_wvr::impl_wvr_fieldless!(SanitizeUnit);
 
-impl fluent_wvr::Describable for SanitizeUnit {
+impl fluent_wvr::WvrDescribable for SanitizeUnit {
     fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+        fluent_wvr::describe_wvr_work_unit(
+            self.name(),
+            self.depends(),
+            self.provides(),
+            Some("pure"),
+        )
     }
 }
 
-fluent_wvr::impl_component!(SanitizeUnit);
+fluent_wvr::impl_wvr_component!(SanitizeUnit);

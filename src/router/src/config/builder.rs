@@ -588,9 +588,11 @@ impl RouterConfig {
             // the stage cannot move into `Instrumented` directly).
             let producer_stage = Arc::new(prefilter);
             let stage_for_push = Arc::new(Instrumented::new(
-                ComponentAdapter::new(Arc::clone(&producer_stage) as Arc<dyn fluent_wvr::Component>),
+                ComponentAdapter::new(
+                    Arc::clone(&producer_stage) as Arc<dyn fluent_wvr::WvrComponent>
+                ),
                 "pipeline.stage1.deterministic",
-            )) as Arc<dyn fluent_wvr::Component>;
+            )) as Arc<dyn fluent_wvr::WvrComponent>;
             let producer: crate::pipeline::StageProducer =
                 Arc::new(move |ctx, prior| producer_stage.evaluate_with_target(ctx, prior));
             orchestrator = orchestrator.push_with_producer(stage_for_push, producer);
@@ -909,7 +911,7 @@ impl RouterConfig {
                     retry_prompt_count = retry_prompts.len(),
                     "classifier wrapped in RetryClassifier",
                 );
-                let component = Arc::clone(&classifier) as Arc<dyn fluent_wvr::Component>;
+                let component = Arc::clone(&classifier) as Arc<dyn fluent_wvr::WvrComponent>;
                 let producer_handle = Arc::clone(&classifier) as Arc<dyn StageDecisionProducer>;
                 let retry: Arc<crate::stages::retry_classifier::RetryClassifier> =
                     Arc::new(crate::stages::retry_classifier::RetryClassifier::new(

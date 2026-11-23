@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use fluent_dag::dep_graph::DependencyGraph;
 use fluent_wvr::prelude::*;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use internment::ArcIntern;
 use thiserror::Error;
 use tokio::task::JoinSet;
@@ -130,7 +130,7 @@ pub struct SupervisedBatchSummary {
 /// use fluent_wvr::wrapper::ComponentAdapter;
 ///
 /// # async fn example() {
-/// let rt: Arc<dyn fluent_wvr::Runtime> = Arc::new(fluent_concurrency::runtime::tokio::TokioRuntime);
+/// let rt: Arc<dyn fluent_wvr::WvrRuntime> = Arc::new(fluent_concurrency::runtime::tokio::TokioRuntime);
 /// let mut batch = SupervisedBatch::new(rt, CapabilitySet::new());
 /// // batch.register(component_a);
 /// // batch.register(component_b);
@@ -140,7 +140,7 @@ pub struct SupervisedBatchSummary {
 /// ```
 #[must_use = "SupervisedBatch must be awaited to completion to get a SupervisedBatchSummary"]
 pub struct SupervisedBatch {
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     caps: CapabilitySet,
     config: SupervisedBatchConfig,
     /// Dependency graph: tracks which tasks depend on which assets,
@@ -158,13 +158,13 @@ pub struct SupervisedBatch {
 
 impl SupervisedBatch {
     /// Creates a new SupervisedBatch with the given runtime and capabilities.
-    pub fn new(runtime: Arc<dyn Runtime>, caps: CapabilitySet) -> Self {
+    pub fn new(runtime: Arc<dyn WvrRuntime>, caps: CapabilitySet) -> Self {
         Self::new_with_config(runtime, caps, SupervisedBatchConfig::default())
     }
 
     /// Creates a new SupervisedBatch with the given runtime, capabilities, and configuration.
     pub fn new_with_config(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         caps: CapabilitySet,
         config: SupervisedBatchConfig,
     ) -> Self {
@@ -191,19 +191,19 @@ impl SupervisedBatch {
     /// a feature request if you need it).
     pub fn register(
         &mut self,
-        unit: Arc<dyn Component>,
+        unit: Arc<dyn WvrComponent>,
     ) -> Result<&mut Self, SupervisedBatchError> {
         let ctx = WorkContext::for_unit_in_batch(&self.runtime, &self.caps, |_| {});
         self.register_with_context(unit, ctx)
     }
 
-    /// Registers a `Component` with a custom `WorkContext`.
+    /// Registers a `WvrComponent` with a custom `WorkContext`.
     ///
     /// Returns `Err(BatchError::DuplicateName)` if a unit with the same `name()`
     /// has already been registered.
     pub fn register_with_context(
         &mut self,
-        unit: Arc<dyn Component>,
+        unit: Arc<dyn WvrComponent>,
         ctx: WorkContext,
     ) -> Result<&mut Self, SupervisedBatchError> {
         let name: ArcIntern<str> = ArcIntern::from(unit.name());
@@ -218,7 +218,7 @@ impl SupervisedBatch {
         Ok(self)
     }
 
-    fn spawn_unit(&mut self, unit: Arc<dyn Component>, ctx: WorkContext) {
+    fn spawn_unit(&mut self, unit: Arc<dyn WvrComponent>, ctx: WorkContext) {
         let name: ArcIntern<str> = ArcIntern::from(unit.name());
         let max_retries = ctx.max_retries;
         let timeout = ctx.timeout;
@@ -419,11 +419,11 @@ impl Drop for SupervisedBatch {
 ///
 /// A cooperative cancellation token threaded through the context is the
 /// deferred alternative (it would let bodies observe the budget). It is
-/// not implemented here: it changes the `WorkUnit` signature for every
+/// not implemented here: it changes the `WvrWorkUnit` signature for every
 /// implementor, it still cannot preempt a truly blocked syscall, and the
 /// guarantee above is exactly accounted without it.
 async fn execute_with_timeout_and_retry(
-    unit: Arc<dyn Component>,
+    unit: Arc<dyn WvrComponent>,
     ctx: WorkContext,
     max_retries: u32,
     timeout: Duration,

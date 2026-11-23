@@ -235,7 +235,7 @@ fn inventory_backends_refuse_direct_execution() {
     // `LlamaBackend`/`OnnxBackend` are inventory + routing adapters: their
     // `WorkUnit::execute` is never a runnable step. A supervisor that
     // schedules one must get a loud refusal, never a fake completion.
-    use fluent_wvr::{WorkContext, WorkUnit};
+    use fluent_wvr::{WorkContext, WvrWorkUnit};
     let pool =
         crate::instances::InstancePool::from_managers(std::collections::HashMap::new(), None);
     let corpus = golden_corpus_config();

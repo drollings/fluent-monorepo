@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use fluent_concurrency::pool::Queue;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 
 /// Deferred shadow work: identifiers for logs plus the async closure.
 pub struct ShadowJob {
@@ -96,7 +96,7 @@ struct BridgeCounters {
 pub struct ShadowBridge {
     queue: Option<Arc<Queue<ShadowJob>>>,
     driver: Option<tokio::task::JoinHandle<()>>,
-    runtime: Arc<dyn Runtime>,
+    runtime: Arc<dyn WvrRuntime>,
     counters: Arc<BridgeCounters>,
 }
 
@@ -123,7 +123,7 @@ impl ShadowBridge {
     /// Prefer this in new code; [`with_runtime`](Self::with_runtime) keeps
     /// the historical `max(1)` clamp for backward compatibility.
     pub fn try_with_runtime(
-        runtime: Arc<dyn Runtime>,
+        runtime: Arc<dyn WvrRuntime>,
         capacity: usize,
         timeout: Duration,
     ) -> Result<Self, String> {
@@ -137,7 +137,7 @@ impl ShadowBridge {
     /// the per-job/shutdown bounds tick through the seam, so tests inject
     /// `TestRuntime` instead of needing a live clock.
     #[must_use]
-    pub fn with_runtime(runtime: Arc<dyn Runtime>, capacity: usize, timeout: Duration) -> Self {
+    pub fn with_runtime(runtime: Arc<dyn WvrRuntime>, capacity: usize, timeout: Duration) -> Self {
         let queue = Arc::new(
             Queue::<ShadowJob>::new(capacity.max(1)).unwrap_or_else(|refused| panic!("{refused}")),
         );

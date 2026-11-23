@@ -4,7 +4,7 @@
 //! tests cannot invoke the proc macros (a proc macro is only usable from a
 //! separate crate). These integration tests are that separate crate: they
 //! depend on `fluent-wvr` and expand `#[derive(FieldAccess, Describable)]`,
-//! `fluent_wvr::impl_fieldless!`, and `fluent_wvr::impl_component!`
+//! `fluent_wvr::impl_wvr_fieldless!`, and `fluent_wvr::impl_wvr_component!`
 //! (concrete + generic) on real fixture types, then assert the generated
 //! behavior.
 
@@ -149,10 +149,10 @@ fn derive_describable_emits_schema() {
     assert!(props.get("internal").is_none());
 }
 
-// ── impl_fieldless! on a fieldless unit ──────────────────────────────────
+// ── impl_wvr_fieldless! on a fieldless unit ──────────────────────────────────
 
 struct FieldlessUnit;
-impl WorkUnit for FieldlessUnit {
+impl WvrWorkUnit for FieldlessUnit {
     fn name(&self) -> &str {
         "fieldless"
     }
@@ -166,13 +166,13 @@ impl WorkUnit for FieldlessUnit {
         Ok(WorkOutput::ok("fieldless"))
     }
 }
-impl Describable for FieldlessUnit {
+impl WvrDescribable for FieldlessUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-fluent_wvr::impl_fieldless!(FieldlessUnit);
-fluent_wvr::impl_component!(FieldlessUnit);
+fluent_wvr::impl_wvr_fieldless!(FieldlessUnit);
+fluent_wvr::impl_wvr_component!(FieldlessUnit);
 
 #[test]
 fn impl_fieldless_rejects_all_fields() {
@@ -183,15 +183,15 @@ fn impl_fieldless_rejects_all_fields() {
     ));
     assert!(matches!(unit.get_field("x"), Err(FieldError::NotFound(_))));
     assert!(unit.field_names().is_empty(), "unit names no fields");
-    // The type is still a full Component: it can be erased and downcast.
-    let comp: Arc<dyn Component> = Arc::new(FieldlessUnit);
-    assert!(fluent_wvr::component_downcast_ref::<FieldlessUnit>(&*comp).is_some());
+    // The type is still a full WvrComponent: it can be erased and downcast.
+    let comp: Arc<dyn WvrComponent> = Arc::new(FieldlessUnit);
+    assert!(fluent_wvr::wvr_component_downcast_ref::<FieldlessUnit>(&*comp).is_some());
 }
 
-// ── impl_component!(generic ...) on a wrapper ─────────────────────────────
+// ── impl_wvr_component!(generic ...) on a wrapper ─────────────────────────────
 
 struct Wrapper<U>(U);
-impl<U: Component> WorkUnit for Wrapper<U> {
+impl<U: WvrComponent> WvrWorkUnit for Wrapper<U> {
     fn name(&self) -> &str {
         self.0.name()
     }
@@ -205,7 +205,7 @@ impl<U: Component> WorkUnit for Wrapper<U> {
         self.0.execute(ctx)
     }
 }
-impl<U: Component> FieldAccess for Wrapper<U> {
+impl<U: WvrComponent> WvrFieldAccess for Wrapper<U> {
     fn set_field(&mut self, n: &str, v: &str) -> Result<(), FieldError> {
         self.0.set_field(n, v)
     }
@@ -216,18 +216,20 @@ impl<U: Component> FieldAccess for Wrapper<U> {
         self.0.field_names()
     }
 }
-impl<U: Component> Describable for Wrapper<U> {
+impl<U: WvrComponent> WvrDescribable for Wrapper<U> {
     fn describe(&self) -> serde_json::Value {
         self.0.describe()
     }
 }
-fluent_wvr::impl_component!(generic (U: Component + 'static) for Wrapper<U>);
+fluent_wvr::impl_wvr_component!(generic (U: WvrComponent + 'static) for Wrapper<U>);
 
 #[test]
 fn impl_component_generic_expands() {
-    let inner: Arc<dyn Component> = Arc::new(FieldlessUnit);
-    let comp: Arc<dyn Component> = Arc::new(Wrapper(Arc::clone(&inner)));
-    assert!(fluent_wvr::component_downcast_ref::<Wrapper<Arc<dyn Component>>>(&*comp).is_some());
+    let inner: Arc<dyn WvrComponent> = Arc::new(FieldlessUnit);
+    let comp: Arc<dyn WvrComponent> = Arc::new(Wrapper(Arc::clone(&inner)));
+    assert!(
+        fluent_wvr::wvr_component_downcast_ref::<Wrapper<Arc<dyn WvrComponent>>>(&*comp).is_some()
+    );
     assert_eq!(comp.name(), "fieldless");
 }
 

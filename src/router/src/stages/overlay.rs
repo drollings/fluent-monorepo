@@ -361,7 +361,7 @@ impl OverlayStage {
     }
 }
 
-impl WorkUnit for OverlayStage {
+impl WvrWorkUnit for OverlayStage {
     fn name(&self) -> &str {
         "overlay"
     }
@@ -412,7 +412,7 @@ impl StageDecisionProducer for OverlayStage {
     }
 }
 
-impl Describable for OverlayStage {
+impl WvrDescribable for OverlayStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "name": "overlay",
@@ -423,9 +423,9 @@ impl Describable for OverlayStage {
     }
 }
 
-impl_fieldless!(OverlayStage);
+impl_wvr_fieldless!(OverlayStage);
 
-impl_component!(OverlayStage);
+impl_wvr_component!(OverlayStage);
 #[cfg(test)]
 #[path = "../../tests/stages_overlay.rs"]
 mod tests;

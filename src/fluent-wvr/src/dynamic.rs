@@ -1,9 +1,9 @@
-//! `DynamicComponent` — a `Component` assembled at runtime from a config map.
+//! `DynamicComponent` — a `WvrComponent` assembled at runtime from a config map.
 //!
 //! **Status: compatibility surface (scaffold).** This is the database-driven
 //! config path from SKILL §13: a component whose fields come from key/value
 //! config (e.g. `SELECT key, value FROM tool_config`) and whose executable
-//! body is injected as a closure. It exists so the `Component` interface is
+//! body is injected as a closure. It exists so the `WvrComponent` interface is
 //! uniformly available to *any* runtime-assembled unit — Rust struct, WASM
 //! plugin, or DB config — without branching on origin. It has no production
 //! consumer in-tree today; keep it as the forward-compat seam for future
@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use internment::ArcIntern;
 
-use crate::traits::{Describable, FieldAccess, FieldError};
+use crate::traits::{FieldError, WvrDescribable, WvrFieldAccess};
 use crate::work::{WorkContext, WorkError, WorkOutput};
-use crate::{impl_component, WorkUnit};
+use crate::{impl_wvr_component, WvrWorkUnit};
 
 /// Executable body of a dynamically assembled component.
 ///
@@ -29,7 +29,7 @@ pub type DynamicExecutor = Arc<
 >;
 
 /// Compatibility surface (scaffold).
-/// A runtime-assembled `Component`.
+/// A runtime-assembled `WvrComponent`.
 ///
 /// Fields are stored in an interior `Mutex<HashMap<String, String>>` so
 /// `set_field` works on `&mut self` after construction (matching `WasmComponent`).
@@ -93,7 +93,7 @@ impl DynamicComponent {
     }
 }
 
-impl FieldAccess for DynamicComponent {
+impl WvrFieldAccess for DynamicComponent {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         common_core::sync::lock(&self.fields).insert(name.to_string(), value.to_string());
         Ok(())
@@ -111,7 +111,7 @@ impl FieldAccess for DynamicComponent {
     }
 }
 
-impl Describable for DynamicComponent {
+impl WvrDescribable for DynamicComponent {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "name": self.name,
@@ -121,7 +121,7 @@ impl Describable for DynamicComponent {
     }
 }
 
-impl WorkUnit for DynamicComponent {
+impl WvrWorkUnit for DynamicComponent {
     fn name(&self) -> &str {
         &self.name
     }
@@ -143,4 +143,4 @@ impl WorkUnit for DynamicComponent {
     }
 }
 
-impl_component!(DynamicComponent);
+impl_wvr_component!(DynamicComponent);

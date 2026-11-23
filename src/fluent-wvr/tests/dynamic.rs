@@ -2,12 +2,12 @@
 #[allow(unused_imports)]
 use fluent_wvr::dynamic::*;
 use fluent_wvr::prelude::*;
-use fluent_wvr::{Component, Describable, FieldAccess, FieldError, WorkUnit};
+use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fluent_wvr::component_downcast_ref;
 use fluent_wvr::prelude::*;
+use fluent_wvr::wvr_component_downcast_ref;
 
 // The `Result` wrap is required: the executor signature must match `DynamicExecutor`.
 #[allow(clippy::unnecessary_wraps)]
@@ -68,11 +68,11 @@ fn poisoned_config_recovers_without_panic() {
 #[test]
 fn erases_to_uniform_handle() {
     let comp = DynamicComponent::new("db.tool", Arc::new(echo_executor) as DynamicExecutor);
-    let handle: Arc<dyn Component> = Arc::new(comp);
+    let handle: Arc<dyn WvrComponent> = Arc::new(comp);
     let ctx = WorkContext::default();
     assert!(handle.execute(&ctx).is_ok());
     assert!(handle.describe().get("type").is_some());
-    assert!(component_downcast_ref::<DynamicComponent>(&*handle).is_some());
+    assert!(wvr_component_downcast_ref::<DynamicComponent>(&*handle).is_some());
 }
 
 #[test]

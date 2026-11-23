@@ -11,8 +11,8 @@
 //!   it is behaviorally identical to the historical `heal_lexically` pass.
 //! - **Extract / decode** ([`extract_members`], [`decode_boundary`]) recognises
 //!   members against an explicit schema (the `field_names` of a
-//!   [`FieldAccess`] type), captures each value as a boundary string, and
-//!   coerce it into the typed member through [`FieldAccess::set_field`] — the
+//!   [`WvrFieldAccess`] type), captures each value as a boundary string, and
+//!   coerce it into the typed member through [`WvrFieldAccess::set_field`] — the
 //!   Boundary Rule applied end to end: strings at the boundary, schema-driven
 //!   coercion into typed members.
 //!
@@ -55,10 +55,10 @@
 //! and treat a successful repair as a signal to inspect, not as clean input.
 
 use crate::coerce::{escaped_char, literal_kind, LiteralKind};
-use crate::{Describable, FieldAccess};
+use crate::{WvrDescribable, WvrFieldAccess};
 
 /// A minimal schema for member recognition: the declared field names of a
-/// [`FieldAccess`] type. This is what `field_names()` returns, and it is the
+/// [`WvrFieldAccess`] type. This is what `field_names()` returns, and it is the
 /// single source of truth that the walker matches bare/quoted keys against.
 #[derive(Debug, Clone, Copy)]
 pub struct BoundarySchema<'a> {
@@ -558,17 +558,17 @@ pub fn extract_members(
     }
 }
 
-/// Decode boundary text into a typed [`FieldAccess`] object: extract members
+/// Decode boundary text into a typed [`WvrFieldAccess`] object: extract members
 /// against the schema, then coerce each value string through `set_field` (the
 /// derive macro's `coerce`/`parse` modes). Members that fail to coerce are
 /// skipped and keep their default; the returned names are the successfully
 /// decoded members. Errors only when no member decodes at all.
 ///
 /// `T` must be `Default` so absent members fall back to declared defaults — the
-/// `serde(default)` equivalent for the FieldAccess path. Gating members that
+/// `serde(default)` equivalent for the WvrFieldAccess path. Gating members that
 /// fail to coerce therefore stay at their (failing) default rather than
 /// fabricating a passing value.
-pub fn decode_boundary<T: FieldAccess + Default>(
+pub fn decode_boundary<T: WvrFieldAccess + Default>(
     raw: &str,
     opts: &BoundaryOptions,
 ) -> Result<(T, Vec<String>), BoundaryError> {
@@ -594,11 +594,11 @@ pub fn decode_boundary<T: FieldAccess + Default>(
     Ok((target, decoded))
 }
 
-/// Decode boundary text into a typed [`FieldAccess`] object from its own
+/// Decode boundary text into a typed [`WvrFieldAccess`] object from its own
 /// schema: `T::default().field_names()` drives member recognition and
-/// `Describable` validates the shape. Convenience wrapper over
+/// `WvrDescribable` validates the shape. Convenience wrapper over
 /// [`decode_boundary`] for the common "this type IS the schema" case.
-pub fn decode_boundary_typed<T: FieldAccess + Describable + Default>(
+pub fn decode_boundary_typed<T: WvrFieldAccess + WvrDescribable + Default>(
     raw: &str,
 ) -> Result<(T, Vec<String>), BoundaryError> {
     let opts = BoundaryOptions::for_schema(T::default().field_names());

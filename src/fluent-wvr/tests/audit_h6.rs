@@ -7,7 +7,7 @@ use std::sync::Arc;
 struct TimeoutUnit {
     timeout: std::time::Duration,
 }
-impl WorkUnit for TimeoutUnit {
+impl WvrWorkUnit for TimeoutUnit {
     fn name(&self) -> &str {
         "timeout_unit"
     }
@@ -27,7 +27,7 @@ impl WorkUnit for TimeoutUnit {
         "CustomTimeoutUnit"
     }
 }
-impl FieldAccess for TimeoutUnit {
+impl WvrFieldAccess for TimeoutUnit {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound("none".into()))
     }
@@ -38,12 +38,12 @@ impl FieldAccess for TimeoutUnit {
         &[]
     }
 }
-impl Describable for TimeoutUnit {
+impl WvrDescribable for TimeoutUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-fluent_wvr::impl_component!(TimeoutUnit);
+fluent_wvr::impl_wvr_component!(TimeoutUnit);
 
 #[test]
 fn h6_instrumented_delegates_timeout_and_typename() {
@@ -63,7 +63,7 @@ fn h6_instrumented_delegates_timeout_and_typename() {
 
 #[test]
 fn h6_adapter_delegates_timeout() {
-    let inner: Arc<dyn Component> = Arc::new(TimeoutUnit {
+    let inner: Arc<dyn WvrComponent> = Arc::new(TimeoutUnit {
         timeout: std::time::Duration::ZERO,
     });
     let adapter = ComponentAdapter::new(inner);
@@ -72,7 +72,7 @@ fn h6_adapter_delegates_timeout() {
 
 #[test]
 fn h6_suffixed_delegates_both() {
-    let inner: Arc<dyn Component> = Arc::new(TimeoutUnit {
+    let inner: Arc<dyn WvrComponent> = Arc::new(TimeoutUnit {
         timeout: std::time::Duration::ZERO,
     });
     let ctx = WorkContext::default();
@@ -84,7 +84,7 @@ fn h6_suffixed_delegates_both() {
 #[test]
 fn h6_stacked_wrappers_delegate_timeout() {
     // Instrumented(Adapter(TimeoutUnit)) -> both layers delegate.
-    let inner: Arc<dyn Component> = Arc::new(TimeoutUnit {
+    let inner: Arc<dyn WvrComponent> = Arc::new(TimeoutUnit {
         timeout: std::time::Duration::ZERO,
     });
     let adapter = ComponentAdapter::new(inner);
@@ -99,7 +99,7 @@ fn h6_downcast_through_wrapper_fails_characterization() {
         timeout: std::time::Duration::ZERO,
     };
     let wrapped = Instrumented::new(inner, "lbl");
-    let arc: Arc<dyn Component> = Arc::new(wrapped);
-    assert!(fluent_wvr::component_downcast_ref::<Instrumented<TimeoutUnit>>(&*arc).is_some());
-    assert!(fluent_wvr::component_downcast_ref::<TimeoutUnit>(&*arc).is_none());
+    let arc: Arc<dyn WvrComponent> = Arc::new(wrapped);
+    assert!(fluent_wvr::wvr_component_downcast_ref::<Instrumented<TimeoutUnit>>(&*arc).is_some());
+    assert!(fluent_wvr::wvr_component_downcast_ref::<TimeoutUnit>(&*arc).is_none());
 }

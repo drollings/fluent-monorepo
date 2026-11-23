@@ -18,7 +18,7 @@ struct SleepUnit {
     finished: Arc<AtomicBool>,
     calls: Arc<AtomicUsize>,
 }
-impl WorkUnit for SleepUnit {
+impl WvrWorkUnit for SleepUnit {
     fn name(&self) -> &str {
         &self.name
     }
@@ -35,7 +35,7 @@ impl WorkUnit for SleepUnit {
         Ok(WorkOutput::ok("slept"))
     }
 }
-impl FieldAccess for SleepUnit {
+impl WvrFieldAccess for SleepUnit {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound("none".into()))
     }
@@ -46,18 +46,18 @@ impl FieldAccess for SleepUnit {
         &[]
     }
 }
-impl Describable for SleepUnit {
+impl WvrDescribable for SleepUnit {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-fluent_wvr::impl_component!(SleepUnit);
+fluent_wvr::impl_wvr_component!(SleepUnit);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn h5_sync_sleep_blocks_timeout_characterization() {
     let finished = Arc::new(AtomicBool::new(false));
     let calls = Arc::new(AtomicUsize::new(0));
-    let unit: Arc<dyn Component> = Arc::new(SleepUnit {
+    let unit: Arc<dyn WvrComponent> = Arc::new(SleepUnit {
         name: ArcIntern::from("sleeper"),
         sleep_ms: 400,
         finished: Arc::clone(&finished),
@@ -108,7 +108,7 @@ async fn h5_busy_loop_blocks_sibling_characterization() {
         n: ArcIntern<str>,
         ms: u64,
     }
-    impl WorkUnit for Busy {
+    impl WvrWorkUnit for Busy {
         fn name(&self) -> &str {
             &self.n
         }
@@ -129,7 +129,7 @@ async fn h5_busy_loop_blocks_sibling_characterization() {
             Ok(WorkOutput::ok("busy"))
         }
     }
-    impl FieldAccess for Busy {
+    impl WvrFieldAccess for Busy {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -140,18 +140,18 @@ async fn h5_busy_loop_blocks_sibling_characterization() {
             &[]
         }
     }
-    impl Describable for Busy {
+    impl WvrDescribable for Busy {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
-    fluent_wvr::impl_component!(Busy);
+    fluent_wvr::impl_wvr_component!(Busy);
     let fast_done = Arc::new(AtomicBool::new(false));
     struct Fast {
         n: ArcIntern<str>,
         flag: Arc<AtomicBool>,
     }
-    impl WorkUnit for Fast {
+    impl WvrWorkUnit for Fast {
         fn name(&self) -> &str {
             &self.n
         }
@@ -166,7 +166,7 @@ async fn h5_busy_loop_blocks_sibling_characterization() {
             Ok(WorkOutput::ok("fast"))
         }
     }
-    impl FieldAccess for Fast {
+    impl WvrFieldAccess for Fast {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -177,20 +177,20 @@ async fn h5_busy_loop_blocks_sibling_characterization() {
             &[]
         }
     }
-    impl Describable for Fast {
+    impl WvrDescribable for Fast {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
-    fluent_wvr::impl_component!(Fast);
+    fluent_wvr::impl_wvr_component!(Fast);
 
     let rt = fluent_concurrency::tokio_runtime();
     let mut batch = fluent_concurrency::batch::SupervisedBatch::new(rt, CapabilitySet::new());
-    let busy: Arc<dyn Component> = Arc::new(Busy {
+    let busy: Arc<dyn WvrComponent> = Arc::new(Busy {
         n: ArcIntern::from("busy"),
         ms: 300,
     });
-    let fast: Arc<dyn Component> = Arc::new(Fast {
+    let fast: Arc<dyn WvrComponent> = Arc::new(Fast {
         n: ArcIntern::from("fast"),
         flag: Arc::clone(&fast_done),
     });
@@ -222,7 +222,7 @@ async fn h5_busy_loop_blocks_sibling_characterization() {
 // await point (between-attempt backoff) so the deadline can fire.
 
 async fn timeout_summary(
-    unit: Arc<dyn Component>,
+    unit: Arc<dyn WvrComponent>,
     timeout: std::time::Duration,
     max_retries: u32,
 ) -> (
@@ -260,7 +260,7 @@ fn is_timeout_cancel(
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn m3_sleep_overrun_completes_late_with_flag() {
     let finished = Arc::new(AtomicBool::new(false));
-    let unit: Arc<dyn Component> = Arc::new(SleepUnit {
+    let unit: Arc<dyn WvrComponent> = Arc::new(SleepUnit {
         name: ArcIntern::from("m3-sleeper"),
         sleep_ms: 300,
         finished: Arc::clone(&finished),
@@ -292,7 +292,7 @@ async fn m3_busy_overrun_completes_late() {
         ms: u64,
         finished: Arc<AtomicBool>,
     }
-    impl WorkUnit for Spin {
+    impl WvrWorkUnit for Spin {
         fn name(&self) -> &str {
             &self.n
         }
@@ -314,7 +314,7 @@ async fn m3_busy_overrun_completes_late() {
             Ok(WorkOutput::ok("spun"))
         }
     }
-    impl FieldAccess for Spin {
+    impl WvrFieldAccess for Spin {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -325,14 +325,14 @@ async fn m3_busy_overrun_completes_late() {
             &[]
         }
     }
-    impl Describable for Spin {
+    impl WvrDescribable for Spin {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
-    fluent_wvr::impl_component!(Spin);
+    fluent_wvr::impl_wvr_component!(Spin);
     let finished = Arc::new(AtomicBool::new(false));
-    let unit: Arc<dyn Component> = Arc::new(Spin {
+    let unit: Arc<dyn WvrComponent> = Arc::new(Spin {
         n: ArcIntern::from("m3-spin"),
         ms: 200,
         finished: Arc::clone(&finished),
@@ -356,7 +356,7 @@ async fn m3_busy_overrun_completes_late() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn m3_quick_body_completes_promptly() {
     let finished = Arc::new(AtomicBool::new(false));
-    let unit: Arc<dyn Component> = Arc::new(SleepUnit {
+    let unit: Arc<dyn WvrComponent> = Arc::new(SleepUnit {
         name: ArcIntern::from("m3-quick"),
         sleep_ms: 0,
         finished: Arc::clone(&finished),
@@ -376,7 +376,7 @@ struct RetryableFail {
     n: ArcIntern<str>,
     calls: Arc<AtomicUsize>,
 }
-impl WorkUnit for RetryableFail {
+impl WvrWorkUnit for RetryableFail {
     fn name(&self) -> &str {
         &self.n
     }
@@ -393,7 +393,7 @@ impl WorkUnit for RetryableFail {
         ))
     }
 }
-impl FieldAccess for RetryableFail {
+impl WvrFieldAccess for RetryableFail {
     fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound("none".into()))
     }
@@ -404,12 +404,12 @@ impl FieldAccess for RetryableFail {
         &[]
     }
 }
-impl Describable for RetryableFail {
+impl WvrDescribable for RetryableFail {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({})
     }
 }
-fluent_wvr::impl_component!(RetryableFail);
+fluent_wvr::impl_wvr_component!(RetryableFail);
 
 /// M3.t1(d): the ONLY shape that lands in `cancelled`/`Timeout` — the body
 /// returns fast with a retryable error, and the deadline fires while the
@@ -417,7 +417,7 @@ fluent_wvr::impl_component!(RetryableFail);
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn m3_backoff_suspend_lands_in_cancelled_timeout() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let unit: Arc<dyn Component> = Arc::new(RetryableFail {
+    let unit: Arc<dyn WvrComponent> = Arc::new(RetryableFail {
         n: ArcIntern::from("m3-retryable"),
         calls: Arc::clone(&calls),
     });
@@ -453,7 +453,7 @@ async fn m3_backoff_suspend_lands_in_cancelled_timeout() {
 #[tokio::test(flavor = "current_thread")]
 async fn m3_current_thread_sleep_overrun_completes_late() {
     let finished = Arc::new(AtomicBool::new(false));
-    let unit: Arc<dyn Component> = Arc::new(SleepUnit {
+    let unit: Arc<dyn WvrComponent> = Arc::new(SleepUnit {
         name: ArcIntern::from("m3-ct-sleeper"),
         sleep_ms: 200,
         finished: Arc::clone(&finished),
@@ -482,7 +482,7 @@ async fn m3_current_thread_sleep_overrun_completes_late() {
 #[tokio::test(flavor = "current_thread")]
 async fn m3_current_thread_quick_body_completes() {
     let finished = Arc::new(AtomicBool::new(false));
-    let unit: Arc<dyn Component> = Arc::new(SleepUnit {
+    let unit: Arc<dyn WvrComponent> = Arc::new(SleepUnit {
         name: ArcIntern::from("m3-ct-quick"),
         sleep_ms: 0,
         finished: Arc::clone(&finished),
@@ -509,7 +509,7 @@ async fn m3_fast_sibling_completes_while_sibling_blocks() {
         n: ArcIntern<str>,
         flag: Arc<AtomicBool>,
     }
-    impl WorkUnit for Fast {
+    impl WvrWorkUnit for Fast {
         fn name(&self) -> &str {
             &self.n
         }
@@ -524,7 +524,7 @@ async fn m3_fast_sibling_completes_while_sibling_blocks() {
             Ok(WorkOutput::ok("fast"))
         }
     }
-    impl FieldAccess for Fast {
+    impl WvrFieldAccess for Fast {
         fn set_field(&mut self, _: &str, _: &str) -> Result<(), FieldError> {
             Err(FieldError::NotFound("none".into()))
         }
@@ -535,19 +535,19 @@ async fn m3_fast_sibling_completes_while_sibling_blocks() {
             &[]
         }
     }
-    impl Describable for Fast {
+    impl WvrDescribable for Fast {
         fn describe(&self) -> serde_json::Value {
             serde_json::json!({})
         }
     }
-    fluent_wvr::impl_component!(Fast);
-    let slow: Arc<dyn Component> = Arc::new(SleepUnit {
+    fluent_wvr::impl_wvr_component!(Fast);
+    let slow: Arc<dyn WvrComponent> = Arc::new(SleepUnit {
         name: ArcIntern::from("m3-slow"),
         sleep_ms: 300,
         finished: Arc::new(AtomicBool::new(false)),
         calls: Arc::new(AtomicUsize::new(0)),
     });
-    let fast: Arc<dyn Component> = Arc::new(Fast {
+    let fast: Arc<dyn WvrComponent> = Arc::new(Fast {
         n: ArcIntern::from("m3-fast"),
         flag: Arc::clone(&fast_done),
     });
@@ -578,7 +578,7 @@ async fn m3_fast_sibling_completes_while_sibling_blocks() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn m3_retry_runs_bounded_attempts_then_fails_once() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let unit: Arc<dyn Component> = Arc::new(RetryableFail {
+    let unit: Arc<dyn WvrComponent> = Arc::new(RetryableFail {
         n: ArcIntern::from("m3-bounded"),
         calls: Arc::clone(&calls),
     });

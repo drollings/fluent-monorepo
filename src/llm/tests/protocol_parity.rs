@@ -124,7 +124,7 @@ async fn queue_submit_dispatches_through_test_runtime() {
     use std::sync::Arc;
 
     let handle = tokio::runtime::Handle::current();
-    let runtime: Arc<dyn fluent_wvr::Runtime> = Arc::new(TestRuntime::new(handle, 0x5eed));
+    let runtime: Arc<dyn fluent_wvr::WvrRuntime> = Arc::new(TestRuntime::new(handle, 0x5eed));
     let queue = Arc::new(LlmRequestQueue::new(
         runtime,
         &LlmQueueConfig {
@@ -159,7 +159,7 @@ async fn queue_propagates_handler_errors() {
     use std::sync::Arc;
 
     let handle = tokio::runtime::Handle::current();
-    let runtime: Arc<dyn fluent_wvr::Runtime> = Arc::new(TestRuntime::new(handle, 0x5eed));
+    let runtime: Arc<dyn fluent_wvr::WvrRuntime> = Arc::new(TestRuntime::new(handle, 0x5eed));
     let queue = LlmRequestQueue::new(
         runtime,
         &LlmQueueConfig::default(),
@@ -205,7 +205,7 @@ async fn saturated_queue_returns_queue_full_without_retry_amplification() {
     // slot and a slow handler; five concurrent submitters race — exactly
     // two fit (in-flight + buffered), the rest must fail fast with
     // QueueFull. No sleeps, no ordering assumptions.
-    let runtime: Arc<dyn fluent_wvr::Runtime> = fluent_concurrency::tokio_runtime();
+    let runtime: Arc<dyn fluent_wvr::WvrRuntime> = fluent_concurrency::tokio_runtime();
     let queue = Arc::new(LlmRequestQueue::new(
         runtime,
         &LlmQueueConfig {

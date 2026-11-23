@@ -14,7 +14,7 @@
 //! Domain semantics — what a "node", "session", "ledger entry", "query cache row",
 //! or "workflow chart" *is* — stay in the consumer crate. `fluent-db` is generic,
 //! composable, and polymorphic: its components implement the `fluent-wvr`
-//! `Component`/`WorkUnit` surface where orchestration needs them, and it composes
+//! `WvrComponent`/`WvrWorkUnit` surface where orchestration needs them, and it composes
 //! `tokio` (`Semaphore`, `spawn_blocking`) and `common-core` primitives rather
 //! than re-implementing them.
 //!

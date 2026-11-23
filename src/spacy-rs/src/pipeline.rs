@@ -44,7 +44,7 @@ use fluent_concurrency::ladder::{first_accept_in_order, first_accept_in_order_sy
 use fluent_concurrency::pool::ResultPool;
 use fluent_dag::dep_graph::DependencyGraph;
 use fluent_wvr::prelude::*;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use internment::ArcIntern;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -163,7 +163,7 @@ const ANNOTATION_JSON_KEY: &str = "annotation_json";
 /// annotations. Pure (`predict`); provides the `"annotations"` asset.
 pub struct AnnotateStage;
 
-impl WorkUnit for AnnotateStage {
+impl WvrWorkUnit for AnnotateStage {
     fn name(&self) -> &str {
         "annotate"
     }
@@ -192,10 +192,10 @@ impl WorkUnit for AnnotateStage {
     }
 }
 
-impl_fieldless!(AnnotateStage);
-impl Describable for AnnotateStage {
+impl_wvr_fieldless!(AnnotateStage);
+impl WvrDescribable for AnnotateStage {
     fn describe(&self) -> serde_json::Value {
-        describe_work_unit(
+        describe_wvr_work_unit(
             self.name(),
             self.depends(),
             self.provides(),
@@ -203,7 +203,7 @@ impl Describable for AnnotateStage {
         )
     }
 }
-impl_component!(AnnotateStage);
+impl_wvr_component!(AnnotateStage);
 
 /// Stage 2 — the 7-check gate. Depends on `"annotations"`; on rejection it
 /// returns `WorkError::Execution`, so the supervisor cancels the attach
@@ -221,7 +221,7 @@ impl ValidateStage {
     }
 }
 
-impl WorkUnit for ValidateStage {
+impl WvrWorkUnit for ValidateStage {
     fn name(&self) -> &str {
         "validate"
     }
@@ -256,10 +256,10 @@ impl WorkUnit for ValidateStage {
     }
 }
 
-impl_fieldless!(ValidateStage);
-impl Describable for ValidateStage {
+impl_wvr_fieldless!(ValidateStage);
+impl WvrDescribable for ValidateStage {
     fn describe(&self) -> serde_json::Value {
-        describe_work_unit(
+        describe_wvr_work_unit(
             self.name(),
             self.depends(),
             self.provides(),
@@ -267,7 +267,7 @@ impl Describable for ValidateStage {
         )
     }
 }
-impl_component!(ValidateStage);
+impl_wvr_component!(ValidateStage);
 
 /// Stage 3 — the `set_annotations` mutate step: writes the validated records
 /// into the shared canvas and rebuilds the dependency tree. Depends on
@@ -275,7 +275,7 @@ impl_component!(ValidateStage);
 #[derive(Debug, Clone, Default)]
 pub struct AttachStage;
 
-impl WorkUnit for AttachStage {
+impl WvrWorkUnit for AttachStage {
     fn name(&self) -> &str {
         "attach"
     }
@@ -307,10 +307,10 @@ impl WorkUnit for AttachStage {
     }
 }
 
-impl_fieldless!(AttachStage);
-impl Describable for AttachStage {
+impl_wvr_fieldless!(AttachStage);
+impl WvrDescribable for AttachStage {
     fn describe(&self) -> serde_json::Value {
-        describe_work_unit(
+        describe_wvr_work_unit(
             self.name(),
             self.depends(),
             self.provides(),
@@ -318,7 +318,7 @@ impl Describable for AttachStage {
         )
     }
 }
-impl_component!(AttachStage);
+impl_wvr_component!(AttachStage);
 
 /// Stage 3.5 — deterministic frame extraction. Reads the attached
 /// doc and the ladder's oracle margins, derives the [`crate::frame::Frame`]s +
@@ -348,7 +348,7 @@ impl FrameStage {
     }
 }
 
-impl WorkUnit for FrameStage {
+impl WvrWorkUnit for FrameStage {
     fn name(&self) -> &str {
         "frame"
     }
@@ -384,10 +384,10 @@ impl WorkUnit for FrameStage {
     }
 }
 
-impl_fieldless!(FrameStage);
-impl Describable for FrameStage {
+impl_wvr_fieldless!(FrameStage);
+impl WvrDescribable for FrameStage {
     fn describe(&self) -> serde_json::Value {
-        describe_work_unit(
+        describe_wvr_work_unit(
             self.name(),
             self.depends(),
             self.provides(),
@@ -395,7 +395,7 @@ impl Describable for FrameStage {
         )
     }
 }
-impl_component!(FrameStage);
+impl_wvr_component!(FrameStage);
 
 /// Stage 4 — resolve each token's lemma hash into an [`InterlinguaId`] and
 /// stamp per-token confidence. **PURE and read-only** over
@@ -416,7 +416,7 @@ impl ResolveStage {
     }
 }
 
-impl WorkUnit for ResolveStage {
+impl WvrWorkUnit for ResolveStage {
     fn name(&self) -> &str {
         "resolve"
     }
@@ -451,10 +451,10 @@ impl WorkUnit for ResolveStage {
     }
 }
 
-impl_fieldless!(ResolveStage);
-impl Describable for ResolveStage {
+impl_wvr_fieldless!(ResolveStage);
+impl WvrDescribable for ResolveStage {
     fn describe(&self) -> serde_json::Value {
-        describe_work_unit(
+        describe_wvr_work_unit(
             self.name(),
             self.depends(),
             self.provides(),
@@ -462,7 +462,7 @@ impl Describable for ResolveStage {
         )
     }
 }
-impl_component!(ResolveStage);
+impl_wvr_component!(ResolveStage);
 
 /// Stage 4 — the deterministic sentencizer: marks `sent_start` from the
 /// punctuation rules on the attached doc (walkthrough §8.2). Depends on
@@ -488,7 +488,7 @@ impl SentencizeStage {
     }
 }
 
-impl WorkUnit for SentencizeStage {
+impl WvrWorkUnit for SentencizeStage {
     fn name(&self) -> &str {
         "sentencize"
     }
@@ -517,15 +517,15 @@ impl WorkUnit for SentencizeStage {
     }
 }
 
-impl_fieldless!(SentencizeStage);
-impl Describable for SentencizeStage {
+impl_wvr_fieldless!(SentencizeStage);
+impl WvrDescribable for SentencizeStage {
     fn describe(&self) -> serde_json::Value {
         // Pinned divergence (see the M5.1 test): the audit document names the
         // conceptual input `annotated_doc`, while the DAG edge (`depends`)
         // reads `interlingua_resolved`. The literal below preserves the
         // document byte-for-byte; do not "fix" it to `self.depends()`.
         let documented: [ArcIntern<str>; 1] = [ArcIntern::from("annotated_doc")];
-        describe_work_unit(
+        describe_wvr_work_unit(
             self.name(),
             &documented,
             self.provides(),
@@ -533,7 +533,7 @@ impl Describable for SentencizeStage {
         )
     }
 }
-impl_component!(SentencizeStage);
+impl_wvr_component!(SentencizeStage);
 
 // ─────────────────────────────────────────────────────────────────────────
 // The stage graph executor
@@ -545,7 +545,7 @@ impl_component!(SentencizeStage);
 /// validation rejection cancels the attach dependent, never a partial apply.
 pub struct StagePipeline {
     graph: DependencyGraph<ArcIntern<str>>,
-    stages: HashMap<ArcIntern<str>, Arc<dyn Component>>,
+    stages: HashMap<ArcIntern<str>, Arc<dyn WvrComponent>>,
 }
 
 impl StagePipeline {
@@ -595,13 +595,13 @@ impl StagePipeline {
         graph
             .register(&attach, &*ATTACH_DEPS, &*ATTACH_PROVIDES)
             .map_err(|e| PipelineError::StageGraph(e.to_string()))?;
-        let mut stages: HashMap<ArcIntern<str>, Arc<dyn Component>> = HashMap::from([
-            (annotate, Arc::new(AnnotateStage) as Arc<dyn Component>),
+        let mut stages: HashMap<ArcIntern<str>, Arc<dyn WvrComponent>> = HashMap::from([
+            (annotate, Arc::new(AnnotateStage) as Arc<dyn WvrComponent>),
             (
                 validate,
-                Arc::new(ValidateStage::new(Arc::new(validator))) as Arc<dyn Component>,
+                Arc::new(ValidateStage::new(Arc::new(validator))) as Arc<dyn WvrComponent>,
             ),
-            (attach, Arc::new(AttachStage) as Arc<dyn Component>),
+            (attach, Arc::new(AttachStage) as Arc<dyn WvrComponent>),
         ]);
         if let Some(resolver) = resolver {
             // YagoResolveStage: attach → yago_resolve → frame → resolve (Alt C).
@@ -622,7 +622,7 @@ impl StagePipeline {
                 ),
                 None => crate::yago_resolve::YagoResolveStage::new(Arc::clone(resolver.concepts())),
             };
-            stages.insert(yago, Arc::new(yago_stage) as Arc<dyn Component>);
+            stages.insert(yago, Arc::new(yago_stage) as Arc<dyn WvrComponent>);
             let frame = ArcIntern::from("frame");
             // Frame now depends on yago_resolved, not directly on annotated_doc
             let frame_deps = [ArcIntern::from("yago_resolved")];
@@ -631,7 +631,7 @@ impl StagePipeline {
                 .map_err(|e| PipelineError::StageGraph(e.to_string()))?;
             stages.insert(
                 frame,
-                Arc::new(FrameStage::new(Arc::clone(&resolver))) as Arc<dyn Component>,
+                Arc::new(FrameStage::new(Arc::clone(&resolver))) as Arc<dyn WvrComponent>,
             );
             let resolve = ArcIntern::from("resolve");
             graph
@@ -639,7 +639,7 @@ impl StagePipeline {
                 .map_err(|e| PipelineError::StageGraph(e.to_string()))?;
             stages.insert(
                 resolve,
-                Arc::new(ResolveStage::new(resolver)) as Arc<dyn Component>,
+                Arc::new(ResolveStage::new(resolver)) as Arc<dyn WvrComponent>,
             );
         }
         graph
@@ -647,7 +647,7 @@ impl StagePipeline {
             .map_err(|e| PipelineError::StageGraph(e.to_string()))?;
         stages.insert(
             sentencize,
-            Arc::new(SentencizeStage::new(sentencizer)) as Arc<dyn Component>,
+            Arc::new(SentencizeStage::new(sentencizer)) as Arc<dyn WvrComponent>,
         );
         Ok(Self { graph, stages })
     }
@@ -660,13 +660,13 @@ impl StagePipeline {
         &self,
         state: &Arc<Mutex<PipelineState>>,
         annotation_json: String,
-        rt: Arc<dyn Runtime>,
+        rt: Arc<dyn WvrRuntime>,
         caps: CapabilitySet,
     ) -> Result<(), PipelineError> {
         let mut satisfied: HashSet<ArcIntern<str>> = HashSet::from([TOKENS.clone()]);
         let mut completed: HashSet<ArcIntern<str>> = HashSet::new();
         loop {
-            let ready: Vec<Arc<dyn Component>> = self
+            let ready: Vec<Arc<dyn WvrComponent>> = self
                 .graph
                 .ready_nodes(&satisfied)
                 .into_iter()
@@ -2423,7 +2423,7 @@ impl NlpPipeline {
         &self,
         text: &str,
         json: &str,
-        rt: Arc<dyn Runtime>,
+        rt: Arc<dyn WvrRuntime>,
         caps: CapabilitySet,
     ) -> Result<Doc, PipelineError> {
         let doc = self.tokenizer.tokenize(text)?;
@@ -2444,7 +2444,7 @@ impl NlpPipeline {
         &self,
         text: &str,
         fetch: Option<LlmFetch>,
-        rt: Arc<dyn Runtime>,
+        rt: Arc<dyn WvrRuntime>,
         caps: CapabilitySet,
     ) -> Result<Doc, PipelineError> {
         let doc = self.tokenizer.tokenize(text)?;
@@ -2478,7 +2478,7 @@ impl NlpPipeline {
         texts: &[&str],
         fetch: Option<LlmFetch>,
         encoder: Option<EncoderFetchSync>,
-        rt: Arc<dyn Runtime>,
+        rt: Arc<dyn WvrRuntime>,
         concurrency: usize,
         queue_capacity: usize,
         policy: RefinePolicy,
@@ -2505,7 +2505,7 @@ impl NlpPipeline {
         fetch: Option<LlmFetch>,
         encoder: Option<EncoderFetchSync>,
         seams: &RefineSeams,
-        rt: Arc<dyn Runtime>,
+        rt: Arc<dyn WvrRuntime>,
         concurrency: usize,
         queue_capacity: usize,
         policy: RefinePolicy,

@@ -542,7 +542,7 @@ impl DeterministicPreFilter {
     }
 }
 
-impl WorkUnit for DeterministicPreFilter {
+impl WvrWorkUnit for DeterministicPreFilter {
     fn name(&self) -> &str {
         &self.name
     }
@@ -585,9 +585,9 @@ impl StageDecisionProducer for DeterministicPreFilter {
     }
 }
 
-impl_fieldless!(DeterministicPreFilter);
+impl_wvr_fieldless!(DeterministicPreFilter);
 
-impl Describable for DeterministicPreFilter {
+impl WvrDescribable for DeterministicPreFilter {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
@@ -597,4 +597,4 @@ impl Describable for DeterministicPreFilter {
     }
 }
 
-impl_component!(DeterministicPreFilter);
+impl_wvr_component!(DeterministicPreFilter);

@@ -2,7 +2,7 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-fn runtime() -> Arc<dyn Runtime> {
+fn runtime() -> Arc<dyn WvrRuntime> {
     crate::tokio_runtime()
 }
 

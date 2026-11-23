@@ -44,7 +44,7 @@ calls `pipeline.execute()`, and deserializes the result. `RouterServer::handle_c
 `mock.rs:83-109` manually assembles a 3-stage pipeline with DeterministicPreFilter → StubComponent
 → RouterStage. `config.rs:288-348` (`build_named_pipeline()`) does the same wiring for the live
 path, differing only in the classifier type (StubComponent vs ClassifierStage). The boilerplate
-of pushing stages into a `Vec<Arc<dyn Component>>` is identical.
+of pushing stages into a `Vec<Arc<dyn WvrComponent>>` is identical.
 
 ---
 
@@ -93,12 +93,12 @@ builds the request body manually, and retries with exponential backoff.
 Two parallel implementations of the same concept, each with its own retry logic, URL
 construction, and response parsing.
 
-### 7. Duplicate `FieldAccess`/`Describable` boilerplate across every stage
+### 7. Duplicate `WvrFieldAccess`/`WvrDescribable` boilerplate across every stage
 
-Every `Component` implementation in the router has this identical boilerplate:
+Every `WvrComponent` implementation in the router has this identical boilerplate:
 
 ```rust
-impl FieldAccess for XxxStage {
+impl WvrFieldAccess for XxxStage {
     fn set_field(&mut self, _name: &str, _value: &str) -> Result<(), FieldError> {
         Err(FieldError::NotFound("XxxStage has no configurable fields".into()))
     }
@@ -108,7 +108,7 @@ impl FieldAccess for XxxStage {
     fn field_names(&self) -> &'static [&'static str] { &[] }
 }
 
-impl Describable for XxxStage {
+impl WvrDescribable for XxxStage {
     fn describe(&self) -> serde_json::Value {
         serde_json::json!({ "type": "object", "properties": {}, "required": [] })
     }
@@ -135,7 +135,7 @@ generate the same code for free, as mandated by the Fluent WVR skill:
 
 > "Always derive `bon::Builder` for structs with 4+ fields."
 
-The builder wraps only a `Vec<Arc<dyn Component>>` — a single field — and its `.push()` method
+The builder wraps only a `Vec<Arc<dyn WvrComponent>>` — a single field — and its `.push()` method
 is just `self.stages.push(stage)`.
 
 ---
@@ -162,11 +162,11 @@ Adding a new response type (e.g., local-agent dispatch) means adding a new `else
 the 5-way chain in `handle_connection()`. The branching should be a
 `match pipeline_result.action { ... }` on a sealed enum.
 
-### 11. ❌ ISP — Every type forced to implement `FieldAccess` + `Describable`
+### 11. ❌ ISP — Every type forced to implement `WvrFieldAccess` + `WvrDescribable`
 
 All five stage types are routing infrastructure that never needs runtime field access. They
-implement `FieldAccess` and `Describable` only because `Component` requires them. The supertrait
-hierarchy forces every `WorkUnit` to also be `FieldAccess + Describable`, even when those
+implement `WvrFieldAccess` and `WvrDescribable` only because `WvrComponent` requires them. The supertrait
+hierarchy forces every `WvrWorkUnit` to also be `WvrFieldAccess + WvrDescribable`, even when those
 capabilities are never exercised.
 
 ### 12. ❌ DIP — `ClassifierStage` hard-depends on `LlmClient`
@@ -194,9 +194,9 @@ The `StubComponent` in the mock pipeline is a parallel implementation of the sam
 | 4 | `get_metadata_string` defined twice | DRY | Low |
 | 5 | Response formatting duplicated 5× in 150 lines | DRY | High |
 | 6 | Inline `dispatch_to_frontier` bypasses `dispatch/frontier.rs` | DRY | High |
-| 7 | `FieldAccess`/`Describable` boilerplate duplicated 5× | DRY | Medium |
+| 7 | `WvrFieldAccess`/`WvrDescribable` boilerplate duplicated 5× | DRY | Medium |
 | 8 | Manual `PipelineOrchestratorBuilder` instead of `bon::Builder` | DRY | Low |
 | 9 | `handle_connection()` — 600-line monolith | SRP | High |
 | 10 | Hardcoded response branching | OCP | Medium |
-| 11 | Forced `FieldAccess`/`Describable` on non-configurable types | ISP | Medium |
+| 11 | Forced `WvrFieldAccess`/`WvrDescribable` on non-configurable types | ISP | Medium |
 | 12 | `ClassifierStage` depends on concrete `LlmClient` | DIP | High |

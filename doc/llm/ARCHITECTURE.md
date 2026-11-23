@@ -139,7 +139,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   `BackendCaps` (5 bools) + `chat_with_contexts`; `Readiness`;
   `ContextProfile`; `DEFAULT_CONTEXT_GROUP`; `WellKnownBackend (Llama/Onnx)`;
   `BackendLoader (load/probe_ready)`; `BackendError`; `InferenceBackend:
-  Component` (`backend_id/model_keys/weights/chat_backend/
+  WvrComponent` (`backend_id/model_keys/weights/chat_backend/
   embed_provider/capabilities/readiness`); `NamedContexts: InferenceBackend
   (ensure_context)`; `InferenceRegistry` (`register` panics on dup/
   `unregister/get/backend_ids/route_chat/route_embed/len/is_empty`,
@@ -159,7 +159,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   evict_weights`); `LlmContext` (14 methods incl. `resize/destroy/kv_cache/
   evict`); `LlmKVCache (save/restore/list/delete)`; `LlmResidencyEngine`
   (`new/new_with_clock/with_admission_budget/residency_cycle/make_room_for/
-  start` over `fluent_wvr::runtime::Runtime`). Four-phase cycle
+  start` over `fluent_wvr::runtime::WvrRuntime`). Four-phase cycle
   (expire → idle-release → per-pool evict → unload-empty) composes
   `common_core::cache::{eviction_order, evict_until_fit}` and
   `retry::capped_backoff_ms`. Typed LastUsed (LlamaSecs/OnnxMs/Never); raw i64 kept for serde.
@@ -209,9 +209,9 @@ Facade `decision/mod.rs` re-exports all submodules.
   `match_label` (`canonical` trim-start for tokenizer artifacts). Internals `from_tops/match_label/canonical/
   entry_prob/parts/fallback/downgraded`; JSON fallback chains `parse_typed`
   then `decode_boundary_typed` with private `LabelDoc
-  (FieldAccess/Describable)`.
+  (WvrFieldAccess/WvrDescribable)`.
 - `decision/question.rs` — Control-plane spec. `QuestionSpec` (bon builder +
-  `FieldAccess/Describable/Component/WorkUnit`; `validate -> Result<(), QuestionError>` / `kind_enum` / `options` /
+  `WvrFieldAccess/WvrDescribable/WvrComponent/WvrWorkUnit`; `validate -> Result<(), QuestionError>` / `kind_enum` / `options` /
   thresholds`; enforces single-token labels, canonicalized dedup,
   `MAX_DECISION_OPTIONS=10`); `Question` (`render` state-first/question-last
   with `(seed,salt)` rotation); `MAX_DECISION_PROMPT_BYTES=8192`;
@@ -230,7 +230,7 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `decision/breaker.rs` — `DecisionBreaker (new/with_runtime/is_open/check/record_*)` +
   `record_transport_failure/record_permanent/record_success`
   (consecutive-`Unavailable` trip, cooldown, single half-open trial;
-  injectable `Arc<dyn Runtime>` clock — `TestRuntime` virtual time for
+  injectable `Arc<dyn WvrRuntime>` clock — `TestRuntime` virtual time for
   deterministic cooldown tests).
 - `decision/registry.rs` — Calibration persistence. `CaseOrigin
   (Human/HumanReviewed/Synthetic)`; `authorize` (+ advisory/pinned variants); `CaseProvenance/CorpusProvenance/Corpus`;
@@ -257,7 +257,7 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `decision/logic.rs` — Logic-flow composition over `flow` (same
   fail-closed rules, same `FlowAsk`): `VTable<VArm<H>>` dispatch tables
   (`resolve/resolve_or/arm_index/labels` pure; `dispatch` over a
-  `Decision`; `dispatch_component` for `Arc<dyn Component>` arms;
+  `Decision`; `dispatch_component` for `Arc<dyn WvrComponent>` arms;
   `handler_fn`/`SwitchFn` type-erased async arms) + `switch` (one-call
   table dispatch → `(output, Option<Decision>)`) and `switch_stable`
   (order-debiasing via `decide_aggregated`); boolean gates
@@ -279,15 +279,15 @@ Facade `decision/mod.rs` re-exports all submodules.
   `ShadowBridge (new/with_runtime/submit/shutdown/shutdown_blocking/dropped/completed/
   error/timeout/panic_counts)` (`Drop` aborts driver; `new` delegates to
   `with_runtime` on the production runtime). Driver spawns through the
-  `Runtime` seam over the shared `pool::Queue` bound (fail-fast `push`
+  `WvrRuntime` seam over the shared `pool::Queue` bound (fail-fast `push`
   is the drop signal; per-job/shutdown bounds race `runtime.sleep`
   via `futures::select`); `ReplayItem/ReplayOutcome/replay_shadow_log`
   (offline replay via `LlmClient::decide_async`).
-- `decision/wvr.rs` — Pure `WorkUnit`s over typed `WorkContext` channels:
+- `decision/wvr.rs` — Pure `WvrWorkUnit`s over typed `WorkContext` channels:
   `RenderQuestionUnit` (state/question → prompt), `DecodeDecisionUnit`
   (raw_response → `Decision`, choice-only), `PolicyVerdictUnit` (decision →
-  `Verdict`). Full `impl_fieldless/impl_component/Describable/
-  describe_work_unit` stack.
+  `Verdict`). Full `impl_wvr_fieldless/impl_wvr_component/WvrDescribable/
+  describe_wvr_work_unit` stack.
 - `decision/systemone.rs` — Native `/v1/systemone` decision transport:
   `SystemOneBackend` (bounded classifier over shared `state` + named
   `choice`/`score`/`noul` questions) mapped onto the `DecideBackend` seam,

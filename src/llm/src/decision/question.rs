@@ -6,7 +6,7 @@
 //! element). The renderer keeps the shared state first so endpoint
 //! prefix-cache reuse can engage.
 
-use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WorkUnit};
+use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WvrWorkUnit};
 
 /// Control-plane question spec: id, version, kind, prompt template,
 /// single-token option list, per-point thresholds, timeout, cache flag.
@@ -178,9 +178,9 @@ impl QuestionSpec {
     }
 }
 
-fluent_wvr::impl_component!(QuestionSpec);
+fluent_wvr::impl_wvr_component!(QuestionSpec);
 
-impl WorkUnit for QuestionSpec {
+impl WvrWorkUnit for QuestionSpec {
     fn name(&self) -> &str {
         &self.id
     }

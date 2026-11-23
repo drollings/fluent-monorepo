@@ -1,6 +1,6 @@
 use super::*;
 use crate::tokio_runtime;
-use fluent_wvr::Runtime;
+use fluent_wvr::WvrRuntime;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -102,7 +102,7 @@ async fn priority_pool_dispatches_high_first() {
 async fn test_priority_pool_burst_drains_all() {
     let rt = tokio_runtime();
     let pool = PriorityResultPool::<i32, i32, String>::new(
-        Arc::clone(&rt) as Arc<dyn Runtime>,
+        Arc::clone(&rt) as Arc<dyn WvrRuntime>,
         4,
         |job: i32| async move { Ok(job * 2) },
     );
@@ -155,7 +155,7 @@ async fn test_priority_pool_single_submit_wakes_sleeper() {
     let rt = tokio_runtime();
     for i in 0..64 {
         let pool = PriorityResultPool::<i32, i32, String>::new(
-            Arc::clone(&rt) as Arc<dyn Runtime>,
+            Arc::clone(&rt) as Arc<dyn WvrRuntime>,
             2,
             |job: i32| async move { Ok(job) },
         );
@@ -178,7 +178,7 @@ async fn test_priority_pool_single_submit_paused_time() {
     tokio::time::resume();
     let rt = tokio_runtime();
     let pool = PriorityResultPool::<i32, i32, String>::new(
-        Arc::clone(&rt) as Arc<dyn Runtime>,
+        Arc::clone(&rt) as Arc<dyn WvrRuntime>,
         1,
         |job: i32| async move { Ok(job) },
     );
@@ -244,7 +244,7 @@ async fn result_pool_submit_with_abort_none_is_noop() {
 async fn priority_pool_submit_blocks_when_queue_full() {
     let rt = tokio_runtime();
     let pool = Arc::new(PriorityResultPool::<i32, i32, String>::with_queue_capacity(
-        Arc::clone(&rt) as Arc<dyn Runtime>,
+        Arc::clone(&rt) as Arc<dyn WvrRuntime>,
         1,
         1,
         |job: i32| async move {

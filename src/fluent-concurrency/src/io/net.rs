@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use common_core::error::IoError;
-use fluent_wvr::Capability;
+use fluent_wvr::WvrCapability;
 use futures_util::stream::{Stream, StreamExt};
 use tokio::net::{TcpStream, ToSocketAddrs};
 
@@ -67,7 +67,7 @@ impl Default for NetCapability {
     }
 }
 
-impl Capability for NetCapability {
+impl WvrCapability for NetCapability {
     fn name(&self) -> &'static str {
         "net"
     }

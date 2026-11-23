@@ -8,7 +8,7 @@
 //! mirroring `fluent_db::capability::check_db_capability`.
 
 use fluent_types::{ContentNode, KnnHit, KnowledgeError, KnowledgeStore, NodeId};
-use fluent_wvr::capability::{check_capability, Capability};
+use fluent_wvr::capability::{check_capability, WvrCapability};
 
 use crate::ledger::LedgerError;
 use crate::node_store::ContentNodeStore;
@@ -16,7 +16,7 @@ use crate::node_store::ContentNodeStore;
 /// Router-owned capability token gating the `KnowledgeStore` surface.
 pub struct RouterKnowledgeCapability;
 
-impl Capability for RouterKnowledgeCapability {
+impl WvrCapability for RouterKnowledgeCapability {
     fn name(&self) -> &'static str {
         "router.knowledge"
     }

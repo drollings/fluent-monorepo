@@ -1,13 +1,13 @@
 //! Core trait definitions for the memory plugin system.
 
 use crate::types::*;
-use fluent_wvr::Component;
+use fluent_wvr::WvrComponent;
 use std::future::Future;
 use std::pin::Pin;
 
 /// Domain-specific operations that every memory plugin must support.
 ///
-/// This trait is separate from `Component` to keep the domain concern
+/// This trait is separate from `WvrComponent` to keep the domain concern
 /// distinct from the orchestration concern. The `MemoryPlugin` supertrait
 /// composes both.
 ///
@@ -23,7 +23,7 @@ use std::pin::Pin;
 /// # Dyn Compatibility
 ///
 /// Async methods use `Pin<Box<dyn Future>>` to be dyn-compatible (object-safe).
-/// This matches the pattern used by `fluent_wvr::Runtime`.
+/// This matches the pattern used by `fluent_wvr::WvrRuntime`.
 pub trait MemoryOps: Send + Sync {
     /// Short identifier: `"holographic"`, `"hindsight"`, `"honcho"`.
     fn name(&self) -> &'static str;
@@ -92,10 +92,10 @@ pub trait MemoryOps: Send + Sync {
 
 /// The unified memory plugin boundary.
 ///
-/// Any type implementing `Component + MemoryOps` automatically gets
+/// Any type implementing `WvrComponent + MemoryOps` automatically gets
 /// `MemoryPlugin` via the blanket impl. The orchestrator stores
 /// `Arc<dyn MemoryPlugin>` and never sees concrete types.
-pub trait MemoryPlugin: Component + MemoryOps {}
+pub trait MemoryPlugin: WvrComponent + MemoryOps {}
 
-/// Blanket implementation: any `Component + MemoryOps` is a `MemoryPlugin`.
-impl<T: Component + MemoryOps> MemoryPlugin for T {}
+/// Blanket implementation: any `WvrComponent + MemoryOps` is a `MemoryPlugin`.
+impl<T: WvrComponent + MemoryOps> MemoryPlugin for T {}

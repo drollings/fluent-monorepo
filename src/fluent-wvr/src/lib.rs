@@ -2,7 +2,7 @@
 
 //! ## Fluent WVR — control-plane traits + combinators
 //!
-//! The shared control plane: `Component`/`WorkUnit` traits plus the
+//! The shared control plane: `WvrComponent`/`WvrWorkUnit` traits plus the
 //! combinators built on them (ladder, cascade, validation, output store,
 //! runtime seam, capability gating). Domain logic lives in consumer crates,
 //! never here — but the combinators themselves are real implementation,
@@ -33,8 +33,8 @@ pub use boundary::{
     BoundaryOptions, BoundaryRepair, BoundarySchema,
 };
 pub use capability::{
-    check_capability, run_gated_blocking, BlockingJoinError, Capability, CapabilityError,
-    CapabilitySet, FsCapability, CURRENT_CAPS,
+    check_capability, run_gated_blocking, BlockingJoinError, CapabilityError, CapabilitySet,
+    FsCapability, WvrCapability, CURRENT_CAPS,
 };
 pub use coerce::{
     coerce, escape_control_chars, escaped_char, literal_kind, parse_bool, parse_int, parse_number,
@@ -44,13 +44,14 @@ pub use dynamic::{DynamicComponent, DynamicExecutor};
 pub use fluent_wvr_macros::{Describable, FieldAccess};
 pub use internment::ArcIntern;
 pub use metadata::MetadataValue;
-pub use runtime::{NoopRuntime, Runtime};
+pub use runtime::{NoopRuntime, WvrRuntime};
 pub use store::OutputStore;
 pub use traits::{
-    component_downcast_mut, component_downcast_ref, describe_work_unit, Component, ComponentArcExt,
-    Describable, FieldAccess, FieldError, FieldSchema, SchemaProvider, WorkUnit,
+    describe_wvr_work_unit, wvr_component_downcast_mut, wvr_component_downcast_ref, FieldError,
+    FieldSchema, WvrComponent, WvrComponentArcExt, WvrDescribable, WvrFieldAccess,
+    WvrSchemaProvider, WvrWorkUnit,
 };
-pub use validate::{check_for_execute, Validate};
+pub use validate::{check_for_execute, WvrValidate};
 pub use work::{ExecutionFailure, ExecutionKind, WorkContext, WorkError, WorkOutput};
 
 // Re-export string utilities from common-core for use in derive macros and consumers.
@@ -62,7 +63,7 @@ pub use common_core::string::{
 use std::any::Any;
 use std::sync::Arc;
 
-impl WorkUnit for Arc<dyn WorkUnit> {
+impl WvrWorkUnit for Arc<dyn WvrWorkUnit> {
     fn name(&self) -> &str {
         (**self).name()
     }
@@ -83,7 +84,7 @@ impl WorkUnit for Arc<dyn WorkUnit> {
     }
 }
 
-impl WorkUnit for Arc<dyn Component> {
+impl WvrWorkUnit for Arc<dyn WvrComponent> {
     fn name(&self) -> &str {
         (**self).name()
     }
@@ -104,7 +105,7 @@ impl WorkUnit for Arc<dyn Component> {
     }
 }
 
-impl FieldAccess for Arc<dyn Component> {
+impl WvrFieldAccess for Arc<dyn WvrComponent> {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         Arc::get_mut(self)
             .ok_or_else(|| {
@@ -123,13 +124,13 @@ impl FieldAccess for Arc<dyn Component> {
     }
 }
 
-impl Describable for Arc<dyn Component> {
+impl WvrDescribable for Arc<dyn WvrComponent> {
     fn describe(&self) -> serde_json::Value {
         (**self).describe()
     }
 }
 
-impl Component for Arc<dyn Component> {
+impl WvrComponent for Arc<dyn WvrComponent> {
     fn as_any(&self) -> &dyn Any {
         (**self).as_any()
     }
@@ -138,8 +139,8 @@ impl Component for Arc<dyn Component> {
         // through a shared `Arc`. When uniquely owned, delegate to the inner
         // component (unchanged behavior). When shared, hand out the `Arc`
         // handle itself as `&mut dyn Any` — sound because
-        // `Arc<dyn Component>: Any` — so a downcast on a shared handle yields
-        // the `Arc`, not the inner. Use `ComponentArcExt::try_as_any_mut`
+        // `Arc<dyn WvrComponent>: Any` — so a downcast on a shared handle yields
+        // the `Arc`, not the inner. Use `WvrComponentArcExt::try_as_any_mut`
         // for fallible inner access.
         // (Two `get_mut` probes: the first borrow ends before the second
         // begins, so the shared-`None` arm can reborrow `self`.)

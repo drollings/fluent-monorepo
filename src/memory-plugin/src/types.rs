@@ -26,7 +26,7 @@ pub struct MemoryQueryContext {
     /// Capability set for this query scope.
     pub caps: fluent_wvr::CapabilitySet,
     /// Runtime handle for spawning background work.
-    pub rt: std::sync::Arc<dyn fluent_wvr::Runtime>,
+    pub rt: std::sync::Arc<dyn fluent_wvr::WvrRuntime>,
 }
 
 /// Search request envelope.

@@ -1,4 +1,4 @@
-//! Pure render/decode/policy `WorkUnit`s (no I/O).
+//! Pure render/decode/policy `WvrWorkUnit`s (no I/O).
 //!
 //! Each unit is a synchronous, side-effect-free transform over the typed
 //! `WorkContext` channel: render reads `state`/`question` and returns the
@@ -6,7 +6,7 @@
 //! reads `decision` and returns the `Verdict`. Network I/O lives only in
 //! `LlmClient::decide_async`, never in `execute`.
 
-use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WorkUnit};
+use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WvrWorkUnit};
 
 use crate::decision::{Question, QuestionSpec, ThresholdSet};
 
@@ -14,7 +14,7 @@ use crate::decision::{Question, QuestionSpec, ThresholdSet};
 ///
 /// ```rust
 /// use fluent_llm::decision::{QuestionSpec, RenderQuestionUnit};
-/// use fluent_wvr::{WorkContext, WorkOutput, WorkUnit};
+/// use fluent_wvr::{WorkContext, WorkOutput, WvrWorkUnit};
 ///
 /// # let spec = QuestionSpec::new()
 /// #     .id("q".to_string()).version(1).kind("choice".to_string())
@@ -39,7 +39,7 @@ impl RenderQuestionUnit {
     }
 }
 
-impl WorkUnit for RenderQuestionUnit {
+impl WvrWorkUnit for RenderQuestionUnit {
     fn name(&self) -> &str {
         "decision.render"
     }
@@ -67,21 +67,26 @@ impl WorkUnit for RenderQuestionUnit {
     }
 }
 
-fluent_wvr::impl_fieldless!(RenderQuestionUnit);
+fluent_wvr::impl_wvr_fieldless!(RenderQuestionUnit);
 
-impl fluent_wvr::Describable for RenderQuestionUnit {
+impl fluent_wvr::WvrDescribable for RenderQuestionUnit {
     fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+        fluent_wvr::describe_wvr_work_unit(
+            self.name(),
+            self.depends(),
+            self.provides(),
+            Some("pure"),
+        )
     }
 }
 
-fluent_wvr::impl_component!(RenderQuestionUnit);
+fluent_wvr::impl_wvr_component!(RenderQuestionUnit);
 
 /// Pure logprobs-decode unit over fixed candidates.
 ///
 /// ```rust
 /// use fluent_llm::decision::DecodeDecisionUnit;
-/// use fluent_wvr::{WorkContext, WorkUnit};
+/// use fluent_wvr::{WorkContext, WvrWorkUnit};
 ///
 /// let unit = DecodeDecisionUnit::new(vec!["A".to_string(), "B".to_string()], "m".to_string(), 1);
 /// let mut ctx = WorkContext::default();
@@ -110,7 +115,7 @@ impl DecodeDecisionUnit {
     }
 }
 
-impl WorkUnit for DecodeDecisionUnit {
+impl WvrWorkUnit for DecodeDecisionUnit {
     fn name(&self) -> &str {
         "decision.decode"
     }
@@ -135,21 +140,26 @@ impl WorkUnit for DecodeDecisionUnit {
     }
 }
 
-fluent_wvr::impl_fieldless!(DecodeDecisionUnit);
+fluent_wvr::impl_wvr_fieldless!(DecodeDecisionUnit);
 
-impl fluent_wvr::Describable for DecodeDecisionUnit {
+impl fluent_wvr::WvrDescribable for DecodeDecisionUnit {
     fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+        fluent_wvr::describe_wvr_work_unit(
+            self.name(),
+            self.depends(),
+            self.provides(),
+            Some("pure"),
+        )
     }
 }
 
-fluent_wvr::impl_component!(DecodeDecisionUnit);
+fluent_wvr::impl_wvr_component!(DecodeDecisionUnit);
 
 /// Pure threshold-policy unit mapping a `Decision` to its `Verdict`.
 ///
 /// ```rust
 /// use fluent_llm::decision::{Decision, PolicyVerdictUnit, ThresholdSet, Verdict};
-/// use fluent_wvr::{WorkContext, WorkUnit};
+/// use fluent_wvr::{WorkContext, WvrWorkUnit};
 ///
 /// let unit = PolicyVerdictUnit::new(ThresholdSet { act: 0.9, review: 0.7 });
 /// let decision = Decision::from_distribution(
@@ -177,7 +187,7 @@ impl PolicyVerdictUnit {
     }
 }
 
-impl WorkUnit for PolicyVerdictUnit {
+impl WvrWorkUnit for PolicyVerdictUnit {
     fn name(&self) -> &str {
         "decision.policy"
     }
@@ -197,12 +207,17 @@ impl WorkUnit for PolicyVerdictUnit {
     }
 }
 
-fluent_wvr::impl_fieldless!(PolicyVerdictUnit);
+fluent_wvr::impl_wvr_fieldless!(PolicyVerdictUnit);
 
-impl fluent_wvr::Describable for PolicyVerdictUnit {
+impl fluent_wvr::WvrDescribable for PolicyVerdictUnit {
     fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_work_unit(self.name(), self.depends(), self.provides(), Some("pure"))
+        fluent_wvr::describe_wvr_work_unit(
+            self.name(),
+            self.depends(),
+            self.provides(),
+            Some("pure"),
+        )
     }
 }
 
-fluent_wvr::impl_component!(PolicyVerdictUnit);
+fluent_wvr::impl_wvr_component!(PolicyVerdictUnit);

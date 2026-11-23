@@ -1,6 +1,6 @@
 //! Schema-driven control-plane field editors.
 //!
-//! Every control-plane struct derives `FieldAccess` + `Describable`, so its
+//! Every control-plane struct derives `WvrFieldAccess` + `WvrDescribable`, so its
 //! `describe()` document already names each field, its type, its hint, its
 //! declared numeric range, and — through the `x-tab` extension — the tab it
 //! belongs on. Pine `group`/`inline`/`tooltip`/`step` metadata rides the same
@@ -31,7 +31,7 @@
 
 use std::collections::HashMap;
 
-use fluent_wvr::FieldAccess;
+use fluent_wvr::WvrFieldAccess;
 
 /// What a control-plane field's schema says it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,10 +82,10 @@ impl FieldKind {
 /// The schema `format` a field declares when it holds a `#RRGGBB` color.
 pub const COLOR_FORMAT: &str = "color";
 
-/// One field lifted from a `Describable` schema.
+/// One field lifted from a `WvrDescribable` schema.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SchemaField {
-    /// Property name; also the `FieldAccess` key.
+    /// Property name; also the `WvrFieldAccess` key.
     pub name: String,
     /// Type the schema declares.
     pub kind: FieldKind,
@@ -152,7 +152,7 @@ impl SchemaField {
     /// current value. No rule means always visible; an unreadable rule is
     /// treated as visible so a malformed hint never hides a field silently.
     #[must_use]
-    pub fn visible(&self, target: &dyn FieldAccess) -> bool {
+    pub fn visible(&self, target: &dyn WvrFieldAccess) -> bool {
         let Some(rule) = self.visible_when.as_deref() else {
             return true;
         };
@@ -504,7 +504,7 @@ pub fn tab_fields(
 }
 
 /// Paint the tab bar plus the active tab's editors, writing accepted edits
-/// straight through `target`'s own `FieldAccess` contract.
+/// straight through `target`'s own `WvrFieldAccess` contract.
 ///
 /// `config_fields` is the caller's configuration schema and `style_fields`
 /// the schema of the style component it paints under; the tab partition is
@@ -516,7 +516,7 @@ pub fn paint_tabbed_schema_fields(
     active_tab: &mut SettingsTab,
     config_fields: &[SchemaField],
     style_fields: &[SchemaField],
-    target: &mut dyn FieldAccess,
+    target: &mut dyn WvrFieldAccess,
 ) -> FieldEdits {
     ui.horizontal(|bar| {
         for tab in SettingsTab::all() {
@@ -539,7 +539,7 @@ const COMPACT_ROW_GAP: f32 = 2.0;
 
 /// Paint the tab bar plus the active tab's editors with a compact two-column
 /// layout (fixed label column, tight row spacing), writing accepted edits
-/// through `target`'s own `FieldAccess` contract.
+/// through `target`'s own `WvrFieldAccess` contract.
 ///
 /// The compact sibling of [`paint_tabbed_schema_fields`]: same partition and
 /// same write contract, but an indicator's many inputs fit a small pane
@@ -549,7 +549,7 @@ pub fn paint_tabbed_schema_fields_compact(
     active_tab: &mut SettingsTab,
     config_fields: &[SchemaField],
     style_fields: &[SchemaField],
-    target: &mut dyn FieldAccess,
+    target: &mut dyn WvrFieldAccess,
 ) -> FieldEdits {
     ui.horizontal(|bar| {
         for tab in SettingsTab::all() {
@@ -566,7 +566,7 @@ pub fn paint_tabbed_schema_fields_compact(
 }
 
 /// Paint one editor per field into `ui`, writing accepted edits straight
-/// through `target`'s own `FieldAccess` contract.
+/// through `target`'s own `WvrFieldAccess` contract.
 ///
 /// The editors are dumb on purpose: they read the current value, edit it,
 /// and write it back through the field's own validation. Nothing here knows
@@ -575,7 +575,7 @@ pub fn paint_tabbed_schema_fields_compact(
 pub fn paint_schema_fields(
     ui: &mut egui::Ui,
     fields: &[SchemaField],
-    target: &mut dyn FieldAccess,
+    target: &mut dyn WvrFieldAccess,
 ) -> FieldEdits {
     paint_schema_fields_sized(ui, fields, target, None)
 }
@@ -587,7 +587,7 @@ pub fn paint_schema_fields(
 fn paint_schema_fields_sized(
     ui: &mut egui::Ui,
     fields: &[SchemaField],
-    target: &mut dyn FieldAccess,
+    target: &mut dyn WvrFieldAccess,
     label_width: Option<f32>,
 ) -> FieldEdits {
     let mut edits = FieldEdits::default();
@@ -696,7 +696,7 @@ fn bounds_hint(field: &SchemaField) -> String {
 fn paint_one(
     row: &mut egui::Ui,
     field: &SchemaField,
-    target: &mut dyn FieldAccess,
+    target: &mut dyn WvrFieldAccess,
     edits: &mut FieldEdits,
 ) {
     let current = match target.get_field(&field.name) {
@@ -757,7 +757,7 @@ fn paint_one(
 fn paint_count_buttons(
     row: &mut egui::Ui,
     field: &SchemaField,
-    target: &mut dyn FieldAccess,
+    target: &mut dyn WvrFieldAccess,
     edits: &mut FieldEdits,
 ) {
     let Ok(current) = target.get_field(&field.name) else {
@@ -802,7 +802,7 @@ fn drag_speed(field: &SchemaField, fallback: f64) -> f64 {
 /// read through the field's own contract. A field whose value cannot be
 /// read is skipped rather than staged as a substitute.
 #[must_use]
-pub fn seed_staged<T: FieldAccess + ?Sized>(target: &T) -> HashMap<String, String> {
+pub fn seed_staged<T: WvrFieldAccess + ?Sized>(target: &T) -> HashMap<String, String> {
     target
         .field_names()
         .iter()
@@ -819,7 +819,7 @@ pub fn seed_staged<T: FieldAccess + ?Sized>(target: &T) -> HashMap<String, Strin
 /// accepted field applies, every refused field reports with its name, and
 /// one refusal never stops the rest of the pass.
 #[must_use]
-pub fn commit_staged<T: FieldAccess + ?Sized, S: std::hash::BuildHasher>(
+pub fn commit_staged<T: WvrFieldAccess + ?Sized, S: std::hash::BuildHasher>(
     target: &mut T,
     staged: &HashMap<String, String, S>,
 ) -> Vec<String> {

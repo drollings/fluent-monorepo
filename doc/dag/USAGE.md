@@ -139,7 +139,7 @@ plan through a different dependency path.
 target_names }` — a topologically-sorted list. Run the plan in
 `plan.order` (sequentially, or as a supervision `SupervisedBatch`
 that runs independent waves concurrently with a caller-provided
-`WorkUnit` per target).
+`WvrWorkUnit` per target).
 
 Error types (`fluent_dag::error::ResolverError`): `MissingDependency(String)`,
 `AmbiguousDependency { name, candidates }`, `TargetNotFound(String)`,

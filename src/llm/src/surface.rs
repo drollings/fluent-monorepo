@@ -159,7 +159,7 @@ pub fn repl_completions(item: &dyn ToolDescribe) -> Vec<String> {
 /// every frontend uses); returns the typed validation message.
 pub fn set_via_surface<T>(item: &mut T, field: &str, value: &str) -> Result<(), String>
 where
-    T: ToolDescribe + fluent_wvr::Validate,
+    T: ToolDescribe + fluent_wvr::WvrValidate,
 {
     item.set_field(field, value)
         .map_err(|error| error.to_string())?;

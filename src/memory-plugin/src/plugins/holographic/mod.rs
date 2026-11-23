@@ -385,7 +385,7 @@ impl HolographicMemory {
 
 // ── Component trait implementations ───────────────────────────
 
-impl FieldAccess for HolographicMemory {
+impl WvrFieldAccess for HolographicMemory {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {
         match name {
             "db_path" => {
@@ -445,7 +445,7 @@ impl FieldAccess for HolographicMemory {
     }
 }
 
-impl Describable for HolographicMemory {
+impl WvrDescribable for HolographicMemory {
     fn describe(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -476,9 +476,9 @@ impl Describable for HolographicMemory {
     }
 }
 
-impl_component!(HolographicMemory);
+impl_wvr_component!(HolographicMemory);
 
-impl WorkUnit for HolographicMemory {
+impl WvrWorkUnit for HolographicMemory {
     fn name(&self) -> &str {
         "holographic"
     }

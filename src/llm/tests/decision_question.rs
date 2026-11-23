@@ -1,7 +1,7 @@
 //! Two-layer question API tests (tests-first).
 
 use fluent_llm::decision::{render_prompt, DecisionOptions, Question, QuestionSpec};
-use fluent_wvr::{Describable, FieldAccess};
+use fluent_wvr::{WvrDescribable, WvrFieldAccess};
 
 fn spec() -> QuestionSpec {
     QuestionSpec::new()
@@ -144,7 +144,7 @@ fn caller_enum_maps_to_labels() {
 
 #[test]
 fn score_requires_a_range_and_noul_names_yes_no() {
-    use fluent_wvr::FieldAccess;
+    use fluent_wvr::WvrFieldAccess;
     let mut scale = spec();
     scale.set_field("kind", "score").expect("set kind");
     scale.set_field("options_csv", "only").expect("set options");
@@ -203,7 +203,7 @@ fn rotation_reorders_deterministically() {
 #[test]
 fn option_cap_rejects_oversized_sets() {
     use fluent_llm::decision::MAX_DECISION_OPTIONS;
-    use fluent_wvr::FieldAccess;
+    use fluent_wvr::WvrFieldAccess;
     assert_eq!(MAX_DECISION_OPTIONS, 10);
     let mut s = spec();
     let many: Vec<String> = (0..11).map(|i| format!("O{i}")).collect();
@@ -215,7 +215,7 @@ fn option_cap_rejects_oversized_sets() {
 
 #[test]
 fn duplicate_labels_rejected() {
-    use fluent_wvr::FieldAccess;
+    use fluent_wvr::WvrFieldAccess;
     for dupes in ["A,A,B", "A,a,B"] {
         let mut s = spec();
         s.set_field("options_csv", dupes).expect("set options");

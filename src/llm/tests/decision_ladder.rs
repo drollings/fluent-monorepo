@@ -429,7 +429,7 @@ fn failed_trial_reopens() {
 async fn breaker_cooldown_deterministic_with_virtual_time() {
     // Injected clock: cooldown expiry by advancing virtual time, no sleeps.
     use fluent_concurrency::runtime::test::TestRuntime;
-    let runtime: Arc<dyn fluent_wvr::Runtime> =
+    let runtime: Arc<dyn fluent_wvr::WvrRuntime> =
         Arc::new(TestRuntime::new(tokio::runtime::Handle::current(), 0x5eed));
     let breaker = DecisionBreaker::with_runtime(1, 60_000, runtime).expect("breaker");
     breaker.record_transport_failure();
