@@ -227,7 +227,7 @@ fn overlay_failure_is_fail_open() {
 
 #[test]
 fn execute_without_handoff_skips() {
-    // The WorkUnit path has no prior decisions (the orchestrator's typed
+    // The WvrWorkUnit path has no prior decisions (the orchestrator's typed
     // `evaluate` is the real path); it degrades to Skipped.
     let stage = stage_with(vec![hint_overlay()]);
     let output = stage.execute(&WorkContext::default()).expect("execute");

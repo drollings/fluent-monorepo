@@ -6,7 +6,7 @@
 //! - **Aging** — starved tasks periodically increase in priority to prevent
 //!   indefinite starvation of other sessions.
 //!
-//! The scheduler is not a `WorkUnit` — it is a separate component that sits
+//! The scheduler is not a `WvrWorkUnit` — it is a separate component that sits
 //! between the pipeline and dispatch. It is designed to be owned by the
 //! orchestrator and called directly in the async dispatch path.
 
@@ -57,7 +57,7 @@ pub struct ScheduledTask<T> {
 /// session a priority bonus. Starved tasks are periodically aged (their
 /// base priority increases) to prevent indefinite starvation.
 ///
-/// The scheduler is not a `WorkUnit` — it is a separate component that
+/// The scheduler is not a `WvrWorkUnit` — it is a separate component that
 /// sits between the pipeline and agent dispatch.
 pub struct AffinityScheduler<T: Send + 'static, R: Send + 'static, E: Send + 'static> {
     pool: Arc<PriorityResultPool<T, R, E>>,

@@ -65,7 +65,7 @@ pub(super) async fn blue_answer(
 /// The role backends are synchronous (the codebase's DIP pattern - the same
 /// `Arc<dyn ChatBackend>` used by dispatch). `RigorRoute::execute` is async by
 /// locked decision D5, so the blocking calls are offloaded via
-/// `spawn_blocking` and awaited, honoring the WorkUnit purity contract (never
+/// `spawn_blocking` and awaited, honoring the WvrWorkUnit purity contract (never
 /// block a tokio worker).
 pub(super) async fn chat(
     backend: &LocalBackend,

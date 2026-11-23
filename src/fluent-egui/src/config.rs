@@ -3,7 +3,7 @@
 //! The struct is the single source of truth: [`PaneConfig`] and
 //! [`ThemeConfig`] derive the accessor, validator, and schema from one
 //! definition (no hand-written builders, no second settings schema),
-//! validate fail-closed through [`Validate`], and execute through the
+//! validate fail-closed through [`WvrValidate`], and execute through the
 //! [`check_for_execute`] bridge. Runtime user overrides ride
 //! [`ComponentAdapter`] field overrides — they change the render config,
 //! never upstream parameters. Domain configs (chart selection, replay

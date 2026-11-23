@@ -64,7 +64,7 @@ impl Decider {
     /// else the logprobs-over-chat adapter. Bypasses an attached
     /// `LlmRequestQueue`: queue handlers return content only and drop the
     /// `logprobs` the decoder needs. Pure render/decode/policy steps stay
-    /// in `decision::wvr`; no I/O ever lives in `WorkUnit::execute`.
+    /// in `decision::wvr`; no I/O ever lives in `WvrWorkUnit::execute`.
     ///
     /// ```rust,no_run
     /// use fluent_llm::client::{block_on, LlmClient};

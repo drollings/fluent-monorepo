@@ -21,7 +21,7 @@ pub struct RelevanceScore {
 /// LLM relevance backend — the fluent-wvr control plane for concept scoring.
 ///
 /// M10.3: uniformity is compiler-enforced — every backend is a
-/// `fluent_wvr::Component`. `LlmFilter` holds one backend and scores
+/// `fluent_wvr::WvrComponent`. `LlmFilter` holds one backend and scores
 /// natively per candidate slice (no dual-view allocation, no handoff
 /// round-trip); the bound keeps the single registration uniformly
 /// inventoried.

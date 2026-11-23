@@ -4,7 +4,7 @@
 //!
 //! It mirrors `ClassifierStage` (same shape: `name`, `Arc<dyn ChatBackend>`,
 //! `Arc<Limiter>`, `depends`/`provides` as `ArcIntern<str>`,
-//! `impl_component!`) but keeps `execute` synchronous and non-blocking —
+//! `impl_wvr_component!`) but keeps `execute` synchronous and non-blocking —
 //! timeout/retry/cancellation belong to the SupervisedBatch supervisor.
 
 use std::collections::HashMap;

@@ -29,7 +29,7 @@ use super::{ChartDef, ChartError, ChartRubric, ChartTarget, DepSpec};
 /// (`ChartExecutionPlan`, the single chart executor).
 #[derive(Clone)]
 pub struct CompiledTarget {
-    /// The executable `ChartPromptStage` (also a `Component`).
+    /// The executable `ChartPromptStage` (also a `WvrComponent`).
     pub stage: Arc<dyn WvrComponent>,
     /// Target name == stage id == self-provided asset.
     pub name: String,

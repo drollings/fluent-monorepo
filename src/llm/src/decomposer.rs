@@ -219,7 +219,7 @@ pub(crate) fn parse_json_array_fenced(
     // inside the fence via the shared `parse_typed` codec (fence-strip →
     // extract → repair → deserialize). Bare prose without a fence never
     // reaches here, so the injection guard holds. `decode_boundary_typed`
-    // is the object-shape codec (needs `FieldAccess`); string arrays compose
+    // is the object-shape codec (needs `WvrFieldAccess`); string arrays compose
     // the `parse_typed` codec instead (DRY without a type mismatch).
     let parsed: serde_json::Value = if let Ok(value) = serde_json::from_str(candidate.trim()) {
         value

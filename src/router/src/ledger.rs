@@ -22,7 +22,7 @@
 //! - **LOD0** (full text) and **LOD5** (label) are guaranteed eager at node
 //!   creation.
 //! - **LOD1–LOD4** are derived lazily, **always from LOD0 only** (never
-//!   chained from a lower tier — VISION), via the `Summarizer` WorkUnit, and
+//!   chained from a lower tier — VISION), via the `Summarizer` WvrWorkUnit, and
 //!   cached on the shared node once derived (at most once across all holders).
 //! - Compaction (`CompactionStrategy`/`RecencyCompaction`, formerly the
 //!   standalone `compaction.rs`) demotes older nodes to higher LOD levels to

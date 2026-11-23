@@ -832,7 +832,7 @@ impl WvrWorkUnit for RouterServer {
         };
         let rt = ctx.rt.clone();
 
-        // The `WorkUnit`/`SupervisedBatch` entry DETACHES the server: the
+        // The `WvrWorkUnit`/`SupervisedBatch` entry DETACHES the server: the
         // accept loop is spawned onto the runtime and its handle dropped,
         // so it outlives this `execute` call (supervision records one
         // immediate completion, never the server lifetime). The never-fired

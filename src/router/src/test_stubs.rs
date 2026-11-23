@@ -71,7 +71,7 @@ impl ChatBackend for CountingBackend {
 
 // ── Test stage stubs for DAG pipeline tests ──────────────────────────────
 
-/// A minimal `WorkUnit` stage that always passes, returning a
+/// A minimal `WvrWorkUnit` stage that always passes, returning a
 /// `StageDecision` with `Passed` verdict and a configurable reason.
 pub struct SimplePassStage {
     name: ArcIntern<str>,

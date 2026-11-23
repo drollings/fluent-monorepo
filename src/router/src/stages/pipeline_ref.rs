@@ -1,4 +1,4 @@
-//! PipelineRefStage — a `WorkUnit` that delegates to a named pipeline
+//! PipelineRefStage — a `WvrWorkUnit` that delegates to a named pipeline
 //! resolved at runtime from a `PipelineRegistry`.
 
 use std::collections::HashMap;

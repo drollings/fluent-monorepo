@@ -5,7 +5,7 @@ use internment::ArcIntern;
 
 use crate::{
     impl_wvr_component, impl_wvr_fieldless, FieldError, WorkContext, WorkError, WorkOutput,
-    WvrComponent, WvrDescribable, WvrFieldAccess,
+    WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit,
 };
 
 /// Override for one `WvrComponent` facet: runs in place of the inner `execute`.
@@ -175,7 +175,7 @@ impl WvrDescribable for ComponentAdapter {
 
 impl_wvr_component!(ComponentAdapter);
 
-/// A first-accepted-wins cascade of `Arc<dyn WvrComponent>` units.
+/// A first-accepted-wins cascade of `Arc<dyn WvrWorkUnit>` units.
 ///
 /// Runs units in registration order and returns the first *accepted*
 /// `WorkOutput` (`WorkOutput::is_accept`, the task-value verdict). An
@@ -189,8 +189,12 @@ impl_wvr_component!(ComponentAdapter);
 /// The cascade itself is a `WvrComponent`, so it can be registered, wrapped, or
 /// nested like any other unit. `depends`/`provides` are empty — the cascade
 /// is a dispatch container, not a producer of assets.
+///
+/// Members are held as bare `WvrWorkUnit` handles: full `WvrComponent`
+/// handles coerce in at the boundary, and behavior-only units register
+/// without the reflection surface.
 pub struct ComponentCascade {
-    units: Vec<Arc<dyn WvrComponent>>,
+    units: Vec<Arc<dyn WvrWorkUnit>>,
 }
 
 impl ComponentCascade {
@@ -200,6 +204,18 @@ impl ComponentCascade {
 
     /// Build a cascade from a pre-registered unit list.
     pub fn with_units(units: Vec<Arc<dyn WvrComponent>>) -> Self {
+        Self {
+            units: units
+                .into_iter()
+                .map(|u| u as Arc<dyn WvrWorkUnit>)
+                .collect(),
+        }
+    }
+
+    /// Build a cascade from behavior-only units (no `WvrFieldAccess` /
+    /// `WvrDescribable` impl required). Verdict routing is identical to
+    /// [`with_units`](Self::with_units).
+    pub fn with_work_units(units: Vec<Arc<dyn WvrWorkUnit>>) -> Self {
         Self { units }
     }
 
@@ -209,6 +225,12 @@ impl ComponentCascade {
     /// backward-compatible alias (it does not build a `WorkContext` or
     /// supervise, unlike `SupervisedBatch::register`).
     pub fn push(&mut self, unit: Arc<dyn WvrComponent>) {
+        self.units.push(unit as Arc<dyn WvrWorkUnit>);
+    }
+
+    /// Append a behavior-only unit to the end of the cascade. Same
+    /// verdict routing as [`push`](Self::push).
+    pub fn push_work_unit(&mut self, unit: Arc<dyn WvrWorkUnit>) {
         self.units.push(unit);
     }
 
@@ -240,7 +262,7 @@ impl ComponentCascade {
         let mut last_fail: Option<WorkOutput> = None;
         match crate::ladder::first_accept_in_order_sync(
             &self.units,
-            |unit: &Arc<dyn WvrComponent>| match unit.execute(ctx) {
+            |unit: &Arc<dyn WvrWorkUnit>| match unit.execute(ctx) {
                 Ok(output) if output.is_accept() => Ok(Some(output)),
                 Ok(output) => {
                     last_fail = Some(output);

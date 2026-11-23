@@ -336,7 +336,7 @@ fn config_field_access_and_schema() {
     assert!(cfg.validator().dep_labels().contains("nsubj"));
     assert!(cfg.validator().dep_labels().contains("root"));
     assert!(!cfg.validator().dep_labels().contains("det"));
-    // Describable emits a schema with the documented fields.
+    // WvrDescribable emits a schema with the documented fields.
     let schema = cfg.describe();
     assert_eq!(
         schema["properties"]["batch_concurrency"]["description"],

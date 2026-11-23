@@ -219,7 +219,7 @@ fn test_summarizer_empty_content_does_not_panic() {
     assert!(output.success);
 }
 
-// ── FieldAccess and Describable ─────────────────────────────────────────────
+// ── WvrFieldAccess and WvrDescribable ─────────────────────────────────────────────
 
 #[test]
 fn test_scorer_set_field_returns_not_found() {

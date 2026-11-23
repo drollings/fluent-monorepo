@@ -200,11 +200,11 @@ impl ChatBackend for LlmClient {
 /// workspace's single canonical sync→async bridge.
 ///
 /// I/O boundary: this bridge is for synchronous I/O drivers that run
-/// OUTSIDE `WorkUnit` supervision (`ChatTransport`/`Decider` sync adapters,
+/// OUTSIDE `WvrWorkUnit` supervision (`ChatTransport`/`Decider` sync adapters,
 /// embedding providers). It MUST NOT be called inside
-/// `WorkUnit::execute()` — `execute` is a pure function of `(&self,
+/// `WvrWorkUnit::execute()` — `execute` is a pure function of `(&self,
 /// &WorkContext)` and blocking there defeats the supervisor's
-/// timeout/retry invariants (see the `WorkUnit` purity contract).
+/// timeout/retry invariants (see the `WvrWorkUnit` purity contract).
 pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     common_core::runtime::block_on(fut)
 }

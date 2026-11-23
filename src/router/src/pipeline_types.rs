@@ -23,7 +23,7 @@ use crate::filters::RegexMatch;
 /// The `PipelineOrchestrator` calls `evaluate` directly, passing the running
 /// decision accumulator (`prior`) by reference — a typed handoff that removes
 /// the per-stage `StageDecision` serialize→deserialize through
-/// `WorkOutput.data`. The `WorkUnit` path (`execute`) remains for composition
+/// `WorkOutput.data`. The `WvrWorkUnit` path (`execute`) remains for composition
 /// (wrappers, dependency graph, tests) and serializes the decision into
 /// `WorkOutput.data` exactly as before.
 pub trait StageDecisionProducer: Send + Sync + 'static {

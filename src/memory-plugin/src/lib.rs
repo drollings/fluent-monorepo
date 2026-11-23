@@ -10,7 +10,7 @@
 //! ## Architecture
 //!
 //! Every memory plugin implements `MemoryPlugin`, which composes:
-//! - `Component` (from fluent-wvr): `FieldAccess + Describable + WorkUnit + Send + Sync`
+//! - `WvrComponent` (from fluent-wvr): `WvrFieldAccess + WvrDescribable + WvrWorkUnit + Send + Sync`
 //! - `MemoryOps` (from this crate): domain-specific memory lifecycle
 //!
 //! The `MemoryPluginRegistry` stores type-erased `Arc<dyn MemoryPlugin>` handles.

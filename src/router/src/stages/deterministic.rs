@@ -260,7 +260,7 @@ impl DeterministicPreFilter {
     /// Produce the stage decision, its `WorkOutput` message, and — when a
     /// `soft_redirect` pattern matched — the resolved dispatch target. The
     /// typed `StageDecision` is built here once and consumed directly by the
-    /// orchestrator's typed handoff; `WorkUnit::execute` wraps the same result
+    /// orchestrator's typed handoff; `WvrWorkUnit::execute` wraps the same result
     /// into `WorkOutput` for the composition path.
     fn decide(
         &self,

@@ -7,7 +7,7 @@
 //! M11.3: the driver stays bespoke; it does not migrate onto
 //! `SupervisedBatch` or `ResultPool`. `SupervisedBatch` is structurally
 //! incompatible — job bodies are async `BoxFuture` closures and
-//! `WorkUnit::execute` is synchronous and non-blocking by contract, so
+//! `WvrWorkUnit::execute` is synchronous and non-blocking by contract, so
 //! the bodies cannot run inside units; completion is batch-end summary
 //! while the scheduler needs per-job waiters plus followup promotion;
 //! `register` takes `&mut` while submits arrive through `Clone`-shared

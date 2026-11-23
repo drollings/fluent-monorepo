@@ -186,7 +186,7 @@ impl OverlayStage {
             return skip("no residuals below the disambiguation floor".into());
         }
 
-        // Sync path: score sequentially via limiter (WorkUnit::execute is sync).
+        // Sync path: score sequentially via limiter (WvrWorkUnit::execute is sync).
         let residual_count = residuals.len();
         let results: Vec<Result<OverlayContribution, OverlayError>> = residuals
             .iter()

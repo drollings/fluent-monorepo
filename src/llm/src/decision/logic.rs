@@ -19,7 +19,7 @@
 //!   label/handler pairs, resolved by the first matching arm — the same
 //!   no-vtable-in-the-hot-path discipline as
 //!   `fluent_wvr::ladder::first_accept_in_order`. The only trait objects
-//!   here are caller-provided handlers (`Arc<dyn Component>` in the
+//!   here are caller-provided handlers (`Arc<dyn WvrComponent>` in the
 //!   component binding).
 //! - Pure dispatch is sync and total: [`VTable::resolve`] never sends.
 //!   Only the `switch` runners and the batch gates are `async`.

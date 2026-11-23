@@ -51,8 +51,8 @@ impl Default for HolographicConfig {
 /// Holographic memory plugin.
 ///
 /// Local embedded state with FTS5 search, HRR compositional algebra,
-/// trust scoring, and entity resolution. Implements `Component` via
-/// `FieldAccess + Describable + WorkUnit + Send + Sync`.
+/// trust scoring, and entity resolution. Implements `WvrComponent` via
+/// `WvrFieldAccess + WvrDescribable + WvrWorkUnit + Send + Sync`.
 pub struct HolographicMemory {
     config: HolographicConfig,
     store: Option<Arc<HolographicStore>>,
@@ -383,7 +383,7 @@ impl HolographicMemory {
     }
 }
 
-// ── Component trait implementations ───────────────────────────
+// ── WvrComponent trait implementations ───────────────────────────
 
 impl WvrFieldAccess for HolographicMemory {
     fn set_field(&mut self, name: &str, value: &str) -> Result<(), FieldError> {

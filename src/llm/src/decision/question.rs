@@ -1,4 +1,4 @@
-//! Two-layer question API: spec Component + concrete hot-loop type.
+//! Two-layer question API: spec WvrComponent + concrete hot-loop type.
 //!
 //! `QuestionSpec` is the control-plane shape (runtime field access, schema,
 //! builder construction, loadable from config/DB through the same surface).

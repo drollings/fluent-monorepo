@@ -791,8 +791,8 @@ async fn do_http_post_async(
 /// above. Inherits the bounded shared client (10s connect / 30s total), so
 /// a stalled embedding server trips the client envelope rather than hanging
 /// the caller; the bridge itself adds no extra per-attempt budget.
-/// I/O-driver seam: runs OUTSIDE `WorkUnit` supervision — never call from
-/// `WorkUnit::execute()`.
+/// I/O-driver seam: runs OUTSIDE `WvrWorkUnit` supervision — never call from
+/// `WvrWorkUnit::execute()`.
 fn do_http_post(
     client: &reqwest::Client,
     url: &str,

@@ -194,7 +194,7 @@ fn bounded_work_on_megabyte_input() {
     assert_eq!(repaired.text, raw, "valid JSON passes through at scale");
 }
 
-/// A `FieldAccess` spy: records every name `decode_boundary` routes to
+/// A `WvrFieldAccess` spy: records every name `decode_boundary` routes to
 /// `set_field`, proving unknown/duplicate/hostile keys never reach the
 /// field beyond the schema's `field_names`.
 ///

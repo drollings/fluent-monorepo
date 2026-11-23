@@ -5,7 +5,7 @@
 //! Construct where a runtime lives; `submit` is then sync-callable from
 //! anywhere (it never blocks — a full queue drops with a visible counter).
 //!
-//! The driver runs on the [`fluent_wvr::Runtime`] seam with the shared
+//! The driver runs on the [`fluent_wvr::WvrRuntime`] seam with the shared
 //! [`fluent_concurrency::pool::Queue`] as its bound (fail-fast `push`
 //! is the drop signal), not on a private channel: the queue primitive
 //! stays the single bounded-handoff home, and `TestRuntime` substitutes

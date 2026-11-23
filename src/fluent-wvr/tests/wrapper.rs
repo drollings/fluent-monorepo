@@ -255,7 +255,7 @@ fn adapter_inner_accessor_returns_wrapped_component() {
 
 #[test]
 fn adapter_propagates_depends_and_provides_from_inner() {
-    // A Component whose depends/provides are non-empty — confirm
+    // A WvrComponent whose depends/provides are non-empty — confirm
     // delegation rather than pass-through to the empty default.
     let inner = DepProvider {
         name: ArcIntern::from("dp"),

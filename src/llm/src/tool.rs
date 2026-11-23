@@ -1,7 +1,7 @@
 //! Read-only tool/MCP lookup from uniform metadata.
 //!
-//! Schemas come only from `Describable::describe`; execution stays on
-//! existing `Component`/`WorkUnit` paths (this module never executes).
+//! Schemas come only from `WvrDescribable::describe`; execution stays on
+//! existing `WvrComponent`/`WvrWorkUnit` paths (this module never executes).
 
 use std::collections::HashMap;
 
@@ -63,7 +63,7 @@ impl ToolCatalog {
     }
 
     /// Field names derived from the stored schema's `properties` keys
-    /// (single source of truth: [`Describable::describe`] output).
+    /// (single source of truth: [`WvrDescribable::describe`] output).
     pub fn schema_field_names(&self, name: &str) -> Option<Vec<String>> {
         let schema = self.tools.get(name)?;
         let props = schema.get("properties")?.as_object()?;

@@ -187,7 +187,7 @@ pub enum BackendError {
 
 /// The base interface every inference backend implements.
 ///
-/// This is the `Component + domain ops` split: [`Component`] carries the
+/// This is the `WvrComponent + domain ops` split: [`WvrComponent`] carries the
 /// orchestration surface (field access, schema, work unit) and this trait
 /// carries the inference surface. The router stores
 /// `Arc<dyn InferenceBackend>` and never branches on implementation type.

@@ -8,7 +8,7 @@
 //! `submit_with_abort` signature and the `ResultPoolError → LlmError`
 //! mapping). The only cross-crate dependencies are the generic executor
 //! (`fluent_concurrency::pool`, `fluent_concurrency::stream::StreamAbort`),
-//! the `fluent_wvr::Runtime` abstraction, and externals
+//! the `fluent_wvr::WvrRuntime` abstraction, and externals
 //! (`bon`/`serde`/`thiserror`) — never a domain crate.
 //!
 //! What stays behind: the generic execution machinery — `ResultPool` /

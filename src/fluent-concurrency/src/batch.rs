@@ -1,5 +1,5 @@
 //! Supervised batch runner with async retry, dependency cancellation, and timeout.
-//! A `SupervisedBatch` manages a group of `WorkUnit` tasks and propagates cancellation
+//! A `SupervisedBatch` manages a group of `WvrWorkUnit` tasks and propagates cancellation
 //! across dependent tasks when a prerequisite fails.
 
 use std::collections::{HashMap, HashSet};
@@ -118,7 +118,7 @@ pub struct SupervisedBatchSummary {
     pub cancelled: Vec<SupervisedBatchEvent>,
 }
 
-/// A SupervisedBatch that manages a group of `WorkUnit` tasks with retry, timeout,
+/// A SupervisedBatch that manages a group of `WvrWorkUnit` tasks with retry, timeout,
 /// and dependency-based cancellation. Implements `Future` to drive task completion.
 ///
 /// # Examples
@@ -183,7 +183,7 @@ impl SupervisedBatch {
         }
     }
 
-    /// Registers a `Component` in the SupervisedBatch. Returns `&mut Self` for builder chaining.
+    /// Registers a `WvrComponent` in the SupervisedBatch. Returns `&mut Self` for builder chaining.
     ///
     /// Returns `Err(BatchError::DuplicateName)` if a unit with the same `name()`
     /// has already been registered. If you intentionally want to replace an
@@ -193,8 +193,25 @@ impl SupervisedBatch {
         &mut self,
         unit: Arc<dyn WvrComponent>,
     ) -> Result<&mut Self, SupervisedBatchError> {
+        self.register_work_unit_with_context(
+            unit,
+            WorkContext::for_unit_in_batch(&self.runtime, &self.caps, |_| {}),
+        )
+    }
+
+    /// Registers a behavior-only `WvrWorkUnit` without the reflection
+    /// surface: no `WvrFieldAccess`/`WvrDescribable` impl required.
+    ///
+    /// Supervision is identical to [`register`](Self::register): same spawn
+    /// path, same retry/backoff/timeout accounting, same dependency
+    /// cancellation. Prefer this when the unit is pure behavior and never
+    /// configured by name or inspected through a schema.
+    pub fn register_work_unit(
+        &mut self,
+        unit: Arc<dyn WvrWorkUnit>,
+    ) -> Result<&mut Self, SupervisedBatchError> {
         let ctx = WorkContext::for_unit_in_batch(&self.runtime, &self.caps, |_| {});
-        self.register_with_context(unit, ctx)
+        self.register_work_unit_with_context(unit, ctx)
     }
 
     /// Registers a `WvrComponent` with a custom `WorkContext`.
@@ -204,6 +221,20 @@ impl SupervisedBatch {
     pub fn register_with_context(
         &mut self,
         unit: Arc<dyn WvrComponent>,
+        ctx: WorkContext,
+    ) -> Result<&mut Self, SupervisedBatchError> {
+        self.register_work_unit_with_context(unit, ctx)
+    }
+
+    /// Registers a behavior-only `WvrWorkUnit` with a custom `WorkContext`.
+    ///
+    /// Same accounting as
+    /// [`register_with_context`](Self::register_with_context); see
+    /// [`register_work_unit`](Self::register_work_unit) for when to prefer
+    /// the bare form.
+    pub fn register_work_unit_with_context(
+        &mut self,
+        unit: Arc<dyn WvrWorkUnit>,
         ctx: WorkContext,
     ) -> Result<&mut Self, SupervisedBatchError> {
         let name: ArcIntern<str> = ArcIntern::from(unit.name());
@@ -218,7 +249,7 @@ impl SupervisedBatch {
         Ok(self)
     }
 
-    fn spawn_unit(&mut self, unit: Arc<dyn WvrComponent>, ctx: WorkContext) {
+    fn spawn_unit(&mut self, unit: Arc<dyn WvrWorkUnit>, ctx: WorkContext) {
         let name: ArcIntern<str> = ArcIntern::from(unit.name());
         let max_retries = ctx.max_retries;
         let timeout = ctx.timeout;
@@ -413,7 +444,7 @@ impl Drop for SupervisedBatch {
 ///
 /// `cancelled` with `CancelReason::Timeout` is reachable only where the
 /// task suspends at an await point — between-attempt backoff — so the
-/// deadline can fire. This is why `WorkUnit::execute` must be
+/// deadline can fire. This is why `WvrWorkUnit::execute` must be
 /// non-blocking (see its purity contract): a blocking body defeats the
 /// supervisor's timeout and retry invariants by construction.
 ///
@@ -423,7 +454,7 @@ impl Drop for SupervisedBatch {
 /// implementor, it still cannot preempt a truly blocked syscall, and the
 /// guarantee above is exactly accounted without it.
 async fn execute_with_timeout_and_retry(
-    unit: Arc<dyn WvrComponent>,
+    unit: Arc<dyn WvrWorkUnit>,
     ctx: WorkContext,
     max_retries: u32,
     timeout: Duration,

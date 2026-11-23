@@ -17,7 +17,7 @@ use internment::ArcIntern;
 
 use crate::runtime::WasmPlugin;
 
-/// One loaded plugin behind the uniform `Component` handle.
+/// One loaded plugin behind the uniform `WvrComponent` handle.
 ///
 /// The config map is serialized as the call payload (same convention as
 /// Coral's `WasmComponent`): the plugin decides what the keys mean. `fuel`
@@ -76,7 +76,7 @@ impl WasmWorkUnit {
 
     /// Replace the config map through shared ownership. Workspace-built
     /// units live behind `Arc` (the workspace owns them), so the
-    /// `FieldAccess` (`&mut self`) path cannot reach them after
+    /// `WvrFieldAccess` (`&mut self`) path cannot reach them after
     /// registration — dispatchers use this to stage per-execution inputs
     /// (notably the query) before snapshotting.
     pub fn set_config_shared(&self, config: HashMap<String, String>) {

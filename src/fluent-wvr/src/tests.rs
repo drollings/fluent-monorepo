@@ -24,6 +24,23 @@ fn test_component_trait_object() {
     assert_eq!(boxed.name(), "test");
 }
 
+/// Structural proof for downstream `WvrComponent` impls: every `WvrComponent`
+/// satisfies the bounds a foreign component model requires (`Send + Sync +
+/// 'static`) and stays object-safe through `dyn WvrComponent` (instance
+/// `field_names`/`describe`, no `Self: Sized` methods on the call path).
+#[test]
+fn wvr_component_bounds_support_downstream_impls() {
+    fn assert_wvr<T: WvrComponent + Send + Sync + 'static>() {}
+    assert_wvr::<TestComponent>();
+    let erased: Arc<dyn WvrComponent> = Arc::new(TestComponent {
+        name: ArcIntern::from("bounds"),
+        value: 1,
+    });
+    assert_eq!(erased.name(), "bounds");
+    assert_eq!(erased.field_names(), &["value"]);
+    assert_eq!(erased.describe()["value"], serde_json::json!(1));
+}
+
 // --- Derive macro tests ---
 
 #[derive(FieldAccess, Describable)]

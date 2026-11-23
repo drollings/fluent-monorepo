@@ -1,4 +1,4 @@
-//! Pipeline orchestrator — sequences stages as `WorkUnit` implementations.
+//! Pipeline orchestrator — sequences stages as `WvrWorkUnit` implementations.
 //! Follows the `TierRegistry` pattern from `coral/src/tier_units.rs:528-570`.
 
 use std::sync::Arc;
@@ -700,7 +700,7 @@ impl WvrWorkUnit for PipelineOrchestrator {
                         latency_ms = %start.elapsed().as_millis(),
                         "stage execution error"
                     );
-                    // No synthetic decision is recorded: the `WorkUnit`
+                    // No synthetic decision is recorded: the `WvrWorkUnit`
                     // contract propagates the error, and the caller surfaces
                     // the failing stage via `PipelineError::Stage`.
                     return Err(e);

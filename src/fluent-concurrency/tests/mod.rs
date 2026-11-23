@@ -40,6 +40,7 @@ mod e2e;
 mod m1;
 mod m2;
 mod m3;
+mod work_unit_parity;
 // m5 exercises the capability-gated I/O engines (fs/net/db), which are
 // compiled only when the `db` feature is on.
 #[cfg(feature = "db")]

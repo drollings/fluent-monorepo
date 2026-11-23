@@ -1,7 +1,7 @@
 //! Uniform metadata views: one schema for GUI/CLI/REPL/MCP.
 //!
 //! Each view is stringly plus numbers/bools only so the same
-//! `FieldAccess`/`Describable` surface drives every frontend. Real
+//! `WvrFieldAccess`/`WvrDescribable` surface drives every frontend. Real
 //! option types keep their rich shapes; views convert losslessly.
 //!
 //! Boundary-string codecs live in [`common`] (single source of truth);

@@ -1,4 +1,4 @@
-//! RetryClassifier — a `WorkUnit` decorator that wraps a classifier stage
+//! RetryClassifier — a `WvrWorkUnit` decorator that wraps a classifier stage
 //! and retries on JSON parse failure with escalating corrective prompts.
 //!
 //! When the inner stage's output contains `metadata.fallback = true` (the
@@ -37,7 +37,7 @@ pub const METADATA_SYSTEM_PROMPT: &str = "classifier_system_prompt";
 
 pub struct RetryClassifier {
     name: ArcIntern<str>,
-    /// Uniform handle for the `WorkUnit::execute` path.
+    /// Uniform handle for the `WvrWorkUnit::execute` path.
     inner_component: Arc<dyn WvrComponent>,
     /// Second handle to the same allocation for the typed producer path.
     inner_producer: Arc<dyn StageDecisionProducer>,

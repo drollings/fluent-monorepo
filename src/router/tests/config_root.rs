@@ -1373,7 +1373,7 @@ fn fp8_quantization_parses() {
 fn router_config_field_access_round_trip() {
     use fluent_wvr::WvrFieldAccess;
     let mut cfg = RouterConfig::default();
-    // safety_threshold is accessible via FieldAccess
+    // safety_threshold is accessible via WvrFieldAccess
     cfg.set_field("safety_threshold", "0.7")
         .expect("set_field safety_threshold");
     assert_eq!(cfg.get_field("safety_threshold").unwrap(), "0.7");

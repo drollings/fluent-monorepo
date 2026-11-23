@@ -15,7 +15,7 @@
 //!
 //! | spaCy concept | Monorepo idiom |
 //! |---|---|
-//! | `Pipe` / `TrainablePipe` (`predict`/`set_annotations`) | `Component`/`WorkUnit` stages; `predict` = pure `execute`, `set_annotations` = [`crate::llm::attach`] (the mutate step) |
+//! | `Pipe` / `TrainablePipe` (`predict`/`set_annotations`) | `WvrComponent`/`WvrWorkUnit` stages; `predict` = pure `execute`, `set_annotations` = [`crate::llm::attach`] (the mutate step) |
 //! | Factory registry + `add_pipe` ordering | `DependencyGraph<ArcIntern<str>>` stage graph; waves from `ready_nodes` |
 //! | Orchestration (`Language.__call__`, `pipe`) | [`NlpPipeline::process_async`] / [`NlpPipeline::annotate_batch_async`] |
 //! | Annotation fallback ladder (§10.3) | `first_accept_in_order` over the [`AnnotationRung`]s |
@@ -150,14 +150,14 @@ const STATE_KEY: &str = "spacy.pipeline_state";
 const ANNOTATION_JSON_KEY: &str = "annotation_json";
 
 // ─────────────────────────────────────────────────────────────────────────
-// Pipeline stages (each a `Component`/`WorkUnit`)
+// Pipeline stages (each a `WvrComponent`/`WvrWorkUnit`)
 // ─────────────────────────────────────────────────────────────────────────
 
 /// Stage 1 — reads the ladder's raw JSON reply and parses it into typed
 /// annotations. Pure (`predict`); provides the `"annotations"` asset.
 #[derive(Debug, Clone, Default)]
 /// ─────────────────────────────────────────────────────────────────────────
-/// Pipeline stages (each a `Component`/`WorkUnit`)
+/// Pipeline stages (each a `WvrComponent`/`WvrWorkUnit`)
 /// ─────────────────────────────────────────────────────────────────────────
 /// Stage 1 — reads the ladder's raw JSON reply and parses it into typed
 /// annotations. Pure (`predict`); provides the `"annotations"` asset.
@@ -2289,7 +2289,7 @@ impl NlpPipeline {
     /// The fully synchronous deterministic path — tokenize → sync ladder →
     /// attach → sentencize. No tokio runtime, no `SupervisedBatch`: built for
     /// synchronous callers (the Coral Router's `NlpStage` runs inside a sync
-    /// pipeline stage, honoring the WorkUnit purity contract).
+    /// pipeline stage, honoring the WvrWorkUnit purity contract).
     ///
     /// When `fetch` is `Some`, the **deterministic base always runs first**
     /// (ArcEager → Rule). The LLM annotation rung is only consulted as a

@@ -22,7 +22,7 @@ use fluent_router::pipeline::{PipelineOrchestrator, PipelineResult};
 use fluent_router::pipeline_types::PipelineStage;
 use fluent_router::testing::test_request;
 use fluent_wvr::work::{WorkContext, WorkError};
-use fluent_wvr::WorkUnit;
+use fluent_wvr::WvrWorkUnit;
 
 /// `LLM_BASE_URL` and `LLM_MODEL` must both be set; otherwise `None`.
 fn live_env() -> Option<(String, String)> {

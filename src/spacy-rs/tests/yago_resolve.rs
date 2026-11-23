@@ -1,6 +1,6 @@
 //! M5.1 pins for `YagoResolveStage`: name/depends/provides/describe are
 //! byte-pinned so the `describe`-helper migration (M5.9) proves zero output
-//! change. The `FieldAccess` no-op trio is pinned too — the migration must
+//! change. The `WvrFieldAccess` no-op trio is pinned too — the migration must
 //! not alter the field surface.
 
 use super::*;

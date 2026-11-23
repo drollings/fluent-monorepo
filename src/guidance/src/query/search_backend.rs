@@ -38,7 +38,7 @@ pub struct SearchContext<'a> {
 ///
 /// Each backend handles one `QueryIntent`. The orchestrator iterates registered
 /// backends and calls `matches` + `search` without branching on implementation.
-/// Backends are deliberately not `Component`s: `search` needs a live
+/// Backends are deliberately not `WvrComponent`s: `search` needs a live
 /// `SearchContext` (storage/embedder/NLP/filter refs) that no handoff
 /// channel can carry, so invocation stays native. Registration pairs the
 /// native dispatch view with an inventory-only adapter handle
@@ -325,16 +325,16 @@ impl SearchBackend for GeneralBackend {
     }
 }
 
-// --- Uniform handles: native dispatch, inventory-only Component ---------
+// --- Uniform handles: native dispatch, inventory-only WvrComponent ---------
 //
-// Backends are not `Component`s: `search` needs a live `SearchContext`
+// Backends are not `WvrComponent`s: `search` needs a live `SearchContext`
 // that no handoff channel can carry, so `execute` can never run one.
 // Each registration therefore pairs the native dispatch view with an
 // inventory-only adapter handle carrying the backend's name and schema.
 // Dispatch stays native (zero round-trip cost, byte-identical
 // arbitration); the handle answers inventory, never execution.
 
-/// Inventory-only `Component` for one registered backend.
+/// Inventory-only `WvrComponent` for one registered backend.
 ///
 /// Never executes a search: `execute` reports the native entry point.
 /// The orchestrator dispatches through `SearchBackend::search` and reads
@@ -930,7 +930,7 @@ mod tests {
 
     use fluent_wvr::{WorkContext, WvrFieldAccess};
 
-    /// A `SearchBackend` with no `Component` impl must still register:
+    /// A `SearchBackend` with no `WvrComponent` impl must still register:
     /// the uniform contract never required executability.
     struct SearchOnlyBackend;
 

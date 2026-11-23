@@ -88,7 +88,7 @@ fn h6_stacked_wrappers_delegate_timeout() {
         timeout: std::time::Duration::ZERO,
     });
     let adapter = ComponentAdapter::new(inner);
-    // Adapter is a Component; wrap in Instrumented generically.
+    // Adapter is a WvrComponent; wrap in Instrumented generically.
     let stacked = Instrumented::new(adapter, "outer");
     assert_eq!(stacked.default_timeout(), std::time::Duration::from_secs(5));
 }
