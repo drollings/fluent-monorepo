@@ -93,8 +93,8 @@ payloads whose type is unknown at compile time),
 `max_retries`, `timeout`. Constructors: `default()` (dry-run;
 `NoopRuntime`), `for_unit(unit, caps)` (single unit, uses its
 `default_timeout`), `for_unit_in_batch(batch_rt, batch_caps, mutate)`
-(the registration-site helper — `SupervisedBatch::register` uses it
-internally).
+(the registration-site helper — `SupervisedBatch::register` and
+`register_work_unit` use it internally).
 
 ### Prelude and interior mutability
 
@@ -226,7 +226,10 @@ cannot confuse them. Zero cost (same representation).
 Every orchestratable task implements `WvrWorkUnit` (and
 `WvrFieldAccess` + `WvrDescribable` + `impl_wvr_component!` when runtime
 configurable); registries hold `Arc<dyn WvrComponent>` and dispatch
-uniformly:
+uniformly. Behavior-only units that never need field access or schema
+skip the reflection surface and implement `WvrWorkUnit` alone — they
+register via `SupervisedBatch::register_work_unit` and compose via
+`ComponentCascade::with_work_units` / `push_work_unit`.
 
 ```rust
 let mut registry: Vec<Arc<dyn WvrComponent>> = Vec::new();
@@ -273,7 +276,9 @@ forking state. Unwrap one layer at a time (`inner()`).
 First-accepted-wins cascades compose `ComponentCascade`
 (`execute_first_ok` / `execute_typed`): `Ok` + accepted wins
 immediately, failure verdicts advance, `Err` advances unless the
-ladder's stop predicate fires.
+ladder's stop predicate fires. Build from full components with
+`with_units` / `push`, or from behavior-only `WvrWorkUnit`s with
+`with_work_units` / `push_work_unit` (identical verdict routing).
 
 ## Pattern 11 — Structured Logging Context
 
@@ -380,9 +385,9 @@ drop.
 6. **New subsystem, 2+ implementations** → trait with `Send + Sync`, stored as `Arc<dyn Trait>`. Never single-implementation `dyn`.
 7. **New WASM/binary IPC type** → append `schema/wasm_ipc.fbs` slots, regenerate `gen/`, extend golden vectors. Verify-first decode, never raw casts.
 8. **New batch loop** → scoped function with local `Vec`s; long-lived async groups use `Scope::defer()`.
-9. **New orchestratable task** → `WvrWorkUnit` (+ `WvrFieldAccess`/`WvrDescribable`/`impl_wvr_component!` when configurable); register via `SupervisedBatch::register` for supervisor timeout/retry/panic-fail tracking.
+9. **New orchestratable task** → `WvrWorkUnit` (+ `WvrFieldAccess`/`WvrDescribable`/`impl_wvr_component!` when configurable; bare `WvrWorkUnit` alone when behavior-only) → register via `SupervisedBatch::register` (or `register_work_unit` for bare units) for supervisor timeout/retry/panic-fail tracking.
 10. **New request-scoped observability** → `Instrumented::with_metrics(inner, label, histogram)`.
-11. **New runtime adaptation** → `ComponentAdapter::new(arc)` with name/execute/field overrides.
+11. **New runtime adaptation** → `ComponentAdapter::new(arc)` with name/execute/field overrides; first-Ok dispatch via `ComponentCascade::with_units` (full components) or `with_work_units` (bare units).
 12. **New test component** → `fluent_wvr_testutil::StubComponent` builders, never a hand-rolled quad.
 
 Never: raw pointers for vtables; `transmute`/raw casts for IPC; single-implementation `dyn`; `serde`/`WvrFieldAccess` in hot loops; stack-allocated vtable structs (use `Arc::new`); wrapping after type erasure; string reflection in hot loops; `WvrFieldAccess` on types that never cross a boundary; speculative traits; static `field_names`/`describe`; hand-written `as_any`; dropping a `Scope` unclosed; reading `WorkError::Execution` as a panic.

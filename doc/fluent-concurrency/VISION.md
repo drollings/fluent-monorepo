@@ -30,8 +30,9 @@ second copies of `retry_async` (owned by `common-core`) or the ladder
 
 ## Consumers (verified `Cargo.toml` dependents)
 
-`fluent-router`, `guidance-core`, `coral-context`, `fluent-llm`,
-`spacy-rs`, plus the `coral-router` and `guidance` binaries.
+`fluent-egui`, `fluent-onnx`, `fluent-router`, `guidance-core`,
+`fluent-llm`, `spacy-rs`, `memory-plugin`, `fluent-wasm-plugin`,
+`wasm-llm-tools`, plus the `coral-router` and `guidance` binaries.
 
 ## End-to-end capabilities
 

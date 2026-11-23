@@ -29,8 +29,10 @@ trait boundaries only — no `rusqlite`, no LLM, no `fluent-types` deps.
 
 ## Consumers (verified `Cargo.toml` dependents)
 
-`fluent-dag`, `fluent-concurrency`, `fluent-db`, `fluent-router`,
-`guidance-core`, `coral-context`, `fluent-llm`, `spacy-rs`.
+`fluent-dag`, `fluent-db`, `fluent-concurrency`, `fluent-egui`,
+`fluent-onnx`, `fluent-knowledge`, `fluent-router`, `guidance-core`,
+`fluent-llm`, `spacy-rs`, `memory-plugin`, `fluent-wasm-plugin`,
+`wasm-llm-tools`.
 
 ## End-to-end capabilities
 

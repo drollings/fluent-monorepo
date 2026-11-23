@@ -11,7 +11,7 @@
 |--------|---------|------|
 | `traits` | `WvrComponent`, `WvrWorkUnit`, `WvrFieldAccess`, `WvrDescribable`, `FieldError`, downcast helpers (`wvr_component_downcast_ref`/`mut`, `describe_wvr_work_unit`) | `src/fluent-wvr/src/traits.rs` |
 | `work` | `WorkContext` (four channels: `outputs` typed, `structured` JSON, `data` boundary-only, `metadata` dynamic), `WorkError`, `WorkOutput` | `src/fluent-wvr/src/work.rs` |
-| `wrapper` | `Instrumented`, `ComponentAdapter`, `ComponentCascade` (`execute_first_ok` + typed `execute_typed`), `MiddlewareChain`, `Pipeline`, `retry_call` | `src/fluent-wvr/src/wrapper.rs` |
+| `wrapper` | `Instrumented`, `ComponentAdapter`, `ComponentCascade` (`execute_first_ok` + typed `execute_typed`, `with_units`/`with_work_units`, `push`/`push_work_unit`), `MiddlewareChain`, `Pipeline`, `SuffixedComponent`, `retry_call` | `src/fluent-wvr/src/wrapper.rs` |
 | `capability` | `WvrCapability`, `CapabilitySet`, `CURRENT_CAPS`, `check_capability`, `FsCapability` | `src/fluent-wvr/src/capability.rs` |
 | `ladder` | `first_accept_in_order` / `first_accept_in_order_sync` plus the infallible-`Option` specialization `first_some_in_order_sync` (no second walker anywhere) | `src/fluent-wvr/src/ladder.rs` |
 | `runtime` | `WvrRuntime`, `NoopRuntime` | `src/fluent-wvr/src/runtime.rs` |

@@ -78,6 +78,8 @@ let mut batch = SupervisedBatch::new(runtime, caps);                    // defau
 let mut batch = SupervisedBatch::new_with_config(runtime, caps, config); // tuned
 batch.register(unit)?;                              // builds WorkContext from batch rt+caps
 batch.register_with_context(unit, ctx)?;            // explicit context (per-unit caps honored)
+batch.register_work_unit(bare)?;                    // behavior-only WvrWorkUnit, same supervision
+batch.register_work_unit_with_context(bare, ctx)?;  // bare unit + explicit context
 // Duplicate name() -> Err(SupervisedBatchError::DuplicateName)
 ```
 

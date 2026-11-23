@@ -111,7 +111,16 @@ batch.register(unit_b)?; // depends on "assets_a"
 batch.register_with_context(unit_c, WorkContext::for_unit_in_batch(
     &rt,
     &caps,
-    |ctx| { ctx.max_retries = 2; ctx.timeout_ms = 5_000; },
+    |ctx| { ctx.max_retries = 2; ctx.timeout = std::time::Duration::from_secs(5); },
+))?;
+
+// Behavior-only units skip the reflection surface: same supervision,
+// no WvrFieldAccess/WvrDescribable impl required.
+batch.register_work_unit(bare_d)?; // provides nothing, depends on nothing
+batch.register_work_unit_with_context(bare_e, WorkContext::for_unit_in_batch(
+    &rt,
+    &caps,
+    |ctx| { ctx.max_retries = 2; },
 ))?;
 
 let summary = batch.await;
@@ -127,8 +136,8 @@ What the supervisor drives:
   no `tokio::spawn`/`sleep`/`block_on`, no shared-state mutation without
   synchronization. Blocking DB work goes through `fluent_db::wvr::store_unit`
   (offloads via `block_in_place`), never inline.
-- **Retry/timeout.** `ctx.max_retries` / `ctx.timeout_ms`
-  (`default_timeout_ms()` default 30_000). `WorkError::is_retryable()` is the
+- **Retry/timeout.** `ctx.max_retries` / `ctx.timeout`
+  (`default_timeout()` default `Duration::from_secs(30)`). `WorkError::is_retryable()` is the
   predicate: `Dependency` and `Timeout` retry, `Execution` does not.
 - **Dependencies.** `depends()`/`provides()` feed a shared
   `DependencyGraph`; on fail/panic/timeout the batch aborts transitive
@@ -138,9 +147,10 @@ What the supervisor drives:
   effective `WorkContext.caps`. Raw `tokio::spawn` bypasses this and fails
   closed (`PermissionDenied`) at the first gated call.
 - **Tuning.** `SupervisedBatch::new_with_config(rt, caps,
-  SupervisedBatchConfig { poll_budget, is_retryable, backoff_base_ms,
-  backoff_jitter_ms })`. `poll_budget` (default 64) bounds ready-task
-  drains per poll so one batch cannot starve the executor.
+  SupervisedBatchConfig { poll_budget, is_retryable, backoff_base: Duration,
+  backoff_jitter_pct })`. `poll_budget` (default 64) bounds ready-task
+  drains per poll so one batch cannot starve the executor; `backoff_base`
+  defaults to 100ms with 50% jitter.
 
 In-tree shape: `protopyne-venue` runs each bar's checks as supervised units
 (`check_unit`/`run_bar`), and `protopyne-server` runs boot gates under a
@@ -395,7 +405,7 @@ use fluent_wvr::prelude::*;
 
 // Typed handoff: compiler-checked, no JSON round-trip.
 ctx.set("attempt", 2_i32);
-assert_eq!(ctx.get::<i32>("attempt"), Some(&2));
+assert_eq!(ctx.get::<i32>("attempt").as_deref(), Some(&2));
 
 // Structured handoff for Value-shaped payloads (e.g. RouterRequest).
 assert!(ctx.try_set_structured("request", &req));
@@ -446,11 +456,15 @@ let adapted: Arc<dyn WvrComponent> = Arc::new(
 ```rust,ignore
 let cascade = ComponentCascade::with_units(vec![Arc::new(l1), Arc::new(l2)]);
 let output = cascade.execute_first_ok(&ctx)?; // first Ok short-circuits
+
+// Behavior-only members: identical verdict routing, no reflection surface.
+let mut cascade = ComponentCascade::with_work_units(vec![bare_a, bare_b]);
+cascade.push_work_unit(bare_c);
 ```
 
 `Err` advances; exhaustion returns the last `Err` (empty cascade errors
-descriptively). The cascade is itself a `WvrComponent` (`component_cascade`),
-so it nests and registers like any unit.
+descriptively). The cascade is itself a `WvrComponent` (its unit name is
+`"component_cascade"`), so it nests and registers like any unit.
 
 ### `MiddlewareChain` — post-erasure cross-cutting
 
