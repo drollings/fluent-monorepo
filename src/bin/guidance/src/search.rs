@@ -400,7 +400,7 @@ fn run_search_impl(
         return Err(
             "search --vector needs an embedding backend: set models.embed \
              (e.g. \"llama:embed\") with its provider base_url and embed dims \
-             in .guidance/guidance-config.json"
+             in .guidance-context.json"
                 .to_string(),
         );
     }

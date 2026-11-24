@@ -69,6 +69,7 @@ fn imported_answer(query: &str) -> crate::read::engine::ReadAnswer {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     engine.explain(
         &crate::read::engine::ExplainRequest {

@@ -120,3 +120,182 @@ fn render_note_names_ambiguity_only() {
         Some("unresolved".to_string())
     );
 }
+
+// Resolution calibration: Rust path arms. Resolution claims a file that
+// exists; the control group below must never resolve.
+
+fn import_resolution(
+    graph: &GraphIndex,
+    specifier: &str,
+) -> (Option<String>, crate::graph_index::EdgeTier) {
+    let edges: Vec<_> = graph
+        .import_edges()
+        .iter()
+        .filter(|edge| edge.specifier == specifier)
+        .collect();
+    assert_eq!(edges.len(), 1, "one edge per specifier: {specifier}");
+    (edges[0].resolved_file.clone(), edges[0].tier)
+}
+
+#[test]
+fn crate_path_resolves_to_sibling_file_and_tier() {
+    let graph = build(&[
+        ("/repo/pkg/src/lib.rs", "pub mod a;\n"),
+        ("/repo/pkg/src/a.rs", "pub struct Thing;\n"),
+        (
+            "/repo/pkg/src/sub/b.rs",
+            "use crate::a::Thing;\npub fn b() -> u32 {\n    1\n}\n",
+        ),
+    ]);
+    let (resolved, tier) = import_resolution(&graph, "crate::a::Thing");
+    assert_eq!(resolved, Some("/repo/pkg/src/a.rs".to_string()));
+    assert_eq!(tier, crate::graph_index::EdgeTier::Resolved);
+}
+
+#[test]
+fn super_path_resolves_upward() {
+    let graph = build(&[
+        ("/repo/pkg/src/lib.rs", "pub mod sub;\n"),
+        ("/repo/pkg/src/sub/a.rs", "pub struct Thing;\n"),
+        (
+            "/repo/pkg/src/sub/deep/b.rs",
+            "use super::super::a::Thing;\npub fn b() -> u32 {\n    1\n}\n",
+        ),
+    ]);
+    let (resolved, _) = import_resolution(&graph, "super::super::a::Thing");
+    assert_eq!(resolved, Some("/repo/pkg/src/sub/a.rs".to_string()));
+}
+
+#[test]
+fn self_path_resolves_same_dir() {
+    // `self::` in a module-root file names children beside it.
+    let graph = build(&[
+        ("/repo/pkg/src/lib.rs", "pub mod sub;\n"),
+        (
+            "/repo/pkg/src/sub/mod.rs",
+            "use self::a::Thing;\npub fn sub() -> u32 {\n    1\n}\n",
+        ),
+        ("/repo/pkg/src/sub/a.rs", "pub struct Thing;\n"),
+    ]);
+    let (resolved, _) = import_resolution(&graph, "self::a::Thing");
+    assert_eq!(resolved, Some("/repo/pkg/src/sub/a.rs".to_string()));
+}
+
+#[test]
+fn workspace_crate_first_segment_resolves_across_roots() {
+    let graph = build(&[
+        ("/repo/src/fluent-wvr/src/lib.rs", "pub mod prelude;\n"),
+        ("/repo/src/fluent-wvr/src/prelude.rs", "pub fn run() {}\n"),
+        (
+            "/repo/src/app/src/main.rs",
+            "use fluent_wvr::prelude;\npub fn main() {}\n",
+        ),
+    ]);
+    let (resolved, tier) = import_resolution(&graph, "fluent_wvr::prelude");
+    assert_eq!(
+        resolved,
+        Some("/repo/src/fluent-wvr/src/prelude.rs".to_string())
+    );
+    assert_eq!(tier, crate::graph_index::EdgeTier::Resolved);
+}
+
+#[test]
+fn glob_statement_forms_resolve_to_module_files() {
+    let graph = build(&[
+        ("/repo/pkg/src/lib.rs", "pub mod sub;\n"),
+        ("/repo/pkg/src/sub/mod.rs", "pub struct Sub;\n"),
+        (
+            "/repo/pkg/src/sub/other.rs",
+            "use super::*;\npub fn other() -> u32 {\n    1\n}\n",
+        ),
+        (
+            "/repo/pkg/src/top.rs",
+            "use crate::*;\npub fn top() -> u32 {\n    1\n}\n",
+        ),
+    ]);
+    let (super_hit, _) = import_resolution(&graph, "use super::*;");
+    assert_eq!(super_hit, Some("/repo/pkg/src/sub/mod.rs".to_string()));
+    let (crate_hit, _) = import_resolution(&graph, "use crate::*;");
+    assert_eq!(crate_hit, Some("/repo/pkg/src/lib.rs".to_string()));
+}
+
+#[test]
+fn external_and_bare_specifiers_stay_unresolved_control() {
+    // Control group: std, third-party, and bare identifiers must never
+    // resolve. A failure here vetoes the whole milestone.
+    let graph = build(&[
+        ("/repo/pkg/src/lib.rs", "pub fn lib() {}\n"),
+        (
+            "/repo/pkg/src/a.rs",
+            "use std::sync::Arc;\nuse serde::Serialize;\nuse serde::Serialize;\npub fn a() {}\n",
+        ),
+    ]);
+    for specifier in ["std::sync::Arc", "serde::Serialize"] {
+        let edges: Vec<_> = graph
+            .import_edges()
+            .iter()
+            .filter(|edge| edge.specifier == specifier)
+            .collect();
+        assert_eq!(edges.len(), 1, "specifier harvested: {specifier}");
+        assert!(
+            edges[0].resolved_file.is_none(),
+            "control must stay unresolved: {specifier}"
+        );
+        assert_eq!(edges[0].tier, crate::graph_index::EdgeTier::Syntactic);
+    }
+}
+
+#[test]
+fn rootless_crate_path_stays_unresolved_control() {
+    // No lib.rs/main.rs in the set: `crate::` has no anchor and must
+    // not guess.
+    let graph = build(&[(
+        "/repo/loose/b.rs",
+        "use crate::a::Thing;\npub fn b() -> u32 {\n    1\n}\n",
+    )]);
+    let edges: Vec<_> = graph
+        .import_edges()
+        .iter()
+        .filter(|edge| edge.specifier == "crate::a::Thing")
+        .collect();
+    assert_eq!(edges.len(), 1);
+    assert!(edges[0].resolved_file.is_none());
+}
+
+#[test]
+fn ambiguous_multi_hit_stays_unresolved_control() {
+    // Two crate dirs with the same normalized name: the first segment
+    // matches twice, so the edge stays unresolved rather than picking
+    // one.
+    let graph = build(&[
+        ("/repo/one/llm/src/lib.rs", "pub mod a;\n"),
+        ("/repo/one/llm/src/a.rs", "pub struct A;\n"),
+        ("/repo/two/llm/src/lib.rs", "pub mod a;\n"),
+        ("/repo/two/llm/src/a.rs", "pub struct A;\n"),
+        ("/repo/app/src/main.rs", "use llm::a;\npub fn main() {}\n"),
+    ]);
+    let edges: Vec<_> = graph
+        .import_edges()
+        .iter()
+        .filter(|edge| edge.specifier == "llm::a")
+        .collect();
+    assert_eq!(edges.len(), 1);
+    assert!(
+        edges[0].resolved_file.is_none(),
+        "ambiguity must not resolve: {:?}",
+        edges[0].resolved_file
+    );
+}
+
+#[test]
+fn self_hit_reads_unresolved() {
+    // A module declaration naming the file itself is not a dependency.
+    let graph = build(&[("/repo/d/foo.rs", "mod foo;\npub fn foo() {}\n")]);
+    let edges: Vec<_> = graph
+        .import_edges()
+        .iter()
+        .filter(|edge| edge.specifier == "mod:foo")
+        .collect();
+    assert_eq!(edges.len(), 1);
+    assert!(edges[0].resolved_file.is_none());
+}

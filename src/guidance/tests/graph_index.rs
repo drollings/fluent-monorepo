@@ -1293,3 +1293,96 @@ fn defining_crates_lists_cross_crate_owners() {
     );
     assert!(index.defining_crates(workspace, "NoSuchSymbol").is_empty());
 }
+
+#[test]
+fn dot_slash_spelling_resolves_to_original_spelling() {
+    // Production regression pin: the committed index spells files
+    // `./src/…`; resolution normalizes for lookup but must return the
+    // stored spelling, or no read-plane comparison ever matches.
+    // Before the fix every production edge stayed unresolved.
+    let inputs = vec![
+        harvest_input("./src/pkg/src/lib.rs", "rust", "pub mod a;\n"),
+        harvest_input("./src/pkg/src/a.rs", "rust", "pub struct Thing;\n"),
+        harvest_input(
+            "./src/pkg/src/sub/b.rs",
+            "rust",
+            "use crate::a::Thing;\npub fn b() -> u32 {\n    1\n}\n",
+        ),
+    ];
+    let graph = GraphIndex::build(&inputs, &["src".to_string()]).expect("build");
+    let edge = graph
+        .import_edges()
+        .iter()
+        .find(|edge| edge.specifier == "crate::a::Thing")
+        .expect("edge harvested");
+    assert_eq!(
+        edge.resolved_file.as_deref(),
+        Some("./src/pkg/src/a.rs"),
+        "original spelling, not the normalized probe: {edge:?}"
+    );
+    assert_eq!(edge.tier, crate::graph_index::EdgeTier::Resolved);
+    // The resolved file joins the dependents closure under the same spelling.
+    assert!(graph
+        .dependents_closure(&["./src/pkg/src/a.rs".to_string()])
+        .contains(&"./src/pkg/src/sub/b.rs".to_string()));
+}
+
+#[test]
+fn writer_round_trip_recomputes_resolution_and_tier() {
+    // The writer persists NULL `resolved` (specifiers resolve at
+    // hydration against the full file set, never per file); hydration
+    // must still land `Resolved` edges with stored spellings.
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
+    let mut parser = AstParser::new();
+    persist_harvest(
+        &db,
+        &mut parser,
+        "./src/pkg/src/lib.rs",
+        "rust",
+        "pub mod a;\n",
+    );
+    persist_harvest(
+        &db,
+        &mut parser,
+        "./src/pkg/src/a.rs",
+        "rust",
+        "pub struct Thing;\n",
+    );
+    persist_harvest(
+        &db,
+        &mut parser,
+        "./src/pkg/src/sub/b.rs",
+        "rust",
+        "use crate::a::Thing;\npub fn b() -> u32 {\n    1\n}\n",
+    );
+    // Stored rows carry NULL resolved, exactly as the writer leaves them.
+    for row in db.graph_edge_rows().expect("rows") {
+        assert!(row.resolved.is_none(), "writer leaves NULL: {row:?}");
+    }
+    let edges: Vec<(String, String)> = db
+        .graph_edge_rows()
+        .expect("edges")
+        .into_iter()
+        .map(|row| (row.importer, row.specifier))
+        .collect();
+    let symbols: Vec<(String, String, Vec<String>)> = db
+        .graph_symbol_rows()
+        .expect("symbols")
+        .into_iter()
+        .map(|row| (row.name, row.file, row.calls))
+        .collect();
+    let known = vec![
+        "./src/pkg/src/lib.rs".to_string(),
+        "./src/pkg/src/a.rs".to_string(),
+        "./src/pkg/src/sub/b.rs".to_string(),
+    ];
+    let hydrated = GraphIndex::build_from_rows(&known, &edges, &symbols, &["src".to_string()])
+        .expect("hydrated");
+    let edge = hydrated
+        .import_edges()
+        .iter()
+        .find(|edge| edge.specifier == "crate::a::Thing")
+        .expect("edge");
+    assert_eq!(edge.resolved_file.as_deref(), Some("./src/pkg/src/a.rs"));
+    assert_eq!(edge.tier, crate::graph_index::EdgeTier::Resolved);
+}

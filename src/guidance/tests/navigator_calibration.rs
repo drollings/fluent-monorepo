@@ -95,3 +95,46 @@ fn wired_scope_bars_hold_in_shared_eval() {
     cases.sort_by(|a, b| a.score.total_cmp(&b.score));
     assert!(cases.windows(2).all(|w| w[0].score <= w[1].score));
 }
+
+fn tournament_crates() -> Vec<String> {
+    (0..12).map(|i| format!("crate{i:02}")).collect()
+}
+
+#[test]
+fn over_cap_ballots_tournament_instead_of_truncating() {
+    // Twelve crates exceed one question: the shared hierarchical core
+    // chunks [10, 2], then the winners. Scripted winners per round.
+    let scripted = vec![
+        Ok(decision_for("crate03", 0.95)),
+        Ok(decision_for("crate10", 0.95)),
+        Ok(decision_for("crate03", 0.95)),
+    ];
+    let client = client_for(scripted);
+    let got = fluent_llm::client::block_on(scope_via_match(
+        &client,
+        "where does tournament scope resolve",
+        &["scope".to_string()],
+        &tournament_crates(),
+        None,
+    ));
+    assert_eq!(got.as_deref(), Some("crate03"));
+}
+
+#[test]
+fn tournament_control_stays_silent_on_low_confidence() {
+    // Same ballot, weak final: below-gate resolves None, never a guess.
+    let scripted = vec![
+        Ok(decision_for("crate03", 0.95)),
+        Ok(decision_for("crate10", 0.95)),
+        Ok(decision_for("crate10", 0.6)),
+    ];
+    let client = client_for(scripted);
+    let got = fluent_llm::client::block_on(scope_via_match(
+        &client,
+        "where does tournament silence resolve",
+        &["scope".to_string()],
+        &tournament_crates(),
+        None,
+    ));
+    assert_eq!(got, None);
+}

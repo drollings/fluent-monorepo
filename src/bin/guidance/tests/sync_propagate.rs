@@ -642,11 +642,7 @@ fn sync_escalation_handoff_prints_complete_error() {
     let root = dir.path();
     // Draft rung disabled: hermetic (no dialing); waves alone own this.
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir");
-    std::fs::write(
-        root.join(".guidance").join("guidance-config.json"),
-        r#"{}"#,
-    )
-    .expect("write");
+    std::fs::write(root.join(".guidance-context.json"), r#"{}"#).expect("write");
     std::fs::write(root.join("broken.rs"), "fn broken( {\n").expect("write");
     let first = sync_file_with(root, ".sync.db", &root.join("broken.rs"), false, &[]);
     assert_eq!(first.status.code(), Some(2), "stuck exits 2: {first:?}");
@@ -675,7 +671,7 @@ fn sync_draft_failure_detail_reaches_handoff() {
     let root = dir.path();
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir");
     std::fs::write(
-        root.join(".guidance").join("guidance-config.json"),
+        root.join(".guidance-context.json"),
         r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:1", "chat_endpoint": "/api/chat", "enabled": true, "timeout_ms": 1000, "transport": "chat"}}, "models": {"default": "llama:code"}}"#,
     )
     .expect("write");
@@ -699,7 +695,7 @@ fn sync_at_l2_skips_model_drafts() {
     let root = dir.path();
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir");
     std::fs::write(
-        root.join(".guidance").join("guidance-config.json"),
+        root.join(".guidance-context.json"),
         r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:1", "chat_endpoint": "/api/chat", "enabled": true, "timeout_ms": 1000, "transport": "chat"}}, "models": {"default": "llama:code"}}"#,
     )
     .expect("write");
@@ -846,7 +842,7 @@ fn sync_file_keeps_nested_sidecar_in_parallel_tree() {
     let guidance = root.join(".guidance");
     std::fs::create_dir_all(&guidance).expect("mkdir");
     std::fs::write(
-        guidance.join("guidance-config.json"),
+        root.join(".guidance-context.json"),
         r#"{"src_dirs": ["src"]}"#,
     )
     .expect("config");

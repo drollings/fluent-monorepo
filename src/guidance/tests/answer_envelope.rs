@@ -187,6 +187,7 @@ fn synthesis_prompt_shows_only_shown_ids_and_drops_invented_paths() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     struct Invented;
     impl crate::read::engine::Synthesizer for Invented {
@@ -225,6 +226,7 @@ fn envelope_intent_equals_routed_intent_and_coverage_mirrors() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {

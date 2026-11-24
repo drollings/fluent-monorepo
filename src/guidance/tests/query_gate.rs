@@ -299,3 +299,135 @@ fn non_finite_vector_scores_are_ignored() {
     assert!(candidates.contains_key("near"));
     assert_eq!(report.kept + report.dropped, 2);
 }
+
+#[test]
+fn paraphrase_control_vetoes_floor_promotion() {
+    // Calibration veto (task-value axis): a relevant answer phrased
+    // without the query's surface terms is dropped by any term floor.
+    // "how does sync decide reprocessing" funnels to
+    // [sync, decide, reprocessing]; the paraphrase below shares none of
+    // those tokens yet answers the question. Promoting a default floor
+    // requires lemma-aware grounding first — until then the default
+    // stays keep-all. This test pins the veto, not the aspiration.
+    let gate = RecallGate {
+        min_matched_terms: 1,
+        vector_margin: 1.0,
+    };
+    let mut candidates = HashMap::from([
+        (
+            "grounded".to_string(),
+            candidate(
+                "grounded",
+                "sync decides when files reprocess",
+                vec![RecallPath::Fts],
+                None,
+            ),
+        ),
+        (
+            "paraphrase".to_string(),
+            candidate(
+                "paraphrase",
+                "stale files reprocess through the loop",
+                vec![RecallPath::Fts],
+                None,
+            ),
+        ),
+    ]);
+    let report = apply_recall_gate(
+        &mut candidates,
+        &terms(&["sync", "decide", "reprocessing"]),
+        &gate,
+    );
+    assert_eq!(
+        report,
+        GateReport {
+            kept: 1,
+            dropped: 1
+        },
+        "floor drops the paraphrase: promotion vetoed"
+    );
+    assert!(!candidates.contains_key("paraphrase"));
+    assert!(candidates.contains_key("grounded"));
+}
+
+#[test]
+fn precision_golden_grounded_keeps_ungrounded_drops() {
+    // The promotion mapping, pinned: `scaled_min_terms` floors keep
+    // term-grounded hits and drop the rest, per query length.
+    for (query, grounded, ungrounded, floor) in [
+        (
+            vec!["router"],
+            "the router resolves each request address",
+            "unrelated prose here",
+            1,
+        ),
+        (
+            vec!["router", "request"],
+            "the router resolves each request address",
+            "router manual",
+            2,
+        ),
+    ] {
+        let gate = RecallGate {
+            min_matched_terms: floor,
+            vector_margin: 1.0,
+        };
+        let mut candidates = HashMap::from([
+            (
+                "hit".to_string(),
+                candidate("hit", grounded, vec![RecallPath::Fts], None),
+            ),
+            (
+                "miss".to_string(),
+                candidate("miss", ungrounded, vec![RecallPath::Fts], None),
+            ),
+        ]);
+        let report = apply_recall_gate(&mut candidates, &terms(&query), &gate);
+        assert_eq!(
+            report,
+            GateReport {
+                kept: 1,
+                dropped: 1
+            },
+            "query {query:?}"
+        );
+        assert!(candidates.contains_key("hit"), "query {query:?}");
+    }
+}
+
+#[test]
+fn vector_only_best_hit_never_drops_on_margin() {
+    // Control group (producer self-doubt axis): the margin is measured
+    // below the query's own best, so the best evidence itself always
+    // survives — the margin only ever narrows stragglers. (The helper
+    // seeds a 0.5 same-path evidence, so the straggler's effective best
+    // is 0.5 and the 0.3 margin draws the line at 0.65.)
+    let gate = RecallGate {
+        min_matched_terms: 0,
+        vector_margin: 0.3,
+    };
+    let mut candidates = HashMap::from([
+        (
+            "best".to_string(),
+            candidate("best", "router guide", vec![RecallPath::Vector], Some(0.95)),
+        ),
+        (
+            "straggler".to_string(),
+            candidate(
+                "straggler",
+                "router guide",
+                vec![RecallPath::Vector],
+                Some(0.2),
+            ),
+        ),
+    ]);
+    let report = apply_recall_gate(&mut candidates, &terms(&["router"]), &gate);
+    assert_eq!(
+        report,
+        GateReport {
+            kept: 1,
+            dropped: 1
+        }
+    );
+    assert!(candidates.contains_key("best"));
+}

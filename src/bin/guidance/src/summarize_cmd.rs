@@ -93,7 +93,8 @@ pub async fn run_summarize(
         .map(|file| (file.absolute_path, file.id))
         .collect();
     let gate = LaneGate::with_defaults();
-    let mut pass = guidance_core::summary::SummaryPass::new(&client, client.model().to_string(), &gate, &db);
+    let mut pass =
+        guidance_core::summary::SummaryPass::new(&client, client.model().to_string(), &gate, &db);
     let mut report = SummaryReport::default();
     for src_dir in src_dirs {
         if !src_dir.is_dir() {

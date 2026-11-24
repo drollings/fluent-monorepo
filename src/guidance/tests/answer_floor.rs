@@ -18,6 +18,7 @@ fn explain_in(dir: &std::path::Path, db: &GuidanceSearchDb, query: &str) -> Read
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     engine.explain(
         &ExplainRequest {

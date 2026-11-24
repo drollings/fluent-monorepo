@@ -739,3 +739,36 @@ fn draft_rung_honors_configured_char_cap_without_dialing() {
         "cap rides the endpoint the config builds"
     );
 }
+
+#[test]
+fn fmt_only_drift_conflict_escalates_at_once() {
+    // D1 refusal on a file with no diagnostics hands off at once
+    // with the gate reason instead of burning the attempt budget.
+    let dir = fluent_wvr_testutil::tempdir();
+    let target = dir.path().join("a.rs");
+    std::fs::write(&target, "fn  a() {}\n").expect("write");
+    let calls = Arc::new(AtomicUsize::new(0));
+    let empty: Arc<Mutex<HashMap<PathBuf, Vec<ClippyDiag>>>> = Arc::new(Mutex::new(HashMap::new()));
+    let protected = vec!["*.rs".to_string()];
+    let report = run_fix_waves(
+        std::slice::from_ref(&target),
+        &ctx(
+            dir.path().join("journal"),
+            dir.path().join("wal"),
+            stub_runner(calls, empty, false),
+            &protected,
+        ),
+    );
+    assert_eq!(report.waves_run, 1, "one wave, no budget burn: {report:?}");
+    assert_eq!(report.fixed, 0, "{report:?}");
+    let esc = report
+        .escalated
+        .iter()
+        .find(|esc| esc.file == target.to_string_lossy())
+        .expect("conflict escalates");
+    assert!(
+        esc.reason
+            .starts_with("fmt_gate_conflict: P2: protected path"),
+        "names the gate, not the budget: {esc:?}"
+    );
+}

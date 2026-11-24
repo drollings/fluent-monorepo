@@ -201,15 +201,67 @@ fn fenced_code_never_defines() {
 }
 
 #[test]
-fn file_stem_records_as_doc_level_define() {
+fn file_stem_never_defines() {
+    // Stems name the file, not a navigable identifier: no chunk claims
+    // its file stem as a define.
     let jumps = derive_jumps_for_doc("doc/guidance/ARCHITECTURE.md", architecture_sync_text());
     assert!(!jumps.is_empty(), "expected non-empty");
     assert!(
         jumps
             .iter()
-            .all(|jump| jump.defines.iter().any(|d| d == "ARCHITECTURE")),
-        "file stem must define: {jumps:?}"
+            .all(|jump| !jump.defines.iter().any(|d| d == "ARCHITECTURE")),
+        "file stem must not define: {jumps:?}"
     );
+}
+
+#[test]
+fn wikilink_anchored_identifiers_define() {
+    // Identifier-shaped wikilink targets are navigable anchors: they
+    // define the linking chunk and leave mentions.
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "# Note\n\nSee [[SyncEngine]] for the mirror.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    assert!(
+        jumps
+            .iter()
+            .any(|jump| jump.defines.contains(&"SyncEngine".to_string())),
+        "wikilink target must define: {jumps:?}"
+    );
+    assert!(
+        jumps
+            .iter()
+            .all(|jump| !jump.mentions.contains(&"SyncEngine".to_string())),
+        "promoted targets leave mentions: {jumps:?}"
+    );
+}
+
+#[test]
+fn frontmatter_id_defines_every_chunk() {
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "---\nid: mirror_notes\n---\n\n# Note\n\nBody.\n\n# More\n\nMore body.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    assert!(
+        jumps
+            .iter()
+            .all(|jump| jump.defines.contains(&"mirror_notes".to_string())),
+        "frontmatter id must define: {jumps:?}"
+    );
+}
+
+#[test]
+fn chunk_ids_and_anchors_stay_stable() {
+    // The define change never rewords chunk identity: ids and anchors
+    // are byte-identical before and after.
+    let jumps = derive_jumps_for_doc("doc/guidance/ARCHITECTURE.md", architecture_sync_text());
+    let ids: Vec<&str> = jumps.iter().map(|jump| jump.chunk_id.as_str()).collect();
+    assert!(!ids.is_empty(), "expected non-empty");
+    assert!(ids
+        .iter()
+        .all(|id| id.starts_with("doc/guidance/ARCHITECTURE.md#")));
 }
 
 #[test]
@@ -254,4 +306,42 @@ fn version_skew_refuses_and_rebuilds() {
     let report = sync_jumps(&workspace, &guidance).expect("resync");
     assert!(report.rederived);
     assert!(!manifest_stale(&workspace, &guidance));
+}
+
+// Stems never define. The scaffolding-terms half of this baseline
+// asserts the funnel-hygiene outcome (dropped terms).
+#[test]
+fn baseline_pins_no_stem_defines_after_identity_fix() {
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/ARCHITECTURE.md",
+        "# Overview\n\n## Selection modes\n\nSync decides reprocessing.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    assert!(
+        jumps
+            .iter()
+            .all(|jump| !jump.defines.iter().any(|d| d == "ARCHITECTURE")),
+        "stems must not define after the fix: {jumps:?}"
+    );
+}
+
+#[test]
+fn hygiene_drops_scaffolding_terms_from_chunks() {
+    // Post-hygiene: chunk terms no longer carry scaffolding. The
+    // control half (symbols, crate names) still routes.
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "# Note\n\nEvery one also uses each guide per plus via.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    let terms: std::collections::BTreeSet<&str> = jumps
+        .iter()
+        .flat_map(|jump| jump.terms.iter().map(String::as_str))
+        .collect();
+    for word in ["every", "one", "each", "per", "plus", "via", "also"] {
+        assert!(
+            !terms.contains(word),
+            "hygiene must drop: {word}: {terms:?}"
+        );
+    }
 }

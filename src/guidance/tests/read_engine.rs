@@ -175,6 +175,7 @@ fn explain_assembles_sections_in_order_without_a_model() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &explain_request("what are the major components", true),
@@ -226,6 +227,7 @@ fn explain_synthesizes_support_gated_answers() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let synth = StubSynth {
         reply: Some("Alpha adds one (src/a.rs:1).".to_string()),
@@ -248,6 +250,7 @@ fn explain_synthesizes_support_gated_answers() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let declined = StubSynth { reply: None };
     let answer = engine.explain(
@@ -353,6 +356,7 @@ fn soft_scope_orders_in_crate_first_with_split_budget() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &explain_request("how does guidance sync work", true),
@@ -439,6 +443,7 @@ fn same_file_callers_answer_extractively_in_every_mode() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -500,6 +505,7 @@ fn call_graph_without_edges_is_an_explicit_gap() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let answer = engine.explain(&explain_request("callers of no_such_fn", true), &ctx, None);
     let rendered = crate::read::render::render_answer(&answer);
@@ -583,6 +589,7 @@ fn scoped_graph_query_narrows_to_the_named_crate() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &explain_request("callers of target_fn in guidance", true),
@@ -615,6 +622,7 @@ fn scoped_graph_query_falls_back_when_scope_names_no_definition() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &explain_request("callers of target_fn in llm", true),
@@ -667,6 +675,7 @@ fn exact_fallback_finds_literal_without_an_index_row() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -710,6 +719,7 @@ fn shadow_judge_labels_without_filtering_or_reordering() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let plain = engine.explain(&explain_request("alpha_fn", true), &ctx, None);
     let plain_rendered = crate::read::render::render_answer(&plain);
@@ -775,6 +785,7 @@ fn invented_model_path_is_dropped_not_rendered() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let synth = StubSynth {
         reply: Some("It lives in other.rs:99 and does things.".to_string()),
@@ -803,6 +814,7 @@ fn unauthorized_judge_leaves_output_identical_except_labels() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let plain = engine.explain(&explain_request("alpha_fn", true), &ctx, None);
     let backend = ScriptedDecideBackend::new(vec![Ok(Decision::from_distribution(
@@ -875,6 +887,7 @@ fn authorized_filtering_drops_irrelevant_keeps_exact() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: Some(".guidance/state/calibration.json".into()),
     };
     // Scripted judge: first finding irrelevant, second relevant.
     let backend = ScriptedDecideBackend::new(vec![
@@ -927,6 +940,7 @@ fn controls_abstain_with_none_found_gap() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     for query in [
         "What is the zzqy nonexistent subsystem?",
@@ -1064,6 +1078,7 @@ fn ownership_scopes_to_the_anchored_crate() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -1114,6 +1129,7 @@ fn ownership_anchor_removing_every_card_falls_back_with_a_gap() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -1155,6 +1171,7 @@ fn mechanism_query_anchors_free_term_not_context_crate() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -1316,6 +1333,7 @@ fn uncalibrated_admission_keeps_today_order() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     // Scripted judge, no admission entry: verdicts demote only,
     // nothing filters, no admission gaps.
@@ -1365,6 +1383,7 @@ fn calibrated_admission_filters_top_k_with_labels() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: Some(".guidance/state/calibration.json".into()),
     };
     let backend = ScriptedDecideBackend::new(vec![
         scripted_decision("strong", 0.9),
@@ -1418,6 +1437,7 @@ fn judge_outage_keeps_prior_without_admission() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let backend = ScriptedDecideBackend::new(vec![
         Err(DecisionError::Unavailable("down".to_string())),
@@ -1459,6 +1479,7 @@ fn golden_q2_ownership_extracts_docs_and_keeps_code() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     // Q2-style ownership: the verified doc answers, and the code
     // finding stays in Top matches for owner composition and facts.
@@ -1524,6 +1545,7 @@ fn golden_q1_orientation_stays_evidence_only() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     // Q1-style orientation is not factual: evidence only, no model.
     let answer = engine.explain(
@@ -1553,6 +1575,7 @@ fn golden_q5_ownership_scopes_to_the_anchored_crate() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     // Q5-style ownership with a crate anchor: the scoped card answers
     // extractively instead of rendering the whole map.
@@ -1584,6 +1607,7 @@ fn extractive_bodies_never_repeat_across_sections() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     for query in [
         "which crate owns alpha",
@@ -1647,6 +1671,7 @@ fn evidence_mode_never_synthesizes() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let synth = Counting {
         called: std::cell::Cell::new(false),
@@ -1679,6 +1704,7 @@ fn extractive_answers_stay_within_budget() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     for (query, mode) in [
         ("which crate owns alpha", AnswerMode::Auto),
@@ -1776,6 +1802,7 @@ fn uncalibrated_support_leaves_unverified() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     // Finding verdicts then one supported claim verdict; no registry
     // entry, so the verdict stays shadow and the claim unverified.
@@ -1846,6 +1873,7 @@ fn authorized_support_verifies_and_drops() {
             nlp: None,
             embedder: None,
             coverage: None,
+            calibration_registry: Some(".guidance/state/calibration.json".into()),
         };
         // Backend consumption order is fixed: docs (2), findings (2),
         // support (1). Scope short-circuits without sending when the
@@ -1957,6 +1985,7 @@ fn renamed_function_renders_live_text_marked_stale() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -2030,6 +2059,7 @@ fn embedder_without_indexed_vectors_falls_back_byte_identically() {
         nlp: None,
         embedder: None,
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     let embedded = ExplainContext {
         workspace: dir.path(),
@@ -2037,6 +2067,7 @@ fn embedder_without_indexed_vectors_falls_back_byte_identically() {
         nlp: None,
         embedder: Some(&scripted),
         coverage: Some(crate::read::readiness::Coverage::empty()),
+        calibration_registry: None,
     };
     // No vectors are indexed in this fixture, so the vector arm yields
     // nothing and the embedder path must serve exactly the FTS + lemma
@@ -2065,6 +2096,7 @@ fn wired_composed_path_goldens_resolve_controls_silent() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     // Goldens over the real committed fixture index: exact-symbol
     // queries must cite the row that defines them (task-value golden

@@ -21,9 +21,12 @@ fn workspace() -> tempfile::TempDir {
 }
 
 fn run(dir: &std::path::Path, args: &[&str]) -> std::process::Output {
+    static EMPTY_XDG: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    let empty = EMPTY_XDG.get_or_init(|| tempfile::tempdir().expect("xdg tempdir"));
     Command::new(guidance_bin())
         .args(args)
         .current_dir(dir)
+        .env("XDG_CONFIG_HOME", empty.path())
         .output()
         .expect("spawn guidance")
 }

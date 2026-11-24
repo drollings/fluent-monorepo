@@ -17,7 +17,7 @@ fn package(dir: &Path) {
     .expect("manifest");
     std::fs::create_dir_all(dir.join(".guidance")).expect("guidance dir");
     std::fs::write(
-        dir.join(".guidance").join("guidance-config.json"),
+        dir.join(".guidance-context.json"),
         r#"{"version":"1","guidance_dir":".guidance","db_path":".guidance.db","src_dirs":["src"],"docs_dir":"doc","root_docs":false,"decision":{"enabled":false},"generative":{"enabled":false},"policy":{"version":1,"mechanical_classes":["rustfmt","clippy-fix"],"attempt_limit":3,"autonomy":"L2"}}"#,
     )
     .expect("config");
@@ -53,7 +53,7 @@ fn sync_fixes_format_and_lint_then_indexes() {
     let text = stdout(&out);
     assert!(out.status.success(), "sync: {out:?}\n{text}");
     assert!(text.contains("format 1, lint 1"), "{text}");
-    assert!(text.contains("witness: clean"), "{text}");
+    assert!(text.contains("witness (loop accounting): clean"), "{text}");
     let fixed = std::fs::read_to_string(dir.path().join("src").join("lib.rs")).expect("read");
     assert!(fixed.contains("a + b"), "{fixed}");
     assert!(!fixed.contains("HashMap"), "{fixed}");

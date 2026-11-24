@@ -11,11 +11,19 @@ use fluent_concept::ConceptStore;
 /// Question scaffolding and prepositions that never carry topic
 /// meaning. Single home for the relevance gate's list: the gate
 /// delegates here, so the rule cannot drift between the two.
+/// Number-words ride the digit-token rule's spirit (addressing, not
+/// topics); generic action words (`make`, `get`, `use`, …) are
+/// scaffolding here and stay queryable through the read plane's
+/// light-verb stage, which keeps them when they are all that remains.
 pub const SCAFFOLDING_STOPWORDS: &[&str] = &[
     "what", "where", "which", "who", "whom", "when", "why", "how", "does", "are", "was", "were",
     "the", "has", "have", "had", "will", "would", "should", "could", "there", "their", "about",
     "into", "over", "under", "from", "that", "this", "these", "those", "with", "and", "for",
-    "your", "you",
+    "your", "you", "one", "every", "each", "per", "plus", "via", "also", "only", "same", "without",
+    "through", "across", "both", "then", "than", "them", "they", "its", "any", "all", "own",
+    "just", "can", "get", "make", "use", "used", "using", "two", "many", "much", "more", "most",
+    "other", "some", "between", "within", "among", "either", "whether", "while", "like", "behind",
+    "onto", "toward",
 ];
 
 /// Longest funnel term list: deterministic first-seen cap shared by

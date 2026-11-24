@@ -524,3 +524,111 @@ fn embed_input_row_truncates_content_to_cap() {
     assert!(input.len() <= super::MAX_EMBEDDING_INPUT_CHARS, "{len}", len = input.len());
     assert!(input.starts_with("symbol: function alpha\n"), "{input:?}");
 }
+
+#[test]
+fn off_policy_writes_nothing() {
+    // `Off` is byte-identical to a disabled phase: no vectors, no
+    // status rows, no calls.
+    use crate::config::EmbedPolicy;
+    let db = GuidanceSearchDb::open_in_memory().expect("db");
+    seed(&db, &[row("fn")]);
+    let provider = StubEmbedder::new();
+    let report = super::backfill_fragment_embeddings_with_policy(
+        &db,
+        Some(&provider),
+        &IndexOptions::default(),
+        EmbedPolicy::Off,
+    )
+    .expect("off");
+    assert_eq!(report.embedded, 0, "{report:?}");
+    assert_eq!(report.candidates, 0, "{report:?}");
+    assert_eq!(provider.calls(), 0, "no embed calls");
+    assert_eq!(db.embedded_fragment_count().expect("count"), 0);
+    assert!(
+        db.embedding_status_for_ids(&["fn".to_string()])
+            .expect("status")
+            .is_empty(),
+        "expected empty"
+    );
+}
+
+#[test]
+fn all_policy_reattempts_terminal_failures_changed_skips() {
+    // Calibration: `Changed` skips status-matching terminal failures;
+    // `All` re-attempts them. Neither retries vectored rows (that
+    // rotation stays the wave's job).
+    use crate::config::EmbedPolicy;
+    let db = GuidanceSearchDb::open_in_memory().expect("db");
+    seed(&db, &[row("fn")]);
+    let provider = StubEmbedder::new();
+    common_core::sync::lock(&provider.fail_on).push("alpha".to_string());
+    let options = IndexOptions::default();
+    let first = super::backfill_fragment_embeddings(&db, Some(&provider), &options).expect("first");
+    assert_eq!(first.failed, 1, "{first:?}");
+    let calls = provider.calls();
+    let second =
+        super::backfill_fragment_embeddings(&db, Some(&provider), &options).expect("second");
+    assert_eq!(second.embedded, 0, "{second:?}");
+    assert_eq!(provider.calls(), calls, "changed skips terminal failures");
+    let third = super::backfill_fragment_embeddings_with_policy(
+        &db,
+        Some(&provider),
+        &options,
+        EmbedPolicy::All,
+    )
+    .expect("all");
+    assert_eq!(third.failed, 1, "all re-attempts: {third:?}");
+    assert!(provider.calls() > calls, "new embed calls");
+}
+
+#[test]
+fn identical_inputs_embed_to_identical_bytes() {
+    // Determinism control: the same fragment through fresh providers
+    // recalls identically. A failure here vetoes any caching or
+    // persistence built on embeddings.
+    use crate::query::search_db::FragmentFilter;
+    fn scores(db: &GuidanceSearchDb) -> Vec<(String, u64)> {
+        db.search_vector_fragments(&[1.0, 1.0, 1.0, 1.0], 10, &FragmentFilter::default())
+            .expect("search")
+            .into_iter()
+            .map(|hit| (hit.id, (hit.score * 1e9) as u64))
+            .collect()
+    }
+    let first_db = GuidanceSearchDb::open_in_memory().expect("db");
+    seed(&first_db, &[row("fn")]);
+    backfill_fragment_embeddings(&first_db, Some(&StubEmbedder::new()), &IndexOptions::default())
+        .expect("first");
+    let second_db = GuidanceSearchDb::open_in_memory().expect("db");
+    seed(&second_db, &[row("fn")]);
+    backfill_fragment_embeddings(
+        &second_db,
+        Some(&StubEmbedder::new()),
+        &IndexOptions::default(),
+    )
+    .expect("second");
+    assert_eq!(scores(&first_db), scores(&second_db), "deterministic bytes");
+}
+
+#[test]
+fn embedding_text_is_deterministic_for_navigable_nodes() {
+    // The single home composes the same search text for the same
+    // node, twice: sync-time text never wobbles under identical input.
+    use crate::extractor::vector_content::search_terms_for_fragment;
+    use crate::extractor::FragmentMetadata;
+    use crate::search_types::CodeSymbolType;
+    let metadata = Some(FragmentMetadata::Code {
+        symbol_type: CodeSymbolType::Function,
+        symbol_name: Some("alpha".to_string()),
+        scope: Some("Engine".to_string()),
+        node_type: "function_item".to_string(),
+        signature: Some("pub fn alpha() -> u32".to_string()),
+        doc: Some("Adds one.".to_string()),
+        modifiers: vec!["pub".to_string()],
+    });
+    let content = "pub fn alpha() -> u32 {\n    1\n}";
+    let first = search_terms_for_fragment(&metadata, content, Some(512));
+    let second = search_terms_for_fragment(&metadata, content, Some(512));
+    assert_eq!(first, second);
+    assert!(first.contains("alpha"), "{first:?}");
+    assert!(first.contains("Engine"), "{first:?}");
+}

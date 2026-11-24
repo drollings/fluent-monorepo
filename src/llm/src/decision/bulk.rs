@@ -414,33 +414,32 @@ pub async fn decide_all_cached(
     if miss_requests.is_empty() {
         return finalize(outcomes);
     }
-    let results: Vec<Result<Decision, DecisionError>> =
-        if client.decider.decide_backend.is_some() {
-            client.decide_batch_requests(miss_requests, abort).await
-        } else {
-            let pool = DecidePool::new(
-                fluent_concurrency::tokio_runtime(),
-                client,
-                cap.max(1),
-                queue_capacity.max(1),
-            );
-            let jobs: Vec<OwnedJob> = miss_requests
-                .into_iter()
-                .map(|r| OwnedJob {
-                    prompt: r.prompt,
-                    candidates: r.options.into_iter().map(|o| o.label).collect(),
-                    kind: r.kind,
-                    version: r.version,
-                    timeout: r.timeout,
-                })
-                .collect();
-            let mut mapped: Vec<Result<Decision, DecisionError>> = Vec::new();
-            for result in pool.pool.submit_all(jobs, abort).await {
-                mapped.push(result.map_err(pool_error));
-            }
-            pool.shutdown().await;
-            mapped
-        };
+    let results: Vec<Result<Decision, DecisionError>> = if client.decider.decide_backend.is_some() {
+        client.decide_batch_requests(miss_requests, abort).await
+    } else {
+        let pool = DecidePool::new(
+            fluent_concurrency::tokio_runtime(),
+            client,
+            cap.max(1),
+            queue_capacity.max(1),
+        );
+        let jobs: Vec<OwnedJob> = miss_requests
+            .into_iter()
+            .map(|r| OwnedJob {
+                prompt: r.prompt,
+                candidates: r.options.into_iter().map(|o| o.label).collect(),
+                kind: r.kind,
+                version: r.version,
+                timeout: r.timeout,
+            })
+            .collect();
+        let mut mapped: Vec<Result<Decision, DecisionError>> = Vec::new();
+        for result in pool.pool.submit_all(jobs, abort).await {
+            mapped.push(result.map_err(pool_error));
+        }
+        pool.shutdown().await;
+        mapped
+    };
     // Misses fan out in shortlist order; unfilled slots fail closed.
     for ((slot, key), result) in miss_keys.into_iter().zip(results) {
         match result {

@@ -178,3 +178,69 @@ fn stage_log_pins_each_stage() {
     assert!(log[3].starts_with("symbols: "), "{log:?}");
     assert!(log[3].contains("dogs"), "{log:?}");
 }
+
+#[test]
+fn hygiene_drops_only_scaffolding_with_precision() {
+    // Calibration: the promotion bar. Every dropped token of a
+    // scaffolding-heavy query is in the scaffolding set (precision),
+    // and the dropped set is exactly the expected one — no silent
+    // over-drop.
+    let dropped = [
+        "one", "every", "each", "per", "plus", "via", "also", "only", "same", "without", "through",
+        "across", "both", "then", "than", "them", "they", "its", "any", "all", "own", "just",
+        "can", "get", "make", "use", "used", "using", "two", "many", "much", "more", "most",
+        "other", "some", "between", "within", "among", "either", "whether", "while", "like",
+        "behind", "onto", "toward",
+    ];
+    for word in dropped {
+        assert!(
+            significant_terms(word).is_empty(),
+            "scaffolding must drop: {word}"
+        );
+        assert!(
+            super::SCAFFOLDING_STOPWORDS.contains(&word),
+            "every dropped word is a listed stopword, never an ad-hoc rule: {word}"
+        );
+    }
+}
+
+#[test]
+fn hygiene_keeps_identifier_control_group_with_recall() {
+    // Calibration control group: identifier-heavy navigation terms must
+    // NOT lose terms. Failing here blocks promotion, not the list.
+    for (query, kept) in [
+        ("router", vec!["router"]),
+        ("sync", vec!["sync"]),
+        ("mirror", vec!["mirror"]),
+        ("SyncEngine", vec!["syncengine"]),
+        ("first_accept_in_order", vec!["first", "accept", "order"]),
+        ("guidance router", vec!["guidance", "router"]),
+        ("decide_with_ladder", vec!["decide", "ladder"]),
+    ] {
+        assert_eq!(significant_terms(query), kept, "control group: {query}");
+    }
+}
+
+#[test]
+fn baseline_pins_identifier_terms_survive_as_shipped() {
+    // Control group: identifier-heavy terms must survive before and
+    // after hygiene. Pin now so later milestones prove no recall loss.
+    // (`split_tokens` splits on non-alphanumerics, so snake_case
+    // fans out; the point is no part is dropped as scaffolding.)
+    assert_eq!(
+        significant_terms("first_accept_in_order"),
+        vec![
+            "first".to_string(),
+            "accept".to_string(),
+            "order".to_string()
+        ]
+    );
+    assert_eq!(
+        significant_terms("guidance-core router"),
+        vec![
+            "guidance".to_string(),
+            "core".to_string(),
+            "router".to_string()
+        ]
+    );
+}

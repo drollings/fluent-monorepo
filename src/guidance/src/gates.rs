@@ -636,13 +636,37 @@ fn changed_lines(before: &str, after: &str) -> usize {
     (before.len() - prefix - suffix) + (after.len() - prefix - suffix)
 }
 
+/// Exact patch-line count via line-multiset difference. The span
+/// metric over-reads when small diffs sit at both ends of a file.
+fn precise_changed_lines(before: &str, after: &str) -> usize {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for line in before.lines() {
+        *counts.entry(line).or_default() += 1;
+    }
+    let mut added = 0usize;
+    for line in after.lines() {
+        match counts.get_mut(line) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => added += 1,
+        }
+    }
+    added + counts.values().sum::<usize>()
+}
+
 /// P9 size: the patched file and its changed-line count fit the caps.
 /// Larger changes escalate instead of applying.
 fn check_size(file: &ChangedFile, ctx: &GateCtx, parser: &mut AstParser) -> GateOutcome {
     if file.after.len() > ctx.max_bytes {
         return GateOutcome::Fail(format!("patched bytes exceed {}", ctx.max_bytes));
     }
-    if changed_lines(&file.before, &file.after) > ctx.max_changed_lines {
+    // The rustfmt class counts real patch lines: head-plus-tail
+    // drift must not read as a whole-file rewrite.
+    let changed = if ctx.fix_class == "rustfmt" {
+        precise_changed_lines(&file.before, &file.after)
+    } else {
+        changed_lines(&file.before, &file.after)
+    };
+    if changed > ctx.max_changed_lines {
         return GateOutcome::Fail(format!("changed lines exceed {}", ctx.max_changed_lines));
     }
     if ctx.language == "rust" {
@@ -676,10 +700,22 @@ fn added_lines(before: &str, after: &str) -> Vec<String> {
 fn check_edit_shape(file: &ChangedFile, ctx: &GateCtx) -> GateOutcome {
     match ctx.fix_class {
         "rustfmt" => {
+            // Whitespace-only is the cheap accept; otherwise the patch
+            // must reproduce the formatter pipeline exactly.
             if crate::offload::is_whitespace_only(&file.before, &file.after) {
                 GateOutcome::Pass
             } else {
-                GateOutcome::Fail("rustfmt patch touches tokens".to_string())
+                match format_rust_spliced(
+                    &file.before,
+                    ctx.rustfmt_config.as_deref(),
+                    ctx.source_dir.as_deref(),
+                ) {
+                    Some(expected) if expected == file.after => GateOutcome::Pass,
+                    Some(_) => {
+                        GateOutcome::Fail("rustfmt patch differs from formatter output".to_string())
+                    }
+                    None => GateOutcome::Fail("rustfmt unavailable".to_string()),
+                }
             }
         }
         "needless_borrow" => {

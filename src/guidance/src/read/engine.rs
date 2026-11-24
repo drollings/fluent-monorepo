@@ -135,6 +135,11 @@ pub struct ExplainContext<'a> {
     pub embedder: Option<&'a dyn fluent_llm::embeddings::EmbeddingProvider>,
     /// Coverage snapshot for the Coverage section and envelope.
     pub coverage: Option<crate::read::readiness::Coverage>,
+    /// Configured calibration registry path (absolute or
+    /// workspace-relative); `None` selects the shared default. Lets a
+    /// config file override the registry location without the engine
+    /// hard-coding any path.
+    pub calibration_registry: Option<std::path::PathBuf>,
 }
 
 /// Model synthesis seam: the engine builds the evidence prompt, the
@@ -560,7 +565,10 @@ impl ReadEngine {
             std::collections::HashMap::new();
         let mut dropped_docs: Vec<(String, String)> = Vec::new();
         let admission_registry = judge.as_ref().map(|_| {
-            let registry_path = ctx.workspace.join(".guidance/state/calibration.json");
+            let registry_path = crate::config::resolve_calibration_path(
+                ctx.calibration_registry.as_ref(),
+                ctx.workspace,
+            );
             std::fs::read(&registry_path)
                 .ok()
                 .and_then(|bytes| {
@@ -742,9 +750,10 @@ impl ReadEngine {
             plan.extract_symbols,
         );
         let storage = crate::query::db_storage::GuidanceDbStorage::new(ctx.db);
-        let code_hits = crate::query::recall::run_recall(&code_plan, &storage, ctx.embedder, ctx.nlp)
-            .map(|output| output.hits)
-            .unwrap_or_default();
+        let code_hits =
+            crate::query::recall::run_recall(&code_plan, &storage, ctx.embedder, ctx.nlp)
+                .map(|output| output.hits)
+                .unwrap_or_default();
         let mut code_findings = crate::read::planes::code::search_hits_to_findings(&code_hits);
         // Bounded doc-scoped recall: one extra recall restricted to the
         // top doc's code scopes. Cost cap, not relevance.
@@ -826,7 +835,9 @@ impl ReadEngine {
             .collect();
         scope_crates.sort();
         scope_crates.dedup();
-        scope_crates.truncate(10);
+        // No truncation: over-cap ballots tournament through the
+        // shared hierarchical core in `scope_via_match` instead of
+        // dropping crates from the ballot.
         let scope_hypothesis: Option<String> = match judge.as_ref() {
             Some(judge_ctx) => {
                 let client = crate::read::navigator::paired_client(judge_ctx);
@@ -2698,11 +2709,7 @@ fn structure_findings(
             text: format!(
                 "calls {target} in {}{}",
                 caller.symbol.as_deref().unwrap_or("unnamed scope"),
-                caller
-                    .resolution
-                    .render_note()
-                    .map(|note| format!(" ({note})"))
-                    .unwrap_or_default()
+                caller.tier_note()
             ),
             producer_score: 1.0,
             provenance: "graph".to_string(),

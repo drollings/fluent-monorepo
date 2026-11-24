@@ -946,7 +946,7 @@ fn measure_freshness() -> Vec<Measured> {
     std::fs::create_dir(&src).expect("mkdir");
     let file = src.join("clean.rs");
     std::fs::write(&file, "pub fn clean() {}\n").expect("write");
-    let guidance = dir.join(".guidance");
+    let guidance = dir.join(".guidance-context");
     let mut engine = SyncEngine::new(guidance, src.clone());
     let first = engine.gen_if_stale(&file).expect("gen");
     let second = engine.gen_if_stale(&file).expect("gate");
@@ -960,7 +960,8 @@ fn measure_freshness() -> Vec<Measured> {
         .into_owned();
     let hashes =
         std::collections::HashMap::from([(absolute, common_core::hash::sha256_hex(v1.as_bytes()))]);
-    let mut gated = SyncEngine::new(dir.join(".guidance"), src.clone()).with_source_hashes(hashes);
+    let mut gated =
+        SyncEngine::new(dir.join(".guidance-context"), src.clone()).with_source_hashes(hashes);
     let ran = gated.gen_if_stale(&py).expect("gate");
     let again = gated.gen_if_stale(&py).expect("gate");
     let comment_skips = f64::from(ran && !again);
@@ -974,7 +975,8 @@ fn measure_freshness() -> Vec<Measured> {
         absolute,
         common_core::hash::sha256_hex("pub fn touched() -> u64 { 1 }\n".as_bytes()),
     )]);
-    let mut clock = SyncEngine::new(dir.join(".guidance"), src.clone()).with_source_hashes(hashes);
+    let mut clock =
+        SyncEngine::new(dir.join(".guidance-context"), src.clone()).with_source_hashes(hashes);
     clock.gen_if_stale(&touched).expect("prime");
     let bytes = std::fs::read(&touched).expect("read");
     std::fs::write(&touched, &bytes).expect("touch");
@@ -1116,6 +1118,7 @@ fn answer_read_question(
         nlp: None,
         embedder: None,
         coverage: Some(coverage),
+        calibration_registry: None,
     };
     let start = Instant::now();
     let answer = engine.explain(&request, &context, None);
@@ -1602,6 +1605,7 @@ fn measure_answer_cache() -> Vec<Measured> {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let synth = Counting {
         calls: std::cell::Cell::new(0),
@@ -1640,7 +1644,7 @@ fn measure_sync_hashes() -> Vec<Measured> {
     // Idle past the ambiguity window before the first stamp: a
     // converged tree then proves freshness from timestamps alone.
     std::thread::sleep(std::time::Duration::from_millis(1200));
-    let mut engine = SyncEngine::new(dir.join(".guidance"), src.clone());
+    let mut engine = SyncEngine::new(dir.join(".guidance-context"), src.clone());
     for name in ["a.rs", "b.rs"] {
         engine.gen(&src.join(name)).expect("gen");
     }

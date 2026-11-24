@@ -316,9 +316,12 @@ pub fn walk_corpus(roots: &[PathBuf]) -> (Vec<PathBuf>, u64) {
             extensions: std::collections::HashSet::new(),
             max_bytes: Some(MAX_READ_BYTES),
             skip_binary: true,
-            extra_skip_dirs: [".guidance".to_string(), ".git".to_string()]
-                .into_iter()
-                .collect(),
+            extra_skip_dirs: [
+                guidance_core::config::DEFAULT_GUIDANCE_DIR.to_string(),
+                ".git".to_string(),
+            ]
+            .into_iter()
+            .collect(),
             honor_gitignore: true,
         };
         let mut skipped = Vec::new();
@@ -605,6 +608,7 @@ pub fn explain_arm_with_envelope(
         // Benchmark stays model-free: FTS + lemma only, no vector arm.
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let request = cli_explain_request(
         query,

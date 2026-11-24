@@ -309,7 +309,17 @@ pub fn fragment_record(fragment: &EntityFragment) -> FragmentRecord {
             None => (None, None, None, None, None, String::new(), None, None),
         };
     let (content_kind, content_text) = match &fragment.content {
-        FragmentContent::Text { text } => ("text".to_string(), Some(text.clone())),
+        FragmentContent::Text { text } => {
+            // Kind names the extractor family (code vs prose), not the
+            // storage shape: every row here is text, but only code rows
+            // join symbol recall. Unattributed rows stay `text`.
+            let kind = match &fragment.metadata {
+                Some(EntityMetadata::Code { .. }) => "code",
+                Some(EntityMetadata::Markdown { .. }) => "markdown",
+                None => "text",
+            };
+            (kind.to_string(), Some(text.clone()))
+        }
         FragmentContent::Image { .. } => ("image".to_string(), None),
     };
     FragmentRecord {

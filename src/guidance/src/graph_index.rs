@@ -402,24 +402,32 @@ impl GraphIndex {
         }
         let mut import_edges = Vec::new();
         let mut file_deps: HashMap<String, HashSet<String>> = HashMap::new();
-        // One known-file set, not one per import edge: the old call
+        // One lexical index, not one set per import edge: the old call
         // rebuilt and hashed the full path set inside the loop.
-        let known_files = per_file_paths(per_file);
+        let known = KnownIndex::build(per_file.iter().map(|(path, _)| path.clone()));
         for (path, harvested) in per_file {
             file_deps.entry(path.clone()).or_default();
             for specifier in &harvested.imports {
-                let resolved = resolve_import(path, specifier, roots, &known_files);
+                let resolved = resolve_import(path, specifier, roots, &known)
+                    // A file never depends on itself at file
+                    // granularity: self-hits read as unresolved.
+                    .filter(|target| target != path);
                 if let Some(target) = &resolved {
                     file_deps
                         .entry(path.clone())
                         .or_default()
                         .insert(target.clone());
                 }
+                let tier = if resolved.is_some() {
+                    EdgeTier::Resolved
+                } else {
+                    EdgeTier::Syntactic
+                };
                 import_edges.push(ImportEdge {
                     importer: path.clone(),
                     specifier: specifier.clone(),
                     resolved_file: resolved,
-                    tier: EdgeTier::Syntactic,
+                    tier,
                 });
             }
         }
@@ -864,8 +872,120 @@ fn role_overlap(candidate: &RecallCandidate, signals: &GraphQuerySignals) -> usi
         .count()
 }
 
-fn per_file_paths(per_file: &[(String, crate::extractor::code::HarvestedFile)]) -> HashSet<String> {
-    per_file.iter().map(|(path, _)| path.clone()).collect()
+/// Lexical file index for one assembly: normalized lookup over the
+/// file set plus the crate-root and dir-name tables the Rust path
+/// arms probe. Built once per `assemble`, never per edge.
+struct KnownIndex {
+    /// Normalized paths (lookup set).
+    normalized: HashSet<String>,
+    /// Normalized path to the original spelling (first-seen wins).
+    original: HashMap<String, String>,
+    /// Crate src roots (normalized): dirs directly containing a known
+    /// `lib.rs` or `main.rs` entry file.
+    crate_roots: Vec<String>,
+    /// Normalized dir name to sorted normalized dir paths.
+    dirs_by_name: HashMap<String, Vec<String>>,
+}
+
+impl KnownIndex {
+    fn build(paths: impl Iterator<Item = String>) -> Self {
+        let mut original: HashMap<String, String> = HashMap::new();
+        for path in paths {
+            original.entry(normalize_separators(&path)).or_insert(path);
+        }
+        let normalized: HashSet<String> = original.keys().cloned().collect();
+        let mut crate_roots = Vec::new();
+        for normalized in original.keys() {
+            let file_name = Path::new(normalized)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            if file_name == "lib.rs" || file_name == "main.rs" {
+                if let Some(parent) = Path::new(normalized).parent().and_then(|p| p.to_str()) {
+                    if !crate_roots.contains(&parent.to_string()) {
+                        crate_roots.push(parent.to_string());
+                    }
+                }
+            }
+        }
+        crate_roots.sort();
+        let mut dirs_by_name: HashMap<String, Vec<String>> = HashMap::new();
+        for normalized in original.keys() {
+            let mut current = Path::new(normalized);
+            while let Some(parent) = current.parent().and_then(|p| p.to_str()) {
+                if parent.is_empty() || parent == "/" {
+                    break;
+                }
+                if let Some(name) = Path::new(parent).file_name().and_then(|n| n.to_str()) {
+                    let key = name.to_lowercase().replace('-', "_");
+                    let entry: &mut Vec<String> = dirs_by_name.entry(key).or_default();
+                    if !entry.contains(&parent.to_string()) {
+                        entry.push(parent.to_string());
+                    }
+                }
+                current = Path::new(parent);
+            }
+        }
+        for dirs in dirs_by_name.values_mut() {
+            dirs.sort();
+        }
+        Self {
+            normalized,
+            original,
+            crate_roots,
+            dirs_by_name,
+        }
+    }
+
+    /// Original spellings for one normalized prefix, probe-table order.
+    /// Composes the shared probe table (never a second copy of it).
+    fn hits(&self, normalized: &str) -> Vec<String> {
+        probe_candidates(normalized)
+            .into_iter()
+            .filter_map(|hit| {
+                self.normalized
+                    .contains(&hit)
+                    .then(|| self.original.get(&hit).cloned())
+                    .flatten()
+            })
+            .collect::<Vec<_>>()
+    }
+
+    /// Crate src root containing one normalized file, deepest wins.
+    fn crate_root_for(&self, normalized_file: &str) -> Option<&str> {
+        self.crate_roots
+            .iter()
+            .filter(|root| {
+                normalized_file == root.as_str() || normalized_file.starts_with(&format!("{root}/"))
+            })
+            .max_by_key(|root| root.len())
+            .map(String::as_str)
+    }
+}
+
+/// Extension/index variants for one normalized module prefix, table
+/// order (`.ts` wins over `.py`, `index.ts` before `__init__.py`).
+/// Single home behind `probe_path` and the index-aware resolver —
+/// never a second table.
+fn probe_candidates(normalized: &str) -> Vec<String> {
+    let mut out = vec![normalized.to_string()];
+    for suffixed in [
+        ".ts",
+        ".tsx",
+        ".js",
+        ".py",
+        ".rs",
+        ".go",
+        ".java",
+        ".c",
+        "/index.ts",
+        "/index.js",
+        "/mod.rs",
+        "/__init__.py",
+    ] {
+        out.push(format!("{normalized}{suffixed}"));
+    }
+    out
 }
 
 /// Import specifier as module segments (`crate::a::target_a` →
@@ -884,100 +1004,350 @@ fn file_stem(path: &str) -> Option<&str> {
 }
 
 /// Resolve an import specifier to a workspace file (best effort):
-/// `mod:` declarations, relative paths with extension/index probing,
-/// then root-anchored and dotted-module probing. `None` records the edge
-/// as unresolved (never dropped).
+/// `mod:` declarations, `self::`/`super::`/`crate::` paths, workspace
+/// crate first segments, relative paths with extension/index probing,
+/// then root-anchored and dotted-module probing. `None` records the
+/// edge as unresolved (never dropped). Returned paths keep the
+/// original spelling of the file set, so resolved targets compare
+/// equal with anchors and dependents elsewhere.
+///
+/// Control group (never resolved, never guessed): bare single
+/// identifiers (`Serialize`, `_`), `std::`/`core::`/third-party first
+/// segments with no workspace dir, rootless `crate::` paths, and any
+/// multi-hit probe (ambiguity reads as unresolved).
 fn resolve_import(
     importer: &str,
     specifier: &str,
     roots: &[String],
-    known_files: &HashSet<String>,
+    known: &KnownIndex,
 ) -> Option<String> {
     if let Some(module) = specifier.strip_prefix("mod:") {
-        return probe_module_file(importer, module, known_files);
+        return probe_module_file(importer, module, known);
     }
-    let cleaned = specifier.trim();
+    let cleaned = sanitize_specifier(specifier);
     if cleaned.is_empty() {
         return None;
     }
+    // Bare single identifiers never name files: matching them against
+    // file stems would turn every `HashSet` into hundreds of edges
+    // (the ambiguity flood the merge discipline refuses).
+    if !cleaned.contains("::") && !cleaned.contains('/') && !cleaned.contains('.') {
+        return None;
+    }
+    if cleaned.contains("::") {
+        if let Some(hit) = resolve_rust_path(importer, &cleaned, known) {
+            return Some(hit);
+        }
+        // A `::` specifier no Rust arm claims falls through to the
+        // lexical arms below (dotted/root-anchored probing); external
+        // paths simply miss there.
+    }
+    let importer_n = normalize_separators(importer);
+    let importer_dir = Path::new(&importer_n)
+        .parent()
+        .and_then(|parent| parent.to_str())
+        .unwrap_or("/");
     // Relative specifiers resolve against the importer directory.
     if cleaned.starts_with("./") || cleaned.starts_with("../") || cleaned == "." || cleaned == ".."
     {
-        let base = Path::new(importer).parent().unwrap_or(Path::new("/"));
-        return probe_path(&base.join(cleaned), known_files);
+        let base = Path::new(importer_dir);
+        return first_hit([base.join(&cleaned).to_string_lossy().into_owned()], known);
     }
     // Dotted modules (`pkg.sub`) probe as relative segments first.
     if cleaned.contains('.')
         && !cleaned.contains('/')
-        && Path::new(cleaned)
+        && Path::new(&cleaned)
             .extension()
             .is_none_or(std::ffi::OsStr::is_empty)
     {
         let relative = cleaned.replace('.', "/");
-        let base = Path::new(importer).parent().unwrap_or(Path::new("/"));
-        if let Some(found) = probe_path(&base.join(&relative), known_files) {
-            return Some(found);
+        if let Some(hit) = first_hit(
+            [Path::new(importer_dir)
+                .join(&relative)
+                .to_string_lossy()
+                .into_owned()],
+            known,
+        ) {
+            return Some(hit);
         }
     }
     // Root-anchored probing (importer-relative dotted, roots, bare name).
-    let importer_dir = Path::new(importer).parent().unwrap_or(Path::new("/"));
-    for root in std::iter::once(&importer_dir.to_string_lossy().into_owned()).chain(roots.iter()) {
+    let mut bases = vec![importer_dir.to_string()];
+    bases.extend(roots.iter().cloned());
+    let mut prefixes = Vec::new();
+    for root in &bases {
         let base = PathBuf::from(root);
-        for candidate in [
-            base.join(cleaned),
-            base.join(cleaned.replace('.', "/")),
-            base.join(cleaned.replace("::", "/")),
-        ] {
-            if let Some(found) = probe_path(&candidate, known_files) {
-                return Some(found);
+        prefixes.push(base.join(&cleaned).to_string_lossy().into_owned());
+        prefixes.push(
+            base.join(cleaned.replace('.', "/"))
+                .to_string_lossy()
+                .into_owned(),
+        );
+        prefixes.push(
+            base.join(cleaned.replace("::", "/"))
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    first_hit(prefixes, known)
+}
+
+/// First hit wins (the historical probing discipline for lexical
+/// arms): the earliest probe-table hit in candidate order. Composes
+/// the pinned `probe_path` primitive over the normalized set, then
+/// maps back to the original spelling.
+fn first_hit(prefixes: impl IntoIterator<Item = String>, known: &KnownIndex) -> Option<String> {
+    for prefix in prefixes {
+        let normalized = normalize_separators(&prefix);
+        if let Some(hit) = probe_path(Path::new(&normalized), &known.normalized) {
+            if let Some(original) = known.original.get(&hit) {
+                return Some(original.clone());
             }
         }
     }
     None
 }
 
-/// Rust `mod child;` (or `crate::a::b` paths) to sibling files.
-fn probe_module_file(
-    importer: &str,
-    module: &str,
-    known_files: &HashSet<String>,
-) -> Option<String> {
-    let dir = Path::new(importer).parent().unwrap_or(Path::new("/"));
-    for candidate in [
-        dir.join(format!("{module}.rs")),
-        dir.join(module).join("mod.rs"),
-    ] {
-        if let Some(found) = probe_path(&candidate, known_files) {
-            return Some(found);
+/// Exactly-one-hit resolution over normalized prefixes, longest
+/// prefix first: zero or several hits read as unresolved, never a
+/// guess. The file-level graph names files, so a trailing item
+/// segment (`...::Item` living in its parent module file) resolves
+/// through the shorter prefix holding it.
+fn unique_hit(prefixes: &[String], known: &KnownIndex) -> Option<String> {
+    let mut hits = Vec::new();
+    for prefix in prefixes {
+        hits = known.hits(prefix);
+        if !hits.is_empty() {
+            break;
         }
     }
-    // `crate::a::b` paths resolve from the file's topmost module dir is
-    // undecidable without the crate root; record unresolved.
+    if hits.len() == 1 {
+        hits.into_iter().next()
+    } else {
+        None
+    }
+}
+
+/// Longest-prefix chain over one base dir: `a::b::Item` tries
+/// `base/a/b/Item`, then `base/a/b`, then `base/a` — the module file
+/// holding the trailing item wins through its shorter prefix.
+fn resolve_prefix_chain(base: &str, segments: &[&str], known: &KnownIndex) -> Option<String> {
+    let mut prefixes = Vec::new();
+    for len in (1..=segments.len()).rev() {
+        prefixes.push(format!("{base}/{}", segments[..len].join("/")));
+    }
+    unique_hit(&prefixes, known)
+}
+
+/// Longest-prefix chain over several base dirs: every base probes
+/// every prefix length; ambiguity across bases or within one prefix
+/// reads as unresolved.
+fn resolve_prefix_chain_multi(
+    bases: &[String],
+    segments: &[&str],
+    known: &KnownIndex,
+) -> Option<String> {
+    for len in (1..=segments.len()).rev() {
+        let mut hits = Vec::new();
+        for base in bases {
+            for hit in known.hits(&format!("{base}/{}", segments[..len].join("/"))) {
+                if !hits.contains(&hit) {
+                    hits.push(hit);
+                }
+            }
+        }
+        if !hits.is_empty() {
+            return if hits.len() == 1 {
+                hits.into_iter().next()
+            } else {
+                None
+            };
+        }
+    }
     None
 }
 
-/// Probe a path with extension and index variants against known files.
-pub(crate) fn probe_path(candidate: &Path, known_files: &HashSet<String>) -> Option<String> {
-    let normalized = normalize_separators(&candidate.to_string_lossy());
-    if known_files.contains(&normalized) {
-        return Some(normalized);
+/// Crate entry file for one src root (`lib.rs` else `main.rs`):
+/// what `crate::*` and top-level `crate::Item` name. Several
+/// entries read as ambiguous, never a guess.
+fn entry_file_for_root(root: &str, known: &KnownIndex) -> Option<String> {
+    unique_hit(
+        &[format!("{root}/lib.rs"), format!("{root}/main.rs")],
+        known,
+    )
+}
+
+/// Module file for one directory: `<parent>/<name>.rs` else
+/// `<dir>/mod.rs`. What `super` and `super::*` name.
+fn module_file_for_dir(dir: &str, known: &KnownIndex) -> Option<String> {
+    let parent = Path::new(dir)
+        .parent()
+        .and_then(|p| p.to_str())
+        .unwrap_or("/");
+    let name = Path::new(dir)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    if name.is_empty() {
+        return None;
     }
-    [
-        format!("{normalized}.ts"),
-        format!("{normalized}.tsx"),
-        format!("{normalized}.js"),
-        format!("{normalized}.py"),
-        format!("{normalized}.rs"),
-        format!("{normalized}.go"),
-        format!("{normalized}.java"),
-        format!("{normalized}.c"),
-        format!("{normalized}/index.ts"),
-        format!("{normalized}/index.js"),
-        format!("{normalized}/mod.rs"),
-        format!("{normalized}/__init__.py"),
-    ]
-    .into_iter()
-    .find(|suffixed| known_files.contains(suffixed))
+    unique_hit(
+        &[format!("{parent}/{name}.rs"), format!("{dir}/mod.rs")],
+        known,
+    )
+}
+
+/// Module-root files (`mod.rs`, `lib.rs`, `main.rs`): the file's
+/// module namespace is its own directory. Any other file is a
+/// submodule whose children live one level down.
+fn is_module_root_file(importer: &str) -> bool {
+    let normalized = normalize_separators(importer);
+    let name = Path::new(&normalized)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    name == "mod.rs" || name == "lib.rs" || name == "main.rs"
+}
+
+/// Lexically ascend one directory, clamped at the filesystem root.
+fn ascend_dir(dir: &str) -> String {
+    if dir == "/" || dir.is_empty() {
+        return "/".to_string();
+    }
+    Path::new(dir)
+        .parent()
+        .and_then(|parent| parent.to_str())
+        .map_or_else(|| "/".to_string(), str::to_string)
+}
+
+/// Rust path arms (`self::`, `super::`, `crate::`, workspace-crate
+/// first segments): pure lexical probing over the file set, no
+/// analyzer, no build. External first segments simply miss.
+fn resolve_rust_path(importer: &str, cleaned: &str, known: &KnownIndex) -> Option<String> {
+    let importer_n = normalize_separators(importer);
+    let importer_dir = Path::new(&importer_n)
+        .parent()
+        .and_then(|parent| parent.to_str())
+        .unwrap_or("/");
+    // `self::`/`super::` chains share one base computation.
+    let mut rest = cleaned;
+    let mut ups = 0usize;
+    let mut anchored = false;
+    loop {
+        if let Some(tail) = rest.strip_prefix("self::") {
+            anchored = true;
+            rest = tail;
+        } else if let Some(tail) = rest.strip_prefix("super::") {
+            anchored = true;
+            ups += 1;
+            rest = tail;
+        } else {
+            break;
+        }
+    }
+    if anchored {
+        // Anchor dir for `ups` levels: `super::X` names X in the
+        // parent module's namespace, which is the importer dir itself
+        // (siblings beside a submodule file, children beside a
+        // module-root file); each further level ascends once.
+        let mut base = importer_dir.to_string();
+        if ups == 0 {
+            if rest.is_empty() || rest == "*" {
+                // `self` alone names the current module file: a
+                // self-edge, never a dependency.
+                return None;
+            }
+            if !is_module_root_file(importer) {
+                // Submodule file: children live under `<dir>/<stem>/`.
+                if let Some(stem) = Path::new(&importer_n)
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                {
+                    base = format!("{base}/{stem}");
+                }
+            }
+        } else {
+            for _ in 1..ups {
+                base = ascend_dir(&base);
+            }
+            if rest.is_empty() || rest == "*" {
+                return module_file_for_dir(&base, known);
+            }
+        }
+        let segments: Vec<&str> = rest.split("::").collect();
+        if let Some(hit) = resolve_prefix_chain(&base, &segments, known) {
+            return Some(hit);
+        }
+        // Single-segment item living in the anchor module file itself.
+        if segments.len() == 1 {
+            return module_file_for_dir(&base, known);
+        }
+        return None;
+    }
+    // `crate::` paths anchor at the containing crate src root.
+    if let Some(tail) = cleaned.strip_prefix("crate::") {
+        let root = known.crate_root_for(&importer_n)?;
+        if tail.is_empty() || tail == "*" {
+            return entry_file_for_root(root, known);
+        }
+        let segments: Vec<&str> = tail.split("::").collect();
+        if let Some(hit) = resolve_prefix_chain(root, &segments, known) {
+            return Some(hit);
+        }
+        if segments.len() == 1 {
+            return entry_file_for_root(root, known);
+        }
+        return None;
+    }
+    // Workspace-crate first segments (`fluent_wvr::…`): dirs carrying
+    // the normalized name anchor the remainder, under themselves and
+    // under their `src/` child. Anything else (std, third-party,
+    // unknown) misses — never guessed.
+    let first = cleaned.split("::").next().unwrap_or("");
+    let key = first.to_lowercase().replace('-', "_");
+    let dirs = known.dirs_by_name.get(&key)?;
+    let mut bases = Vec::new();
+    for dir in dirs {
+        bases.push(dir.clone());
+        bases.push(format!("{dir}/src"));
+    }
+    let tail = cleaned[first.len() + 2..].split("::").collect::<Vec<_>>();
+    resolve_prefix_chain_multi(&bases, &tail, known)
+}
+
+/// Strip statement wrappers the extractor leaves behind (`use `,
+/// trailing `;`): `use super::*;` arrives whole and must still anchor.
+fn sanitize_specifier(specifier: &str) -> String {
+    let mut out = specifier.trim().to_string();
+    if let Some(tail) = out.strip_prefix("use ") {
+        out = tail.trim().to_string();
+    }
+    out.trim_end_matches(';').trim().to_string()
+}
+
+/// Rust `mod child;` (or `crate::a::b` paths) to sibling files.
+fn probe_module_file(importer: &str, module: &str, known: &KnownIndex) -> Option<String> {
+    let importer_n = normalize_separators(importer);
+    let dir = Path::new(&importer_n)
+        .parent()
+        .and_then(|parent| parent.to_str())
+        .unwrap_or("/");
+    first_hit(
+        [
+            format!("{dir}/{module}.rs"),
+            format!("{dir}/{module}/mod.rs"),
+        ],
+        known,
+    )
+}
+
+/// Probe a path with extension and index variants against known files.
+/// Pinned shape (characterization tests): normalize the candidate,
+/// probe the table in order against the set as given.
+pub(crate) fn probe_path(candidate: &Path, known_files: &HashSet<String>) -> Option<String> {
+    probe_candidates(&normalize_separators(&candidate.to_string_lossy()))
+        .into_iter()
+        .find(|hit| known_files.contains(hit))
 }
 
 pub(crate) fn normalize_separators(path: &str) -> String {

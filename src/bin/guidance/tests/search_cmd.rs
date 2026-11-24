@@ -322,6 +322,7 @@ async fn fuse_search_output_is_byte_stable() {
     // on this hermetic fixture is recorded verbatim; unifying the recall
     // assembly must reproduce it byte-for-byte (golden-string, not fuzzy).
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
     let workspace = dir.path().to_str().unwrap().to_string();
     let db_path = dir.path().join("parity.db");
     let db = guidance_core::query::search_db::GuidanceSearchDb::open(&db_path).expect("open db");
@@ -379,6 +380,7 @@ async fn embedder_builder_returns_none_without_backend() {
     // No config in a fresh workspace: no embedder, no dial, no panic.
     // (Compile-red first: the builder does not exist yet.)
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
     let cfg = guidance_core::config::load_config(dir.path()).expect("default config");
     assert!(crate::embed::embedder_from_config(&cfg).is_none());
 }
@@ -426,7 +428,7 @@ async fn vector_mode_refuses_without_stored_vectors() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir_all(dir.path().join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"models": {"embed": "llama:embed"},
             "providers": {"llama": {"base_url": "http://localhost:11434/v1",
                                      "chat_endpoint": "/chat/completions"}},
@@ -653,6 +655,7 @@ async fn item_chunk_citations_verify_item_ranges() {
     // Item chunks committed through the unified writer cite item ranges,
     // hash-verified against live bytes — never whole-file spans.
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
     let workspace = dir.path().to_str().unwrap().to_string();
     let text = "/// Adds one.\npub fn alpha() -> i32 {\n    1\n}\n";
     let abs = dir.path().join("a.rs").to_string_lossy().into_owned();
@@ -846,6 +849,7 @@ fn dual_merge_keeps_both_provenance_traces() {
 fn dual_indexed_db_rows_fuse_to_single_hit() {
     use guidance_core::query::search_db::{FileRecord, FragmentRecord};
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
     let ws = dir.path().to_str().unwrap().to_string();
     let db_path = dir.path().join("dual.db");
     let db = guidance_core::query::search_db::GuidanceSearchDb::open(&db_path).expect("open db");

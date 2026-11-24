@@ -196,7 +196,7 @@ fn src_layout_fixture() -> tempfile::TempDir {
     .expect("write");
     std::fs::create_dir(dir.path().join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        dir.path().join(".guidance").join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"src_dirs": ["src"]}"#,
     )
     .expect("config");
@@ -227,6 +227,7 @@ fn strict_refuses_mtime_stale_row_in_src_layout() {
         .expect("touch");
     let root = root_arg(dir.path());
     let db = db_arg(dir.path());
+    let json_dir = dir.path().join(".guidance").to_str().unwrap().to_string();
     let out = run(
         dir.path(),
         &[
@@ -234,6 +235,8 @@ fn strict_refuses_mtime_stale_row_in_src_layout() {
             "e2e_anchor_fn",
             "--workspace",
             &root,
+            "--guidance",
+            &json_dir,
             "--db",
             &db,
             "--strict",
@@ -254,6 +257,8 @@ fn strict_refuses_mtime_stale_row_in_src_layout() {
             "e2e_anchor_fn",
             "--workspace",
             &root,
+            "--guidance",
+            &json_dir,
             "--db",
             &db,
             "--no-llm",

@@ -35,13 +35,15 @@ use crate::selection::{select_files, FileSelection, ScanDiagnostics, SelectedFil
 /// Files per bounded wave (named constant, tuned in P6).
 pub const INDEX_WAVE_FILES: usize = 64;
 /// Fragment-index schema version enforced by the `SyncEngine` gate.
+/// v10 stamps the extractor-family content kind (`code`/`markdown` vs
+/// plain `text`); v9 rows are refused and rebuilt from sidecars.
 /// v5 stores item chunks from both writers: old whole-file live rows are
 /// refused and rebuilt from sidecars.
 /// v7 stores workspace-relative file paths for citations, globs, and
 /// scope classification; v6 rows are refused and rebuilt from sidecars.
 /// v8 stamps served-excerpt digests on citations (same `blake3_hex`
 /// scheme as project cards); v7 rows are refused and rebuilt.
-pub const INDEX_SCHEMA_VERSION: u32 = 9;
+pub const INDEX_SCHEMA_VERSION: u32 = 10;
 /// Default cross-file embed packing size.
 pub const INDEX_EMBED_BATCH: usize = 32;
 /// Transient embed retry budget (zvec C.4: 3×500ms).
@@ -1573,13 +1575,20 @@ fn embed_input_for_row(fragment: &FragmentRow) -> Option<String> {
 }
 
 /// Whether a stored file path is index metadata rather than source:
-/// sidecar mirrors and the eval corpus never embed.
+/// sidecar mirrors and the eval corpus never embed. The metadata dir
+/// is the shared default (legacy `.guidance/` mirrors stay skipped).
 fn is_unembeddable_path(file_id: &str) -> Option<&'static str> {
     let normalized = file_id.replace('\\', "/");
     if normalized.contains("doc/guidance/eval/") {
         return Some("eval-fixture");
     }
-    if normalized.contains("/.guidance/") || normalized.starts_with(".guidance/") {
+    let is_metadata = std::path::Path::new(&normalized)
+        .components()
+        .any(|component| {
+            let name = component.as_os_str().to_str();
+            name == Some(".guidance") || name == Some(crate::config::DEFAULT_GUIDANCE_DIR)
+        });
+    if is_metadata {
         return Some("derived-mirror");
     }
     None
@@ -1687,17 +1696,40 @@ fn embed_batch_with_retry(
 /// units, gate on the status table, embed in wave-sized packs with the
 /// singles fallback, and store vectors plus status rows. Terminal
 /// failures record and continue; fail-fast config errors abort loudly.
+/// Changed-units scope: inputs matching a stored status row skip.
 pub fn backfill_fragment_embeddings(
     db: &GuidanceSearchDb,
     provider: Option<&dyn EmbeddingProvider>,
     options: &IndexOptions,
 ) -> Result<EmbedBackfillStats, String> {
+    backfill_fragment_embeddings_with_policy(
+        db,
+        provider,
+        options,
+        crate::config::EmbedPolicy::Changed,
+    )
+}
+
+/// Policy-scoped backfill: `Off` writes nothing (byte-identical to a
+/// disabled phase), `Changed` skips status-matching inputs, `All`
+/// re-embeds every due unit. Filtered rows (non-embeddable content)
+/// stay skipped under every policy.
+pub fn backfill_fragment_embeddings_with_policy(
+    db: &GuidanceSearchDb,
+    provider: Option<&dyn EmbeddingProvider>,
+    options: &IndexOptions,
+    policy: crate::config::EmbedPolicy,
+) -> Result<EmbedBackfillStats, String> {
+    if policy == crate::config::EmbedPolicy::Off {
+        return Ok(EmbedBackfillStats::default());
+    }
     let Some(provider) = provider else {
         return Ok(EmbedBackfillStats {
             backend_missing: true,
             ..EmbedBackfillStats::default()
         });
     };
+    let rescope_all = policy == crate::config::EmbedPolicy::All;
     let embedder = format!("{}:{}", provider.name(), provider.dimensions());
     let stored = db
         .fragments_without_vectors(None)
@@ -1724,11 +1756,16 @@ pub fn backfill_fragment_embeddings(
         .collect();
     let mut due = Vec::new();
     for unit in units {
-        let unchanged = status_of.get(&unit.id).is_some_and(|row| {
-            row.input_hash == unit.input_hash
-                && row.embedder == embedder
-                && (row.status == "ready" || row.status == "failed" || row.status == "skipped")
-        });
+        // `All` re-embeds every due unit (embedder rotations, dim
+        // changes); `Changed` skips status-matching inputs. The check
+        // is producer bookkeeping (what was already embedded with
+        // these bytes), never a relevance judgment.
+        let unchanged = !rescope_all
+            && status_of.get(&unit.id).is_some_and(|row| {
+                row.input_hash == unit.input_hash
+                    && row.embedder == embedder
+                    && (row.status == "ready" || row.status == "failed" || row.status == "skipped")
+            });
         if unchanged {
             stats.skipped_unchanged += 1;
         } else {

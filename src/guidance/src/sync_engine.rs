@@ -690,7 +690,7 @@ mod tests {
         let zig_file = source_dir.join("test.zig");
         std::fs::write(&zig_file, "/// A test module\npub fn hello() void {}\n").expect("write");
 
-        let guidance_dir = dir.path().join(".guidance");
+        let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir.clone(), source_dir);
 
         let doc = engine.gen(&zig_file).expect("gen");
@@ -708,7 +708,7 @@ mod tests {
         let zig_file = source_dir.join("test.zig");
         std::fs::write(&zig_file, "pub fn foo() void {}").expect("write");
 
-        let guidance_dir = dir.path().join(".guidance");
+        let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir, source_dir);
 
         assert!(engine.gen_if_stale(&zig_file).expect("gen if stale"));
@@ -723,7 +723,7 @@ mod tests {
         let zig_file = source_dir.join("test.zig");
         std::fs::write(&zig_file, "pub fn bar() void {}").expect("write");
 
-        let guidance_dir = dir.path().join(".guidance");
+        let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir, source_dir);
         engine.gen(&zig_file).expect("gen");
 
@@ -740,7 +740,7 @@ mod tests {
         std::fs::write(source_dir.join("sub").join("b.zig"), "pub fn b() void {}\n")
             .expect("write");
 
-        let guidance_dir = dir.path().join(".guidance");
+        let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir, source_dir.clone());
         let (generated, failed) = engine.gen_scoped(&source_dir).expect("scoped");
         assert_eq!(generated, 2, "both files generated");
@@ -768,7 +768,7 @@ mod tests {
         let zig_file = source_dir.join("test.zig");
         std::fs::write(&zig_file, "pub fn hello() void {}\n").expect("write");
 
-        let guidance_dir = dir.path().join(".guidance");
+        let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir, source_dir);
 
         let doc = engine.gen(&zig_file).expect("gen");
@@ -795,7 +795,7 @@ mod regen_determinism_tests {
         std::fs::create_dir(&source_dir).expect("mkdir");
         let file = source_dir.join("m.rs");
         std::fs::write(&file, "pub fn f() {}\n").expect("write");
-        let guidance_dir = dir.path().join(".guidance");
+        let guidance_dir = dir.path().join(".guidance-context");
 
         let mut first = SyncEngine::new(guidance_dir.clone(), source_dir.clone());
         first.gen(&file).expect("first gen");
@@ -841,7 +841,7 @@ mod clock_gate_calibration_tests {
         let dir = tempdir();
         let source_dir = dir.path().join("src");
         std::fs::create_dir(&source_dir).expect("mkdir");
-        let guidance_dir = dir.path().join(".guidance");
+        let guidance_dir = dir.path().join(".guidance-context");
         let mut paths = Vec::new();
         for i in 0..10 {
             let file = source_dir.join(format!("c{i:02}.rs"));

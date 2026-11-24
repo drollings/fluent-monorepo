@@ -93,11 +93,13 @@ enum Commands {
     Explain {
         query: String,
 
-        #[arg(long, default_value = ".guidance")]
-        guidance: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        guidance: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
@@ -166,11 +168,13 @@ enum Commands {
         #[arg(default_value = ".")]
         dir: String,
 
-        #[arg(short = 'g', long, default_value = ".guidance")]
-        guidance_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(short = 'g', long)]
+        guidance_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
     },
     /// Converge the workspace: fix every stale file, refresh the mirror
     /// and index, report. Exit 0 clean, 1 work remains, 2 stuck, 4 halted.
@@ -187,11 +191,13 @@ enum Commands {
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         #[arg(long)]
         force: bool,
@@ -231,21 +237,25 @@ enum Commands {
         embed: bool,
     },
     Status {
-        #[arg(short = 'g', long, default_value = ".guidance")]
-        guidance_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(short = 'g', long)]
+        guidance_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         #[arg(long)]
         json: bool,
     },
     Clean {
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
     },
     Commit {
         #[arg(long)]
@@ -274,18 +284,21 @@ enum Commands {
         fixpoint: bool,
     },
     Structure {
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
     },
     Mcp {
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
 
         #[arg(long, default_value = "agent")]
         toolset: String,
@@ -296,8 +309,9 @@ enum Commands {
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         /// Result limit. Absent = mode default (L0 drains the sweep;
         /// recall modes use 10). Present values clamp to [1, 50].
@@ -365,11 +379,13 @@ enum Commands {
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         #[arg(long)]
         force: bool,
@@ -380,11 +396,13 @@ enum Commands {
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         /// Wave budget for the fix loop.
         #[arg(long, default_value_t = 4)]
@@ -403,11 +421,13 @@ enum Commands {
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
     },
     ComponentGate {
         #[arg(default_value = ".")]
@@ -463,8 +483,9 @@ enum Commands {
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
 
         /// Tasks file (JSONL: `id`, `query`, `relevant` paths; extra
         /// fields ignored). Required: tasks are never synthesized from
@@ -495,11 +516,13 @@ enum Commands {
         #[arg(short = 'w', long, default_value = ".")]
         workspace: String,
 
-        #[arg(long, default_value = ".guidance")]
-        json_dir: String,
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
 
-        #[arg(short = 'o', long, default_value = ".guidance.db")]
-        db: String,
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
     },
     Impact {
         /// Symbol name or file path whose impact to report.
@@ -578,8 +601,9 @@ enum Commands {
     },
     /// Tail the journal ledger: last groups at or after a cursor.
     LedgerTail {
-        #[arg(long, default_value = ".guidance/journal")]
-        journal_dir: String,
+        /// Journal dir (overrides the built-in default).
+        #[arg(long)]
+        journal_dir: Option<String>,
 
         #[arg(long, default_value_t = 0)]
         since: usize,
@@ -619,12 +643,14 @@ enum Commands {
         #[arg(long)]
         model_fingerprint: Option<String>,
         /// State dir holding `calibration.json`.
-        #[arg(long, default_value = ".guidance/state")]
-        state_dir: String,
+        /// State dir (overrides the built-in default).
+        #[arg(long)]
+        state_dir: Option<String>,
         /// Journal dir to harvest reverted drafts from.
-        #[arg(long, default_value = ".guidance/journal")]
-        journal_dir: String,
-        /// Workspace root holding `.guidance/guidance-config.json`.
+        /// Journal dir (overrides the built-in default).
+        #[arg(long)]
+        journal_dir: Option<String>,
+        /// Workspace root holding `.guidance-context.json`.
         #[arg(long, default_value = ".")]
         workspace: String,
     },
@@ -678,7 +704,22 @@ async fn main() {
                 eprintln!("error: unknown answer-mode '{answer_mode}' (auto|evidence|synthesis)");
                 std::process::exit(2);
             }
-            let readiness = readiness_preflight(workspace, db, *allow_degraded);
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                guidance.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let (guidance, db) = (resolved_guidance.as_str(), resolved_db.as_str());
+            let readiness = readiness_preflight(workspace, guidance, db, *allow_degraded);
             let started = std::time::Instant::now();
             cmd_explain(
                 query,
@@ -727,6 +768,21 @@ async fn main() {
             summarize,
             embed,
         }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let (json_dir, db) = (resolved_guidance.as_str(), resolved_db.as_str());
             let autonomy = resolve_autonomy(workspace, autonomy.as_deref());
             let code = cmd_sync(
                 file.as_deref(),
@@ -754,13 +810,45 @@ async fn main() {
             guidance_dir,
             db,
             json,
-        }) => cmd_status(guidance_dir, db, *json),
+        }) => {
+            let workspace_path = std::path::PathBuf::from(".");
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                guidance_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            cmd_status(&resolved_guidance, &resolved_db, *json)
+        }
         Some(Commands::Verify {
             path,
             workspace,
             deep,
         }) => cmd_verify(path, workspace, *deep),
-        Some(Commands::Clean { json_dir, db }) => cmd_clean(json_dir, db),
+        Some(Commands::Clean { json_dir, db }) => {
+            let workspace_path = std::path::PathBuf::from(".");
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            cmd_clean(&resolved_guidance, &resolved_db)
+        }
         Some(Commands::Commit { .. }) => {
             removed_command("commit", "guidance check or guidance status");
         }
@@ -769,13 +857,38 @@ async fn main() {
             check_ready,
             fixpoint,
         }) => cmd_check(workspace, *check_ready, *fixpoint),
-        Some(Commands::Structure { json_dir }) => cmd_structure(json_dir),
+        Some(Commands::Structure { json_dir }) => {
+            let workspace_path = std::path::PathBuf::from(".");
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            cmd_structure(&resolved_guidance)
+        }
         Some(Commands::Mcp {
             db,
             workspace,
             json_dir,
             toolset,
         }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let (json_dir, db) = (resolved_guidance.as_str(), resolved_db.as_str());
             cmd_mcp(db, workspace, json_dir, toolset);
         }
         Some(Commands::Search {
@@ -805,8 +918,23 @@ async fn main() {
                 std::process::exit(2);
             }
             // rg reads live bytes; every other mode reads the index.
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let db: &str = resolved_db.as_str();
             if !rg {
-                readiness_preflight(workspace, db, *allow_degraded);
+                let resolved_guidance = resolve_cli_or_config(
+                    None,
+                    Some(&cfg.guidance_dir),
+                    &workspace_path,
+                    guidance_core::config::DEFAULT_GUIDANCE_DIR,
+                );
+                readiness_preflight(workspace, &resolved_guidance, db, *allow_degraded);
             }
             let rg_options = search::RgDisplayOptions {
                 before: (*before).max(*context),
@@ -840,6 +968,15 @@ async fn main() {
             db: _,
             force,
         }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let json_dir: &str = resolved_guidance.as_str();
             // The fragment index (`GuidanceSearchDb`) is populated by `sync --db`;
             // `index` owns member-doc generation for the path scope.
             index_cmd::cmd_index(workspace, json_dir, Some(path), *force);
@@ -851,6 +988,21 @@ async fn main() {
             max_waves,
             autonomy,
         }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let (json_dir, db) = (resolved_guidance.as_str(), resolved_db.as_str());
             let autonomy = resolve_autonomy(workspace, autonomy.as_deref());
             let code = cmd_sync(
                 None, None, workspace, json_dir, db, false, false, false, false, false, 500,
@@ -866,6 +1018,21 @@ async fn main() {
             json_dir,
             db,
         }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let (json_dir, db) = (resolved_guidance.as_str(), resolved_db.as_str());
             cmd_kb(workspace, json_dir, db);
         }
         Some(Commands::ComponentGate { path }) => cmd_component_gate(path),
@@ -879,6 +1046,15 @@ async fn main() {
             format,
             scope_report,
         }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let db: &str = resolved_db.as_str();
             benchmark::cmd_benchmark(
                 workspace,
                 db,
@@ -893,7 +1069,24 @@ async fn main() {
             workspace,
             json_dir,
             db,
-        }) => cmd_summarize(workspace, json_dir, db).await,
+        }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let (json_dir, db) = (resolved_guidance.as_str(), resolved_db.as_str());
+            cmd_summarize(workspace, json_dir, db).await
+        }
         Some(Commands::Impact {
             target,
             workspace,
@@ -918,7 +1111,16 @@ async fn main() {
             journal_dir,
             since,
             count,
-        }) => cmd_ledger_tail(journal_dir, *since, *count),
+        }) => {
+            let cwd = std::path::PathBuf::from(".");
+            let resolved_journal = resolve_cli_or_config(
+                journal_dir.as_deref(),
+                None,
+                &cwd,
+                guidance_core::config::DEFAULT_JOURNAL_DIR,
+            );
+            cmd_ledger_tail(&resolved_journal, *since, *count)
+        }
         Some(Commands::Pack { file }) => cmd_pack(file),
         Some(Commands::Calibrate {
             point,
@@ -927,14 +1129,29 @@ async fn main() {
             state_dir,
             journal_dir,
             workspace,
-        }) => cmd_calibrate(
-            point,
-            dataset,
-            model_fingerprint.clone(),
-            state_dir,
-            journal_dir,
-            workspace,
-        ),
+        }) => {
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let resolved_state = resolve_cli_or_config(
+                state_dir.as_deref(),
+                None,
+                &workspace_path,
+                guidance_core::config::DEFAULT_STATE_DIR,
+            );
+            let resolved_journal = resolve_cli_or_config(
+                journal_dir.as_deref(),
+                None,
+                &workspace_path,
+                guidance_core::config::DEFAULT_JOURNAL_DIR,
+            );
+            cmd_calibrate(
+                point,
+                dataset,
+                model_fingerprint.clone(),
+                &resolved_state,
+                &resolved_journal,
+                workspace,
+            )
+        }
         Some(Commands::Scorecard {
             format,
             deep,
@@ -965,10 +1182,16 @@ async fn main() {
                 if cli.strict && strict_refuse(".") {
                     std::process::exit(2);
                 }
+                let bare_db = guidance_core::config::resolve_db_path(
+                    &load_project_config(Path::new(".")),
+                    Path::new("."),
+                )
+                .to_string_lossy()
+                .into_owned();
                 search::cmd_search(
                     query,
                     ".",
-                    ".guidance.db",
+                    &bare_db,
                     None,
                     false,
                     false,
@@ -1009,6 +1232,32 @@ async fn main() {
 
 pub(crate) fn load_project_config(workspace: &Path) -> config::ProjectConfig {
     config::load_config(workspace).unwrap_or_default()
+}
+
+/// Resolve a path flag: an explicit absolute CLI value wins
+/// verbatim; an explicit relative CLI value resolves under the
+/// workspace (matching every other path in the command); otherwise
+/// the config file value wins (absolute or workspace-relative);
+/// otherwise the workspace-relative built-in default. Returns a
+/// display string (lossy, matching the surrounding CLI plumbing).
+fn resolve_cli_or_config(
+    cli: Option<&str>,
+    configured: Option<&std::path::PathBuf>,
+    workspace: &Path,
+    default_rel: &str,
+) -> String {
+    let path = match cli {
+        Some(value) => {
+            let path = std::path::PathBuf::from(value);
+            if path.is_absolute() {
+                path
+            } else {
+                workspace.join(path)
+            }
+        }
+        None => config::resolve_configured_or_default(configured, workspace, default_rel),
+    };
+    path.to_string_lossy().into_owned()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1103,6 +1352,7 @@ fn cmd_explain(
         nlp,
         embedder: embedder.as_deref(),
         coverage: Some(readiness.coverage().clone()),
+        calibration_registry: cfg.calibration_registry.clone(),
     };
     let request =
         crate::benchmark::cli_explain_request(query, limit, budget, no_llm, include_fixtures, mode);
@@ -1232,13 +1482,15 @@ fn cmd_explain(
             ) {
                 Ok((0, 0)) => break,
                 Ok(_) => {
-                    let readiness = readiness_preflight(workspace, db_path, allow_degraded);
+                    let readiness =
+                        readiness_preflight(workspace, guidance_dir, db_path, allow_degraded);
                     let ctx = ExplainContext {
                         workspace: &workspace_root,
                         db: &db,
                         nlp,
                         embedder: embedder.as_deref(),
                         coverage: Some(readiness.coverage().clone()),
+                        calibration_registry: cfg.calibration_registry.clone(),
                     };
                     answer = answer_once(&engine, &request, &ctx, synth, judge.as_ref());
                 }
@@ -1395,19 +1647,17 @@ fn cmd_test() {
 }
 
 fn cmd_init(dir: &str) {
-    let d = Path::new(dir).join(".guidance");
-    ensure_dir_or_panic(&d);
-    let config_path = d.join("guidance-config.json");
+    let config_path = Path::new(dir).join(guidance_core::config::WORKSPACE_CONFIG_FILENAME);
     if !config_path.exists() {
         // Fail-closed template: no endpoint or model is baked in.
         // Copy providers/models from the workspace
-        // `.guidance/guidance-config.json` and set
+        // `.guidance-context.json` and set
         // `decision` explicitly. Generative capacity lives on the
         // serving provider; `models.default` selects the model.
         let default_config = serde_json::json!({
             "version": "1",
-            "guidance_dir": ".guidance",
-            "db_path": ".guidance.db",
+            "guidance_dir": guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            "db_path": guidance_core::config::DEFAULT_DB_PATH,
             "skills_dir": "doc/skills",
             "capabilities_dir": "doc/capabilities",
             "src_dirs": ["src"],
@@ -1424,7 +1674,7 @@ fn cmd_init(dir: &str) {
             "embed": { "dims": 768, "cache_limit": 400 },
             "decision": { "base_url": "", "model": "", "timeout_ms": 30000, "enabled": false, "transport": "system_one" },
             "decision_thresholds": {},
-            "calibration_registry": ".guidance/state/calibration.json"
+            "calibration_registry": guidance_core::config::DEFAULT_CALIBRATION_PATH
         });
         common_core::io::write_atomic(
             &config_path,
@@ -1434,7 +1684,7 @@ fn cmd_init(dir: &str) {
         )
         .expect("write config");
     }
-    println!("Initialized guidance in {}", d.display());
+    println!("Initialized guidance in {}", config_path.display());
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2302,10 +2552,18 @@ fn run_embed_phase(workspace_path: &Path, db_path: &str, verbose: bool, embed_fl
         }
     };
     let options = guidance_core::index_pipeline::IndexOptions::default();
-    match guidance_core::index_pipeline::backfill_fragment_embeddings(
+    // The flag forces the phase under the conservative scope; the
+    // configured policy (Changed/All) rides through otherwise.
+    let policy = if matches!(cfg.embed_policy, guidance_core::config::EmbedPolicy::Off) {
+        guidance_core::config::EmbedPolicy::Changed
+    } else {
+        cfg.embed_policy
+    };
+    match guidance_core::index_pipeline::backfill_fragment_embeddings_with_policy(
         &db,
         embedder.as_deref(),
         &options,
+        policy,
     ) {
         Ok(report) => {
             if verbose {
@@ -3106,7 +3364,7 @@ fn cmd_seal(workspace: &str) {
         if report.tests_ok { "clean" } else { "FAILED" }
     );
     println!(
-        "  witness: {}",
+        "  witness (loop accounting): {}",
         if report.witness_clean {
             "clean"
         } else {
@@ -3457,7 +3715,9 @@ fn held_without_backend(point: &str) {
     println!("point: {point}");
     println!("precision: 0.000 recall: 0.000 fpr: 0.000");
     println!("support: 0 control fires: 0");
-    println!("verdict: HELD (decision role is not configured in .guidance/guidance-config.json; nothing stored)");
+    println!(
+        "verdict: HELD (decision role is not configured in .guidance-context.json; nothing stored)"
+    );
 }
 
 /// Measure a decision point on a gold corpus plus harvested journal
@@ -4231,15 +4491,17 @@ fn pin_fingerprint_via_canary(
 /// the caller explicitly allows a labelled degraded answer.
 fn readiness_preflight(
     workspace: &str,
+    guidance_dir: &str,
     db: &str,
     allow_degraded: bool,
 ) -> guidance_core::read::readiness::Readiness {
     let workspace_path = PathBuf::from(workspace);
     let cfg = load_project_config(&workspace_path);
-    let guidance_dir = if cfg.guidance_dir.is_absolute() {
-        cfg.guidance_dir.clone()
+    let guidance_path = Path::new(guidance_dir);
+    let guidance_dir = if guidance_path.is_absolute() {
+        guidance_path.to_path_buf()
     } else {
-        workspace_path.join(&cfg.guidance_dir)
+        workspace_path.join(guidance_path)
     };
     let db_path = if Path::new(db).is_absolute() {
         PathBuf::from(db)
@@ -4276,7 +4538,7 @@ fn mirror_stale_files(workspace: &str) -> Vec<String> {
     use guidance_core::sync_engine::absolute_or;
     let workspace_path = absolute_or(PathBuf::from(workspace));
     let cfg = load_project_config(&workspace_path);
-    let gdir = workspace_path.join(".guidance");
+    let gdir = guidance_core::config::resolve_guidance_dir(&cfg, &workspace_path);
     let mut out = Vec::new();
     for src_dir in src_dirs_from_config_with(&workspace_path, &cfg) {
         if !src_dir.is_dir() {
@@ -4683,17 +4945,14 @@ fn clean_build_cache(guidance_dir: &Path) {
 fn cmd_check(workspace: &str, check_ready: bool, fixpoint: bool) {
     let workspace_path = PathBuf::from(workspace);
     let cfg = load_project_config(&workspace_path);
-    let guidance_dir = workspace_path.join(".guidance");
+    let guidance_dir = guidance_core::config::resolve_guidance_dir(&cfg, &workspace_path);
     let mut all_passed = true;
 
     // Pre-commit convergence: bring the mirror to a fixpoint for the
     // changed set in bounded passes before the stages verify. Baseline
     // stages (test/lint/fmt) still verify only — the loop reports what,
     // if anything, remains instead of spinning.
-    if fixpoint
-        && !check_ready
-        && !converge_mirror(&workspace_path, &workspace_path.join(".guidance"), &cfg)
-    {
+    if fixpoint && !check_ready && !converge_mirror(&workspace_path, &guidance_dir, &cfg) {
         all_passed = false;
     }
 
@@ -4800,14 +5059,17 @@ fn cmd_check(workspace: &str, check_ready: bool, fixpoint: bool) {
         }),
     ));
 
-    let db_path = workspace_path.join(".guidance.db");
+    let db_path = guidance_core::config::resolve_db_path(&cfg, &workspace_path);
     stages.push((
         "db",
         Box::new(move || {
             if db_path.exists() {
                 Ok(())
             } else {
-                Err(".guidance.db not found".into())
+                Err(format!(
+                    "{} not found",
+                    guidance_core::config::DEFAULT_DB_PATH
+                ))
             }
         }),
     ));
@@ -5079,7 +5341,7 @@ fn print_sync_summary(
         );
     }
     println!(
-        "witness: {}",
+        "witness (loop accounting): {}",
         if report.witness_clean {
             "clean"
         } else {
@@ -5292,11 +5554,11 @@ async fn cmd_scorecard(
     };
     // Live tier prints the exact model-gated commands and runs nothing:
     // hermetic runs never touch a model endpoint. Configure the
-    // endpoint and models in `.guidance/guidance-config.json` first.
+    // endpoint and models in `.guidance-context.json` first.
     if live {
         println!("live scorecard tier — run these exact commands with a model endpoint:");
         println!(
-            "  LLM_BASE_URL=<decision.base_url from .guidance/guidance-config.json> LLM_MODEL=<models.decision> make guidance-test-live"
+            "  LLM_BASE_URL=<decision.base_url from .guidance-context.json> LLM_MODEL=<models.decision> make guidance-test-live"
         );
         println!("  # per-point calibration and promotion: doc/guidance/CALIBRATION.md");
         return;

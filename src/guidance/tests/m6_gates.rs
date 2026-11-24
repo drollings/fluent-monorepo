@@ -277,3 +277,109 @@ fn prose_units_are_stable_under_code_mutation() {
     let verdicts = run_gates(&file(before, changed), &ctx());
     assert!(verdicts.iter().any(|v| v.id == "P3" && v.is_fail()));
 }
+
+#[test]
+fn p2_ignores_rustfmt_trailing_commas() {
+    // rustfmt explodes long signatures with a trailing comma; the
+    // header compare must discount it as layout, not a signature change.
+    let before = "pub fn verdict_for(id: String, outcome: Result<Decision, String>, extra: Option<Vec<u8>>, flag: bool) -> u8 {\n    1\n}\n";
+    let after = "pub fn verdict_for(\n    id: String,\n    outcome: Result<Decision, String>,\n    extra: Option<Vec<u8>>,\n    flag: bool,\n) -> u8 {\n    1\n}\n";
+    let verdicts = run_gates(&file(before, after), &ctx());
+    assert!(
+        verdicts.iter().all(|v| v.id != "P2" || !v.is_fail()),
+        "trailing comma is layout, not a signature change: {verdicts:?}"
+    );
+    // Control: a real type change still refuses.
+    let changed = "pub fn verdict_for(id: u8, outcome: Result<Decision, String>, extra: Option<Vec<u8>>, flag: bool) -> u8 {\n    1\n}\n";
+    let verdicts = run_gates(&file(before, changed), &ctx());
+    assert!(verdicts.iter().any(|v| v.id == "P2" && v.is_fail()));
+}
+
+#[test]
+fn p10_rustfmt_accepts_formatter_token_insertions() {
+    // Each pair is byte-exact local-rustfmt output. P10 must accept
+    // whatever the formatter itself produces, not just reflows.
+    let mut c = ctx();
+    c.fix_class = "rustfmt";
+    let cases = [
+        (
+            "pub fn verdict_for(id: String, outcome: Result<Decision, String>, extra: Option<Vec<u8>>, flag: bool) -> u8 {\n    1\n}\n",
+            "pub fn verdict_for(\n    id: String,\n    outcome: Result<Decision, String>,\n    extra: Option<Vec<u8>>,\n    flag: bool,\n) -> u8 {\n    1\n}\n",
+        ),
+        (
+            "fn f(outcome: Result<String, String>, default: u8) -> u8 {\n    match outcome {\n        Ok(decision) if confidence_activated(&decision, ask_config.act) => match table.resolve(&decision.label) {\n            _ => 1,\n        },\n        _ => default,\n    }\n}\n",
+            "fn f(outcome: Result<String, String>, default: u8) -> u8 {\n    match outcome {\n        Ok(decision) if confidence_activated(&decision, ask_config.act) => {\n            match table.resolve(&decision.label) {\n                _ => 1,\n            }\n        }\n        _ => default,\n    }\n}\n",
+        ),
+        ("use foo::{b, a};\n", "use foo::{a, b};\n"),
+    ];
+    for (before, after) in cases {
+        let verdicts = run_gates(&file(before, after), &c);
+        assert!(
+            verdicts.iter().any(|v| v.id == "P10" && v.is_pass()),
+            "formatter output must pass P10: {before:?}"
+        );
+    }
+}
+
+#[test]
+fn p10_rustfmt_still_refuses_non_formatter_changes() {
+    // Renames, literal changes, and added items are never formatter
+    // output, so the reproduction check must refuse them.
+    let mut c = ctx();
+    c.fix_class = "rustfmt";
+    let cases = [
+        ("fn a() {}\n", "fn b() {}\n"),
+        ("fn a() -> u8 {\n    1\n}\n", "fn a() -> u8 {\n    2\n}\n"),
+        ("fn a() {}\n", "fn a() {}\nfn b() {}\n"),
+        (
+            "fn a() {\n    foo();\n}\n",
+            "fn a() {\n    foo().unwrap();\n}\n",
+        ),
+    ];
+    for (before, after) in cases {
+        let verdicts = run_gates(&file(before, after), &c);
+        assert!(
+            verdicts.iter().any(|v| v.id == "P10" && v.is_fail()),
+            "non-formatter change must fail P10: {before:?} -> {after:?}"
+        );
+    }
+}
+
+#[test]
+fn p9_rustfmt_counts_patch_lines_not_file_span() {
+    // prompts.rs shape: small diffs at the head and tail of a long
+    // file must not read as a whole-file rewrite.
+    use std::fmt::Write as _;
+    let mut middle = String::new();
+    for i in 0..300 {
+        let _ = writeln!(middle, "fn f{i}() {{}}");
+    }
+    let before = format!("use z::{{b, a}};\n{middle}fn last() {{  1 }}\n");
+    let after = format!("use z::{{a, b}};\n{middle}fn last() {{ 1 }}\n");
+    let mut c = ctx();
+    c.fix_class = "rustfmt";
+    let verdicts = run_gates(&file(&before, &after), &c);
+    assert!(
+        verdicts.iter().any(|v| v.id == "P9" && v.is_pass()),
+        "small head+tail patch must pass P9 for rustfmt"
+    );
+    // Control: the span metric still applies outside the rustfmt class.
+    let verdicts = run_gates(&file(&before, &after), &ctx());
+    assert!(verdicts.iter().any(|v| v.id == "P9" && v.is_fail()));
+    // Control: a genuinely huge rustfmt patch still refuses.
+    let mut big_middle = String::new();
+    for i in 0..300 {
+        let _ = writeln!(big_middle, "fn f{i}() {{ 1 }}");
+    }
+    let mut big_after_middle = String::new();
+    for i in 0..300 {
+        let _ = writeln!(big_after_middle, "fn f{i}() {{ 2 }}");
+    }
+    let big_before = format!("use z::{{b, a}};\n{big_middle}");
+    let big_after = format!("use z::{{a, b}};\n{big_after_middle}");
+    let verdicts = run_gates(&file(&big_before, &big_after), &c);
+    assert!(
+        verdicts.iter().any(|v| v.id == "P9" && v.is_fail()),
+        "600 changed lines must still refuse"
+    );
+}

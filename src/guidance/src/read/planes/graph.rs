@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::query::search_db::GuidanceSearchDb;
 
-use crate::graph_index::{CallEdge, GraphIndex, ResolutionMethod};
+use crate::graph_index::{CallEdge, EdgeTier, GraphIndex, ResolutionMethod};
 
 /// One call site on the graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +19,8 @@ pub struct CallSite {
     pub symbol: Option<String>,
     /// How the callee name resolved to definition sites.
     pub resolution: ResolutionMethod,
+    /// Which machinery produced the edge.
+    pub tier: EdgeTier,
 }
 
 /// One callee of a definition site.
@@ -356,6 +358,19 @@ impl CallSite {
             file: edge.caller_file.clone(),
             symbol: edge.caller_symbol.clone(),
             resolution: edge.resolution,
+            tier: edge.tier,
+        }
+    }
+
+    /// Rendered edge tier plus the ambiguity note, if any:
+    /// `(syntactic)`, `(resolved)`, `(syntactic, ambiguous: 2
+    /// candidates)`. Every finding that names an edge carries it, so
+    /// an answer never overstates how the relation was established.
+    #[must_use]
+    pub fn tier_note(&self) -> String {
+        match self.resolution.render_note() {
+            Some(note) => format!(" ({}, {})", self.tier.as_str(), note),
+            None => format!(" ({})", self.tier.as_str()),
         }
     }
 }

@@ -267,13 +267,15 @@ where
         return (default, None);
     };
     match outcome {
-        Ok(decision) if confidence_act(&decision, ask.act) => match table.resolve(&decision.label) {
-            Some(handler) => {
-                let output = handler(decision.clone());
-                (output.await, Some(decision))
+        Ok(decision) if confidence_act(&decision, ask.act) => {
+            match table.resolve(&decision.label) {
+                Some(handler) => {
+                    let output = handler(decision.clone());
+                    (output.await, Some(decision))
+                }
+                None => (default, Some(decision)),
             }
-            None => (default, Some(decision)),
-        },
+        }
         _ => (default, None),
     }
 }
@@ -408,7 +410,8 @@ fn noul_spec_for(id: &str, version: u64, ask: &FlowAsk) -> QuestionSpec {
 }
 
 fn is_yes(decision: &Decision, act: f64) -> bool {
-    match_text_label(&decision.label, &["yes", "no"]) == Some("yes") && confidence_act(decision, act)
+    match_text_label(&decision.label, &["yes", "no"]) == Some("yes")
+        && confidence_act(decision, act)
 }
 
 /// [`semantic_all`]: conjunction over yes/no questions in one batch: `true` only when

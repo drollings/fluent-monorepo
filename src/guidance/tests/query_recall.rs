@@ -1079,3 +1079,63 @@ fn fts_only_plan_ranks_opposite_of_vector_only() {
     assert_eq!(output.hits.len(), 3);
     assert_eq!(output.hits[0].entity.id, "entity-a");
 }
+
+#[test]
+fn floored_gate_narrows_fused_hits_without_empties() {
+    // Gate-fusion interaction: the gate composes with fusion — a floor drops the
+    // partially-grounded hits and keeps the fully-grounded one, and a
+    // floor that would empty the set keeps everything (fail-open).
+    // Default stays keep-all.
+    use crate::query::db_storage::GuidanceDbStorage;
+    use crate::query::recall::{run_recall_with_policy, RecallPolicy};
+    use crate::query::writer::{FragmentWriter, VectorPolicy};
+    let db = seed_summary_index();
+    let both = summary_fragment("fc", "gamma", "alpha beta gamma", "alpha beta gamma", 7);
+    FragmentWriter::write_items(
+        &db,
+        &summary_file("f", "lib.rs"),
+        crate::search_types::FileKind::Code,
+        &[both],
+        &[summary_block("gamma", "alpha beta gamma")],
+        &([] as [Vec<f32>; 0]),
+        None,
+        VectorPolicy::Optional,
+    )
+    .expect("commit");
+    let storage = GuidanceDbStorage::new(&db);
+    let plan = summary_plan("alpha beta");
+    let floored = run_recall_with_policy(
+        &plan,
+        &storage,
+        None,
+        None,
+        RecallPolicy {
+            summary: crate::query::recall::SummaryMode::Disabled,
+            gate: crate::query::gate::RecallGate {
+                min_matched_terms: 2,
+                vector_margin: 1.0,
+            },
+        },
+    )
+    .expect("recall");
+    assert_eq!(
+        hit_ids(&floored),
+        vec!["fc"],
+        "only fully-grounded survives"
+    );
+    let open = run_recall_with_policy(
+        &plan,
+        &storage,
+        None,
+        None,
+        RecallPolicy {
+            summary: crate::query::recall::SummaryMode::Disabled,
+            gate: crate::query::gate::RecallGate {
+                min_matched_terms: 99,
+                vector_margin: 1.0,
+            },
+        },
+    )
+    .expect("recall");
+    assert!(!open.hits.is_empty(), "would-empty keeps everything");
+}

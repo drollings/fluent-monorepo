@@ -149,6 +149,9 @@ fn cards_rederive_on_manifest_change_only() {
             .find(|c| c.key == card.key)
             .expect("stable key");
         if card.key == "crate:fluent-router" {
+            // Only the edited crate card re-derives: domain cards map
+            // ownership (no per-crate record content), so member edits
+            // never touch them.
             assert_ne!(card.content_hash, next.content_hash);
             assert_ne!(card.body, next.body);
         } else {
@@ -201,6 +204,7 @@ fn import_stores_incrementally_and_skips_unchanged() {
     )
     .expect("edit manifest");
     let third = import_project_cards(dir.path(), "fixture", &db, None).expect("re-import");
+    // Only the edited crate card re-derives; everything else skips.
     assert_eq!(third.cards, 1, "{third:?}");
     assert_eq!(third.skipped_unchanged, first.cards - 1, "{third:?}");
 }
@@ -307,4 +311,78 @@ fn doc_card_keys_are_capped_and_deterministic() {
         "{}",
         aliases.len()
     );
+}
+
+#[test]
+fn domain_cards_map_without_duplicating_crate_records() {
+    // The domain card maps (ownership plus code paths) and carries
+    // jump vocabulary when indexed; member descriptions and manifests
+    // stay on the crate cards rendered alongside, so sections never
+    // bill twice for the same facts (tokens-per-correct ratchet).
+    let dir = map_fixture();
+    let cards = build_project_cards(dir.path(), "fixture", None);
+    let domains: Vec<_> = cards.iter().filter(|card| card.kind == "domain").collect();
+    assert!(!domains.is_empty(), "expected domain cards");
+    for domain in &domains {
+        assert!(domain.body.contains("owns:"), "{domain:?}");
+        assert!(domain.body.contains("Code:"), "{domain:?}");
+        assert!(!domain.body.contains("Crates:"), "{domain:?}");
+        assert!(!domain.body.contains("Manifest:"), "{domain:?}");
+        assert!(!domain.body.contains("Defines:"), "{domain:?}");
+    }
+    let bodies = domains
+        .iter()
+        .map(|card| card.body.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !bodies.contains("Local code index for recall."),
+        "{bodies:?}"
+    );
+    let guidance = cards
+        .iter()
+        .find(|card| card.key == "crate:guidance-core")
+        .expect("crate card");
+    assert!(
+        guidance.body.contains("Local code index for recall."),
+        "{guidance:?}"
+    );
+}
+
+#[test]
+fn domain_cards_fold_jump_defines_when_indexed() {
+    // With a jump index, domain cards carry member-crate defines and
+    // doc cards gain crate vocabulary (bounded, sorted).
+    let dir = map_fixture();
+    let guidance = dir.path().join(".guidance");
+    std::fs::create_dir_all(dir.path().join("doc").join("guidance")).expect("mkdir");
+    std::fs::write(
+        dir.path().join("doc").join("guidance").join("NOTE.md"),
+        "<!-- defines: SyncEngine -->\n\n# Note\n\nSyncEngine converges.\n",
+    )
+    .expect("write");
+    crate::jumps::sync_jumps(dir.path(), &guidance).expect("sync");
+    let index = crate::jumps::load_jump_index(dir.path(), &guidance).expect("index");
+    assert!(
+        index
+            .defines_for_crate("guidance-core")
+            .contains(&"SyncEngine".to_string()),
+        "marker define indexed"
+    );
+    let cards = build_project_cards(dir.path(), "fixture", Some(&index));
+    let domains: Vec<_> = cards.iter().filter(|card| card.kind == "domain").collect();
+    let domain = domains
+        .iter()
+        .find(|card| card.body.contains("guidance-core"))
+        .expect("guidance domain card");
+    assert!(domain.body.contains("Defines: "), "{domain:?}");
+    assert!(domain.body.contains("SyncEngine"), "{domain:?}");
+    let aliases: Vec<String> = serde_json::from_str(&domain.aliases_json).expect("aliases json");
+    assert!(aliases.contains(&"SyncEngine".to_string()), "{aliases:?}");
+    let cfg = crate::config::ProjectConfig::default();
+    let docs = crate::read::project_map::build_doc_cards(dir.path(), &cfg, Some(&index));
+    assert!(docs.iter().any(|card| {
+        let aliases: Vec<String> = serde_json::from_str(&card.aliases_json).unwrap_or_default();
+        aliases.contains(&"SyncEngine".to_string())
+    }));
 }

@@ -222,6 +222,7 @@ fn snapshot(task: &crate::eval::EvalTask, root: &std::path::Path, db: &GuidanceS
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {

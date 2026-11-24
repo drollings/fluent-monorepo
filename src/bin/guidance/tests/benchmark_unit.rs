@@ -106,6 +106,7 @@ fn benchmark_reports_spam_doc_walk_and_control_floor() {
     std::fs::create_dir_all(dir.path().join("doc")).expect("mkdir");
     std::fs::write(dir.path().join("doc/guide.md"), "walkterm beta\n").expect("write");
     std::fs::write(dir.path().join("code.rs"), "fn walkterm() {}\n").expect("write");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
     let db_path = dir.path().join("bench.db");
     let db = guidance_core::query::search_db::GuidanceSearchDb::open(&db_path).expect("db");
     db.upsert_fragments(

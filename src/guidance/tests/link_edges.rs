@@ -199,3 +199,98 @@ fn symlink_target_becomes_gap() {
     let report = sync_link_edges(ws, &gdir).expect("sync");
     assert!(report.gaps >= 1, "symlink escape must gap: {report:?}");
 }
+
+#[test]
+fn wikilinks_resolve_to_verified_edges() {
+    // Post-v2: a unique-stem `[[target]]` becomes a verified edge, not
+    // a dropped mention.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    let guidance = dir.path().join(".guidance");
+    std::fs::create_dir_all(workspace.join("doc")).expect("mkdir");
+    std::fs::write(
+        workspace.join("doc").join("target.md"),
+        "# Target\n\nBody.\n",
+    )
+    .expect("write");
+    std::fs::write(
+        workspace.join("doc").join("a.md"),
+        "# A\n\nSee [[target]] and nothing else.\n",
+    )
+    .expect("write");
+    let report = sync_link_edges(&workspace, &guidance).expect("sync");
+    assert_eq!(report.edges, 1, "wikilink must edge: {report:?}");
+    assert_eq!(report.gaps, 0, "{report:?}");
+    let index = load_link_edges(&workspace, &guidance).expect("load");
+    let rows = index.all_rows();
+    assert!(rows.iter().all(|e| e.status.is_verified()), "{rows:?}");
+    assert_eq!(rows[0].to, "doc/target.md");
+}
+
+#[test]
+fn wikilink_missing_and_ambiguous_become_gaps_never_edges() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    let guidance = dir.path().join(".guidance");
+    std::fs::create_dir_all(workspace.join("doc").join("one")).expect("mkdir");
+    std::fs::create_dir_all(workspace.join("doc").join("two")).expect("mkdir");
+    for dir_name in ["one", "two"] {
+        std::fs::write(
+            workspace.join("doc").join(dir_name).join("dup.md"),
+            "# Dup\n\nBody.\n",
+        )
+        .expect("write");
+    }
+    std::fs::write(
+        workspace.join("doc").join("a.md"),
+        "# A\n\nSee [[ghost]] and [[dup]].\n",
+    )
+    .expect("write");
+    let report = sync_link_edges(&workspace, &guidance).expect("sync");
+    assert_eq!(report.edges, 2, "{report:?}");
+    assert_eq!(
+        report.gaps, 2,
+        "missing and ambiguous stay gaps: {report:?}"
+    );
+    let index = load_link_edges(&workspace, &guidance).expect("load");
+    assert!(
+        index.all_rows().iter().all(|e| !e.status.is_verified()),
+        "{index:?}"
+    );
+}
+
+#[test]
+fn wikilink_fixture_targets_are_excluded_gaps() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    let guidance = dir.path().join(".guidance");
+    std::fs::create_dir_all(workspace.join("doc").join("fixtures")).expect("mkdir");
+    std::fs::write(
+        workspace.join("doc").join("fixtures").join("note.md"),
+        "# Fixture\n\nBody.\n",
+    )
+    .expect("write");
+    std::fs::write(workspace.join("doc").join("a.md"), "# A\n\nSee [[note]].\n").expect("write");
+    sync_link_edges(&workspace, &guidance).expect("sync");
+    let index = load_link_edges(&workspace, &guidance).expect("load");
+    assert_eq!(index.all_rows().len(), 1);
+    assert!(!index.all_rows()[0].status.is_verified());
+}
+
+#[test]
+fn prose_brackets_images_and_external_urls_never_edge() {
+    // Control group: prose `[brackets]`, images, external URLs, and
+    // absolute paths produce no edges at all — the v2 producer only
+    // fires on `[[…]]` targets and `[text](target)` links.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    let guidance = dir.path().join(".guidance");
+    std::fs::create_dir_all(workspace.join("doc")).expect("mkdir");
+    std::fs::write(
+        workspace.join("doc").join("a.md"),
+        "# A\n\nProse [brackets] and ![img](pic.png) and [site](https://example.com/x) and [abs](/abs.md).\n",
+    )
+    .expect("write");
+    let report = sync_link_edges(&workspace, &guidance).expect("sync");
+    assert_eq!(report.edges, 0, "control group must not edge: {report:?}");
+}

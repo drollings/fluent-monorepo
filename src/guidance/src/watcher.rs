@@ -432,8 +432,10 @@ fn is_ignored_under(
 }
 
 fn has_system_segment(path: &Path) -> bool {
-    path.components()
-        .any(|component| matches!(component.as_os_str().to_str(), Some(".git" | ".guidance")))
+    path.components().any(|component| {
+        let name = component.as_os_str().to_str();
+        name == Some(".git") || name == Some(crate::config::DEFAULT_GUIDANCE_DIR)
+    })
 }
 
 fn is_hidden_segment(path: &Path) -> bool {

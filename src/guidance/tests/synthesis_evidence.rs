@@ -91,6 +91,7 @@ fn prompt_uses_self_describing_tokens_only() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -133,6 +134,7 @@ fn prompt_covers_map_and_verified_doc_and_code() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -182,6 +184,7 @@ fn orientation_answer_comes_from_project_map() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -218,6 +221,7 @@ fn clean_safety_answer_survives_gating() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     struct Bound;
     impl crate::read::engine::Synthesizer for Bound {
@@ -254,6 +258,7 @@ fn unshown_sync_citation_cannot_render() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     struct Invented;
     impl crate::read::engine::Synthesizer for Invented {
@@ -291,6 +296,7 @@ fn refusal_needs_no_supporting_evidence() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     struct Never;
     impl crate::read::engine::Synthesizer for Never {
@@ -336,6 +342,7 @@ fn synthesis_failure_renders_gap_without_answer() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     struct Down;
     impl crate::read::engine::Synthesizer for Down {
@@ -383,6 +390,7 @@ fn empty_capability_corpus_renders_gap_without_section() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -426,6 +434,7 @@ fn unauthorized_judge_labels_do_not_render() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let decision = Decision::from_distribution(
         "irrelevant",
@@ -476,6 +485,7 @@ fn synthesis_mode_preserves_the_prose_path() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     struct Prose;
     impl crate::read::engine::Synthesizer for Prose {
@@ -590,6 +600,7 @@ fn manifest_cache_serves_identical_bytes_without_a_second_call() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let synth = CountingSynth {
         calls: std::cell::Cell::new(0),
@@ -628,6 +639,7 @@ fn edited_source_misses_the_manifest() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let synth = CountingSynth {
         calls: std::cell::Cell::new(0),

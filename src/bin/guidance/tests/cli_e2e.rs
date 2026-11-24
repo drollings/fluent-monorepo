@@ -20,6 +20,13 @@ use common::{run, stdout, workspace};
 #[test]
 fn index_search_refresh_status_rg_full_flow() {
     let dir = workspace();
+    // Pin the metadata dir the explicit --json-dir flags below use,
+    // so readiness agrees with the indexed mirror.
+    std::fs::write(
+        dir.path().join(".guidance-context.json"),
+        r#"{"guidance_dir": ".guidance"}"#,
+    )
+    .expect("write cfg");
     let root = dir.path().to_str().unwrap().to_string();
     let json_dir = dir.path().join(".guidance");
     let json_dir = json_dir.to_str().unwrap().to_string();
@@ -314,9 +321,12 @@ fn explain_judge_failure_degrades_with_gap() {
     let db = dir.path().join(".judge.db").to_str().unwrap().to_string();
     let cfg_dir = dir.path().join(".guidance");
     std::fs::create_dir_all(&cfg_dir).expect("mkdir");
+    // Full fixture config at the workspace-level standard location:
+    // decision role for the judge path plus the same dirs `sync`
+    // used, so readiness and the read path agree.
     std::fs::write(
-        cfg_dir.join("guidance-config.json"),
-        r#"{"decision": {"base_url": "http://127.0.0.1:9", "model": "x", "timeout_ms": 1000, "enabled": true, "transport": "system_one"}}"#,
+        dir.path().join(".guidance-context.json"),
+        r#"{"guidance_dir": ".guidance", "db_path": ".judge.db", "decision": {"base_url": "http://127.0.0.1:9", "model": "x", "timeout_ms": 1000, "enabled": true, "transport": "system_one"}}"#,
     )
     .expect("write cfg");
     let out = run(

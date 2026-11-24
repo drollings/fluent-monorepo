@@ -86,6 +86,7 @@ fn without_cases_calibration_refuses_and_cards_stay_considered() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let synth = CountingSynth {
         called: std::cell::Cell::new(false),

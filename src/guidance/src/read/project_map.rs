@@ -179,11 +179,14 @@ fn doc_title_and_anchor(text: &str, source_path: &str) -> (Option<String>, Strin
 
 /// Verbatim doc-section cards: one project card per non-empty markdown
 /// section, with the live hash and the package paths it points at.
+/// Jump defines for the chunk's crate ride `aliases_json` (bounded),
+/// so doc cards answer crate-vocabulary queries; without an index the
+/// shape is unchanged.
 #[must_use]
 pub fn build_doc_cards(
     workspace: &Path,
     cfg: &ProjectConfig,
-    _jumps: Option<&JumpIndex>,
+    jumps: Option<&JumpIndex>,
 ) -> Vec<ProjectCard> {
     let src_dirs = if cfg.src_dirs.is_empty() {
         default_source_roots(workspace)
@@ -218,7 +221,20 @@ pub fn build_doc_cards(
             // Jumpable keys from the shared extractor: fence-stripped
             // symbols ride `symbols_json`, wikilinks ride `aliases_json`.
             let symbols = crate::jumps::chunk_symbols(&chunk.text);
-            let aliases = crate::jumps::chunk_wikilinks(&chunk.text);
+            let mut aliases = crate::jumps::chunk_wikilinks(&chunk.text);
+            if let Some(index) = jumps {
+                // Crate vocabulary for the chunk's crate (jump defines),
+                // bounded so one crate never floods every doc card.
+                let mut defines: Vec<String> = index.defines_for_crate(&chunk.crate_name).to_vec();
+                defines.sort();
+                defines.truncate(12);
+                for define in defines {
+                    if !aliases.contains(&define) {
+                        aliases.push(define);
+                    }
+                }
+                aliases.sort();
+            }
             cards.push(ProjectCard {
                 key: format!("doc:{}", chunk.id),
                 kind: "doc".to_string(),
@@ -374,11 +390,39 @@ pub fn build_project_cards(
             .collect();
         code_paths.sort();
         code_paths.dedup();
-        let body = format!(
-            "# {component}\n\nComponent `{component}` owns: {}.\nCode: {}.\n",
-            names.join(", "),
-            code_paths.join(", "),
-        );
+        let mut lines = vec![
+            format!("# {component}"),
+            String::new(),
+            format!("Component `{component}` owns: {}.", names.join(", ")),
+            format!("Code: {}.", code_paths.join(", ")),
+        ];
+        // Jump vocabulary for member crates (validated defines plus
+        // funnel terms): orientation answers can name what the
+        // component navigates.
+        // Absent without a jump index — the pre-index body is the stub
+        // above, byte-identical. Member descriptions and manifests stay
+        // on the crate cards rendered alongside: repeating them here
+        // billed every orientation answer twice for the same facts
+        // (measured on the tokens-per-correct ratchet), so the domain
+        // card maps instead of duplicating.
+        let mut vocab: Vec<String> = Vec::new();
+        if let Some(index) = jumps {
+            for facts in group {
+                vocab.extend(index.defines_for_crate(&facts.package).iter().cloned());
+            }
+            vocab.sort();
+            vocab.dedup();
+            vocab.truncate(24);
+            if !vocab.is_empty() {
+                lines.push(String::new());
+                lines.push(format!("Defines: {}.", vocab.join(", ")));
+            }
+        }
+        let body = lines.join("\n");
+        let mut aliases: Vec<String> = names.iter().map(ToString::to_string).collect();
+        aliases.extend(vocab);
+        aliases.sort();
+        aliases.dedup();
         cards.push(ProjectCard {
             key: format!("domain:{component}"),
             kind: "domain".to_string(),
@@ -386,7 +430,7 @@ pub fn build_project_cards(
             body: body.clone(),
             source_path: "README.md".to_string(),
             anchor: String::new(),
-            aliases_json: serde_json::to_string(&names).unwrap_or_else(|_| "[]".to_string()),
+            aliases_json: serde_json::to_string(&aliases).unwrap_or_else(|_| "[]".to_string()),
             code_paths_json: serde_json::to_string(&code_paths)
                 .unwrap_or_else(|_| "[]".to_string()),
             symbols_json: "[]".to_string(),

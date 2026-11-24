@@ -100,6 +100,25 @@ pub fn read_misses(guidance_dir: &Path) -> Vec<MissRecord> {
         .collect()
 }
 
+/// Distinct miss queries as eval-corpus candidates, first-seen order.
+/// Human-reviewed before promotion, never auto-promoted: this lists,
+/// it never writes corpora. `exclude` drops held-out eval questions
+/// (exact match) so the eval loop cannot feed on itself.
+#[must_use]
+pub fn miss_candidates(guidance_dir: &Path, exclude: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for record in read_misses(guidance_dir) {
+        if record.query.trim().is_empty()
+            || exclude.iter().any(|known| known == &record.query)
+            || out.contains(&record.query)
+        {
+            continue;
+        }
+        out.push(record.query);
+    }
+    out
+}
+
 fn prune_misses(guidance_dir: &Path) {
     let path = misses_path(guidance_dir);
     let Ok(text) = std::fs::read_to_string(&path) else {

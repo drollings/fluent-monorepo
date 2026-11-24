@@ -234,6 +234,7 @@ pub struct PackInput {
 
 /// Citation manifest for a pack: one citation plus one hash per kept
 /// item, in pack order, for audit without re-reading sources.
+/// `handles` is additive: old manifests without it still parse.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PackManifest {
     /// Kept item sources in pack order.
@@ -245,6 +246,11 @@ pub struct PackManifest {
     /// Whether any kept item tripped the untrusted-text screen.
     /// Recorded in measuring mode; enforced in enforcing mode.
     pub suspicious: bool,
+    /// Content-addressed handle per kept item, aligned with citations.
+    /// Same bytes reproduce the same handle, so an orchestrator can
+    /// name an exact slice without resending the pack.
+    #[serde(default)]
+    pub handles: Vec<String>,
 }
 
 /// Tier label for a pack item by provenance label. Verbatim target
@@ -312,8 +318,29 @@ pub fn build_task_pack(input: &PackInput) -> (ContextPack, PackManifest) {
             .map(|item| tier_for_pack_source(&item.source, &input.target_path).to_string())
             .collect(),
         suspicious: screen_pack_items(&pack.items).flagged(),
+        handles: pack
+            .items
+            .iter()
+            .map(|item| crate::handles::handle_id(PACK_HANDLE_KIND, item.text.as_bytes()))
+            .collect(),
     };
     (pack, manifest)
+}
+
+/// Handle kind for pack items (single home: the manifest builder and
+/// the slice reader below must agree, never a second literal).
+pub const PACK_HANDLE_KIND: &str = "pack";
+
+/// Exact slice of one pack item by handle: 1-based inclusive lines,
+/// clamped. `None` when no kept item carries the handle. Pure: the
+/// handle is content-addressed, so the slice is reproducible without
+/// re-reading sources.
+#[must_use]
+pub fn pack_slice(pack: &ContextPack, handle: &str, start: usize, end: usize) -> Option<String> {
+    pack.items.iter().find_map(|item| {
+        (crate::handles::handle_id(PACK_HANDLE_KIND, item.text.as_bytes()) == handle)
+            .then(|| crate::handles::slice_lines(&item.text, start, end))
+    })
 }
 
 /// Screening verdict over pack excerpts: which items look

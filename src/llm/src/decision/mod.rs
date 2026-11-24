@@ -101,8 +101,8 @@ pub use question::{
     MAX_DECISION_OPTIONS, MAX_DECISION_PROMPT_BYTES,
 };
 pub use types::{
-    decide_noul_verdict, decide_score_verdict, decide_verdict, normalized_inverse_entropy,
-    noul_p_yes, score_moment, Decision, DecisionError, DecisionKind, ScoreMoment, ThresholdError,
-    ThresholdSet, UnknownDecisionKind, Verdict, confidence_act,
+    confidence_act, decide_noul_verdict, decide_score_verdict, decide_verdict,
+    normalized_inverse_entropy, noul_p_yes, score_moment, Decision, DecisionError, DecisionKind,
+    ScoreMoment, ThresholdError, ThresholdSet, UnknownDecisionKind, Verdict,
 };
 pub use wvr::{DecodeDecisionUnit, PolicyVerdictUnit, RenderQuestionUnit};

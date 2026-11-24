@@ -133,6 +133,7 @@ fn run_generation(
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let mut request = request(query, mode);
     request.no_llm = no_llm;

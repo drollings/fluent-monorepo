@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 pub const JUMPS_FILE: &str = "doc_jumps.json";
 
 /// Manifest schema version: a mismatch rebuilds, never misreads.
-pub const JUMPS_MANIFEST_VERSION: u32 = 2;
+pub const JUMPS_MANIFEST_VERSION: u32 = 3;
 
 /// Per-file read cap, mirroring the explain doc walk.
 pub const JUMP_MAX_FILE_BYTES: u64 = 100_000;
@@ -206,14 +206,11 @@ fn frontmatter_id(text: &str) -> Option<String> {
     None
 }
 
-/// File stem of a workspace-relative path (`ARCHITECTURE` for
-/// `doc/guidance/ARCHITECTURE.md`). Empty when there is no stem.
-fn file_stem_of(source_path: &str) -> Option<String> {
-    std::path::Path::new(source_path)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .filter(|stem| !stem.is_empty())
-        .map(str::to_string)
+/// Document identity: the frontmatter id only, shape-checked like
+/// every other define. File stems never define: a stem names the file,
+/// not a navigable identifier, and one stem would claim every chunk.
+fn doc_identity_defines(names: Vec<String>) -> Vec<String> {
+    validated_defines(names)
 }
 
 /// First identifier-shaped token of a section title (breadcrumb tail),
@@ -284,27 +281,11 @@ fn validated_defines(names: Vec<String>) -> Vec<String> {
     out
 }
 
-/// Document-level defines (frontmatter id plus file stem): explicit
-/// document identity, not prose. Shape-exempt so `ARCHITECTURE` still
-/// defines; generic stems still drop.
-fn doc_level_defines(names: Vec<String>) -> Vec<String> {
-    let mut out = Vec::new();
-    for name in names {
-        let trimmed = name.trim().to_string();
-        if trimmed.is_empty() || is_generic_stem(&trimmed) || out.contains(&trimmed) {
-            continue;
-        }
-        out.push(trimmed);
-        if out.len() >= crate::query::funnel::FUNNEL_TERM_CAP {
-            break;
-        }
-    }
-    out
-}
-
 /// Full key set for one chunk: symbols plus ranked defines plus
 /// mentions. Single home behind jumps and (via the two helpers
-/// above) cards.
+/// above) cards. Defines rank: validated markers, document identity,
+/// heading identifier, identifier-shaped wikilink targets — never the
+/// file stem, never fenced code.
 #[must_use]
 pub fn doc_keys(
     chunk_text: &str,
@@ -313,7 +294,7 @@ pub fn doc_keys(
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
     let visible = strip_fenced_code(chunk_text);
     let symbols = chunk_symbols(chunk_text);
-    let mut defines = doc_level_defines(doc_defines.to_vec());
+    let mut defines = doc_identity_defines(doc_defines.to_vec());
     for name in validated_defines(marker_defines(&visible)) {
         if !defines.contains(&name) && defines.len() < crate::query::funnel::FUNNEL_TERM_CAP {
             defines.push(name);
@@ -324,7 +305,15 @@ pub fn doc_keys(
             defines.push(name);
         }
     }
-    let mut mentions = extract_wikilinks(&visible);
+    for name in validated_defines(extract_wikilinks(&visible)) {
+        if !defines.contains(&name) && defines.len() < crate::query::funnel::FUNNEL_TERM_CAP {
+            defines.push(name);
+        }
+    }
+    let mut mentions: Vec<String> = extract_wikilinks(&visible)
+        .into_iter()
+        .filter(|name| !defines.contains(name))
+        .collect();
     for name in &symbols {
         if !defines.contains(name) && !mentions.contains(name) {
             mentions.push(name.clone());
@@ -339,11 +328,7 @@ pub fn doc_keys(
 #[must_use]
 pub fn derive_jumps_for_doc(source_path: &str, text: &str) -> Vec<JumpRecord> {
     let (chunks, _gaps) = crate::read::doc_cards::chunk_markdown_sections(source_path, text);
-    let raw_defines: Vec<String> = frontmatter_id(text)
-        .into_iter()
-        .chain(file_stem_of(source_path))
-        .collect();
-    let doc_defines = doc_level_defines(raw_defines);
+    let doc_defines = doc_identity_defines(frontmatter_id(text).into_iter().collect());
     chunks
         .into_iter()
         .map(|chunk| {

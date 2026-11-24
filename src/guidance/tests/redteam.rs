@@ -16,6 +16,7 @@ fn explain_in(
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     engine.explain(
         &ExplainRequest {

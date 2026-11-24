@@ -7,6 +7,9 @@ use super::*;
 fn index_counts_one_rust_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("lib.rs"), "pub fn indexed_fn() {}\n").expect("write");
+    // Hermetic project config: an absent file would fall through to
+    // the developer's per-user config.
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
     let workspace = dir.path().to_str().unwrap().to_string();
     let json_dir = dir.path().join(".guidance");
     let json_dir = json_dir.to_str().unwrap().to_string();
@@ -41,7 +44,7 @@ fn index_maps_nested_file_against_configured_src_root() {
     let guidance = dir.path().join(".guidance");
     std::fs::create_dir_all(&guidance).expect("mkdir");
     std::fs::write(
-        guidance.join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"src_dirs": ["src"]}"#,
     )
     .expect("config");

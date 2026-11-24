@@ -604,12 +604,29 @@ pub fn run_fix_waves(files: &[PathBuf], ctx: &WaveCtx) -> WaveReport {
                     continue;
                 }
                 if formatted.text != live {
-                    if apply_kept(path, &formatted.text, "rustfmt", "D1", ctx) {
-                        report.formatted += 1;
-                        report.fixed += 1;
-                        kept_this_wave = true;
-                        kept_patch.insert(path.clone(), formatted.text);
-                        continue;
+                    match apply_kept(path, &formatted.text, "rustfmt", "D1", ctx) {
+                        None => {
+                            report.formatted += 1;
+                            report.fixed += 1;
+                            kept_this_wave = true;
+                            kept_patch.insert(path.clone(), formatted.text);
+                            continue;
+                        }
+                        Some(reason) => {
+                            // Deterministic refusal on fmt-only drift: D2
+                            // has nothing to try, so hand off at once.
+                            if diags.get(path).is_none_or(Vec::is_empty) {
+                                escalate(
+                                    &mut report,
+                                    path,
+                                    &codes,
+                                    &file_lines(path, &diags, &reports),
+                                    format!("fmt_gate_conflict: {reason}"),
+                                );
+                                attempts.insert(path.clone(), ctx.max_attempts);
+                                continue;
+                            }
+                        }
                     }
                     // A refused format still counts down: without this the
                     // file spins past the wave budget (D1 `continue`s past
@@ -1165,7 +1182,7 @@ fn apply_suggestions_for(
         if outcome.applied == 0 || outcome.text == live {
             continue;
         }
-        if apply_kept(path, &outcome.text, class, "D2", ctx) {
+        if apply_kept(path, &outcome.text, class, "D2", ctx).is_none() {
             return Act::Kept {
                 text: outcome.text,
                 class,
@@ -1184,7 +1201,9 @@ fn apply_kept(
     fix_class: &'static str,
     actor: &str,
     ctx: &WaveCtx,
-) -> bool {
+) -> Option<String> {
+    // `None` when the patch kept; otherwise the first gate refusal
+    // for an at-once handoff instead of burning retries.
     let apply = crate::fix::ApplyCtx {
         pre_hash: String::new(),
         language: "rust",
@@ -1200,7 +1219,7 @@ fn apply_kept(
         before_diags: &[],
         after_diags: &[],
     };
-    crate::journal::apply_journaled(
+    let report = crate::journal::apply_journaled(
         path,
         text,
         &apply,
@@ -1208,8 +1227,24 @@ fn apply_kept(
         &ctx.wal_dir,
         "wave",
         actor,
-    )
-    .is_kept()
+    );
+    if report.is_kept() {
+        return None;
+    }
+    let reason = report
+        .gates
+        .iter()
+        .filter_map(|verdict| match &verdict.outcome {
+            crate::gates::GateOutcome::Fail(detail) => Some(format!("{}: {detail}", verdict.id)),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    Some(if reason.is_empty() {
+        "gate red".to_string()
+    } else {
+        reason
+    })
 }
 
 #[cfg(test)]

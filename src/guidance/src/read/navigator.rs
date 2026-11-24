@@ -85,7 +85,10 @@ pub fn judge_requests<L: CandidateLabel>(
 /// transport or decode failures fall back to the family default.
 /// Confidence is producer self-doubt (ordering and logs only, never
 /// a filter); the unified gate decides consideration downstream.
-pub fn verdict_for<L: CandidateLabel>(id: String, outcome: Result<Decision, DecisionError>) -> CandidateVerdict<L> {
+pub fn verdict_for<L: CandidateLabel>(
+    id: String,
+    outcome: Result<Decision, DecisionError>,
+) -> CandidateVerdict<L> {
     match outcome {
         Ok(decision) => CandidateVerdict {
             id,
@@ -177,11 +180,7 @@ pub async fn judge_with_client_cached<L: CandidateLabel>(
     }
     if !miss_requests.is_empty() {
         let outcomes = client.decide_batch_requests(miss_requests, None).await;
-        for ((slot, key), outcome) in miss_order
-            .into_iter()
-            .zip(miss_keys)
-            .zip(outcomes)
-        {
+        for ((slot, key), outcome) in miss_order.into_iter().zip(miss_keys).zip(outcomes) {
             let (slot, key) = (slot, key);
             match outcome {
                 Ok(decision) => {
@@ -198,9 +197,7 @@ pub async fn judge_with_client_cached<L: CandidateLabel>(
     }
     slots
         .into_iter()
-        .map(|slot| {
-            slot.expect("every index filled: hits, misses, or fail-closed verdicts")
-        })
+        .map(|slot| slot.expect("every index filled: hits, misses, or fail-closed verdicts"))
         .collect()
 }
 
@@ -250,6 +247,14 @@ pub async fn scope_via_match(
     }
     let breaker = fluent_llm::decision::DecisionBreaker::new(3, 60_000).ok()?;
     breaker.check().ok()?;
+    // Over-cap ballots tournament through the shared hierarchical
+    // core instead of truncating: same scope point, version, question,
+    // and thresholds (the tournament chunks the ballot itself), same
+    // gate and shadow below. Small ballots keep the cached single
+    // question byte-identical.
+    if crates.len() > fluent_llm::decision::MAX_DECISION_OPTIONS {
+        return scope_via_tournament(client, query, funnel_terms, crates).await;
+    }
     let shortlist: Vec<String> = crates.iter().take(10).cloned().collect();
     let spec = crate::query::decision_points::scope_spec(&shortlist);
     let state = crate::query::decision_points::scope_state(query, funnel_terms, &shortlist);
@@ -259,15 +264,40 @@ pub async fn scope_via_match(
         question: query,
     }];
     let cache = crate::read::engine::finding_cache();
-    let mut outcomes =
-        decide_all_cached(client, &questions, cache, fingerprint, 1, 2, None).await;
+    let mut outcomes = decide_all_cached(client, &questions, cache, fingerprint, 1, 2, None).await;
     let outcome = outcomes.pop()?;
     match outcome {
         Ok(decision)
-            if fluent_llm::decision::confidence_act(
-                &decision,
-                spec.act_threshold,
-            ) && shortlist.contains(&decision.label) =>
+            if fluent_llm::decision::confidence_act(&decision, spec.act_threshold)
+                && shortlist.contains(&decision.label) =>
+        {
+            let _ = crate::query::shadow::scope_shadow(Some(&decision), funnel_terms);
+            Some(decision.label)
+        }
+        _ => None,
+    }
+}
+
+/// Over-cap scope ballot through the shared hierarchical tournament:
+/// same scope point identity (the tournament chunks the ballot
+/// itself), same gate and shadow as the single question, same
+/// fail-closed `None`. No cache on the tournament path (chunk ballots
+/// vary per query); no second chunking rule anywhere.
+async fn scope_via_tournament(
+    client: &LlmClient,
+    query: &str,
+    funnel_terms: &[String],
+    crates: &[String],
+) -> Option<String> {
+    let mut ballot: Vec<String> = crates.to_vec();
+    ballot.sort();
+    ballot.dedup();
+    let spec = crate::query::decision_points::scope_spec_full(&ballot);
+    let state = crate::query::decision_points::scope_state(query, funnel_terms, &ballot);
+    match fluent_llm::decision::route_hierarchical(client, &spec, &state, query, None).await {
+        Ok(decision)
+            if fluent_llm::decision::confidence_act(&decision, spec.act_threshold)
+                && ballot.contains(&decision.label) =>
         {
             let _ = crate::query::shadow::scope_shadow(Some(&decision), funnel_terms);
             Some(decision.label)

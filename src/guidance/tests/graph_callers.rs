@@ -131,6 +131,7 @@ fn callers_answer_leads_with_the_caller_not_the_definition() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {

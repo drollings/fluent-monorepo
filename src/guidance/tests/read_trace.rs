@@ -149,6 +149,7 @@ fn trace_reports_anchor_judge_outcome_per_candidate() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(&request("How does Alpha sync work"), &ctx, None);
     assert!(
@@ -211,6 +212,7 @@ fn trace_marks_extractive_consumption() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(&request("which crate owns alpha"), &ctx, None);
     let rendered = crate::read::render::render_answer(&answer);
@@ -239,6 +241,7 @@ fn trace_marks_anchor_excluded() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(&request("which crate owns guidance-core"), &ctx, None);
     let excluded: Vec<&crate::read::engine::TraceRow> = answer
@@ -283,6 +286,7 @@ fn trace_shows_judge_labels_without_filtering() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     fn decide(
         label: &str,
@@ -370,6 +374,7 @@ fn trace_marks_budget_cap() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {

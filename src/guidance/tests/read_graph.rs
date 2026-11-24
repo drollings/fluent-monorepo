@@ -352,3 +352,107 @@ fn owner_comes_from_the_component_gate() {
     assert_eq!(owner.package, "guidance-core", "{owner:?}");
     assert_eq!(plane.owner("src/unknown-thing/x.rs").package, "unknown");
 }
+
+#[test]
+fn caller_findings_carry_edge_tiers() {
+    // Every finding that names an edge renders its tier through
+    // the shared `as_str` contract, alongside the ambiguity note.
+    use super::graph::CallSite;
+    use crate::graph_index::{EdgeTier, ResolutionMethod};
+    let unique = CallSite {
+        file: "a.rs".to_string(),
+        symbol: Some("f".to_string()),
+        resolution: ResolutionMethod::Unique,
+        tier: EdgeTier::Syntactic,
+    };
+    assert_eq!(unique.tier_note(), " (syntactic)");
+    let homonym = CallSite {
+        file: "b.rs".to_string(),
+        symbol: None,
+        resolution: ResolutionMethod::Homonym { count: 2 },
+        tier: EdgeTier::Syntactic,
+    };
+    assert_eq!(homonym.tier_note(), " (syntactic, ambiguous: 2 candidates)");
+    let resolved = CallSite {
+        file: "c.rs".to_string(),
+        symbol: Some("g".to_string()),
+        resolution: ResolutionMethod::Unique,
+        tier: EdgeTier::Resolved,
+    };
+    assert_eq!(resolved.tier_note(), " (resolved)");
+}
+
+#[test]
+fn resolved_import_edges_join_dependents() {
+    // Resolved imports join dependents: a `crate::` edge that
+    // resolves at hydration pulls its importer into dependents.
+    use crate::query::search_db::{FileRecord, FragmentRecord};
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
+    let file = |id: &str, abs: &str| FileRecord {
+        id: id.to_string(),
+        absolute_path: abs.to_string(),
+        relative_path: abs.trim_start_matches("/repo/").to_string(),
+        root_path: "/repo".to_string(),
+        size_bytes: 100,
+        last_modified_time: 100,
+        kind: Some("code".to_string()),
+        format: "rust".to_string(),
+        content_hash: None,
+        index_status: Some("indexed".to_string()),
+        fail_count: 0,
+        last_error: None,
+    };
+    let frag = |id: &str, file_id: &str, symbol: &str| FragmentRecord {
+        id: id.to_string(),
+        group: None,
+        file_id: file_id.to_string(),
+        range_json: "{\"kind\":\"item\"}".to_string(),
+        content_kind: "code".to_string(),
+        content_text: Some(format!("pub struct {symbol};")),
+        cjk_text: String::new(),
+        symbol_type: Some("struct".to_string()),
+        symbol_name: Some(symbol.to_string()),
+        scope: None,
+        signature: None,
+        doc: None,
+        modifiers: String::new(),
+        heading: None,
+        heading_level: None,
+        embedding: None,
+    };
+    for (id, abs, sym) in [
+        ("file-lib", "/repo/src/pkg/src/lib.rs", "lib"),
+        ("file-a", "/repo/src/pkg/src/a.rs", "Thing"),
+        ("file-b", "/repo/src/pkg/src/sub/b.rs", "b"),
+    ] {
+        db.upsert_fragments(&file(id, abs), &[frag(&format!("{id}-frag"), id, sym)], &[])
+            .expect("seed file");
+    }
+    db.replace_file_graph(
+        "/repo/src/pkg/src/lib.rs",
+        &[],
+        &[("lib".to_string(), vec![])],
+    )
+    .expect("graph lib");
+    db.replace_file_graph(
+        "/repo/src/pkg/src/a.rs",
+        &[],
+        &[("Thing".to_string(), vec![])],
+    )
+    .expect("graph a");
+    db.replace_file_graph(
+        "/repo/src/pkg/src/sub/b.rs",
+        &["crate::a::Thing".to_string()],
+        &[("b".to_string(), vec!["Thing".to_string()])],
+    )
+    .expect("graph b");
+    let plane = GraphPlane::hydrate(&db, &["/repo".to_string()]).expect("hydrate");
+    let dependents = plane.dependents("Thing");
+    assert!(
+        dependents.contains(&"/repo/src/pkg/src/sub/b.rs".to_string()),
+        "resolved importer joins dependents: {dependents:?}"
+    );
+    for site in plane.callers("Thing") {
+        assert_eq!(site.tier, crate::graph_index::EdgeTier::Syntactic);
+    }
+}

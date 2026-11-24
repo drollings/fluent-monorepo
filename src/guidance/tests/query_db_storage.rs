@@ -115,7 +115,7 @@ fn fragment_record_write_row_pins_code_fields() {
     let record = fragment_record(&code_fragment());
     assert_eq!(record.id, "frag-1");
     assert_eq!(record.file_id, "file-1");
-    assert_eq!(record.content_kind, "text");
+    assert_eq!(record.content_kind, "code");
     assert_eq!(
         record.content_text.as_deref(),
         Some("export function alpha() {}")

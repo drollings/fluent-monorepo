@@ -26,7 +26,7 @@ fn summarize_without_model_is_a_named_error() {
     let guidance = dir.path().join(".guidance");
     std::fs::create_dir_all(&guidance).expect("mkdir");
     std::fs::write(
-        guidance.join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:9", "chat_endpoint": "/api/chat", "enabled": false}}}"#,
     )
     .expect("write config");
@@ -87,7 +87,7 @@ fn sync_summarize_flag_skips_cleanly_without_model() {
     let guidance = dir.path().join(".guidance");
     std::fs::create_dir_all(&guidance).expect("mkdir");
     std::fs::write(
-        guidance.join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:9", "chat_endpoint": "/api/chat", "enabled": false}}}"#,
     )
     .expect("write config");

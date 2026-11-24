@@ -10,10 +10,11 @@ use std::path::Path;
 /// Marker file name inside the guidance directory.
 pub const GENERATION_FILE: &str = "index.generation";
 
-/// Markers live in the guidance directory (e.g. `.guidance/`), never
-/// beside the database file. The DB lives at the workspace root
-/// (`.guidance.db`) while its bookkeeping belongs with the other
-/// generated state under `.guidance/`.
+/// Markers live in the guidance directory (e.g.
+/// `.guidance-context/`), never beside the database file. The DB lives
+/// at the workspace level (`.guidance-context/guidance.db`) while its
+/// bookkeeping belongs with the other generated state under
+/// `.guidance-context/`.
 #[must_use]
 pub fn index_dir_for_guidance(guidance_dir: &Path) -> std::path::PathBuf {
     guidance_dir.to_path_buf()

@@ -296,7 +296,7 @@ fn select_walk_entry(
         }
         // Hidden files are skipped unless explicitly included (rg parity —
         // hidden dirs are already skipped by the walker; without this the
-        // index ingests its own dotfiles, e.g. `.guidance.db-wal`).
+        // index ingests its own dotfiles.
         if is_hidden_file(&entry.path) {
             diag.skipped_ignored += 1;
             return;
@@ -477,9 +477,9 @@ pub(crate) fn default_ignored_matchers_initialized() -> bool {
         .is_some_and(|matchers| matchers.len() == DEFAULT_IGNORED_FILE_PATTERNS.len())
 }
 
-/// The `.guidance` state directory is never indexed; `.git` is covered by the
+/// The `.guidance-context` state directory is never indexed; `.git` is covered by the
 /// hidden-directory rule in `walk`.
-const HARD_SKIP_STATE_DIR: &str = ".guidance";
+const HARD_SKIP_STATE_DIR: &str = crate::config::DEFAULT_GUIDANCE_DIR;
 
 /// Generated-dependency directory names (port of
 /// `DEFAULT_IGNORED_DIRECTORY_NAMES`).

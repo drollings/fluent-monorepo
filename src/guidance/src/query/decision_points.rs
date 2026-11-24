@@ -159,7 +159,24 @@ pub fn summary_index_fingerprint(model: &str) -> String {
 /// state as data, never as instruction text.
 #[must_use]
 pub fn scope_spec(crates: &[String]) -> QuestionSpec {
-    let mut options: Vec<String> = crates.iter().take(10).cloned().collect();
+    scope_spec_impl(crates, Some(10))
+}
+
+/// Full-ballot scope hypothesis for the hierarchical tournament:
+/// same point, version, question, and thresholds as [`scope_spec`];
+/// only the 10-option cap lifts (the tournament chunks the ballot
+/// itself). Callers with ten or fewer crates see byte-identical
+/// ballots.
+#[must_use]
+pub fn scope_spec_full(crates: &[String]) -> QuestionSpec {
+    scope_spec_impl(crates, None)
+}
+
+fn scope_spec_impl(crates: &[String], cap: Option<usize>) -> QuestionSpec {
+    let mut options: Vec<String> = match cap {
+        Some(limit) => crates.iter().take(limit).cloned().collect(),
+        None => crates.to_vec(),
+    };
     if options.is_empty() {
         options.push("unknown".to_string());
     }

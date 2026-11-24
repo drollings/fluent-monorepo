@@ -210,3 +210,27 @@ fn removed_cards_leave_the_index() {
         "expected empty"
     );
 }
+
+#[test]
+fn first_import_accounts_every_brief() {
+    // Coverage: no brief is silently dropped — every card is ready,
+    // a labelled gap, or a refused measurement ref.
+    let dir = tempfile::tempdir().expect("tempdir");
+    workspace_with_doc(&dir, "doc/guide.md", GUIDE);
+    write_manifest(
+        &dir,
+        &format!(
+            "{{\"briefs\": [{}, {}]}}",
+            card("doc/guide.md#guide", "guide", "Routes requests onward."),
+            card("doc/guide.md#missing", "missing", "Points nowhere live.")
+        ),
+    );
+    let db = open_db(&dir);
+    let report = import_capability_corpus(dir.path(), &project_config(), &db).expect("import");
+    assert!(report.present, "{report:?}");
+    assert_eq!(
+        report.cards,
+        report.ready + report.gaps + report.skipped_measurement,
+        "every brief accounted: {report:?}"
+    );
+}

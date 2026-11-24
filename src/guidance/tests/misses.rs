@@ -57,3 +57,22 @@ fn log_stays_capped_under_load() {
         format!("query {}", MISS_CAP + 149)
     );
 }
+
+#[test]
+fn candidates_dedupe_and_exclude_eval() {
+    // The eval feed lists distinct misses minus held-out eval
+    // questions: the loop cannot feed on itself. Nothing is written.
+    let dir = tempfile::tempdir().expect("tempdir");
+    record_miss(dir.path(), "how does sync decide", "HowTo");
+    record_miss(dir.path(), "how does sync decide", "HowTo");
+    record_miss(
+        dir.path(),
+        "where is the eval goldens file",
+        "GeneralSearch",
+    );
+    let candidates =
+        super::miss_candidates(dir.path(), &["where is the eval goldens file".to_string()]);
+    assert_eq!(candidates, vec!["how does sync decide".to_string()]);
+    let all = super::miss_candidates(dir.path(), &[]);
+    assert_eq!(all.len(), 2, "{all:?}");
+}

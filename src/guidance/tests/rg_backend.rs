@@ -21,6 +21,7 @@ fn exact_intent_rg_findings_normalize_and_judge() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
@@ -55,6 +56,7 @@ fn broad_query_does_not_scan() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {

@@ -45,3 +45,63 @@ fn zero_budget_drops_everything() {
     assert!(pack.items.is_empty(), "expected empty");
     assert_eq!(pack.dropped, 1);
 }
+
+#[test]
+fn pack_manifest_carries_handle_slices_and_stays_backward_compatible() {
+    use super::{build_task_pack, pack_slice, PackInput, PACK_HANDLE_KIND};
+    // Manifest handles align with citations; slices address kept
+    // items exactly; old manifests without `handles` still parse.
+    let input = PackInput {
+        target_source: "pub fn alpha() {}\nline two\nline three".to_string(),
+        target_path: "src/a.rs".to_string(),
+        diagnostic: None,
+        callee_sigs: vec![],
+        callers: vec![],
+        siblings: vec![],
+        test_excerpts: vec![],
+        budget_tokens: 10_000,
+    };
+    let (pack, manifest) = build_task_pack(&input);
+    assert!(!pack.items.is_empty());
+    assert_eq!(manifest.citations.len(), pack.items.len());
+    assert_eq!(manifest.handles.len(), pack.items.len());
+    let first = &pack.items[0];
+    let handle = crate::handles::handle_id(PACK_HANDLE_KIND, first.text.as_bytes());
+    assert!(manifest.handles.contains(&handle));
+    assert_eq!(
+        pack_slice(&pack, &handle, 1, 2),
+        Some(crate::handles::slice_lines(&first.text, 1, 2))
+    );
+    assert_eq!(pack_slice(&pack, "h:deadbeef", 1, 2), None);
+    let legacy = serde_json::json!({
+        "citations": ["src/a.rs"],
+        "hashes": ["abc"],
+        "tiers": ["exact"],
+        "suspicious": false,
+    });
+    let back: super::PackManifest = serde_json::from_value(legacy).expect("legacy parses");
+    assert!(back.handles.is_empty(), "absent field defaults empty");
+}
+
+#[test]
+fn pack_digest_is_deterministic_over_slices() {
+    // Digest-over-slice composes deterministically: same pack and
+    // window always render the same digest line.
+    use super::PACK_HANDLE_KIND;
+    let items = vec![
+        item("a", "alpha\nbeta\ngamma\ndelta"),
+        item("b", "one\ntwo"),
+    ];
+    let pack = pack_context(&items, DEFAULT_PACK_TOKENS);
+    let handle =
+        crate::handles::handle_id(PACK_HANDLE_KIND, "alpha\nbeta\ngamma\ndelta".as_bytes());
+    let slice = super::pack_slice(&pack, &handle, 2, 3).expect("slice");
+    assert_eq!(slice, "beta\ngamma");
+    let first = crate::handles::digest("pack", &slice);
+    let second = crate::handles::digest(
+        "pack",
+        &super::pack_slice(&pack, &handle, 2, 3).expect("slice"),
+    );
+    assert_eq!(first, second);
+    assert!(first.starts_with("pack (2 lines)\n"));
+}

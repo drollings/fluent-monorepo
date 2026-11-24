@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::decision::{QuestionSpec, QuestionError};
+use crate::decision::{QuestionError, QuestionSpec};
 
 /// One cached workflow prompt: template plus ballot shape, versioned
 /// and content-hashed. The hash is identity, never a quality claim.
@@ -131,11 +131,7 @@ impl PromptPack {
     /// rotates cache keys automatically. Path safety of the id is
     /// enforced at the store boundary (`save`/`load`), not here —
     /// a spec id is an opaque string, never a file stem.
-    pub fn to_spec(
-        &self,
-        act: f64,
-        timeout_ms: u64,
-    ) -> Result<QuestionSpec, QuestionError> {
+    pub fn to_spec(&self, act: f64, timeout_ms: u64) -> Result<QuestionSpec, QuestionError> {
         let spec = super::question::spec_for(
             &self.id,
             self.version,
@@ -174,20 +170,16 @@ impl PromptPack {
             .chat_complete_async(&messages)
             .await
             .map_err(|error| PackError::Generate(error.to_string()))?;
-        let template = crate::parse::extract_fence(&text, "prompt")
-            .map_or_else(|| text.trim().to_string(), |fenced| fenced.trim().to_string());
+        let template = crate::parse::extract_fence(&text, "prompt").map_or_else(
+            || text.trim().to_string(),
+            |fenced| fenced.trim().to_string(),
+        );
         if template.is_empty() {
             return Err(PackError::Generate(
                 "prompt generation returned no template".to_string(),
             ));
         }
-        Ok(Self::new(
-            id,
-            version,
-            kind,
-            template,
-            options_csv,
-        ))
+        Ok(Self::new(id, version, kind, template, options_csv))
     }
 
     /// Load a stored pack, or author, validate, and store one on miss.
@@ -206,15 +198,7 @@ impl PromptPack {
             Ok(pack) => Ok(pack),
             Err(error @ PackError::HashMismatch { .. }) => Err(error),
             Err(_) => {
-                let pack = Self::generate(
-                    client,
-                    id,
-                    version,
-                    kind,
-                    options_csv,
-                    brief,
-                )
-                .await?;
+                let pack = Self::generate(client, id, version, kind, options_csv, brief).await?;
                 pack.to_spec(0.8, 1000)
                     .map_err(|error| PackError::InvalidSpec(error.to_string()))?;
                 pack.save(dir)?;
@@ -306,13 +290,5 @@ pub(crate) fn pack_aware_spec(
         ),
         None => (base_id.to_string(), template.to_string()),
     };
-    super::question::spec_for(
-        &id,
-        version,
-        kind,
-        &template,
-        options_csv,
-        act,
-        timeout_ms,
-    )
+    super::question::spec_for(&id, version, kind, &template, options_csv, act, timeout_ms)
 }

@@ -28,9 +28,8 @@ fn decision_role_defaults_are_fail_closed() {
 #[test]
 fn provider_capacity_defaults_are_fail_closed() {
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:9", "chat_endpoint": "/v1/chat/completions"}}}"#,
     )
     .expect("write");
@@ -44,9 +43,8 @@ fn provider_capacity_defaults_are_fail_closed() {
 #[test]
 fn generative_resolves_from_providers_plus_models_record() {
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{
             "providers": {"llama": {"base_url": "http://127.0.0.1:10", "chat_endpoint": "/v1/chat/completions", "enabled": true, "timeout_ms": 5000, "max_tokens": 1024, "transport": "chat"}},
             "models": {"default": "llama:test-code"}
@@ -64,9 +62,8 @@ fn generative_resolves_from_providers_plus_models_record() {
 #[test]
 fn models_record_selects_which_model_is_used() {
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{
             "providers": {"llama": {"base_url": "http://127.0.0.1:10", "chat_endpoint": "/v1/chat/completions", "enabled": true}},
             "models": {"default": "llama:first"}
@@ -124,9 +121,8 @@ fn legacy_generative_object_applies_only_when_models_record_is_blank() {
     // Old files keep working: with no models.default, the legacy
     // object is honored (deprecated).
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"generative": {"base_url": "http://127.0.0.1:11", "model": "legacy-code", "timeout_ms": 7000, "enabled": true, "transport": "chat"}}"#,
     )
     .expect("config");
@@ -138,9 +134,8 @@ fn legacy_generative_object_applies_only_when_models_record_is_blank() {
     // The models record wins when both are present: selection comes
     // from providers plus models, never the legacy object.
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{
             "providers": {"llama": {"base_url": "http://127.0.0.1:10", "chat_endpoint": "/v1/chat/completions", "enabled": true}},
             "models": {"default": "llama:new-code"},
@@ -171,9 +166,8 @@ fn legacy_generative_object_is_not_reserialized() {
 #[test]
 fn decision_role_still_resolves_independently() {
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{
             "decision": {"base_url": "http://127.0.0.1:9", "model": "test-decision", "timeout_ms": 5000, "enabled": true, "transport": "system_one"},
             "providers": {"llama": {"base_url": "http://127.0.0.1:10", "chat_endpoint": "/v1/chat/completions", "enabled": true}},
@@ -225,7 +219,7 @@ fn role_block_parses_and_round_trips() {
     let raw = r#"{
         "decision": {"base_url": "http://decision-model.test:9", "model": "other", "timeout_ms": 5000, "enabled": false},
         "decision_thresholds": {"intent": {"act": 0.9, "review": 0.7}},
-        "calibration_registry": ".guidance/calibration.json"
+        "calibration_registry": ".guidance-context/state/calibration.json"
     }"#;
     let config: ProjectConfig = serde_json::from_str(raw).expect("parse");
     assert!(!config.decision.enabled);
@@ -241,9 +235,8 @@ fn role_block_parses_and_round_trips() {
 #[test]
 fn legacy_models_map_still_resolves_decision_role() {
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{
             "providers": {"llama": {"base_url": "http://127.0.0.1:9", "chat_endpoint": "/v1/chat/completions"}},
             "models": {"decision": "llama:test-decision", "default": "llama:test-code"}
@@ -259,9 +252,8 @@ fn legacy_models_map_still_resolves_decision_role() {
 #[test]
 fn explicit_decision_wins_over_legacy_map() {
     let dir = fluent_wvr_testutil::tempdir();
-    std::fs::create_dir_all(dir.path().join(".guidance")).expect("dir");
     std::fs::write(
-        dir.path().join(".guidance/guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{
             "models": {"decision": "llama:ignored"},
             "decision": {"model": "explicit", "transport": "chat"}
@@ -279,6 +271,6 @@ fn calibration_path_is_workspace_relative() {
     let path = calibration_path(&config, std::path::Path::new("/repo"));
     assert_eq!(
         path,
-        std::path::PathBuf::from("/repo/.guidance/state/calibration.json")
+        std::path::PathBuf::from("/repo/.guidance-context/state/calibration.json")
     );
 }

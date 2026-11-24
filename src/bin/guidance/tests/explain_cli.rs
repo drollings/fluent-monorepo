@@ -175,7 +175,7 @@ fn explain_fixture() -> (tempfile::TempDir, String, String, String) {
     // paths deterministically.
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        root.join(".guidance").join("guidance-config.json"),
+        root.join(".guidance-context.json"),
         r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:1", "chat_endpoint": "/api/chat", "enabled": true, "timeout_ms": 1000, "transport": "chat"}}, "models": {"default": "llama:code"}, "decision": {"enabled": true, "base_url": "http://127.0.0.1:1", "model": "decision", "timeout_ms": 1000}}"#,
     )
     .expect("write");
@@ -258,7 +258,7 @@ fn src_layout_fixture() -> tempfile::TempDir {
     .expect("write");
     std::fs::create_dir(dir.path().join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        dir.path().join(".guidance").join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"src_dirs": ["src"]}"#,
     )
     .expect("config");
@@ -287,7 +287,7 @@ fn root_docs_fixture() -> tempfile::TempDir {
     .expect("write plain");
     std::fs::create_dir(dir.path().join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        dir.path().join(".guidance").join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"src_dirs": ["src"], "docs_dir": "doc"}"#,
     )
     .expect("write config placeholder");
@@ -309,7 +309,7 @@ fn callers_fixture() -> tempfile::TempDir {
     .expect("write caller");
     std::fs::create_dir(dir.path().join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        dir.path().join(".guidance").join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"src_dirs": ["src"]}"#,
     )
     .expect("config");
@@ -458,7 +458,7 @@ fn explain_renders_both_same_basename_files() {
     .expect("write two");
     std::fs::create_dir(dir.path().join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        dir.path().join(".guidance").join("guidance-config.json"),
+        dir.path().join(".guidance-context.json"),
         r#"{"src_dirs": ["src"]}"#,
     )
     .expect("config");
@@ -844,7 +844,7 @@ fn explain_strict_refuses_renamed_row_naming_the_file() {
     .expect("write");
     std::fs::create_dir(root.join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        root.join(".guidance").join("guidance-config.json"),
+        root.join(".guidance-context.json"),
         r#"{"src_dirs": ["src"]}"#,
     )
     .expect("config");

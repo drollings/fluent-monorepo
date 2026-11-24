@@ -69,14 +69,14 @@ model, prompt, or question version returns the point to shadow.
 | `query/synthesize.rs`, `query/formatter.rs` | Deterministic stage assembly; markdown/JSON/compact/debug rendering |
 | `query/snapshot.rs` | Frozen file-reading snapshot type |
 | `query/ingest.rs`, `query/writer.rs`, `query/db_storage.rs` | Fragment ingestion and the storage adapters: `FragmentWriter::write_items` is the single item-chunk commit (`VectorPolicy::Required` batch / `Optional` live, with `write_live` kept as the thin live shim); entity, lemma (integer dictionary keys via `lemma_terms`), symbol rows with interface/content hashes; writer schema version |
-| `query/context_pack.rs` | Token-budgeted task packs with manifests, impact reports (dependents, owners, gates, tiers, tests); `tests_touching` token heuristic is the labelled fallback for callers without a hydrated graph |
+| `query/context_pack.rs` | Token-budgeted task packs with manifests (citations, hashes, tiers, additive content-addressed handles), impact reports (dependents, owners, gates, tiers, tests); `tests_touching` token heuristic is the labelled fallback for callers without a hydrated graph |
 | `query/decision_points.rs` | Seven pinned decision specs (`intent` v2, `sufficiency`/`excerpt`/`staleness`/`summary_index`/`scope`/`rerank` v1), fail-closed authorization plus registry-taking `authorize_point_with*` companions, route/filter/eligibility helpers, decision metrics |
 | `query/shadow.rs` | Non-acting observation records (shadow agreement logging) |
 | `query/calibration.rs` | Decision-point corpora; citation heuristic calibration |
 | `summary.rs` | Comment summaries: fenced prompts (comment plus capped node-code snippet as inert data), strict validation, budget caps with truncation gaps, background `SummaryPass` on the background lane, sidecar plus `fragment_summaries` projection with comment-and-code-hash freshness |
 | `query/concept_ground.rs` | Taxonomy groundedness as rerank-only evidence over `fluent-concept` stores |
 | `grounding.rs` | Grounded-or-silent gate, hash-verified range citations with freshness verdicts, output citation checks in both shapes, requeue lists, tiered live re-verification (`verify_citations_live`) |
-| `graph_index.rs` | Import/call graph with resolution tiers on every edge, closure expansion, dependent-aware invalidation, `tests_touching(item/files)` over recorded refs plus structural specifier-segment matching |
+| `graph_index.rs` | Import/call graph with resolution tiers on every edge (lexical `use`/`crate::`/`super::`/workspace-crate probing, original-spelling return), closure expansion, dependent-aware invalidation, `tests_touching(item/files)` over recorded refs plus structural specifier-segment matching |
 
 ### Maintain plane
 
@@ -126,8 +126,8 @@ model, prompt, or question version returns the point to shadow.
 | `capability.rs` | Capability-corpus types, calibration, and SVO normalization over the external `capabilities_dir/corpus.json` input (imported via `read::doc_cards`, no model call on the import path) |
 | `profile.rs` | Opt-in phase timing (`GUIDANCE_PROFILE=1` prints `[profile] name: N ms` to stderr; off by default) |
 | `search_types.rs`, `search_constants.rs` | Tested index/search contracts, budgets, and value types |
-| `eval.rs`, `jumps.rs` | Eval corpus loader (corpus lives in `doc/guidance/eval/`, outside every indexed root, never a retrieval input); doc→code jump records (crate attribution plus the funnel vocabulary, one scanner/table shared with capability ingest). Model-output parsing lives in `fluent-llm` (`parse::extract_first_json_span`/`extract_fence`, `decision::match_text_label`); guidance's `model_text.rs` shim was deleted after migration |
-| `link_edges.rs`, `misses.rs`, `handles.rs` | Doc→doc link graph (lexical resolution with workspace confinement, live-anchor verification, versioned manifest with refuse-and-rebuild staleness, fail-open loads, synced beside jumps); durable miss log (append-only JSONL of unanswered queries feeding eval, capped, best-effort); content-addressed handles (pure id/digest/slice functions, no registry) |
+| `eval.rs`, `jumps.rs` | Eval corpus loader (corpus lives in `doc/guidance/eval/`, outside every indexed root, never a retrieval input); doc→code jump records (validated defines, never file stems; crate attribution plus the funnel vocabulary, one scanner/table shared with capability ingest). Model-output parsing lives in `fluent-llm` (`parse::extract_first_json_span`/`extract_fence`, `decision::match_text_label`); guidance's `model_text.rs` shim was deleted after migration |
+| `link_edges.rs`, `misses.rs`, `handles.rs` | Doc→doc link graph (markdown-link plus wikilink/stem resolution with workspace confinement, live-anchor verification, versioned manifest with refuse-and-rebuild staleness, fail-open loads, synced beside jumps); durable miss log (append-only JSONL of unanswered queries feeding eval candidates with eval exclusion, capped, best-effort); content-addressed handles (pure id/digest/slice functions, no registry) |
 | `runtime.rs` | Shared AST/DB pools: per-call `ResultPool`s (`ast_pool`, index pools) over `fluent-concurrency` with backpressure; thread-local parser resources |
 | `source_ref.rs`, `source_scope.rs` | Covered under the read plane above; top-level so selection, read, and graph share them without depending on `read::engine` |
 

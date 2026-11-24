@@ -171,7 +171,13 @@ pub fn item_hashes_for(
 /// stored interface hashes (`fn  f( x:u8 )` and `fn f(x: u8)` agree).
 #[must_use]
 pub fn normalize_signature_text(signature: &str) -> String {
-    signature.split_whitespace().collect()
+    // Whitespace-insensitive and comma-blind: rustfmt inserts
+    // trailing commas when exploding signatures, never changing the API.
+    let squashed: String = signature.split_whitespace().collect();
+    squashed
+        .replace(",)", ")")
+        .replace(",]", "]")
+        .replace(",}", "}")
 }
 
 /// Whether two signatures name the same interface under the

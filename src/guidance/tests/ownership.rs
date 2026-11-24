@@ -101,6 +101,7 @@ fn explain(query: &str) -> ReadAnswer {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     engine.explain(
         &ExplainRequest {

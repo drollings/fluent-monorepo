@@ -117,6 +117,9 @@ impl RgBackend {
         }
         let exe = self.resolve_exe().ok_or(RgError::NoBinary)?;
         let mut command = std::process::Command::new(exe);
+        // The metadata dir is the shared default (single home), so the
+        // rg sweep skips whatever the config standardizes on.
+        let state_glob = format!("!{}/**", crate::config::DEFAULT_GUIDANCE_DIR);
         command.current_dir(&self.root).args([
             "--json",
             "--line-number",
@@ -129,7 +132,7 @@ impl RgBackend {
             "--glob",
             "!.git/**",
             "--glob",
-            "!.guidance/**",
+            state_glob.as_str(),
         ]);
         if options.context_before > 0 {
             command.args(["--before-context", &options.context_before.to_string()]);

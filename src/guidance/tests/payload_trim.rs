@@ -92,6 +92,7 @@ fn project_map(query: &str, full_map: bool) -> String {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {

@@ -246,6 +246,7 @@ fn shadow_only_serves_ranked_unfiltered_without_filtering() {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let request = ExplainRequest {
         query: "alpha_fn".to_string(),

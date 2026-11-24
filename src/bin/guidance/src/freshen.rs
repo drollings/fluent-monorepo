@@ -66,7 +66,7 @@ pub fn freshen_search_hits(
     files: &[PathBuf],
 ) -> Result<bool, String> {
     let cfg = crate::load_project_config(workspace);
-    let guidance_dir = workspace.join(".guidance");
+    let guidance_dir = guidance_core::config::resolve_guidance_dir(&cfg, workspace);
     let src_dirs = crate::src_dirs_from_config_with(workspace, &cfg);
     let (generated, changed) =
         freshen_files(workspace, &guidance_dir, db, db_path, &src_dirs, files)?;

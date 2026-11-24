@@ -37,7 +37,7 @@ fn golden_fixture() -> (tempfile::TempDir, String, String, String) {
     .expect("write doc");
     std::fs::create_dir_all(root.join(".guidance")).expect("mkdir guidance");
     std::fs::write(
-        root.join(".guidance").join("guidance-config.json"),
+        root.join(".guidance-context.json"),
         r#"{"src_dirs": ["."]}"#,
     )
     .expect("write config");

@@ -315,3 +315,58 @@ fn backfill_clears_rebuild_flag() {
         RowShape::WholeFile
     );
 }
+
+#[test]
+fn content_kind_names_the_extractor_family() {
+    // Kind is the extractor family (code vs prose), never the
+    // storage shape. Image rows keep their kind for the image arm.
+    let mk = |id: &str, metadata: Option<EntityMetadata>| EntityFragment {
+        id: id.to_string(),
+        group: None,
+        file_id: "kind".to_string(),
+        range: FragmentSpan::File,
+        content: FragmentContent::Text {
+            text: "body".to_string(),
+        },
+        metadata,
+    };
+    let code = mk(
+        "c",
+        Some(EntityMetadata::Code {
+            symbol_type: CodeSymbolType::Function,
+            symbol_name: Some("run".to_string()),
+            scope: Some("Engine".to_string()),
+            node_type: Some("function_item".to_string()),
+            signature: Some("fn run()".to_string()),
+            doc: Some("Runs.".to_string()),
+            modifiers: Vec::new(),
+        }),
+    );
+    let row = fragment_record(&code);
+    assert_eq!(row.content_kind, "code");
+    assert_eq!(row.symbol_name.as_deref(), Some("run"));
+    assert_eq!(row.scope.as_deref(), Some("Engine"));
+    assert_eq!(row.signature.as_deref(), Some("fn run()"));
+    assert_eq!(row.doc.as_deref(), Some("Runs."));
+    let md = EntityFragment {
+        metadata: Some(EntityMetadata::Markdown {
+            heading: Some("Guide".to_string()),
+            level: Some(1),
+            scope: None,
+        }),
+        ..mk("m", None)
+    };
+    let row = fragment_record(&md);
+    assert_eq!(row.content_kind, "markdown");
+    assert_eq!(row.heading.as_deref(), Some("Guide"));
+    let plain = mk("p", None);
+    assert_eq!(fragment_record(&plain).content_kind, "text");
+    let image = EntityFragment {
+        content: FragmentContent::Image {
+            data: Vec::new(),
+            format: crate::search_types::ImageFormat::Png,
+        },
+        ..mk("i", None)
+    };
+    assert_eq!(fragment_record(&image).content_kind, "image");
+}

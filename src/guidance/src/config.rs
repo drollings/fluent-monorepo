@@ -14,6 +14,78 @@ pub enum ConfigError {
     NotFound,
 }
 
+/// Path standards (single home — no other module hard-codes these;
+/// callers compose the resolvers below and the config file overrides
+/// every default when found).
+///
+/// Lookup order for the config file itself: the workspace-level file
+/// first, then the per-user file under the OS-idiomatic config dir
+/// (`~/.config` on Linux), then built-in defaults.
+/// Default derived layout (all workspace-relative): the SQLite index
+/// at `.guidance-context/guidance.db` with the sidecar mirror,
+/// manifests, journal, and state beside it under `.guidance-context/`.
+pub const WORKSPACE_CONFIG_FILENAME: &str = ".guidance-context.json";
+/// Directory holding the per-user config under the OS config dir.
+pub const USER_CONFIG_DIR_NAME: &str = "guidance-context";
+/// Per-user config filename inside [`USER_CONFIG_DIR_NAME`].
+pub const USER_CONFIG_FILENAME: &str = "guidance-context.json";
+/// Default guidance metadata directory (workspace-relative).
+pub const DEFAULT_GUIDANCE_DIR: &str = ".guidance-context";
+/// Default SQLite index path (workspace-relative).
+pub const DEFAULT_DB_PATH: &str = ".guidance-context/guidance.db";
+/// Default journal directory (workspace-relative).
+pub const DEFAULT_JOURNAL_DIR: &str = ".guidance-context/journal";
+/// Default state directory (workspace-relative).
+pub const DEFAULT_STATE_DIR: &str = ".guidance-context/state";
+/// Default calibration registry path (workspace-relative).
+pub const DEFAULT_CALIBRATION_PATH: &str = ".guidance-context/state/calibration.json";
+
+/// Join one configured path onto the workspace: absolute paths win,
+/// relative paths resolve under the workspace, and a missing value
+/// falls back to the workspace-level default. Shared by the config
+/// resolvers below and by CLI flag resolution (explicit flags stay
+/// verbatim; only absent values fall through to config and default).
+#[must_use]
+pub fn resolve_configured_or_default(
+    configured: Option<&PathBuf>,
+    workspace: &Path,
+    default_rel: &str,
+) -> PathBuf {
+    match configured {
+        Some(path) if path.is_absolute() => path.clone(),
+        Some(path) => workspace.join(path),
+        None => workspace.join(default_rel),
+    }
+}
+
+/// Resolve the guidance metadata directory: the configured
+/// `guidance_dir` (absolute or workspace-relative) wins; the default
+/// is [`DEFAULT_GUIDANCE_DIR`].
+#[must_use]
+pub fn resolve_guidance_dir(config: &ProjectConfig, workspace: &Path) -> PathBuf {
+    let path = &config.guidance_dir;
+    if path.is_absolute() {
+        path.clone()
+    } else {
+        workspace.join(path)
+    }
+}
+
+/// Resolve the SQLite index path: the configured `db_path` (absolute
+/// or workspace-relative) wins; the default is [`DEFAULT_DB_PATH`].
+#[must_use]
+pub fn resolve_db_path(config: &ProjectConfig, workspace: &Path) -> PathBuf {
+    resolve_configured_or_default(config.db_path.as_ref(), workspace, DEFAULT_DB_PATH)
+}
+
+/// Resolve one calibration registry path: a configured path
+/// (absolute or workspace-relative) wins; the default is
+/// [`DEFAULT_CALIBRATION_PATH`].
+#[must_use]
+pub fn resolve_calibration_path(registry: Option<&PathBuf>, workspace: &Path) -> PathBuf {
+    resolve_configured_or_default(registry, workspace, DEFAULT_CALIBRATION_PATH)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Provider {
     pub base_url: String,
@@ -116,7 +188,7 @@ fn default_role_enabled() -> bool {
 
 /// Decision-role defaults: fail-closed, never a baked-in endpoint or
 /// model. Real values arrive from the workspace
-/// `.guidance/guidance-config.json` (`models.decision` plus providers).
+/// `.guidance-context.json` (`models.decision` plus providers).
 #[must_use]
 pub fn default_decision_role() -> ModelRole {
     ModelRole {
@@ -361,7 +433,7 @@ pub struct ProjectConfig {
 }
 
 fn default_guidance_dir() -> PathBuf {
-    PathBuf::from(".guidance")
+    PathBuf::from(DEFAULT_GUIDANCE_DIR)
 }
 
 fn default_docs_dir() -> PathBuf {
@@ -492,17 +564,32 @@ pub fn resolve_model_url(config: &ProjectConfig, model_ref: &str) -> (String, St
     (url, parsed.model, is_thinking)
 }
 
-/// Find config file with 3-level fallback:
-/// 1. {workspace}/.guidance/guidance-config.json
-/// 2. ~/.config/guidance/guidance-config.json
+/// Find config file: workspace-level first, per-user second.
+/// 1. {workspace}/.guidance-context.json
+/// 2. {os-config-dir}/guidance-context/guidance-context.json
+///    (`~/.config` on Linux; `dirs::config_dir` elsewhere)
 /// 3. None (precedence delegates to
 ///    `common_core::config::find_hierarchical`).
 pub fn find_config_file(workspace: &Path) -> Option<PathBuf> {
-    let mut candidates = vec![workspace.join(".guidance/guidance-config.json")];
-    if let Some(config_dir) = dirs::config_dir() {
-        candidates.push(config_dir.join("guidance/guidance-config.json"));
+    find_config_file_with(workspace, user_config_file())
+}
+
+/// [`find_config_file`] with an injectable per-user candidate, so
+/// tests stay hermetic (no ambient home directory reads).
+pub fn find_config_file_with(workspace: &Path, user_config: Option<PathBuf>) -> Option<PathBuf> {
+    let mut candidates = vec![workspace.join(WORKSPACE_CONFIG_FILENAME)];
+    if let Some(user_config) = user_config {
+        candidates.push(user_config);
     }
     common_core::config::find_hierarchical(&candidates)
+}
+
+/// Per-user config path under the OS-idiomatic config dir
+/// (`dirs::config_dir`: `~/.config` on Linux). `None` when the
+/// platform reports no config dir.
+#[must_use]
+pub fn user_config_file() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join(USER_CONFIG_DIR_NAME).join(USER_CONFIG_FILENAME))
 }
 
 /// Load config with 3-level fallback: project -> user -> default.
@@ -524,15 +611,7 @@ pub fn load_config(workspace: &Path) -> Result<ProjectConfig, ConfigError> {
 /// workspace-relative; the default is the state dir all writers use.
 #[must_use]
 pub fn calibration_path(config: &ProjectConfig, workspace: &Path) -> PathBuf {
-    let path = config
-        .calibration_registry
-        .clone()
-        .unwrap_or_else(|| PathBuf::from(".guidance/state/calibration.json"));
-    if path.is_absolute() {
-        path
-    } else {
-        workspace.join(path)
-    }
+    resolve_calibration_path(config.calibration_registry.as_ref(), workspace)
 }
 
 /// Legacy `models` map -> decision role. An explicit `decision` object
@@ -751,10 +830,8 @@ mod tests {
     #[test]
     fn test_find_config_file_project() {
         let dir = tempdir();
-        let guidance_dir = dir.path().join(".guidance");
-        std::fs::create_dir_all(&guidance_dir).expect("create");
-        let config_path = guidance_dir.join("guidance-config.json");
-        std::fs::write(&config_path, r#"{"guidance_dir": ".guidance"}"#).expect("write");
+        let config_path = dir.path().join(".guidance-context.json");
+        std::fs::write(&config_path, r#"{"guidance_dir": ".guidance-context"}"#).expect("write");
 
         let found = find_config_file(dir.path());
         assert!(found.is_some(), "should find project config");
@@ -762,23 +839,64 @@ mod tests {
 
     #[test]
     fn test_find_config_file_not_found() {
+        // Hermetic: the injectable lookup with no user candidate sees
+        // only the workspace, regardless of ambient home-directory state.
         let dir = tempdir();
-        let found = find_config_file(dir.path());
+        let found = find_config_file_with(dir.path(), None);
         assert!(found.is_none(), "should not find config");
     }
 
+    #[test]
+    fn user_config_candidate_lives_under_os_config_dir() {
+        // The per-user file rides `dirs::config_dir`
+        // (`~/.config` on Linux) under `guidance-context/`.
+        let path = user_config_file().expect("os config dir exists");
+        assert_eq!(
+            path.file_name().and_then(|name| name.to_str()),
+            Some("guidance-context.json")
+        );
+        assert_eq!(
+            path.parent()
+                .and_then(|parent| parent.file_name())
+                .and_then(|name| name.to_str()),
+            Some("guidance-context")
+        );
+    }
+
+    #[test]
+    fn user_config_found_when_project_absent() {
+        // Hermetic precedence probe: project beats user beats absent.
+        let workspace = tempdir();
+        let user_dir = tempdir();
+        std::fs::create_dir_all(user_dir.path().join("guidance-context")).expect("mkdir");
+        let user_path = user_dir
+            .path()
+            .join("guidance-context")
+            .join("guidance-context.json");
+        std::fs::write(&user_path, r#"{"guidance_dir": "user"}"#).expect("write");
+        assert_eq!(
+            find_config_file_with(workspace.path(), Some(user_path.clone())).as_deref(),
+            Some(user_path.as_path())
+        );
+        let project_path = workspace.path().join(".guidance-context.json");
+        std::fs::write(&project_path, r#"{"guidance_dir": "project"}"#).expect("write");
+        assert_eq!(
+            find_config_file_with(workspace.path(), Some(user_path)).as_deref(),
+            Some(project_path.as_path())
+        );
+    }
+
     // M9.1 characterization: hierarchy precedence pinned before the
-    // `common_core::config::find_hierarchical` extraction. Deterministic
-    // subset only — the ambient user level (`~/.config`) cannot be
-    // controlled hermetically here; full precedence (project beats user
-    // beats absent) is pinned at the primitive in M9.2 with tempdirs.
+    // `common_core::config::find_hierarchical` extraction. The ambient user
+    // level cannot be controlled hermetically for the ambient lookup, so
+    // hermetic precedence (project beats user beats absent) is pinned
+    // in `user_config_found_when_project_absent` with an injected
+    // user candidate; this test pins the real ambient behavior.
     #[test]
     fn m9_project_config_wins_and_returns_exact_path() {
         let dir = tempdir();
-        let guidance_dir = dir.path().join(".guidance");
-        std::fs::create_dir_all(&guidance_dir).expect("create");
-        let config_path = guidance_dir.join("guidance-config.json");
-        std::fs::write(&config_path, r#"{"guidance_dir": ".guidance"}"#).expect("write");
+        let config_path = dir.path().join(".guidance-context.json");
+        std::fs::write(&config_path, r#"{"guidance_dir": ".guidance-context"}"#).expect("write");
         // A present project file always wins, regardless of ambient state.
         assert_eq!(
             find_config_file(dir.path()).as_deref(),
@@ -791,10 +909,8 @@ mod tests {
         // `load_config` uses strict `load_json` (NOT load-or-default): an
         // existing-but-broken project file errors instead of defaulting.
         let dir = tempdir();
-        let guidance_dir = dir.path().join(".guidance");
-        std::fs::create_dir_all(&guidance_dir).expect("create");
         std::fs::write(
-            guidance_dir.join("guidance-config.json"),
+            dir.path().join(".guidance-context.json"),
             r#"{"embedding_model": "#,
         )
         .expect("write");
@@ -802,18 +918,102 @@ mod tests {
     }
 
     #[test]
+    fn resolve_guidance_dir_prefers_config_over_default() {
+        let dir = tempdir();
+        let config = ProjectConfig::builder().build();
+        // Default when unconfigured.
+        assert_eq!(
+            resolve_guidance_dir(&config, dir.path()),
+            dir.path().join(".guidance-context")
+        );
+        // Absolute config values win verbatim.
+        let absolute = ProjectConfig::builder()
+            .guidance_dir(PathBuf::from("/abs/meta"))
+            .build();
+        assert_eq!(
+            resolve_guidance_dir(&absolute, dir.path()),
+            PathBuf::from("/abs/meta")
+        );
+    }
+
+    #[test]
+    fn resolve_db_path_prefers_config_over_default() {
+        let dir = tempdir();
+        let config = ProjectConfig::builder().build();
+        assert_eq!(
+            resolve_db_path(&config, dir.path()),
+            dir.path().join(".guidance-context/guidance.db")
+        );
+        let mut configured = ProjectConfig::builder().build();
+        configured.db_path = Some(PathBuf::from("custom/index.db"));
+        assert_eq!(
+            resolve_db_path(&configured, dir.path()),
+            dir.path().join("custom/index.db")
+        );
+    }
+
+    #[test]
+    fn calibration_default_lives_under_metadata_dir() {
+        let dir = tempdir();
+        let config = ProjectConfig::builder().build();
+        assert_eq!(
+            resolve_calibration_path(None, dir.path()),
+            dir.path().join(".guidance-context/state/calibration.json")
+        );
+        assert_eq!(
+            calibration_path(&config, dir.path()),
+            dir.path().join(".guidance-context/state/calibration.json")
+        );
+    }
+
+    #[test]
     fn test_load_config_defaults() {
         let dir = tempdir();
         let config = load_config(dir.path()).expect("should return default");
-        assert_eq!(config.guidance_dir, PathBuf::from(".guidance"));
+        assert_eq!(config.guidance_dir, PathBuf::from(".guidance-context"));
+        assert_eq!(
+            resolve_db_path(&config, dir.path()),
+            dir.path().join(".guidance-context/guidance.db")
+        );
+        assert_eq!(
+            calibration_path(&config, dir.path()),
+            dir.path().join(".guidance-context/state/calibration.json")
+        );
+    }
+
+    #[test]
+    fn config_paths_override_defaults_when_found() {
+        // A config file's paths win: absolute stays absolute,
+        // relative resolves under the workspace.
+        let dir = tempdir();
+        std::fs::write(
+            dir.path().join(".guidance-context.json"),
+            r#"{"guidance_dir": "custom/meta", "db_path": "custom/db.sqlite", "calibration_registry": "custom/calib.json"}"#,
+        )
+        .expect("write");
+        let config = load_config(dir.path()).expect("should load");
+        assert_eq!(
+            resolve_guidance_dir(&config, dir.path()),
+            dir.path().join("custom/meta")
+        );
+        assert_eq!(
+            resolve_db_path(&config, dir.path()),
+            dir.path().join("custom/db.sqlite")
+        );
+        assert_eq!(
+            resolve_calibration_path(config.calibration_registry.as_ref(), dir.path()),
+            dir.path().join("custom/calib.json")
+        );
+        assert_eq!(
+            calibration_path(&config, dir.path()),
+            dir.path().join("custom/calib.json")
+        );
     }
 
     #[test]
     fn test_load_config_from_file() {
         let dir = tempdir();
-        let guidance_dir = dir.path().join(".guidance");
-        std::fs::create_dir_all(&guidance_dir).expect("create");
-        let config_path = guidance_dir.join("guidance-config.json");
+        let config_path = dir.path().join(".guidance-context.json");
         std::fs::write(
             &config_path,
             r#"{"embedding_model": "ollama:llama3", "embedding_dims": 4096}"#,
@@ -830,9 +1030,7 @@ mod tests {
         // The default config writes `"embed": {"dims", "cache_limit"}` —
         // it must round-trip instead of being silently ignored.
         let dir = tempdir();
-        let guidance_dir = dir.path().join(".guidance");
-        std::fs::create_dir_all(&guidance_dir).expect("create");
-        let config_path = guidance_dir.join("guidance-config.json");
+        let config_path = dir.path().join(".guidance-context.json");
         std::fs::write(
             &config_path,
             r#"{"models": {"embed": "llama:embed"}, "embed": {"dims": 768, "cache_limit": 400}}"#,
@@ -852,7 +1050,7 @@ mod tests {
     #[test]
     fn test_project_config_default_builder() {
         let config = ProjectConfig::builder().build();
-        assert_eq!(config.guidance_dir, PathBuf::from(".guidance"));
+        assert_eq!(config.guidance_dir, PathBuf::from(".guidance-context"));
         assert!(config.providers.is_empty(), "expected empty");
         assert!(config.src_dirs.is_empty(), "expected empty");
     }
@@ -894,9 +1092,7 @@ mod tests {
     #[test]
     fn test_load_config_deserializes_models_map() {
         let dir = tempdir();
-        let guidance_dir = dir.path().join(".guidance");
-        std::fs::create_dir_all(&guidance_dir).expect("create");
-        let config_path = guidance_dir.join("guidance-config.json");
+        let config_path = dir.path().join(".guidance-context.json");
         std::fs::write(
             &config_path,
             r#"{"models": {"fast": "llama:code", "default": "llama:code"}}"#,

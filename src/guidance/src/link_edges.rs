@@ -6,14 +6,14 @@
 //! a stale or skewed manifest loads as absent (fail-open — recall
 //! works without links, never from them).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 /// Manifest filename inside the guidance dir.
 pub const LINK_EDGES_FILE: &str = "link_edges.json";
 
 /// Manifest schema version: a mismatch rebuilds, never misreads.
-pub const LINK_MANIFEST_VERSION: u32 = 1;
+pub const LINK_MANIFEST_VERSION: u32 = 2;
 
 /// One inline markdown link target plus its optional `#anchor`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +111,76 @@ pub fn resolve_link_target(workspace: &Path, from_rel: &str, target: &str) -> Op
     let rel = stack.join("/");
     let _ = workspace.join(&rel);
     Some(rel)
+}
+
+/// Wikilink resolution verdict: producer self-doubt about identity,
+/// never a correctness claim. Only `Unique` navigates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WikilinkResolution {
+    /// Exactly one doc carries the stem.
+    Unique(String),
+    /// Several docs share the stem; every candidate stays listed.
+    Ambiguous { target: String, count: usize },
+    /// No doc carries the stem.
+    Missing(String),
+}
+
+/// Stem index over the doc tree: lowercase file stem to sorted
+/// workspace-relative `.md` paths. One build per sync, shared by
+/// every chunk's wikilinks — never a per-chunk walk.
+#[must_use]
+pub fn build_stem_index(files: &[PathBuf], workspace: &Path) -> HashMap<String, Vec<String>> {
+    let mut index: HashMap<String, Vec<String>> = HashMap::new();
+    let mut paths: Vec<String> = files
+        .iter()
+        .filter_map(|path| workspace_rel(workspace, path))
+        .filter(|rel| rel.ends_with(".md"))
+        .collect();
+    paths.sort();
+    paths.dedup();
+    for rel in paths {
+        let stem = Path::new(&rel)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if !stem.is_empty() {
+            index.entry(stem).or_default().push(rel);
+        }
+    }
+    index
+}
+
+/// Resolve one wikilink target to a doc path: last segment wins,
+/// `.md` falls off, match is case-insensitive over stems.
+/// Bare prose never reaches here — only `[[…]]` targets resolve.
+#[must_use]
+pub fn resolve_wikilink_target<S: ::std::hash::BuildHasher>(
+    target: &str,
+    stems: &HashMap<String, Vec<String>, S>,
+) -> WikilinkResolution {
+    let name = target
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .strip_suffix(".md")
+        .map_or_else(
+            || target.rsplit('/').next().unwrap_or("").trim().to_string(),
+            str::to_string,
+        )
+        .to_lowercase();
+    if name.is_empty() {
+        return WikilinkResolution::Missing(target.to_string());
+    }
+    match stems.get(&name) {
+        None => WikilinkResolution::Missing(target.to_string()),
+        Some(paths) if paths.len() == 1 => WikilinkResolution::Unique(paths[0].clone()),
+        Some(paths) => WikilinkResolution::Ambiguous {
+            target: target.to_string(),
+            count: paths.len(),
+        },
+    }
 }
 
 /// Verification verdict for one resolved link.
@@ -352,11 +422,13 @@ pub fn sync_link_edges(workspace: &Path, guidance_dir: &Path) -> Result<LinkSync
     }
     let mut edges = Vec::new();
     let mut sources = Vec::new();
-    for path in crate::jumps::doc_tree_files(workspace) {
-        let Some(rel) = workspace_rel(workspace, &path) else {
+    let tree = crate::jumps::doc_tree_files(workspace);
+    let stems = build_stem_index(&tree, workspace);
+    for path in &tree {
+        let Some(rel) = workspace_rel(workspace, path) else {
             continue;
         };
-        let Ok(bytes) = std::fs::read(&path) else {
+        let Ok(bytes) = std::fs::read(path) else {
             continue;
         };
         let text = String::from_utf8_lossy(&bytes);
@@ -372,6 +444,36 @@ pub fn sync_link_edges(workspace: &Path, guidance_dir: &Path) -> Result<LinkSync
                     to_anchor: link.anchor.clone(),
                     status: verify_target(workspace, &to, link.anchor.as_deref()),
                 });
+            }
+            // Wikilink candidates ride the shared `jumps` scanner (no
+            // second scanner): fence-stripped `[[…]]` targets resolved
+            // through the stem index, verified exactly like markdown
+            // links. Missing and ambiguous targets are labelled gaps.
+            for target in crate::jumps::chunk_wikilinks(&chunk.text) {
+                match resolve_wikilink_target(&target, &stems) {
+                    WikilinkResolution::Unique(to) => edges.push(LinkEdge {
+                        from: chunk.id.clone(),
+                        to: to.clone(),
+                        to_anchor: None,
+                        status: verify_target(workspace, &to, None),
+                    }),
+                    WikilinkResolution::Ambiguous { target, count } => edges.push(LinkEdge {
+                        from: chunk.id.clone(),
+                        to: target.clone(),
+                        to_anchor: None,
+                        status: LinkStatus::Gap {
+                            reason: format!("ambiguous: {count} candidates"),
+                        },
+                    }),
+                    WikilinkResolution::Missing(target) => edges.push(LinkEdge {
+                        from: chunk.id.clone(),
+                        to: target.clone(),
+                        to_anchor: None,
+                        status: LinkStatus::Gap {
+                            reason: "missing-file: wikilink target has no file".to_string(),
+                        },
+                    }),
+                }
             }
         }
         sources.push(LinkSource {

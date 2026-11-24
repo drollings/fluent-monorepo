@@ -247,7 +247,7 @@ async fn fallback_mirrors_scanner_hidden_directory_selection() {
     let idea = root.join(".idea");
     let vscode = root.join(".vscode");
     let git = root.join(".git");
-    let metadata = root.join(".guidance");
+    let metadata = root.join(crate::config::DEFAULT_GUIDANCE_DIR);
     for directory in [&source, &idea, &vscode, &git, &metadata] {
         std::fs::create_dir_all(directory).unwrap();
     }

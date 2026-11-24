@@ -128,6 +128,7 @@ fn rendered(query: &str, include_fixtures: bool) -> String {
         nlp: None,
         embedder: None,
         coverage: None,
+        calibration_registry: None,
     };
     let answer = engine.explain(
         &ExplainRequest {
