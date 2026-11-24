@@ -61,6 +61,73 @@ pub fn pagerank(graph: &NodeGraph, iterations: usize, alpha: f64) -> BTreeMap<i6
     ranks
 }
 
+/// Query-seeded personalized PageRank over the candidate graph: the
+/// teleport mass concentrates on `seeds` (hits from the winning route)
+/// instead of spreading uniformly, so expansion favors the query's
+/// neighborhood. Empty seeds (or seeds naming no graph node) degrade
+/// to uniform [`pagerank`]; normalization (top = `1.0`) matches.
+#[must_use]
+pub fn personalized_pagerank(
+    graph: &NodeGraph,
+    seeds: &std::collections::BTreeSet<i64>,
+    iterations: usize,
+    alpha: f64,
+) -> BTreeMap<i64, f64> {
+    use std::collections::BTreeMap;
+    if graph.is_empty() {
+        return BTreeMap::new();
+    }
+    let known: Vec<i64> = seeds
+        .iter()
+        .filter(|s| graph.contains_key(*s))
+        .copied()
+        .collect();
+    if known.is_empty() {
+        return pagerank(graph, iterations, alpha);
+    }
+    let seed_mass = 1.0 / known.len() as f64;
+    let mut personal: BTreeMap<i64, f64> = BTreeMap::new();
+    for key in graph.keys() {
+        personal.insert(*key, 0.0);
+    }
+    for seed in &known {
+        personal.insert(*seed, seed_mass);
+    }
+    let n = graph.len().max(1);
+    let mut ranks: BTreeMap<i64, f64> = graph.keys().map(|&k| (k, 1.0 / n as f64)).collect();
+    for _ in 0..iterations {
+        let mut dangling = 0.0;
+        let mut out_deg: BTreeMap<i64, f64> = BTreeMap::new();
+        for (&u, adj) in graph {
+            if adj.is_empty() {
+                dangling += ranks[&u];
+            }
+            out_deg.insert(u, adj.len().max(1) as f64);
+        }
+        let mut next: BTreeMap<i64, f64> = BTreeMap::new();
+        for (&u, adj) in graph {
+            let teleport_u = personal.get(&u).copied().unwrap_or(0.0);
+            let mut acc = (1.0 - alpha) * teleport_u + alpha * dangling * teleport_u;
+            for &v in adj {
+                acc += alpha * ranks[&v] / out_deg[&v];
+            }
+            next.insert(u, acc);
+        }
+        ranks = next;
+    }
+    let max = ranks.values().copied().fold(0.0_f64, f64::max);
+    if max > 0.0 {
+        for rank in ranks.values_mut() {
+            *rank /= max;
+        }
+    }
+    ranks
+}
+
 #[cfg(test)]
 #[path = "../tests/salience.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/salience_personalized.rs"]
+mod salience_personalized_tests;

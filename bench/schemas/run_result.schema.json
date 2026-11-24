@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RunResult",
+  "description": "One bench run artifact (PROMPT_GUIDANCE_LEADERBOARD_v5 §11.1)",
+  "type": "object",
+  "required": [
+    "run_id", "stack", "stack_sha256", "lane", "corpus", "split",
+    "metrics", "gates", "provenance"
+  ],
+  "properties": {
+    "run_id": { "type": "string" },
+    "stack": { "type": "string" },
+    "stack_sha256": { "type": "string" },
+    "lane": { "enum": ["hermetic", "live"] },
+    "corpus": { "type": "string" },
+    "split": { "enum": ["tune", "heldout"] },
+    "metrics": {
+      "type": "object",
+      "required": ["recall_at_5", "recall_at_10", "mrr", "ndcg_at_10"],
+      "properties": {
+        "recall_at_1": { "type": "number" },
+        "recall_at_5": { "type": "number" },
+        "recall_at_10": { "type": "number" },
+        "recall_at_20": { "type": "number" },
+        "mrr": { "type": "number" },
+        "ndcg_at_10": { "type": "number" },
+        "abstain_precision": { "type": "number" },
+        "abstain_recall": { "type": "number" },
+        "ece": { "type": "number" },
+        "warm_p50_ms": { "type": "number" },
+        "warm_p95_ms": { "type": "number" },
+        "tokens_per_response": { "type": "number" },
+        "bytes_per_loc": { "type": "number" },
+        "stale_unflagged": { "type": "integer" },
+        "origin_correct": { "type": "number" }
+      },
+      "additionalProperties": true
+    },
+    "gates": {
+      "type": "object",
+      "properties": {
+        "incremental_equivalence": { "type": "boolean" },
+        "origin_correctness": { "type": "boolean" },
+        "scope_isolation": { "type": "boolean" },
+        "determinism": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["git_sha", "labels_version", "rng_seed"],
+      "properties": {
+        "git_sha": { "type": "string" },
+        "labels_version": { "type": "integer" },
+        "rng_seed": { "type": "integer" },
+        "token_estimator": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}

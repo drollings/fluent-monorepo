@@ -9,6 +9,7 @@ members = [
     "src/llm",
     "src/bin/guidance",
     "src/guidance",
+    "src/guidance-bench",
     "src/dag",
     "src/types",
     "src/common-core",

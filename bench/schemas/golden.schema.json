@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "GoldenQuery",
+  "description": "One golden query (one line of the versioned JSONL set, §6.3)",
+  "type": "object",
+  "required": ["id", "query", "class", "kb", "kb_kind", "relevant", "split"],
+  "properties": {
+    "id": { "type": "string" },
+    "query": { "type": "string" },
+    "class": {
+      "enum": [
+        "doc-comment", "commit", "identifier", "literal",
+        "concept", "relational", "negative", "doc-prose",
+        "doc-to-code", "agent-style", "usage", "federated"
+      ]
+    },
+    "kb": { "type": "string" },
+    "kb_kind": { "enum": ["code", "doc-store", "federated"] },
+    "relevant": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string" },
+          "range": {
+            "type": "array", "minItems": 2, "maxItems": 2,
+            "items": { "type": "integer" }
+          },
+          "grade": { "type": "integer", "enum": [1, 2] }
+        }
+      }
+    },
+    "required_sections": { "type": "array", "items": { "type": "string" } },
+    "split": { "enum": ["tune", "heldout"] },
+    "provenance": { "type": "string" },
+    "leakage_suspect": { "type": "boolean" },
+    "control": { "type": "boolean" }
+  },
+  "additionalProperties": false
+}

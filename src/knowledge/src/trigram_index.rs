@@ -78,6 +78,62 @@ impl TrigramIndex {
         doc_ids
     }
 
+    /// All-trigram intersection: every 3-byte window of `query` must hit
+    /// the doc, shortest posting list first. Fixes the first-trigram-only
+    /// precision gap (§2.2.11) for exact literal/error/config-key lookup.
+    /// Docs are matched by id; callers map ids to paths externally.
+    pub fn candidates_all(&self, query: &str) -> Vec<u32> {
+        let bytes = query.as_bytes();
+        if bytes.len() < 3 {
+            return Vec::new();
+        }
+        let mut lists: Vec<&[TrigramHit]> = Vec::with_capacity(bytes.len() - 2);
+        for window in bytes.windows(3) {
+            let tri = make_trigram(window[0], window[1], window[2]);
+            match self.index.get(&tri) {
+                Some(hits) if !hits.is_empty() => lists.push(hits.as_slice()),
+                _ => return Vec::new(),
+            }
+        }
+        lists.sort_by_key(|hits| hits.len());
+        let mut counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+        for hit in lists[0] {
+            counts.insert(hit.doc_id, 1);
+        }
+        for hits in lists.iter().skip(1) {
+            let mut seen = std::collections::HashSet::new();
+            for hit in *hits {
+                if counts.contains_key(&hit.doc_id) && seen.insert(hit.doc_id) {
+                    if let Some(count) = counts.get_mut(&hit.doc_id) {
+                        *count += 1;
+                    }
+                }
+            }
+        }
+        let want = lists.len();
+        let mut out: Vec<u32> = counts
+            .into_iter()
+            .filter_map(|(doc, count)| (count == want).then_some(doc))
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// Drop every posting for `doc_id` (incremental delete path).
+    /// `doc_count` tracks live docs; surviving ids are NOT renumbered.
+    pub fn remove_doc(&mut self, doc_id: u32) {
+        self.index.retain(|_, hits| {
+            hits.retain(|hit| hit.doc_id != doc_id);
+            !hits.is_empty()
+        });
+        self.doc_count = self.doc_count.saturating_sub(1);
+    }
+
+    /// Live indexed doc count.
+    pub fn doc_count(&self) -> u32 {
+        self.doc_count
+    }
+
     pub fn search(&self, query: &str) -> Vec<u32> {
         self.candidates(query)
     }
@@ -169,3 +225,7 @@ impl Default for TrigramIndex {
 #[cfg(test)]
 #[path = "../tests/trigram_index.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/trigram_all.rs"]
+mod trigram_all_tests;

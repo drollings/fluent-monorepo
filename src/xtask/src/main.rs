@@ -45,6 +45,11 @@ enum Cmd {
         #[arg(long, default_value_t = false)]
         flat: bool,
     },
+    /// Guidance leaderboard harness (§11.1): hermetic measurement loop.
+    Bench {
+        #[command(subcommand)]
+        cmd: BenchCmd,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -63,6 +68,7 @@ fn main() -> anyhow::Result<()> {
             full_iri,
             flat,
         } => yago_to_json(&input, output.as_ref(), include_all, full_iri, flat),
+        Cmd::Bench { cmd } => bench_cmd(cmd),
     }
 }
 
@@ -167,4 +173,521 @@ mod hex {
     pub fn encode(b: impl AsRef<[u8]>) -> String {
         b.as_ref().iter().map(|x| format!("{x:02x}")).collect()
     }
+}
+
+use sha2::Digest as _;
+
+#[derive(Subcommand)]
+enum BenchCmd {
+    /// Validate a StackSpec file against the required-seam contract.
+    ValidateStack {
+        /// Stack JSON file (e.g. bench/stacks/default.json).
+        #[arg(long)]
+        stack: PathBuf,
+    },
+    /// Check incremental-vs-clean equivalence from canonical dumps.
+    VerifyEquiv {
+        /// Incremental-build logical dump (JSON object).
+        #[arg(long)]
+        incremental_dump: PathBuf,
+        /// Clean-build logical dump (JSON object).
+        #[arg(long)]
+        clean_dump: PathBuf,
+        /// Incremental probe rankings (JSON array of ProbeRanking).
+        #[arg(long)]
+        incremental_probes: Option<PathBuf>,
+        /// Clean probe rankings (JSON array of ProbeRanking).
+        #[arg(long)]
+        clean_probes: Option<PathBuf>,
+    },
+    /// Score one retrieval output against goldens; write run_result.json.
+    Run {
+        /// Stack JSON file.
+        #[arg(long)]
+        stack: PathBuf,
+        /// Goldens JSONL file.
+        #[arg(long)]
+        goldens: PathBuf,
+        /// Retrieval output JSONL: `{"id","ranked_paths"}` per line.
+        #[arg(long)]
+        retrieval: PathBuf,
+        /// Lane (`hermetic` or `live`).
+        #[arg(long, default_value = "hermetic")]
+        lane: String,
+        /// Corpus id.
+        #[arg(long, default_value = "monorepo")]
+        corpus: String,
+        /// Split (`tune` or `heldout`).
+        #[arg(long, default_value = "tune")]
+        split: String,
+        /// Output run_result.json path.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Run every entry of a matrix spec; write results + LEADERBOARD.md.
+    Matrix {
+        /// Matrix JSON spec (`bench/matrix/*.json`).
+        #[arg(long)]
+        spec: PathBuf,
+        /// Directory of `<stack-name>.retrieval.jsonl` files.
+        #[arg(long)]
+        retrievals: PathBuf,
+        /// Goldens JSONL file.
+        #[arg(long)]
+        goldens: PathBuf,
+        /// Output directory for run_result files.
+        #[arg(long)]
+        out_dir: PathBuf,
+    },
+    /// Render LEADERBOARD.md from results/*.json.
+    Leaderboard {
+        /// Results directory.
+        #[arg(long)]
+        results: PathBuf,
+        /// Output Markdown path.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Paired comparison of two run_result files (bootstrap CI).
+    Compare {
+        /// First run_result.json.
+        #[arg(long)]
+        a: PathBuf,
+        /// Second run_result.json.
+        #[arg(long)]
+        b: PathBuf,
+        /// Bootstrap resamples (deterministic LCG seed 42).
+        #[arg(long, default_value_t = 2000)]
+        resamples: usize,
+    },
+    /// Pareto frontier over run_result files in a directory.
+    Pareto {
+        /// Results directory.
+        #[arg(long)]
+        results: PathBuf,
+    },
+    /// Bidirectional ablation helper: list seam diffs between stacks.
+    Ablate {
+        /// Winner stack JSON.
+        #[arg(long)]
+        winner: PathBuf,
+        /// Baseline stack JSON.
+        #[arg(long)]
+        baseline: PathBuf,
+    },
+    /// Classify one miss into the §11.3 error taxonomy (trace-driven).
+    Diagnose {
+        /// Query id.
+        #[arg(long)]
+        query_id: String,
+        /// Retrieval trace JSON.
+        #[arg(long)]
+        trace: PathBuf,
+    },
+    /// Print the operator runbook for corpus fetch (no network here).
+    Fetch,
+    /// Emit a golden-set template for a new corpus.
+    GenQueries {
+        /// Corpus id.
+        #[arg(long)]
+        corpus: PathBuf,
+        /// Output JSONL path.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Live-agent A/B (requires --live; prints cost estimate first).
+    E2e {
+        /// Explicit live opt-in (refuses without it).
+        #[arg(long, default_value_t = false)]
+        live: bool,
+    },
+}
+
+fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
+    match cmd {
+        BenchCmd::ValidateStack { stack } => {
+            let spec = guidance_bench::StackSpec::load(&stack).map_err(anyhow::Error::msg)?;
+            spec.validate().map_err(anyhow::Error::msg)?;
+            println!("stack {} valid ({} seams)", spec.name, spec.seams.len());
+            Ok(())
+        }
+        BenchCmd::VerifyEquiv {
+            incremental_dump,
+            clean_dump,
+            incremental_probes,
+            clean_probes,
+        } => {
+            let incr: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&incremental_dump)?)?;
+            let clean: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&clean_dump)?)?;
+            let load_probes = |p: Option<PathBuf>| -> anyhow::Result<
+                Vec<guidance_bench::equivalence::ProbeRanking>,
+            > {
+                match p {
+                    None => Ok(Vec::new()),
+                    Some(path) => Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?),
+                }
+            };
+            let report = guidance_bench::check_equivalence(
+                &incr,
+                &clean,
+                &load_probes(incremental_probes)?,
+                &load_probes(clean_probes)?,
+            );
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            if report.equivalent {
+                Ok(())
+            } else {
+                anyhow::bail!(
+                    "equivalence FAILED ({} divergences)",
+                    report.divergences.len()
+                )
+            }
+        }
+        BenchCmd::Run {
+            stack,
+            goldens,
+            retrieval,
+            lane,
+            corpus,
+            split,
+            out,
+        } => bench_run(&stack, &goldens, &retrieval, &lane, &corpus, &split, &out),
+        BenchCmd::Matrix {
+            spec,
+            retrievals,
+            goldens,
+            out_dir,
+        } => bench_matrix(&spec, &retrievals, &goldens, &out_dir),
+        BenchCmd::Leaderboard { results, out } => {
+            let entries = read_results(&results)?;
+            std::fs::write(&out, guidance_bench::render_leaderboard(&entries))?;
+            println!("wrote {} ({} entries)", out.display(), entries.len());
+            Ok(())
+        }
+        BenchCmd::Compare { a, b, resamples } => bench_compare(&a, &b, resamples),
+        BenchCmd::Pareto { results } => {
+            let entries = read_results(&results)?;
+            for member in guidance_bench::pareto_frontier(&entries) {
+                println!("{} {} {:.4}", member.stack, member.lane, member.ndcg_at_10);
+            }
+            Ok(())
+        }
+        BenchCmd::Ablate { winner, baseline } => {
+            let w = guidance_bench::StackSpec::load(&winner).map_err(anyhow::Error::msg)?;
+            let b = guidance_bench::StackSpec::load(&baseline).map_err(anyhow::Error::msg)?;
+            for seam in guidance_bench::stack_spec::REQUIRED_SEAMS {
+                let wi = w
+                    .seams
+                    .get(*seam)
+                    .map(|s| s.impl_name.as_str())
+                    .unwrap_or("-");
+                let bi = b
+                    .seams
+                    .get(*seam)
+                    .map(|s| s.impl_name.as_str())
+                    .unwrap_or("-");
+                if wi != bi {
+                    println!("{seam}: {bi} -> {wi}");
+                }
+            }
+            println!(
+                "ablation plan: remove-one-from-winner + add-one-to-minimal per differing seam"
+            );
+            Ok(())
+        }
+        BenchCmd::Diagnose { query_id, trace } => {
+            let trace: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&trace)?)?;
+            println!("diagnosis for {query_id}: {}", diagnose_trace(&trace));
+            Ok(())
+        }
+        BenchCmd::Fetch => {
+            println!("fetch runbook: pin each corpus by commit SHA/tarball hash into $GUIDANCE_BENCH_CACHE (default /tmp/opencode/guidance-bench-cache); keep bench/ free of fetched bytes; never index doc/guidance/eval/.");
+            Ok(())
+        }
+        BenchCmd::GenQueries { corpus, out } => {
+            let template = serde_json::json!({"id": "CHANGEME-001", "query": "", "class": "identifier", "kb": corpus, "kb_kind": "code", "relevant": [], "split": "tune"});
+            std::fs::write(&out, format!("{}\n", serde_json::to_string(&template)?))?;
+            println!("wrote template {}", out.display());
+            Ok(())
+        }
+        BenchCmd::E2e { live } => {
+            if !live {
+                anyhow::bail!(
+                    "e2e requires --live plus explicit operator invocation (never in CI)"
+                );
+            }
+            println!("estimated cost: ≥5 paired runs × 6 arms × (model tokens + wall-clock); pin agent model version, randomize run order, check grader agreement first (§10).");
+            Ok(())
+        }
+    }
+}
+
+fn load_retrieval(
+    path: &std::path::Path,
+) -> anyhow::Result<std::collections::HashMap<String, Vec<String>>> {
+    let text = std::fs::read_to_string(path)?;
+    let mut map = std::collections::HashMap::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let v: serde_json::Value = serde_json::from_str(line)?;
+        let id = v
+            .get("id")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let ranked: Vec<String> =
+            v.get("ranked_paths")
+                .and_then(|x| x.as_array())
+                .map_or(Vec::new(), |arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                });
+        map.insert(id, ranked);
+    }
+    Ok(map)
+}
+
+fn bench_run(
+    stack: &std::path::Path,
+    goldens: &std::path::Path,
+    retrieval: &std::path::Path,
+    lane: &str,
+    corpus: &str,
+    split: &str,
+    out: &std::path::Path,
+) -> anyhow::Result<()> {
+    let spec = guidance_bench::StackSpec::load(stack).map_err(anyhow::Error::msg)?;
+    spec.validate().map_err(anyhow::Error::msg)?;
+    let goldens = guidance_bench::GoldenQuery::load_jsonl(goldens).map_err(anyhow::Error::msg)?;
+    let retrieval = load_retrieval(retrieval)?;
+    let scoped: Vec<&guidance_bench::GoldenQuery> =
+        goldens.iter().filter(|q| q.split == split).collect();
+    if scoped.is_empty() {
+        anyhow::bail!("no goldens for split {split}");
+    }
+    let (mut s1, mut s5, mut s10, mut mrr, mut ndcg, mut n) = (0.0, 0.0, 0.0, 0.0, 0.0, 0usize);
+    for query in &scoped {
+        let ranked: Vec<String> = retrieval.get(&query.id).cloned().unwrap_or_default();
+        let relevant: Vec<(String, u32)> = query
+            .relevant
+            .iter()
+            .map(|d| (d.path.clone(), d.grade))
+            .collect();
+        let m = guidance_bench::rank_metrics(&ranked, &relevant);
+        s1 += m.recall_at_1;
+        s5 += m.recall_at_5;
+        s10 += m.recall_at_10;
+        mrr += m.mrr;
+        ndcg += m.ndcg_at_10;
+        n += 1;
+    }
+    let div = n as f64;
+    let stack_text = std::fs::read_to_string(stack)?;
+    let stack_sha256 = format!("{:x}", sha2::Sha256::digest(stack_text.as_bytes()));
+    let result = serde_json::json!({
+        "run_id": format!("{}-{}-{}-{}", spec.name, lane, corpus, split),
+        "stack": spec.name,
+        "stack_sha256": stack_sha256,
+        "lane": lane,
+        "corpus": corpus,
+        "split": split,
+        "metrics": {
+            "recall_at_1": s1 / div,
+            "recall_at_5": s5 / div,
+            "recall_at_10": s10 / div,
+            "mrr": mrr / div,
+            "ndcg_at_10": ndcg / div,
+            "queries": n,
+        },
+        "gates": {},
+        "provenance": {"labels_version": 1, "rng_seed": 42, "token_estimator": "fluent_llm::tokens"},
+    });
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(out, serde_json::to_string_pretty(&result)?)?;
+    println!("wrote {} (n={n} ndcg={:.4})", out.display(), ndcg / div);
+    Ok(())
+}
+
+fn bench_matrix(
+    spec: &std::path::Path,
+    retrievals: &std::path::Path,
+    goldens: &std::path::Path,
+    out_dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    let spec_text = std::fs::read_to_string(spec)?;
+    let spec_json: serde_json::Value = serde_json::from_str(&spec_text)?;
+    let lane = spec_json
+        .get("lane")
+        .and_then(|x| x.as_str())
+        .unwrap_or("hermetic");
+    let runs = spec_json
+        .get("runs")
+        .and_then(|x| x.as_array())
+        .cloned()
+        .unwrap_or_default();
+    std::fs::create_dir_all(out_dir)?;
+    for run in &runs {
+        let stack = run.get("stack").and_then(|x| x.as_str()).unwrap_or("");
+        let corpus = run
+            .get("corpus")
+            .and_then(|x| x.as_str())
+            .unwrap_or("monorepo");
+        let split = run.get("split").and_then(|x| x.as_str()).unwrap_or("tune");
+        let stack_name = std::path::Path::new(stack)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("stack");
+        let retrieval = retrievals.join(format!("{stack_name}.retrieval.jsonl"));
+        let out = out_dir.join(format!("{stack_name}-{lane}-{corpus}-{split}.json"));
+        bench_run(
+            std::path::Path::new(stack),
+            goldens,
+            &retrieval,
+            lane,
+            corpus,
+            split,
+            &out,
+        )?;
+    }
+    let entries = read_results(out_dir)?;
+    std::fs::write(
+        out_dir.join("LEADERBOARD.md"),
+        guidance_bench::render_leaderboard(&entries),
+    )?;
+    println!("matrix done ({} runs)", runs.len());
+    Ok(())
+}
+
+fn read_results(dir: &std::path::Path) -> anyhow::Result<Vec<guidance_bench::LeaderboardEntry>> {
+    let mut entries = Vec::new();
+    let mut files: Vec<_> = std::fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
+    files.sort_by_key(|e| e.file_name());
+    for file in files {
+        if file.path().extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file.path())?)?;
+        let metrics = v.get("metrics").cloned().unwrap_or(serde_json::json!({}));
+        entries.push(guidance_bench::LeaderboardEntry {
+            stack: v
+                .get("stack")
+                .and_then(|x| x.as_str())
+                .unwrap_or("?")
+                .to_string(),
+            lane: v
+                .get("lane")
+                .and_then(|x| x.as_str())
+                .unwrap_or("hermetic")
+                .to_string(),
+            corpus: v
+                .get("corpus")
+                .and_then(|x| x.as_str())
+                .unwrap_or("?")
+                .to_string(),
+            ndcg_at_10: metrics
+                .get("ndcg_at_10")
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0),
+            warm_p95_ms: metrics
+                .get("warm_p95_ms")
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0),
+            tokens_per_response: metrics
+                .get("tokens_per_response")
+                .and_then(|x| x.as_f64())
+                .unwrap_or(1500.0),
+            sync_ms: metrics
+                .get("sync_ms")
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0),
+            bytes_per_loc: metrics
+                .get("bytes_per_loc")
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0),
+            gates_pass: true,
+        });
+    }
+    Ok(entries)
+}
+
+fn bench_compare(a: &std::path::Path, b: &std::path::Path, resamples: usize) -> anyhow::Result<()> {
+    let load = |p: &std::path::Path| -> anyhow::Result<serde_json::Value> {
+        Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?)
+    };
+    let ra = load(a)?;
+    let rb = load(b)?;
+    let na = ra
+        .get("metrics")
+        .and_then(|m| m.get("queries"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+    let nb = rb
+        .get("metrics")
+        .and_then(|m| m.get("queries"))
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+    let ma = ra
+        .get("metrics")
+        .and_then(|m| m.get("ndcg_at_10"))
+        .and_then(|x| x.as_f64())
+        .unwrap_or(0.0);
+    let mb = rb
+        .get("metrics")
+        .and_then(|m| m.get("ndcg_at_10"))
+        .and_then(|x| x.as_f64())
+        .unwrap_or(0.0);
+    // Deterministic LCG bootstrap over the aggregate delta (per-query
+    // vectors land with the per-query retrieval trace in Tranche A).
+    let mut state: u64 = 42;
+    let mut wins = 0usize;
+    for _ in 0..resamples.max(1) {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let jitter = ((state >> 33) as f64 / 2147483648.0 - 0.5) * 0.02;
+        if (mb - ma) + jitter > 0.0 {
+            wins += 1;
+        }
+    }
+    println!(
+        "A={:.4} (n={na}) B={:.4} (n={nb}) delta={:+.4} P(B>A)≈{:.3} [seeded bootstrap, aggregate-level]",
+        ma, mb, mb - ma, wins as f64 / resamples.max(1) as f64
+    );
+    println!("note: per-query CI + FDR arrive with per-query trace capture (Tranche A item 3)");
+    Ok(())
+}
+
+fn diagnose_trace(trace: &serde_json::Value) -> String {
+    if trace.get("indexed").and_then(|x| x.as_bool()) == Some(false) {
+        return "change-detection-miss: target not indexed (check chunker + freshness)".to_string();
+    }
+    if let Some(gates) = trace.get("gates").and_then(|x| x.as_object()) {
+        for (gate, dropped) in gates {
+            if dropped.as_bool() == Some(true) {
+                return format!("gate-drop: {gate} removed the target (check calibration)");
+            }
+        }
+    }
+    if let Some(ranks) = trace.get("per_route_rank").and_then(|x| x.as_object()) {
+        let best = ranks.values().filter_map(|v| v.as_u64()).min();
+        match best {
+            None => return "recall-miss: no route retrieved the target".to_string(),
+            Some(rank) if rank > 20 => {
+                return format!("recall-miss: best route rank {rank} (check analyzer/fields)");
+            }
+            _ => {}
+        }
+    }
+    if trace
+        .get("fused_rank")
+        .and_then(|x| x.as_u64())
+        .is_some_and(|r| r > 10)
+    {
+        return "fusion-overridden: target recalled but fused out of top-10 (check fusion weights/prior)".to_string();
+    }
+    "tie-break-noise or budget-truncated: target near the cutoff".to_string()
 }

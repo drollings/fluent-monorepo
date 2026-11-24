@@ -105,6 +105,35 @@ pub fn apply_scope_prior(
     }
     candidates
 }
+/// Scaled scope prior: multiplicative 5% nudge preserving RRF order.
+/// Fixes the flat `+0.05` blast radius (§2.2.4): at `K=60` a single #1
+/// hit scores `1/61 ≈ 0.0164`, so a flat boost outvotes a second route.
+/// Multiplying keeps the prior tiebreak-scale — near-ties reorder,
+/// multi-route evidence still wins. Same reorder-only, never-filter.
+#[must_use]
+pub fn apply_scope_prior_scaled(
+    mut candidates: Vec<RecallCandidate>,
+    scope_crate: Option<&str>,
+) -> Vec<RecallCandidate> {
+    const PRIOR_SCALE: f64 = 1.05;
+    if let Some(want) = scope_crate {
+        for candidate in &mut candidates {
+            let gate = crate::component_map::component_gate_for_path(&candidate.file.relative_path);
+            if gate.package == want {
+                candidate.score = RrfScore::new(candidate.score.0 * PRIOR_SCALE);
+            }
+        }
+        common_core::score::sort_by_score_desc(
+            &mut candidates,
+            |candidate| candidate.score.0,
+            |a, b| a.id.cmp(&b.id),
+        );
+        for (index, candidate) in candidates.iter_mut().enumerate() {
+            candidate.rank = index + 1;
+        }
+    }
+    candidates
+}
 /// Score, order, and rank candidates: `score = Σ 1/(K + rank)` over found
 /// recalls, lexicographic id tie-break. Source: `fuseCandidates`.
 /// Scoring composes the shared seam

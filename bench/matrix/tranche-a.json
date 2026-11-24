@@ -1,0 +1,1 @@
+{"lane":"hermetic","runs":[{"corpus":"monorepo","split":"tune","stack":"bench/stacks/baseline-legacy.json"},{"corpus":"monorepo","split":"tune","stack":"bench/stacks/grep-read.json"},{"corpus":"monorepo","split":"tune","stack":"bench/stacks/default.json"}]}

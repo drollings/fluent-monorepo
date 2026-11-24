@@ -11,3 +11,4 @@ anyhow = "1"
 serde_json = { workspace = true }
 common-core = { path = "../common-core" }
 fluent-concept = { path = "../concept" }
+guidance-bench = { path = "../guidance-bench" }

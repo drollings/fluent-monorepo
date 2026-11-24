@@ -646,6 +646,10 @@ mod decision_points_tests;
 mod scope_hypothesis_tests;
 
 #[cfg(test)]
+#[path = "../../tests/scope_prior_scaled.rs"]
+mod scope_prior_scaled_tests;
+
+#[cfg(test)]
 #[path = "../../tests/sufficiency_decision.rs"]
 mod sufficiency_decision_tests;
 

@@ -27,7 +27,9 @@ pub mod vector_index;
 pub mod vector_store;
 
 pub use math::QuantizedEmbedding;
-pub use salience::{pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS};
+pub use salience::{
+    pagerank, personalized_pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS,
+};
 pub use vector_index::{BruteForceStore, HnswVectorIndex, VectorStore};
 pub use vector_store::{SearchResult, VectorDbError, VectorDocStore};
 
