@@ -1,8 +1,10 @@
 //! Cold-start golden harness: hermetic CLI runs on a fixed fixture tree.
 //!
 //! Pins section order, citation count, no duplicate file across the
-//! citation list, valid envelope JSON, balanced fences, and output
-//! size. Evidence-only (`--no-llm`): no model is dialed.
+//! citation list, balanced fences, and output size. The machine
+//! envelope contract is pinned through `--format json` (the markdown
+//! view no longer renders it). Evidence-only (`--no-llm`): no model
+//! is dialed.
 
 #[path = "common.rs"]
 mod common;
@@ -78,22 +80,24 @@ fn section_positions(text: &str) -> Vec<(&'static str, Option<usize>)> {
         "### Citations",
         "### Answer",
         "### Gaps",
-        "### Envelope",
     ]
     .iter()
     .map(|marker| (*marker, text.find(marker)))
     .collect()
 }
 
-fn envelope_json(text: &str) -> serde_json::Value {
-    let body = text
-        .split("### Envelope")
-        .nth(1)
-        .expect("envelope section renders");
-    let start = body.find("```json").expect("envelope fence opens");
-    let rest = &body[start + "```json".len()..];
-    let end = rest.find("```").expect("envelope fence closes");
-    serde_json::from_str(rest[..end].trim()).expect("envelope parses")
+fn citations_of(text: &str) -> Vec<String> {
+    // Rendered citation rows live under `### Citations`, one `- ` row
+    // per citation, up to the next section.
+    let Some(body) = text.split("### Citations").nth(1) else {
+        return Vec::new();
+    };
+    let end = body.find("\n### ").unwrap_or(body.len());
+    body[..end]
+        .lines()
+        .filter_map(|line| line.strip_prefix("- "))
+        .map(str::to_string)
+        .collect()
 }
 
 fn count_fences(text: &str) -> usize {
@@ -128,37 +132,17 @@ fn goldens_section_order_is_stable() {
 fn goldens_citations_are_counted_and_deduped() {
     let (temp, ws, json_dir, db) = golden_fixture();
     let text = explain(temp.path(), &ws, &json_dir, &db, "alpha helper");
-    let envelope = envelope_json(&text);
-    let cites = envelope
-        .get("citations")
-        .and_then(|value| value.as_array())
-        .expect("citations array");
+    let cites = citations_of(&text);
     assert!(!cites.is_empty(), "fixture query cites: {text}");
     let mut files = std::collections::HashSet::new();
-    for cite in cites {
-        let rendered = cite
-            .get("citation")
-            .and_then(|value| value.as_str())
-            .expect("citation string");
+    for rendered in &cites {
         let file = rendered.split(':').next().unwrap_or(rendered);
         assert!(
             files.insert(file.to_string()),
             "duplicate file across citations: {rendered}\n{text}"
         );
     }
-    let citations_body = text
-        .split("### Citations")
-        .nth(1)
-        .unwrap_or("")
-        .split("### Answer")
-        .next()
-        .unwrap_or("")
-        .split("### Gaps")
-        .next()
-        .unwrap_or("")
-        .split("### Envelope")
-        .next()
-        .unwrap_or("");
+    let citations_body = text.split("### Citations").nth(1).unwrap_or("");
     assert!(
         citations_body.contains("lib.rs") || citations_body.contains("beta.rs"),
         "citations name the fixture files: {citations_body}"
@@ -166,10 +150,36 @@ fn goldens_citations_are_counted_and_deduped() {
 }
 
 #[test]
-fn goldens_envelope_is_valid_and_fences_balance() {
+fn goldens_fences_balance() {
     let (temp, ws, json_dir, db) = golden_fixture();
     let text = explain(temp.path(), &ws, &json_dir, &db, "alpha helper");
-    let envelope = envelope_json(&text);
+    let fences = count_fences(&text);
+    assert_eq!(fences % 2, 0, "unbalanced fences ({fences}):\n{text}");
+}
+
+#[test]
+fn goldens_json_envelope_is_valid() {
+    // The machine contract lives behind `--format json`: schema
+    // version plus the keys orchestrators consume.
+    let (temp, ws, json_dir, db) = golden_fixture();
+    let out = run(
+        temp.path(),
+        &[
+            "explain",
+            "alpha helper",
+            "--workspace",
+            &ws,
+            "--guidance",
+            &json_dir,
+            "--db",
+            &db,
+            "--no-llm",
+            "--format",
+            "json",
+        ],
+    );
+    assert!(out.status.success(), "json explain failed: {out:?}");
+    let envelope: serde_json::Value = serde_json::from_str(&stdout(&out)).expect("envelope parses");
     assert_eq!(envelope.get("schema_version"), Some(&serde_json::json!(2)));
     for key in [
         "intent",
@@ -187,9 +197,13 @@ fn goldens_envelope_is_valid_and_fences_balance() {
     ] {
         assert!(envelope.get(key).is_some(), "missing {key}: {envelope}");
     }
-    let fences = count_fences(&text);
-    assert_eq!(fences % 2, 0, "unbalanced fences ({fences}):\n{text}");
-    assert!(fences >= 2, "envelope fence renders:\n{text}");
+    assert!(
+        envelope
+            .get("citations")
+            .and_then(|value| value.as_array())
+            .is_some_and(|cites| !cites.is_empty()),
+        "fixture query cites: {envelope}"
+    );
 }
 
 #[test]
@@ -202,12 +216,6 @@ fn goldens_output_size_is_bounded() {
         "golden output bounded: {}",
         text.len()
     );
-    let envelope = envelope_json(&text);
-    let tokens = envelope
-        .get("tokens")
-        .and_then(serde_json::Value::as_u64)
-        .expect("tokens number");
-    assert!(tokens > 0 && tokens < 60_000, "tokens bounded: {tokens}");
 }
 
 #[test]
@@ -224,19 +232,13 @@ fn goldens_control_stays_unanswered() {
         !text.contains("### Answer"),
         "controls answer nothing:\n{text}"
     );
-    let envelope = envelope_json(&text);
-    let cites = envelope
-        .get("citations")
-        .and_then(|value| value.as_array())
-        .expect("citations array");
-    assert!(cites.is_empty(), "controls cite nothing: {envelope}");
+    let cites = citations_of(&text);
+    assert!(cites.is_empty(), "controls cite nothing: {text}");
 }
 
 #[test]
 fn goldens_no_llm_runs_are_byte_identical() {
-    // No model in the call path: two runs print byte-identical
-    // bodies (the envelope carries wall-clock latency, so it is
-    // compared structurally, not byte-for-byte).
+    // No model in the call path: two runs print byte-identical output.
     let (temp, ws, json_dir, db) = golden_fixture();
     let dir = temp.path();
     let run_once = || {
@@ -259,15 +261,5 @@ fn goldens_no_llm_runs_are_byte_identical() {
     };
     let first = run_once();
     let second = run_once();
-    let (first_body, first_envelope) = first.split_once("### Envelope").expect("envelope");
-    let (second_body, _) = second.split_once("### Envelope").expect("envelope");
-    assert_eq!(first_body, second_body);
-    let envelope: serde_json::Value = serde_json::from_str(
-        first_envelope
-            .replace("```json", "")
-            .replace("```", "")
-            .trim(),
-    )
-    .expect("envelope parses");
-    assert_eq!(envelope.get("schema_version"), Some(&serde_json::json!(2)));
+    assert_eq!(first, second);
 }

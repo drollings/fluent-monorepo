@@ -950,3 +950,33 @@ fn tree_fingerprint_marker_tracks_the_tree() {
     let third = std::fs::read_to_string(&path).expect("fingerprint rewritten");
     assert_ne!(second, third, "an edit moves the fingerprint");
 }
+
+#[test]
+fn sync_no_llm_caps_autonomy_and_skips_model_drafts() {
+    // `--no-llm` wins over the L3 default: no autonomy flag is passed
+    // yet drafts stay skipped (autonomy L2), and nothing dials the
+    // unreachable endpoint.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".guidance")).expect("mkdir");
+    std::fs::write(
+        root.join(".guidance-context.json"),
+        r#"{"providers": {"llama": {"base_url": "http://127.0.0.1:1", "chat_endpoint": "/api/chat", "enabled": true, "timeout_ms": 1000, "transport": "chat"}}, "models": {"default": "llama:code"}}"#,
+    )
+    .expect("write");
+    std::fs::write(root.join("broken.rs"), "fn broken( {\n").expect("write");
+    let out = sync_file_with(
+        root,
+        ".sync.db",
+        &root.join("broken.rs"),
+        false,
+        &["--no-llm"],
+    );
+    let text = common::stdout(&out);
+    assert!(
+        text.contains("model drafts: 1 skipped (autonomy L2)"),
+        "drafts capped without dialing: {text}"
+    );
+    assert!(!text.contains("model unreachable"), "{text}");
+    assert!(!text.contains("model draft:"), "{text}");
+}

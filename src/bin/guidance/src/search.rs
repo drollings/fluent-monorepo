@@ -36,8 +36,10 @@ pub enum SearchMode {
     Rg,
 }
 
-/// Max output tokens for the concise answer.
-pub const EXPLAIN_ANSWER_MAX_TOKENS: usize = 256;
+/// Max output tokens for the concise answer. Sized for reasoning
+/// models, which spend budget thinking before answering: 256 never
+/// leaves a final answer (empty content, `finish: length`), 2048 does.
+pub const EXPLAIN_ANSWER_MAX_TOKENS: usize = 2048;
 
 /// Resolve the mode from the `--fts` / `--vector` / `--rg` / `--fuse` flags.
 /// More than one mode flag is an error (rejected, never merged).

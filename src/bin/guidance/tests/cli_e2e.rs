@@ -477,7 +477,10 @@ fn kb_keys_match_new_coverage_and_compact_omits_only_coverage() {
         text.contains("### Top matches") || text.contains("### Citations"),
         "{text}"
     );
-    assert!(text.contains("### Envelope"), "{text}");
+    assert!(
+        !text.contains("### Envelope"),
+        "markdown omits the Envelope block: {text}"
+    );
 }
 
 #[test]

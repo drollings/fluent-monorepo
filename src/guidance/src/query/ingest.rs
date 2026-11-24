@@ -23,6 +23,9 @@ const MIN_LEMMA_CHARS: usize = 2;
 
 /// Function words and syntax keywords that carry no navigation signal.
 /// They stay in FTS for phrase/BM25 behavior; the lemma route drops them.
+/// Dropped everywhere (index and query share this table): English
+/// stopwords, Rust keywords, plus code-ubiquitous identifiers (`kind`
+/// rides every `XxxKind` enum and `kind:` field, never the subject).
 const LEMMA_STOP_WORDS: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could", "did", "do",
     "does", "for", "from", "had", "has", "have", "he", "her", "here", "him", "his", "how", "i",
@@ -31,9 +34,9 @@ const LEMMA_STOP_WORDS: &[&str] = &[
     "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
     "through", "to", "up", "us", "very", "was", "we", "were", "what", "when", "where", "which",
     "while", "who", "will", "with", "would", "you", "your", "async", "await", "const", "crate",
-    "dyn", "else", "enum", "err", "extern", "false", "fn", "impl", "let", "loop", "match", "mod",
-    "move", "mut", "none", "ok", "pub", "ref", "return", "self", "static", "struct", "super",
-    "trait", "true", "type", "unsafe", "use",
+    "dyn", "else", "enum", "err", "extern", "false", "fn", "impl", "kind", "let", "loop", "match",
+    "mod", "move", "mut", "none", "ok", "pub", "ref", "return", "self", "static", "struct",
+    "super", "trait", "true", "type", "unsafe", "use",
 ];
 
 fn stop_words() -> &'static HashSet<&'static str> {

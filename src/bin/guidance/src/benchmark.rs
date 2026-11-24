@@ -576,8 +576,9 @@ pub type ExplainArmWithEnvelope = (
     Vec<String>,
 );
 
-/// Detailed shipping arm with the envelope the CLI prints beside the
-/// body: `(body, compact_body, envelope, files, order, paths, raw)`.
+/// Detailed shipping arm with the envelope backing the machine
+/// contract (`--format json`): `(body, compact_body, envelope, files,
+/// order, paths, raw)`.
 /// `explain_arm_detailed` delegates (body only); the parity test pins
 /// `compact_body` against `render_cli_body(_, true)` and the envelope
 /// breakdown against `envelope_json_v2`.

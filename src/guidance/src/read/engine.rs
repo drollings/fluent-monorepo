@@ -1751,7 +1751,9 @@ fn coverage_section(
         IndexState::SchemaMismatch => out.push_str("index: schema-mismatch\n"),
     }
     if coverage.embeddings_off {
-        out.push_str("embeddings: off (explicit policy; enable with --embed)\n");
+        out.push_str(
+            "embeddings: off (explicit policy; enable with `guidance sync --embed`,\nwhich backfills vectors through the configured embed backend)\n",
+        );
     } else {
         let _ = writeln!(
             out,

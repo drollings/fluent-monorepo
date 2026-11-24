@@ -107,6 +107,10 @@ enum Commands {
         #[arg(short = 'l', long, default_value_t = 10)]
         limit: usize,
 
+        /// Never dial any model: no synthesis, no judge backend, no
+        /// query embedding, no NLP pipeline — evidence only. Hermetic
+        /// when no config file specifies models, since every model
+        /// role already resolves to disabled without one.
         #[arg(long)]
         no_llm: bool,
 
@@ -125,7 +129,7 @@ enum Commands {
         #[arg(long)]
         decision_fingerprint: Option<String>,
 
-        /// Compact output: omit the duplicated Coverage section (Envelope keeps it).
+        /// Compact output: omit the Coverage section.
         #[arg(long)]
         compact: bool,
 
@@ -138,8 +142,8 @@ enum Commands {
         #[arg(long)]
         freshen: bool,
 
-        /// Output shape: `md` renders markdown plus the envelope block,
-        /// `json` prints only the envelope JSON.
+        /// Output shape: `md` renders markdown, `json` prints
+        /// only the machine-readable envelope JSON.
         #[arg(long, default_value = "md")]
         format: String,
 
@@ -235,6 +239,15 @@ enum Commands {
         /// Enable embedding backfill (default off; explicit opt-in).
         #[arg(long)]
         embed: bool,
+
+        /// Never dial any model: caps fix autonomy at `L2`, disables
+        /// the decision role, and skips the embedding and summary
+        /// passes (an explicit `--embed`/`--summarize` is ignored
+        /// with a warning). Hermetic when no config file specifies
+        /// models — without one, every role already resolves to
+        /// disabled and this flag is a no-op.
+        #[arg(long)]
+        no_llm: bool,
     },
     Status {
         /// Metadata dir (overrides the config file and the built-in default).
@@ -767,6 +780,7 @@ async fn main() {
             max_waves,
             summarize,
             embed,
+            no_llm,
         }) => {
             let workspace_path = std::path::PathBuf::from(workspace.as_str());
             let cfg = load_project_config(&workspace_path);
@@ -783,7 +797,12 @@ async fn main() {
                 guidance_core::config::DEFAULT_DB_PATH,
             );
             let (json_dir, db) = (resolved_guidance.as_str(), resolved_db.as_str());
-            let autonomy = resolve_autonomy(workspace, autonomy.as_deref());
+            // `--no-llm` wins over `--autonomy`: model drafts are
+            // model calls, so the cap drops to mechanical-only.
+            let mut autonomy = resolve_autonomy(workspace, autonomy.as_deref());
+            if *no_llm && autonomy == "L3" {
+                autonomy = "L2".to_string();
+            }
             let code = cmd_sync(
                 file.as_deref(),
                 scan.as_deref(),
@@ -800,6 +819,7 @@ async fn main() {
                 *max_waves,
                 *summarize,
                 *embed,
+                *no_llm,
             )
             .await;
             if code != 0 && !watch {
@@ -1006,7 +1026,7 @@ async fn main() {
             let autonomy = resolve_autonomy(workspace, autonomy.as_deref());
             let code = cmd_sync(
                 None, None, workspace, json_dir, db, false, false, false, false, false, 500,
-                &autonomy, *max_waves, false, false,
+                &autonomy, *max_waves, false, false, false,
             )
             .await;
             if code != 0 {
@@ -1596,9 +1616,6 @@ fn cmd_explain(
             serde_json::to_string_pretty(&envelope).unwrap_or_default()
         );
     } else {
-        // Machine JSON keeps full digests; the markdown view shortens
-        // them to 8 hex chars and never changes any other field.
-        let envelope = guidance_core::read::render::markdown_envelope(envelope);
         if compact {
             print!("{}", crate::benchmark::render_cli_body(&answer, true));
         } else {
@@ -1610,10 +1627,6 @@ fn cmd_explain(
                 guidance_core::read::render::render_trace(&answer.trace)
             );
         }
-        println!(
-            "\n### Envelope\n```json\n{}\n```",
-            serde_json::to_string_pretty(&envelope).unwrap_or_default()
-        );
     }
     // Strict refuses stale or unverified citations the same way the
     // readiness gate refuses stale trees: a wrong line is never
@@ -1738,11 +1751,15 @@ async fn cmd_sync(
     max_waves: usize,
     summarize: bool,
     embed: bool,
+    no_llm: bool,
 ) -> i32 {
     let _total = profile::Phase::new("sync.total");
     let workspace_path = PathBuf::from(workspace);
     let guidance_dir = PathBuf::from(json_dir);
     let cfg = load_project_config(&workspace_path);
+    if no_llm && summarize {
+        eprintln!("warning: --no-llm skips the summary pass (no model calls)");
+    }
 
     if dry_run {
         println!("Dry run — no files will be written.");
@@ -1843,8 +1860,15 @@ async fn cmd_sync(
                 if guidance_core::policy::autonomy_allows_fix(&policy) {
                     let _phase = profile::Phase::new("sync.fix");
                     let scope = vec![source_path.to_path_buf()];
-                    let fix =
-                        run_fix_scope(&scope, &guidance_dir, &cfg, &policy, max_waves, verbose);
+                    let fix = run_fix_scope(
+                        &scope,
+                        &guidance_dir,
+                        &cfg,
+                        &policy,
+                        max_waves,
+                        verbose,
+                        no_llm,
+                    );
                     report = fix.waves;
                     drafts = fix.drafts;
                 }
@@ -1889,6 +1913,7 @@ async fn cmd_sync(
                             &scoped,
                             verbose,
                             embed,
+                            no_llm,
                         )
                         .await;
                     }
@@ -2035,7 +2060,15 @@ async fn cmd_sync(
                     dirty.len()
                 );
                 let _phase = profile::Phase::new("sync.fix");
-                let fix = run_fix_scope(&dirty, &guidance_dir, &cfg, &policy, max_waves, verbose);
+                let fix = run_fix_scope(
+                    &dirty,
+                    &guidance_dir,
+                    &cfg,
+                    &policy,
+                    max_waves,
+                    verbose,
+                    no_llm,
+                );
                 report = fix.waves;
                 drafts = fix.drafts;
             }
@@ -2110,6 +2143,7 @@ async fn cmd_sync(
                 &src_dirs,
                 verbose,
                 embed,
+                no_llm,
             )
             .await;
         }
@@ -2155,7 +2189,7 @@ async fn cmd_sync(
                 }
             }
         }
-        if summarize && !dry_run {
+        if summarize && !dry_run && !no_llm {
             // Opt-in summary pass after the index rebuilds: node sync is
             // done, so summary-body writes cannot move its fingerprint,
             // and the pass refreshes the generation marker itself.
@@ -2253,6 +2287,7 @@ async fn refresh_search_index(
     src_dirs: &[PathBuf],
     verbose: bool,
     embed: bool,
+    no_llm: bool,
 ) -> usize {
     let _total = profile::Phase::new("index.total");
     let mut generated = 0usize;
@@ -2502,7 +2537,7 @@ async fn refresh_search_index(
     }
     {
         let _phase = profile::Phase::new("index.embed");
-        run_embed_phase(workspace_path, db_path, verbose, embed);
+        run_embed_phase(workspace_path, db_path, verbose, embed, no_llm);
     }
     let json_src = guidance_dir.join("src");
     // Node counts now derive from the fragment index (see
@@ -2526,12 +2561,26 @@ async fn refresh_search_index(
 /// without any, reusing the wave batch/retry contract. No backend
 /// means no vectors (labelled, never silent); failures warn and
 /// continue — readiness reports the resulting coverage.
-fn run_embed_phase(workspace_path: &Path, db_path: &str, verbose: bool, embed_flag: bool) {
+fn run_embed_phase(
+    workspace_path: &Path,
+    db_path: &str,
+    verbose: bool,
+    embed_flag: bool,
+    no_llm: bool,
+) {
     let cfg = load_project_config(workspace_path);
     // Explicit policy: off by default; `--embed` or config enables.
     // Enabling is measured on a paraphrase corpus, never a relevance gate.
     let enabled =
         embed_flag || !matches!(cfg.embed_policy, guidance_core::config::EmbedPolicy::Off);
+    // `--no-llm` wins over both the flag and the config policy: an
+    // embedding backfill is a model call like any other.
+    if no_llm {
+        if enabled {
+            eprintln!("warning: --no-llm skips the embedding backfill (no model calls)");
+        }
+        return;
+    }
     if !enabled {
         return;
     }
@@ -5367,6 +5416,7 @@ fn run_fix_scope(
     policy: &guidance_core::policy::MaintenancePolicy,
     max_waves: usize,
     verbose: bool,
+    no_llm: bool,
 ) -> FixScopeOutcome {
     // Live toolchain driver, the configured decision endpoint, and a
     // dedicated target dir (no lock fights with the user's own cargo).
@@ -5390,7 +5440,9 @@ fn run_fix_scope(
         base_url: cfg.decision.base_url.clone(),
         model: cfg.decision.model.clone(),
         timeout: cfg.decision.timeout,
-        enabled: cfg.decision.enabled,
+        // `--no-llm` resolves the endpoint to disabled even when the
+        // config names a decision role: no model means no model.
+        enabled: cfg.decision.enabled && !no_llm,
     };
     let clippy = guidance_core::waves::live_runner(guidance_core::clippy::ClippyCtx {
         target_dir: Some(guidance_dir.join("target")),
@@ -5681,6 +5733,27 @@ mod tests {
         let mut cmd = super::Cli::command();
         let help = cmd.render_help();
         assert!(!help.to_string().is_empty(), "expected non-empty");
+    }
+
+    #[test]
+    fn no_config_means_no_models() {
+        // Without a JSON config specifying models, every role
+        // resolves unavailable: no generative endpoint, no decision
+        // role, no embedder, and autonomy falls back to mechanical.
+        // A present user config counts as specifying: only the
+        // absence of any config file implies unavailability.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let workspace = dir.path().to_str().unwrap().to_string();
+        let cfg = super::load_project_config(dir.path());
+        let any_config = dir.path().join(".guidance-context.json").exists()
+            || guidance_core::config::user_config_file().is_some_and(|path| path.exists());
+        if any_config {
+            return;
+        }
+        assert!(guidance_core::config::generative_endpoint(&cfg).is_none());
+        assert!(!cfg.decision.enabled);
+        assert!(crate::embed::embedder_from_config(&cfg).is_none());
+        assert_eq!(super::resolve_autonomy(&workspace, None), "L2");
     }
 
     #[test]

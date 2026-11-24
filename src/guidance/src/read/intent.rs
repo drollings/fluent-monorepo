@@ -182,6 +182,24 @@ pub fn classify(query: &str) -> QueryIntent {
     {
         return QueryIntent::HowTo;
     }
+    // Taxonomy questions seek a concept, not a keyword: kinds, types,
+    // and plural "what are". Exact lookups and every plane above keep
+    // priority ("what is X" still routes exact-first); only unclaimed
+    // queries reach this arm.
+    if any_phrase(
+        &lower,
+        &[
+            "what kind of",
+            "what kinds of",
+            "kind of",
+            "kinds of",
+            "type of",
+            "types of",
+            "what are",
+        ],
+    ) {
+        return QueryIntent::Conceptual;
+    }
     QueryIntent::GeneralSearch
 }
 

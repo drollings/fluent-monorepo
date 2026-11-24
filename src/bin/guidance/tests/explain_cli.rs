@@ -481,9 +481,6 @@ fn explain_renders_both_same_basename_files() {
         .expect("extractive answer renders")
         .split("### Gaps")
         .next()
-        .unwrap_or("")
-        .split("### Envelope")
-        .next()
         .unwrap_or("");
     assert!(
         response.contains("sub1/same.rs"),
@@ -510,10 +507,11 @@ fn explain_renders_both_same_basename_files() {
 /// tests plant the external-corpus row the import would store.
 
 #[test]
-fn explain_renders_sections_and_envelope_v2() {
+fn explain_renders_sections_and_json_envelope_v2() {
     // Shipping golden: the ReadEngine assembly renders Coverage, cards,
-    // docs, capabilities, top matches, citations, and gaps in order,
-    // plus a schema-2 envelope carrying every v1 key.
+    // docs, capabilities, top matches, and citations in order; the
+    // schema-2 envelope lives behind `--format json` carrying every
+    // v1 key.
     let (temp, ws, json_dir, db) = explain_fixture();
     let dir = temp.path();
     std::fs::create_dir_all(dir.join("doc/capabilities")).expect("mkdir corpus");
@@ -551,36 +549,7 @@ fn explain_renders_sections_and_envelope_v2() {
         positions[0] < positions[1] && positions[1] < positions[2],
         "{text}"
     );
-    assert!(text.contains("\"schema_version\": 2"), "{text}");
-    for key in [
-        "\"coverage\"",
-        "\"claims\"",
-        "\"tokens\"",
-        "\"latency_ms\"",
-        "\"degraded\"",
-    ] {
-        assert!(text.contains(key), "missing {key}:\n{text}");
-    }
-    // v1 keys are preserved alongside the v2 additions.
-    for key in ["\"intent\"", "\"route\"", "\"gaps\"", "\"citations\""] {
-        assert!(text.contains(key), "missing v1 {key}:\n{text}");
-    }
-}
-
-#[test]
-fn explain_markdown_shortens_envelope_digests_json_keeps_them() {
-    let (temp, ws, json_dir, db) = explain_fixture();
-    let dir = temp.path();
-    sync(dir, &db, false);
-    let digests = |text: &str| -> Vec<String> {
-        let envelope: serde_json::Value = serde_json::from_str(text).expect("envelope parses");
-        envelope["citations"]
-            .as_array()
-            .expect("citations")
-            .iter()
-            .filter_map(|cite| cite["digest"].as_str().map(str::to_string))
-            .collect()
-    };
+    assert!(!text.contains("### Envelope"), "no envelope block:\n{text}");
     let json_out = run(
         dir,
         &explain_args(
@@ -592,7 +561,52 @@ fn explain_markdown_shortens_envelope_digests_json_keeps_them() {
         ),
     );
     assert!(json_out.status.success(), "json: {json_out:?}");
-    let full = digests(&stdout(&json_out));
+    let envelope: serde_json::Value =
+        serde_json::from_str(&stdout(&json_out)).expect("envelope parses");
+    assert_eq!(envelope.get("schema_version"), Some(&serde_json::json!(2)));
+    for key in [
+        "coverage",
+        "claims",
+        "tokens",
+        "latency_ms",
+        "degraded",
+        // v1 keys are preserved alongside the v2 additions.
+        "intent",
+        "route",
+        "gaps",
+        "citations",
+    ] {
+        assert!(envelope.get(key).is_some(), "missing {key}: {envelope}");
+    }
+}
+
+#[test]
+fn explain_json_keeps_full_envelope_digests() {
+    // Citation identity lives behind `--format json`: digests keep
+    // their full 64 hex chars there (the markdown view renders no
+    // envelope block at all).
+    let (temp, ws, json_dir, db) = explain_fixture();
+    let dir = temp.path();
+    sync(dir, &db, false);
+    let json_out = run(
+        dir,
+        &explain_args(
+            &ws,
+            &json_dir,
+            &db,
+            "alpha helper",
+            &["--no-llm", "--format", "json"],
+        ),
+    );
+    assert!(json_out.status.success(), "json: {json_out:?}");
+    let envelope: serde_json::Value =
+        serde_json::from_str(&stdout(&json_out)).expect("envelope parses");
+    let full: Vec<String> = envelope["citations"]
+        .as_array()
+        .expect("citations")
+        .iter()
+        .filter_map(|cite| cite["digest"].as_str().map(str::to_string))
+        .collect();
     assert!(!full.is_empty(), "fixture answers with citations");
     assert!(full.iter().all(|digest| digest.len() == 64), "{full:?}");
 
@@ -602,16 +616,9 @@ fn explain_markdown_shortens_envelope_digests_json_keeps_them() {
     );
     assert!(md_out.status.success(), "md: {md_out:?}");
     let text = stdout(&md_out);
-    let block = text
-        .split("```json")
-        .nth(1)
-        .and_then(|tail| tail.split("```").next())
-        .expect("markdown envelope block");
-    let shortened = digests(block);
-    assert_eq!(shortened.len(), full.len(), "same citations, shorter ids");
     assert!(
-        shortened.iter().all(|digest| digest.len() <= 8),
-        "markdown digests shorten: {shortened:?}"
+        !text.contains("### Envelope") && !text.contains("```json"),
+        "markdown renders no envelope block"
     );
 }
 

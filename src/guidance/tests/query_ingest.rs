@@ -293,3 +293,14 @@ fn nlp_build_timing_within_budget() {
         "pipeline build blew the budget: {median:?}"
     );
 }
+
+#[test]
+fn query_lemmas_drops_code_ubiquitous_kind() {
+    // `kind` rides every `XxxKind` enum and `kind:` field: as a query
+    // term it matches hundreds of fragments and discriminates none.
+    let lemmas = query_lemmas(None, "What kind of directed acyclic graphs are supported?");
+    assert!(!lemmas.contains(&"kind".to_string()), "{lemmas:?}");
+    for keep in ["directed", "acyclic", "graphs", "supported"] {
+        assert!(lemmas.contains(&keep.to_string()), "{lemmas:?}");
+    }
+}

@@ -252,24 +252,3 @@ fn capped_citation_list_keeps_every_entry_within_budget() {
     );
     assert!(!rendered.contains(" more"), "nothing hidden: {rendered}");
 }
-
-#[test]
-fn markdown_envelope_shortens_only_digests() {
-    let full = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    let envelope = serde_json::json!({
-        "schema_version": 2,
-        "citations": [
-            {"citation": "src/a.rs:1-2", "digest": full, "stale": false}
-        ],
-        "claims": [{"text": "alpha"}],
-    });
-    let markdown = markdown_envelope(envelope.clone());
-    assert_eq!(markdown["citations"][0]["digest"], "01234567");
-    assert_eq!(
-        envelope["citations"][0]["digest"], full,
-        "the machine view keeps the full identity"
-    );
-    assert_eq!(markdown["schema_version"], envelope["schema_version"]);
-    assert_eq!(markdown["claims"], envelope["claims"]);
-    assert_eq!(markdown["citations"][0]["citation"], "src/a.rs:1-2");
-}

@@ -156,3 +156,48 @@ fn contains_cue_boundary_table() {
         );
     }
 }
+
+#[test]
+fn taxonomy_questions_route_to_conceptual() {
+    // "What kind of X" is a taxonomy question, not a keyword hunt:
+    // concept-seeking queries earn synthesis where GeneralSearch
+    // never does. Exact-symbol and earlier-plane arms keep priority.
+    for query in [
+        "what kind of directed acyclic graphs are supported",
+        "what kinds of caches exist",
+        "types of embeddings",
+        "type of index",
+        "kinds of errors",
+        "what are vector indexes",
+    ] {
+        assert_eq!(classify(query), QueryIntent::Conceptual, "{query}");
+    }
+}
+
+#[test]
+fn conceptual_arm_never_steals_exact_or_plane_routing() {
+    // Earlier arms keep priority: exact identifiers (even inside
+    // "what is" questions), orientation, ownership, provenance, and
+    // mechanism cues are untouched.
+    assert_eq!(classify("what is FsmEngine"), QueryIntent::SingleIdentifier);
+    assert_eq!(
+        classify("what is a dependency graph"),
+        QueryIntent::SingleIdentifier
+    );
+    assert_eq!(
+        classify("what is this repo about"),
+        QueryIntent::Orientation
+    );
+    assert_eq!(
+        classify("which crate owns calibration"),
+        QueryIntent::Ownership
+    );
+    assert_eq!(
+        classify("how does guidance sync decide what to reprocess"),
+        QueryIntent::HowTo
+    );
+    assert_eq!(
+        classify("zxqy nonexistent token zzz"),
+        QueryIntent::GeneralSearch
+    );
+}

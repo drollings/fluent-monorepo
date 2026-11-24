@@ -279,3 +279,44 @@ fn fragment_filter_passes_storage_filter_through() {
     assert_eq!(pushed.modified_after, Some(10));
     assert_eq!(pushed.modified_before, Some(20));
 }
+
+#[test]
+fn lemma_rank_weights_rarity_over_count_ties() {
+    // Skewed fixture: `ubiq` rides ten fragments, `rare` rides one.
+    // A rare-term singleton must outrank every ubiquitous singleton
+    // even from the last path (score, not path order, decides); a
+    // fragment matching both terms still wins outright.
+    let db = GuidanceSearchDb::open_in_memory().expect("mem db");
+    let mut file_no = 0;
+    let mut put = |stem: &str, lemmas: &[&str]| {
+        file_no += 1;
+        let mut file = file_fixture();
+        file.id = format!("file-{file_no}");
+        file.relative_path = format!("src/{stem}.rs");
+        file.absolute_path = format!("/repo/src/{stem}.rs");
+        let mut fragment = code_fragment();
+        fragment.id = format!("frag-{stem}");
+        fragment.file_id = file.id.clone();
+        let rows: Vec<_> = lemmas
+            .iter()
+            .map(|lemma| fragment_lemma(&fragment.id, lemma, 1.0))
+            .collect();
+        db.upsert_fragments(&file_record(&file), &[fragment_record(&fragment)], &rows)
+            .expect("upsert");
+        fragment.id.clone()
+    };
+    let mut ubiq_ids = Vec::new();
+    for stem in ["ua", "ub", "uc", "ud", "ue", "uf", "ug", "uh", "ui", "uj"] {
+        ubiq_ids.push(put(stem, &["ubiq"]));
+    }
+    let both = put("both", &["ubiq", "rare"]);
+    // Last path on purpose: only the rarity weight can lift it above
+    // the ten ubiquitous singletons sorted ahead of it by path.
+    let rare = put("zzz", &["rare"]);
+    let ranked = db
+        .fragments_for_lemmas(&["ubiq".to_string(), "rare".to_string()], 20)
+        .expect("rank");
+    let mut expected = vec![both, rare];
+    expected.extend(ubiq_ids);
+    assert_eq!(ranked, expected, "rarity outranks path order");
+}

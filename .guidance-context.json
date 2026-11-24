@@ -89,5 +89,6 @@
       "fmt"
     ]
   },
-  "comment": "guidance: produces .guidance-context/guidance.db SQLite vector search database and .guidance-context/ JSON mirror."
+  "comment": "guidance: produces .guidance-context/guidance.db SQLite vector search database and .guidance-context/ JSON mirror.",
+  "embed_policy": "changed"
 }

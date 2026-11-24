@@ -103,23 +103,6 @@ pub fn render_capped_evidence_section(
     format!("### {title}\n{items}")
 }
 
-/// Markdown envelope view: citation digests shorten to their first 8
-/// hex chars. Machine JSON keeps the full identity untouched.
-#[must_use]
-pub fn markdown_envelope(mut envelope: serde_json::Value) -> serde_json::Value {
-    if let Some(citations) = envelope
-        .get_mut("citations")
-        .and_then(serde_json::Value::as_array_mut)
-    {
-        for citation in citations {
-            if let Some(serde_json::Value::String(digest)) = citation.get_mut("digest") {
-                digest.truncate(8);
-            }
-        }
-    }
-    envelope
-}
-
 /// Sanitize model-derived text for markdown rendering: embedded
 /// fences are neutralized so they can never open or close a block,
 /// and control characters are stripped. Deterministic sections are

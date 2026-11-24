@@ -1002,12 +1002,15 @@ impl super::GuidanceSearchDb {
     }
 
     /// Fragment ids carrying any of the given lemmas (stable rowid order).
-    /// Fragment ids carrying any listed lemma, most matches first.
-    /// `fragment_lemmas` rows are unique per `(fragment_id, lemma)`, so
-    /// `COUNT(*)` is the number of distinct query lemmas matched: a
-    /// fragment matching the whole query outranks partial matches (exact
-    /// discrimination survives rank-only RRF fusion), while uniform
-    /// counts fall back to insertion order exactly as before.
+    /// Fragment ids carrying any listed lemma, most discriminative
+    /// matches first. `fragment_lemmas` rows are unique per
+    /// `(fragment_id, lemma)`, so each fragment scores the sum of its
+    /// matched lemmas' inverse document frequencies: a fragment
+    /// matching the whole query still outranks partial matches, while
+    /// a rare-term singleton (`acyclic`: 2 docs) now outranks a
+    /// ubiquitous-term singleton (`graph`: 300 docs) instead of tying
+    /// and falling back to path order. Ties still break on
+    /// content-stable keys, never ingest order.
     pub fn fragments_for_lemmas(
         &self,
         lemmas: &[String],
@@ -1016,7 +1019,33 @@ impl super::GuidanceSearchDb {
         if lemmas.is_empty() {
             return Ok(Vec::new());
         }
-        let placeholders: Vec<String> = (0..lemmas.len()).map(|i| format!("?{}", i + 1)).collect();
+        let weights = self.lemma_idf_weights(lemmas)?;
+        if weights.is_empty() {
+            return Ok(Vec::new());
+        }
+        // One CASE arm per lemma: the group's score is the IDF sum of
+        // its matched lemmas. Rounded so float accumulation order can
+        // never split an exact tie into a nondeterministic order.
+        let mut case = String::from("CASE d.lemma");
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        for (lemma, weight) in &weights {
+            let _ = write!(
+                case,
+                " WHEN ?{} THEN ?{}",
+                values.len() + 1,
+                values.len() + 2
+            );
+            values.push(rusqlite::types::Value::Text(lemma.clone()));
+            values.push(rusqlite::types::Value::Real(*weight));
+        }
+        case.push_str(" ELSE 0.0 END");
+        let in_list: Vec<String> = (0..weights.len())
+            .map(|i| format!("?{}", values.len() + i + 1))
+            .collect();
+        for (lemma, _) in &weights {
+            values.push(rusqlite::types::Value::Text(lemma.clone()));
+        }
+        values.push(rusqlite::types::Value::Integer(limit as i64));
         // `fragment_lemmas` is WITHOUT ROWID; ties break on
         // content-stable keys, never ingest order: parallel waves
         // insert in unstable order, so rowids must not leak into
@@ -1027,21 +1056,59 @@ impl super::GuidanceSearchDb {
              JOIN lemma_terms d ON d.id = l.lemma_id \
              JOIN files fl ON fl.id = f.file_id \
              WHERE d.lemma IN ({}) \
-             GROUP BY f.id, f.rowid ORDER BY COUNT(*) DESC, fl.relative_path ASC, f.range_json ASC, f.id ASC LIMIT ?{}",
-            placeholders.join(","),
-            lemmas.len() + 1
+             GROUP BY f.id, f.rowid ORDER BY ROUND(SUM({case}), 6) DESC, fl.relative_path ASC, f.range_json ASC, f.id ASC LIMIT ?{}",
+            in_list.join(","),
+            values.len()
         );
-        let mut values: Vec<rusqlite::types::Value> = lemmas
-            .iter()
-            .map(|l| rusqlite::types::Value::Text(l.clone()))
-            .collect();
-        values.push(rusqlite::types::Value::Integer(limit as i64));
         self.docs
             .sqlite_store()
             .with_conn(|conn| {
                 fluent_db::query::query_rows_from_iter(conn, &sql, values, |row| row.get(0))
             })
             .map_err(VectorDbError::from)
+    }
+
+    /// Inverse document frequency per lemma: `ln(corpus / docs)`, over
+    /// the fragments actually carrying the term. Lemmas matching
+    /// nothing score nothing and are dropped, so callers only pay for
+    /// terms that discriminate.
+    fn lemma_idf_weights(&self, lemmas: &[String]) -> Result<Vec<(String, f64)>, VectorDbError> {
+        let placeholders: Vec<String> = (0..lemmas.len()).map(|i| format!("?{}", i + 1)).collect();
+        let values: Vec<rusqlite::types::Value> = lemmas
+            .iter()
+            .map(|l| rusqlite::types::Value::Text(l.clone()))
+            .collect();
+        let sql = format!(
+            "SELECT d.lemma, COUNT(DISTINCT l.fragment_rowid) FROM lemma_terms d \
+             LEFT JOIN fragment_lemmas l ON l.lemma_id = d.id \
+             WHERE d.lemma IN ({}) GROUP BY d.lemma",
+            placeholders.join(",")
+        );
+        let freqs: Vec<(String, i64)> = self
+            .docs
+            .sqlite_store()
+            .with_conn(|conn| {
+                fluent_db::query::query_rows_from_iter(conn, &sql, values, |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+            })
+            .map_err(VectorDbError::from)?;
+        let total: i64 = self
+            .docs
+            .sqlite_store()
+            .query_row("SELECT COUNT(*) FROM fragments", &[], |row| row.get(0))
+            .map_err(VectorDbError::from)?
+            .unwrap_or(0);
+        let mut weights: Vec<(String, f64)> = freqs
+            .into_iter()
+            .filter(|(_, docs)| *docs > 0)
+            .map(|(lemma, docs)| {
+                let idf = (total.max(1) as f64 / docs as f64).ln();
+                (lemma, idf)
+            })
+            .collect();
+        weights.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(weights)
     }
 
     /// Major entity ids for a file (major = `grp = id`, or ungrouped).

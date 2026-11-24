@@ -178,7 +178,9 @@ fn decision_role_still_resolves_independently() {
     let config = load_config(dir.path()).expect("load");
     assert_ne!(
         config.decision.base_url,
-        generative_endpoint(&config).expect("generative resolves").base_url
+        generative_endpoint(&config)
+            .expect("generative resolves")
+            .base_url
     );
     assert!(config.decision.endpoint().is_some());
 }

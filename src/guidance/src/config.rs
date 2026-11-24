@@ -982,6 +982,19 @@ mod tests {
     }
 
     #[test]
+    fn test_default_config_specifies_no_models() {
+        // Fail-closed by construction: built-in defaults carry no
+        // endpoints, so a workspace with no config file resolves every
+        // model role to unavailable without dialing anything to find out.
+        let config = ProjectConfig::default();
+        assert!(generative_endpoint(&config).is_none());
+        assert!(!config.decision.enabled);
+        assert!(config.decision.base_url.is_empty());
+        assert!(config.models.is_empty());
+        assert!(config.providers.is_empty());
+    }
+
+    #[test]
     fn config_paths_override_defaults_when_found() {
         // A config file's paths win: absolute stays absolute,
         // relative resolves under the workspace.
