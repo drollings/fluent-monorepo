@@ -110,8 +110,14 @@ fn plan_from_query_marks_identifier_intent_for_symbols() {
     let planned = QueryPlanner::plan("AlphaSymbol", false);
     assert_eq!(planned.intent, QueryIntent::SingleIdentifier);
     let plan = plan_from_query("AlphaSymbol", &planned, 7);
-    assert_eq!(plan.routes.len(), 2);
+    // Single-route plan: only conceptual intent earns the Vector
+    // route, so rung 3 exists exactly where it may fire.
+    assert_eq!(plan.routes.len(), 1);
     assert_eq!(plan.prefer_symbol, Some(true));
+    let planned = QueryPlanner::plan("PRIOR_BOOST swamps RRF error message", false);
+    assert_eq!(planned.intent, QueryIntent::Conceptual);
+    let plan = plan_from_query("PRIOR_BOOST swamps RRF error message", &planned, 7);
+    assert_eq!(plan.routes.len(), 2);
     let planned = QueryPlanner::plan("how do things work", false);
     let plan = plan_from_query("how do things work", &planned, 7);
     assert_eq!(plan.prefer_symbol, Some(false));

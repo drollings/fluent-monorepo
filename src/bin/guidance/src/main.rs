@@ -327,6 +327,10 @@ enum Commands {
         #[arg(short = 'o', long)]
         db: Option<String>,
 
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
+
         /// Result limit. Absent = mode default (L0 drains the sweep;
         /// recall modes use 10). Present values clamp to [1, 50].
         #[arg(short = 'l', long)]
@@ -916,6 +920,7 @@ async fn main() {
             query,
             workspace,
             db,
+            json_dir,
             limit,
             fts,
             vector,
@@ -950,7 +955,7 @@ async fn main() {
             let db: &str = resolved_db.as_str();
             if !rg {
                 let resolved_guidance = resolve_cli_or_config(
-                    None,
+                    json_dir.as_deref(),
                     Some(&cfg.guidance_dir),
                     &workspace_path,
                     guidance_core::config::DEFAULT_GUIDANCE_DIR,
@@ -980,6 +985,7 @@ async fn main() {
                 &rg_options,
                 *include_fixtures,
                 *freshen,
+                json_dir.as_deref(),
             );
         }
         Some(Commands::Index {
@@ -1239,6 +1245,7 @@ async fn main() {
                     },
                     false,
                     false,
+                    None,
                 );
             } else {
                 eprintln!("No command given. Try `guidance --help` or `guidance <query>`.");

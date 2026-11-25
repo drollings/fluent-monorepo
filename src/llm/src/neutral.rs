@@ -164,7 +164,7 @@ impl PiiSpanDetector for RegexPiiDetector {
     }
 }
 
-/// PII detector over an explicit [`PatternSet`]. `RegexPiiDetector` is the
+/// PII detector over an explicit `PatternSet`. `RegexPiiDetector` is the
 /// locked-baseline alias; use `ScopedRegexPiiDetector::all()` to opt into
 /// the wider net. Additive: no existing call site changes behavior.
 ///

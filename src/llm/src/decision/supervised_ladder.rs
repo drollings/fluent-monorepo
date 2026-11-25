@@ -4,10 +4,10 @@
 //! Topology stays single-sourced: rung order resolves through
 //! [`ladder_plan`](super::dag::ladder_plan) via
 //! [`Rung::walk`](super::rungs::Rung::walk), so the rung order cannot drift
-//! from the canonical chain. [`decide_supervised`] runs that
+//! from the canonical chain. `decide_supervised` runs that
 //! order in two phases:
 //!
-//! 1. **Supervised wave.** The real [`SanitizeUnit`](crate::decision::SanitizeUnit)
+//! 1. **Supervised wave.** The real [`SanitizeUnit`]
 //!    plus three value-rung carriers ([`LadderRuleUnit`], [`LadderCacheUnit`],
 //!    [`LadderFallbackUnit`]) register as `Arc<dyn WvrComponent>` in a
 //!    [`SupervisedBatch`](fluent_concurrency::batch::SupervisedBatch) whose
@@ -29,12 +29,12 @@
 //!    canonical semantics, pinned by the parity tests.
 //!
 //! The pure render → decode → policy stage is supervised where it applies
-//! (it needs a [`QuestionSpec`](crate::decision::QuestionSpec) and
-//! [`ThresholdSet`](crate::decision::ThresholdSet), which the ladder
-//! signature does not carry) by [`supervise_pure_pipeline`], using the real
-//! [`RenderQuestionUnit`](crate::decision::RenderQuestionUnit),
-//! [`DecodeDecisionUnit`](crate::decision::DecodeDecisionUnit), and
-//! [`PolicyVerdictUnit`](crate::decision::PolicyVerdictUnit) units.
+//! (it needs a [`QuestionSpec`] and
+//! [`ThresholdSet`], which the ladder
+//! signature does not carry) by `supervise_pure_pipeline`, using the real
+//! [`RenderQuestionUnit`],
+//! [`DecodeDecisionUnit`], and
+//! [`PolicyVerdictUnit`] units.
 
 use std::future::Future;
 use std::sync::{Arc, LazyLock};
@@ -549,11 +549,11 @@ where
 /// decoded decision, and its policy verdict.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SupervisedPureOutcome {
-    /// Prompt rendered by [`RenderQuestionUnit`](crate::decision::RenderQuestionUnit).
+    /// Prompt rendered by [`RenderQuestionUnit`].
     pub prompt: String,
-    /// Decision decoded by [`DecodeDecisionUnit`](crate::decision::DecodeDecisionUnit).
+    /// Decision decoded by [`DecodeDecisionUnit`].
     pub decision: Decision,
-    /// Verdict read by [`PolicyVerdictUnit`](crate::decision::PolicyVerdictUnit).
+    /// Verdict read by [`PolicyVerdictUnit`].
     pub verdict: Verdict,
 }
 
@@ -561,13 +561,13 @@ pub struct SupervisedPureOutcome {
 ///
 /// The offline pure-scoring entry (kept: scored-log analysis with no live
 /// model; no in-repo callers yet, so no removal without a consumer).
-/// Wave one runs [`RenderQuestionUnit`](crate::decision::RenderQuestionUnit)
-/// and [`DecodeDecisionUnit`](crate::decision::DecodeDecisionUnit) under a
+/// Wave one runs [`RenderQuestionUnit`]
+/// and [`DecodeDecisionUnit`] under a
 /// [`SupervisedBatch`](fluent_concurrency::batch::SupervisedBatch) with
 /// typed seeds (`state`/`question` strings, the `raw_response` JSON value);
 /// the pair shares no typed channel (decode carries its own candidates),
 /// so concurrent wave-1 execution is sound. Wave two runs
-/// [`PolicyVerdictUnit`](crate::decision::PolicyVerdictUnit)
+/// [`PolicyVerdictUnit`]
 /// over the supervised decision. Every handoff uses the typed
 /// [`OutputStore`](fluent_wvr::OutputStore) channel. A rung that produces
 /// no verdict surfaces as [`Dependency`](WorkError::Dependency) (its

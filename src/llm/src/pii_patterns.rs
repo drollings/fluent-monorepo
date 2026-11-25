@@ -268,8 +268,8 @@ pub fn pii_patterns_all() -> &'static [PiiPattern] {
 }
 
 /// A redaction span in the *original* text: byte range plus the table
-/// entry that claimed it. Produced by [`find_redaction_spans`]; applied
-/// by [`apply_redactions`].
+/// entry that claimed it. Produced by `find_redaction_spans`; applied
+/// by `apply_redactions`.
 ///
 /// Canonical span type: [`crate::neutral::PiiSpan`] and [`ScoredSpan`]
 /// convert into/out of this shape without replacing it.

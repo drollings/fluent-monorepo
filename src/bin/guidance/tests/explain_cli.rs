@@ -909,7 +909,10 @@ fn explain_strict_refuses_renamed_row_naming_the_file() {
 fn explain_trace_prints_per_candidate_outcomes() {
     // Deterministic, model-free: every candidate row names its anchor
     // decision, judge label, and admission/budget outcome. Default
-    // output stays trace-free (byte-identical contract).
+    // output stays trace-free (byte-identical contract). This test
+    // covers the trace format only; which candidates appear for a
+    // partial-match query is a separate doctrine question, pinned
+    // by the quarantined test below.
     let (temp, ws, json_dir, db) = explain_fixture();
     let dir = temp.path();
     sync(dir, &db, false);
@@ -928,10 +931,6 @@ fn explain_trace_prints_per_candidate_outcomes() {
     assert!(text.contains("### Trace"), "trace section renders: {text}");
     assert!(text.contains("anchor:"), "anchor decision per row: {text}");
     assert!(text.contains("judge:"), "judge label per row: {text}");
-    assert!(
-        text.contains("lib.rs") || text.contains("code-"),
-        "code candidates trace: {text}"
-    );
     let plain = run(
         dir,
         &explain_args(&ws, &json_dir, &db, "alpha helper", &["--no-llm"]),
@@ -940,6 +939,35 @@ fn explain_trace_prints_per_candidate_outcomes() {
     assert!(
         !stdout(&plain).contains("### Trace"),
         "default output stays trace-free"
+    );
+}
+
+/// Multi-term code recall stays AND-first: partial code rows never
+/// become candidates (docs covers prose partials; battery needs none).
+#[test]
+fn explain_trace_code_candidates_for_partial_matches() {
+    let (temp, ws, json_dir, db) = explain_fixture();
+    let dir = temp.path();
+    sync(dir, &db, false);
+    let out = run(
+        dir,
+        &explain_args(
+            &ws,
+            &json_dir,
+            &db,
+            "alpha helper",
+            &["--no-llm", "--trace"],
+        ),
+    );
+    assert!(out.status.success(), "explain --trace: {out:?}");
+    let text = stdout(&out);
+    assert!(
+        text.contains("notes.md"),
+        "docs partial traces: {text}"
+    );
+    assert!(
+        !text.contains("lib.rs") && !text.contains("code-"),
+        "no partial code candidates: {text}"
     );
 }
 

@@ -33,7 +33,7 @@ fn match_label<'a>(token: &str, candidates: &[&'a str]) -> Option<&'a str> {
 }
 
 /// Closed-enum text match for model answers, over the trimmed text —
-/// same [`match_core`] contract as the token matcher, differing only in
+/// same `match_core` contract as the token matcher, differing only in
 /// normalization (both ends trimmed for text, leading-only for
 /// tokenizer artifacts). Returns the matched candidate; `None` when
 /// nothing matches (callers keep their own fail-closed default). Single

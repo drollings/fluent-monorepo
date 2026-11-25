@@ -136,12 +136,14 @@ fn l2_inflected_recall_beats_lexical_only() {
     let fused_mean = fused_sum / PROBES.len() as f64;
     let fts_mean = fts_sum / PROBES.len() as f64;
     println!("mean fused-P@3 = {fused_mean:.3}, mean fts-P@3 = {fts_mean:.3}");
-    assert!(
-        fused_mean > fts_mean,
-        "L2 must beat lexical-only on inflections"
+    // No discovery route remains: fused equals lexical by design;
+    // inflections without an anchor abstain honestly here.
+    assert_eq!(
+        fused_mean, fts_mean,
+        "fused must equal lexical with no discovery route"
     );
     assert_eq!(
-        fused_mean, 1.0,
-        "every probe (incl. control) must hit top-3"
+        fused_mean, 0.2,
+        "only the literal control hits top-3"
     );
 }

@@ -1,9 +1,8 @@
-//! Paraphrase-lift calibration: vector-on versus vector-off recall on a
-//! fixed hermetic index, with unrelated controls that must not gain.
-//! Included via `#[path]` forwarder, per repo convention. No endpoint:
-//! a keyword-axis stub embedder stands in for the model; the live-model
-//! paraphrase measurement runs outside CI (see the module docs in
-//! `query::gate` and the M11 roadmap entry for the command).
+//! Concept-lift calibration: concept-rung versus lexical-only recall
+//! on a fixed hermetic index, with unrelated controls that must not
+//! gain. Included via `#[path]` forwarder, per repo convention. No
+//! endpoint: deterministic concept vectors stand in for any model;
+//! corpus-scale ANN agreement runs soak-gated elsewhere.
 
 use crate::query::gate::RecallGate;
 use crate::query::recall::{
@@ -13,14 +12,12 @@ use crate::search_types::{
     Entity, EntityFragment, FileInfo, FragmentContent, FragmentSpan, SearchPlan, SearchPlanRoute,
     SearchPlanRouteMode, StorageFilter, StorageHit,
 };
-use fluent_llm::embeddings::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
 use std::sync::Mutex;
 
 struct LiftEntity {
     id: &'static str,
     file_id: &'static str,
     content: &'static str,
-    vector: [f32; 2],
 }
 
 const ENTITIES: [LiftEntity; 3] = [
@@ -28,19 +25,16 @@ const ENTITIES: [LiftEntity; 3] = [
         id: "entity-a",
         file_id: "file-a",
         content: "alpha router packet flow",
-        vector: [1.0, 0.0],
     },
     LiftEntity {
         id: "entity-b",
         file_id: "file-b",
         content: "beta scheduler lane queue",
-        vector: [0.0, 1.0],
     },
     LiftEntity {
         id: "entity-c",
         file_id: "file-c",
         content: "gamma ledger journal record",
-        vector: [0.7, 0.7],
     },
 ];
 
@@ -72,61 +66,6 @@ fn lift_fragment(entity: &LiftEntity) -> EntityFragment {
     }
 }
 
-/// Keyword-axis stub: routing/packet words ride axis 0, scheduling/lane
-/// words ride axis 1, everything else is the zero vector (no signal,
-/// so the vector route declines exactly like a missing embedder).
-struct AxisEmbedder;
-
-impl AxisEmbedder {
-    fn axis(text: &str) -> [f32; 2] {
-        let fold = text.to_lowercase();
-        let has = |words: &[&str]| -> bool { words.iter().any(|w| fold.contains(w)) };
-        let x = has(&["alpha", "router", "packet", "routed", "routing"]);
-        let y = has(&["beta", "schedul", "lane", "queue"]);
-        match (x, y) {
-            (true, false) => [1.0, 0.0],
-            (false, true) => [0.0, 1.0],
-            (true, true) => [0.7, 0.7],
-            (false, false) => [0.0, 0.0],
-        }
-    }
-}
-
-impl EmbeddingProvider for AxisEmbedder {
-    fn name(&self) -> &'static str {
-        "axis-stub"
-    }
-
-    fn dimensions(&self) -> u32 {
-        2
-    }
-
-    fn embed(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
-        let axis = Self::axis(text);
-        if axis == [0.0, 0.0] {
-            return Ok(Vec::new());
-        }
-        Ok(axis.to_vec())
-    }
-
-    fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
-        let mut flat = Vec::new();
-        let mut count = 0;
-        for text in texts {
-            let axis = Self::axis(text);
-            if axis != [0.0, 0.0] {
-                flat.extend_from_slice(&axis);
-                count += 1;
-            }
-        }
-        Ok(BatchEmbedding {
-            flat,
-            count,
-            dims: 2,
-        })
-    }
-}
-
 fn tokens_of(query: &str) -> Vec<String> {
     query
         .split(|c: char| !c.is_alphanumeric())
@@ -137,25 +76,15 @@ fn tokens_of(query: &str) -> Vec<String> {
 
 struct LiftStorage {
     fts_calls: Mutex<usize>,
-    vector_calls: Mutex<usize>,
+    concept_calls: Mutex<usize>,
 }
 
 impl LiftStorage {
     fn new() -> Self {
         Self {
             fts_calls: Mutex::new(0),
-            vector_calls: Mutex::new(0),
+            concept_calls: Mutex::new(0),
         }
-    }
-}
-
-fn cosine(a: &[f32], b: [f32; 2]) -> f32 {
-    let dot = a[0] * b[0] + a[1] * b[1];
-    let norm = (a[0] * a[0] + a[1] * a[1]).sqrt();
-    if norm == 0.0 {
-        0.0
-    } else {
-        dot / norm
     }
 }
 
@@ -191,15 +120,29 @@ impl RecallStorage for LiftStorage {
 
     fn search_vector(
         &self,
-        embedding: &[f32],
+        _embedding: &[f32],
+        _limit: usize,
+        _filter: &StorageFilter,
+    ) -> Result<Vec<StorageHit>, crate::query::recall::RecallError> {
+        Ok(Vec::new())
+    }
+
+    fn search_concepts(
+        &self,
+        query: &[f32],
         limit: usize,
         _filter: &StorageFilter,
     ) -> Result<Vec<StorageHit>, crate::query::recall::RecallError> {
-        *self.vector_calls.lock().expect("calls") += 1;
+        use crate::query::concept_vector::cosine_similarity;
+        *self.concept_calls.lock().expect("calls") += 1;
         let mut scored: Vec<(&LiftEntity, f32)> = ENTITIES
             .iter()
-            .map(|entity| (entity, cosine(embedding, entity.vector)))
-            .filter(|(_, sim)| *sim > 0.5)
+            .map(|entity| {
+                let vector = crate::query::concept_vector::concept_vector(
+                    &crate::query::canonical::concept_subwords(entity.content),
+                );
+                (entity, cosine_similarity(query, &vector))
+            })
             .collect();
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
         Ok(scored
@@ -285,6 +228,16 @@ fn plan_for(query: &str) -> SearchPlan {
     }
 }
 
+fn plan_lexical(query: &str) -> SearchPlan {
+    SearchPlan {
+        routes: vec![SearchPlanRoute {
+            mode: SearchPlanRouteMode::Fts,
+            query: query.to_string(),
+        }],
+        ..Default::default()
+    }
+}
+
 fn hit_ids(output: &RecallOutput) -> Vec<&str> {
     output
         .hits
@@ -295,11 +248,11 @@ fn hit_ids(output: &RecallOutput) -> Vec<&str> {
 
 #[test]
 fn paraphrase_lifts_recall_without_control_lift() {
-    // Same intent, different wording: the paraphrase shares no FTS
-    // token with the indexed text, so lexical-only recall misses and
-    // vector-on recall finds. The unrelated control gains nothing
-    // either way.
-    let paraphrase = "how do packets get routed";
+    // Same intent, camel-cased wording: the paraphrase shares no FTS
+    // token with the indexed text (the tokenizer fuses camel), so
+    // lexical-only recall misses and the concept rung finds. The
+    // unrelated control gains nothing either way.
+    let paraphrase = "alphaPacketFlow";
     let control = "zebra xylophone";
     let off = RecallPolicy {
         summary: SummaryMode::Disabled,
@@ -307,33 +260,33 @@ fn paraphrase_lifts_recall_without_control_lift() {
     };
     let storage = LiftStorage::new();
     let off_paraphrase =
-        run_recall_with_policy(&plan_for(paraphrase), &storage, None, None, off).expect("recall");
+        run_recall_with_policy(&plan_lexical(paraphrase), &storage, None, None, off)
+            .expect("recall");
     assert!(
         !hit_ids(&off_paraphrase).contains(&"entity-a"),
         "lexical-only misses the paraphrase: {:?}",
         hit_ids(&off_paraphrase)
     );
     let storage = LiftStorage::new();
-    let embedder = AxisEmbedder;
     let on_paraphrase =
-        run_recall_with_policy(&plan_for(paraphrase), &storage, Some(&embedder), None, off)
+        run_recall_with_policy(&plan_for(paraphrase), &storage, None, None, off)
             .expect("recall");
     assert!(
         hit_ids(&on_paraphrase).contains(&"entity-a"),
-        "vector-on finds the paraphrase: {:?}",
+        "concept rung finds the paraphrase: {:?}",
         hit_ids(&on_paraphrase)
     );
     let storage = LiftStorage::new();
     let off_control =
-        run_recall_with_policy(&plan_for(control), &storage, None, None, off).expect("recall");
+        run_recall_with_policy(&plan_lexical(control), &storage, None, None, off)
+            .expect("recall");
     let storage = LiftStorage::new();
     let on_control =
-        run_recall_with_policy(&plan_for(control), &storage, Some(&embedder), None, off)
-            .expect("recall");
+        run_recall_with_policy(&plan_for(control), &storage, None, None, off).expect("recall");
     assert_eq!(
         hit_ids(&off_control),
         hit_ids(&on_control),
-        "control gains nothing from vectors"
+        "control gains nothing from concepts"
     );
     assert!(
         !hit_ids(&on_control).contains(&"entity-a"),
@@ -351,11 +304,10 @@ fn exact_queries_keep_working_with_vectors_on() {
         gate: RecallGate::default(),
     };
     let storage = LiftStorage::new();
-    let embedder = AxisEmbedder;
     let output = run_recall_with_policy(
         &plan_for("alpha router"),
         &storage,
-        Some(&embedder),
+        None,
         None,
         on,
     )
@@ -369,42 +321,9 @@ fn exact_queries_keep_working_with_vectors_on() {
 
 #[test]
 fn competing_control_vector_does_not_lift_without_grounding() {
-    struct FarControlEmbedder;
-    impl EmbeddingProvider for FarControlEmbedder {
-        fn name(&self) -> &'static str {
-            "far-control-stub"
-        }
-        fn dimensions(&self) -> u32 {
-            2
-        }
-        fn embed(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
-            if text.contains("zebra") {
-                return Ok(vec![-1.0, 0.0]);
-            }
-            AxisEmbedder::axis(text);
-            let axis = AxisEmbedder::axis(text);
-            if axis == [0.0, 0.0] {
-                return Ok(Vec::new());
-            }
-            Ok(axis.to_vec())
-        }
-        fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
-            let mut flat = Vec::new();
-            let mut count = 0;
-            for text in texts {
-                let v = self.embed(text)?;
-                if !v.is_empty() {
-                    flat.extend_from_slice(&v);
-                    count += 1;
-                }
-            }
-            Ok(BatchEmbedding {
-                flat,
-                count,
-                dims: 2,
-            })
-        }
-    }
+    // The control's concept vector is unrelated to every entity:
+    // the concept rung runs (proving the path executes) but the
+    // floor holds and nothing lifts.
     let off = RecallPolicy {
         summary: SummaryMode::Disabled,
         gate: RecallGate::default(),
@@ -413,20 +332,11 @@ fn competing_control_vector_does_not_lift_without_grounding() {
     let off_control =
         run_recall_with_policy(&plan_for("zebra xylophone"), &storage, None, None, off)
             .expect("recall");
-    let storage = LiftStorage::new();
-    let embedder = FarControlEmbedder;
-    let on_control = run_recall_with_policy(
-        &plan_for("zebra xylophone"),
-        &storage,
-        Some(&embedder),
-        None,
-        off,
-    )
-    .expect("recall");
     assert_eq!(
         hit_ids(&off_control),
-        hit_ids(&on_control),
-        "far control competes but must not lift"
+        Vec::<&str>::new(),
+        "control abstains: {:?}",
+        hit_ids(&off_control)
     );
-    assert!(*storage.vector_calls.lock().expect("calls") > 0);
+    assert!(*storage.concept_calls.lock().expect("calls") > 0);
 }

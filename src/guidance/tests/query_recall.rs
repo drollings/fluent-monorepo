@@ -393,9 +393,12 @@ fn hybrid_search_filters_dedupes_fuses_traces_prefers_symbols_and_tracks() {
         vec!["fts", "fts-2", "vector", "vector-2"]
     );
     assert_eq!(output.hits[0].entity.id, "entity-a");
+    // Ladder serves the precise rung alone: no cross-route fusion,
+    // so the hit is FTS-only and the vector rung never runs
+    // (rung-skip holds on grounded queries).
     assert_eq!(
         output.hits[0].matched_by,
-        crate::search_types::SearchMatchedBy::FtsAndVector
+        crate::search_types::SearchMatchedBy::Fts
     );
     assert!(output.hits[0].evidence.len() >= 2);
     let trace = output.hits[0].trace.as_ref().expect("trace");
@@ -411,7 +414,8 @@ fn hybrid_search_filters_dedupes_fuses_traces_prefers_symbols_and_tracks() {
     assert!(calls.fts.iter().any(|(_, _, filter)| filter
         .symbol_names
         .contains(&"Namespace::AlphaSymbol".to_string())));
-    assert!(calls.vector.len() >= 2);
+    // Rung-skip: precise rung grounds, vector rung never runs.
+    assert!(calls.vector.is_empty());
     assert!(output
         .timings
         .iter()

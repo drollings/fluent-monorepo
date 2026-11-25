@@ -10,7 +10,7 @@ use crate::query::search_db::{FileRecord, FragmentLemma, GuidanceSearchDb};
 use crate::ast_parser::CommentBlock;
 use crate::diff::ScannedFile;
 use crate::extractor::{FragmentMetadata, PreparedFragment};
-use crate::query::db_storage::{fragment_lemma, fragment_record, symbol_record};
+use crate::query::db_storage::{fragment_lemma, fragment_record, phrase_records, symbol_record};
 use crate::query::ingest::{ingest_text_file, lemmas_for_comment_texts, query_lemmas, IngestStats};
 use crate::search_types::{
     CodeEntityModifier, EntityFragment, EntityMetadata, FileInfo, FileKind, FragmentContent,
@@ -83,6 +83,7 @@ impl FragmentWriter {
         }
         let mut records = Vec::with_capacity(fragments.len());
         let mut symbols = Vec::new();
+        let mut phrases = Vec::new();
         for (index, fragment) in fragments.iter().enumerate() {
             let entity = prepared_to_entity(&file.id, fragment);
             let mut row = fragment_record(&entity);
@@ -95,6 +96,7 @@ impl FragmentWriter {
             if let Some(symbol) = symbol_record(&entity) {
                 symbols.push(symbol);
             }
+            phrases.extend(phrase_records(&entity));
         }
         let lemmas = lemmas_by_fragment(&file.id, kind, fragments, blocks, nlp);
         let count = db
@@ -102,6 +104,11 @@ impl FragmentWriter {
             .map_err(|e| format!("commit: {e}"))?;
         db.replace_symbols(&symbols)
             .map_err(|e| format!("symbols: {e}"))?;
+        db.replace_phrases(&phrases)
+            .map_err(|e| format!("phrases: {e}"))?;
+        let concepts = concept_vectors_for_phrases(&phrases);
+        db.replace_concept_vectors(&concepts)
+            .map_err(|e| format!("concepts: {e}"))?;
         Ok(count)
     }
 
@@ -145,9 +152,55 @@ impl FragmentWriter {
     ) -> Result<usize, String> {
         let rows: Vec<crate::query::search_db::SymbolRecord> =
             fragments.iter().filter_map(symbol_record).collect();
-        db.replace_symbols(&rows)
-            .map_err(|e| format!("symbols: {e}"))
+        let committed = db
+            .replace_symbols(&rows)
+            .map_err(|e| format!("symbols: {e}"))?;
+        // Phrase postings ride the same repair: a backfilled file must
+        // not stay phrase-less while its siblings carry phrases.
+        let phrases: Vec<crate::query::search_db::PhraseRecord> =
+            fragments.iter().flat_map(phrase_records).collect();
+        db.replace_phrases(&phrases)
+            .map_err(|e| format!("phrases: {e}"))?;
+        let concepts = concept_vectors_for_phrases(&phrases);
+        db.replace_concept_vectors(&concepts)
+            .map_err(|e| format!("concepts: {e}"))?;
+        Ok(committed)
     }
+}
+
+/// Concept-vector rows for phrase postings: group by fragment,
+/// hash the union subwords, store q8 only (no f32 duplicate).
+fn concept_vectors_for_phrases(
+    phrases: &[crate::query::search_db::PhraseRecord],
+) -> Vec<crate::query::search_db::ConceptVectorRow> {
+    use crate::query::concept_vector::fragment_concept_vector;
+    use crate::query::search_db::ConceptVectorRow;
+    let mut grouped: Vec<(String, String, Vec<String>)> = Vec::new();
+    for phrase in phrases {
+        match grouped
+            .iter_mut()
+            .find(|(fragment, _, _)| fragment == &phrase.fragment_id)
+        {
+            Some((_, _, texts)) => texts.push(phrase.phrase.clone()),
+            None => grouped.push((
+                phrase.fragment_id.clone(),
+                phrase.file_id.clone(),
+                vec![phrase.phrase.clone()],
+            )),
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|(fragment_id, file_id, texts)| {
+            let vector = fragment_concept_vector(&texts);
+            let q8 = search_vector::math::QuantizedEmbedding::from_f32(&vector);
+            ConceptVectorRow {
+                file_id,
+                fragment_id,
+                q8: search_vector::math::quantized_to_bytes(&q8),
+            }
+        })
+        .collect()
 }
 
 /// Vector-count failure, shared by both policies.

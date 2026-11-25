@@ -85,7 +85,8 @@ pub fn symbol_names(query: &str) -> Vec<String> {
 
 /// Owner-aware symbol name: keeps `Owner::name` only for uppercase owners.
 /// Source: `pipeline/search/index.ts` (`symbolNameFromToken`), via
-/// `guidance-core::search_types::symbol_name_from_token` (moved, not copied).#[must_use]
+/// `guidance-core::search_types::symbol_name_from_token` (moved, not copied).
+#[must_use]
 pub fn symbol_name_from_token(token: &str) -> Option<String> {
     let parts: Vec<&str> = token.split("::").filter(|p| !p.is_empty()).collect();
     let name = parts.last().copied().unwrap_or(token);

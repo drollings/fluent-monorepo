@@ -320,3 +320,65 @@ fn lemma_rank_weights_rarity_over_count_ties() {
     expected.extend(ubiq_ids);
     assert_eq!(ranked, expected, "rarity outranks path order");
 }
+
+/// Phrase units for one code fragment: the whole symbol name, the
+/// qualified `scope::name`, the signature head, and each doc
+/// sentence — identity units for the rung-1 vocabulary, named here
+/// so the writer cannot drift them.
+#[test]
+fn phrase_records_name_code_symbols_whole() {
+    let rows = phrase_records(&code_fragment());
+    let names: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| (row.phrase.as_str(), row.kind.as_str()))
+        .collect();
+    assert!(names.contains(&("alpha", "name")), "{names:?}");
+    // Qualified names keep word order with normalized separators.
+    assert!(names.contains(&("mod alpha", "qualified")), "{names:?}");
+    assert!(
+        names.contains(&("export function alpha", "signature")),
+        "{names:?}"
+    );
+    assert!(names.contains(&("does alpha", "doc")), "{names:?}");
+    assert!(rows.iter().all(|row| row.file_id == "file-1" && row.fragment_id == "frag-1"));
+}
+
+/// Markdown headings and scopeless symbols degrade gracefully:
+/// headings become heading phrases, missing pieces are skipped
+/// rather than invented, and metadata-free fragments yield nothing.
+#[test]
+fn phrase_records_cover_headings_and_skip_gaps() {
+    let mut heading = code_fragment();
+    heading.metadata = Some(EntityMetadata::Markdown {
+        heading: Some("Notes on sync".to_string()),
+        level: Some(2),
+        scope: None,
+    });
+    let rows = phrase_records(&heading);
+    let names: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| (row.phrase.as_str(), row.kind.as_str()))
+        .collect();
+    assert_eq!(names, vec![("notes on sync", "heading")], "{names:?}");
+
+    let mut scopeless = code_fragment();
+    scopeless.metadata = Some(EntityMetadata::Code {
+        symbol_type: CodeSymbolType::Function,
+        symbol_name: Some("beta".to_string()),
+        scope: None,
+        node_type: None,
+        signature: None,
+        doc: None,
+        modifiers: vec![],
+    });
+    let rows = phrase_records(&scopeless);
+    let names: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|row| (row.phrase.as_str(), row.kind.as_str()))
+        .collect();
+    assert_eq!(names, vec![("beta", "name")], "{names:?}");
+
+    let mut bare = code_fragment();
+    bare.metadata = None;
+    assert!(phrase_records(&bare).is_empty());
+}

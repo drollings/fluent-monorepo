@@ -54,6 +54,43 @@ pub trait RecallStorage: Send + Sync {
         limit: usize,
         filter: &StorageFilter,
     ) -> Result<Vec<StorageHit>, RecallError>;
+    /// Phrase postings for one entity: identity units the
+    /// corroboration join reads (empty default keeps fakes valid).
+    fn phrases_for_entity(&self, _entity_id: &str) -> Result<Vec<String>, RecallError> {
+        Ok(Vec::new())
+    }
+    /// Batched phrase postings for many entities in one round trip.
+    /// Defaults to per-entity calls so existing fakes stay valid.
+    fn phrases_for_entities(
+        &self,
+        entity_ids: &[String],
+    ) -> Result<HashMap<String, Vec<String>>, RecallError> {
+        let mut out = HashMap::new();
+        for id in entity_ids {
+            out.insert(id.clone(), self.phrases_for_entity(id)?);
+        }
+        Ok(out)
+    }
+    /// Phrase-identity discovery for rung 2 (empty default
+    /// keeps fakes valid).
+    fn search_phrases(
+        &self,
+        _subwords: &[String],
+        _limit: usize,
+        _filter: &StorageFilter,
+    ) -> Result<Vec<StorageHit>, RecallError> {
+        Ok(Vec::new())
+    }
+    /// Concept-vector discovery for rung 3 (empty default
+    /// keeps fakes valid).
+    fn search_concepts(
+        &self,
+        _query: &[f32],
+        _limit: usize,
+        _filter: &StorageFilter,
+    ) -> Result<Vec<StorageHit>, RecallError> {
+        Ok(Vec::new())
+    }
     /// Generated-summary recall (fragment ids whose summary matches).
     /// Defaults to empty so existing fakes and adapters stay valid; the
     /// summary index serves it once the pass has projected summaries.
@@ -196,10 +233,12 @@ pub enum SummaryMode {
 /// mapping instead of copying the derivation per call site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchMode {
-    /// RRF fusion across FTS + vector + lemma routes.
+    /// Ordered rungs (precise → phrase → vector) with abstention
+    /// flow; RRF survives only within the precise rung.
     #[default]
     Fuse,
-    /// Lexical FTS route only.
+    /// Lexical rungs only (precise FTS, then phrase corroboration
+    /// on abstention); never approximate.
     Fts,
     /// Vector route only (declines without an embedder).
     Vector,
@@ -213,7 +252,7 @@ pub enum SearchMode {
 pub struct RecallPolicy {
     /// Summary route mode.
     pub summary: SummaryMode,
-    /// Relevance gate ahead of fusion (keep-all default).
+    /// Relevance gate within each rung (keep-all default).
     pub gate: super::gate::RecallGate,
 }
 
@@ -268,8 +307,8 @@ impl RecallPolicy {
 }
 
 /// Run the hybrid recall pipeline end to end. Source: `searchWorkspaceIndex`.
-/// The lemma route (P1 L2) always participates; it yields nothing when
-/// normalization is empty.
+/// Lemma discovery is gone: no lemma route runs, so lemma-only
+/// fragments never enter the set (pinned by mechanism test).
 pub fn run_recall(
     plan: &SearchPlan,
     storage: &dyn RecallStorage,
@@ -282,6 +321,9 @@ pub fn run_recall(
 /// Policy-aware recall: `run_recall` with an explicit [`RecallPolicy`].
 /// `Shadow` computes the summary route for agreement logging without
 /// fusing; `Act` fuses summary candidates with source-only citations.
+///
+/// Ordered rungs with abstention flow (fused-shape plans only).
+/// First non-empty candidate set wins; errors abort.
 pub fn run_recall_with_policy(
     plan: &SearchPlan,
     storage: &dyn RecallStorage,
@@ -310,49 +352,40 @@ pub fn run_recall_with_policy(
     };
     timings.record("search_filter");
     let has_searchable_files = !filter_matches_no_files(&filter);
-    let vector_by_route = {
-        let _embed_phase = crate::profile::Phase::new("recall.query_embed");
-        if has_searchable_files && plan_uses_vector(&normalized) {
-            embed_vector_routes(&normalized.routes, embedder)?
-        } else {
-            HashMap::new()
-        }
-    };
-    timings.record("query_embedding");
-    let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
-    let mut recall_depth = RECALL_INITIAL_DEPTH;
-    if has_searchable_files {
-        recall_depth = collect_adaptive_recall(
+    // The ladder engages whenever precise routes exist: rung 1 runs
+    // them, rung 2 corroborates on abstention, rung 3 needs a Vector
+    // route on top (conceptual intent only). Single-vector plans keep
+    // their single rung; the vector backend stays explicit.
+    let has_precise = normalized
+        .routes
+        .iter()
+        .any(|route| route.mode != SearchPlanRouteMode::Vector);
+    let outcome = if has_precise {
+        run_ladder(
             &normalized,
             &filter,
-            &vector_by_route,
-            nlp,
+            has_searchable_files,
             limit,
             storage,
-            &mut candidates,
+            embedder,
+            nlp,
             policy,
-        )?;
-    }
-    timings.record("recall");
-    if !policy.gate.is_keep_all() {
-        let mut seen = std::collections::HashSet::new();
-        let mut gate_terms = Vec::new();
-        for route in &normalized.routes {
-            for term in crate::query::funnel::significant_terms(&route.query) {
-                if seen.insert(term.clone()) {
-                    gate_terms.push(term);
-                }
-            }
-        }
-        let report =
-            crate::query::gate::apply_recall_gate(&mut candidates, &gate_terms, &policy.gate);
-        tracing::info!(
-            target: "recall_gate",
-            kept = report.kept,
-            dropped = report.dropped,
-            "relevance gate before fusion",
-        );
-    }
+            &mut timings,
+        )?
+    } else {
+        run_single_rung(
+            &normalized,
+            &filter,
+            has_searchable_files,
+            limit,
+            storage,
+            embedder,
+            nlp,
+            policy,
+            &mut timings,
+        )?
+    };
+    let (mut candidates, recall_depth, vector_by_route) = outcome.unwrap_or_default();
     if let Some(tracked) = normalized.track_entity_id.clone() {
         force_track_entity(
             &tracked,
@@ -392,6 +425,310 @@ pub fn run_recall_with_policy(
         tracked_hit,
         timings: timings.finish(),
     })
+}
+
+/// One rung's result: its candidate set, the depth it ran at,
+/// and any query embeddings it computed (vector rung only).
+type RungOutcome = (
+    HashMap<String, RecallCandidate>,
+    usize,
+    HashMap<String, Vec<f32>>,
+);
+
+/// Ladder for fused-shape plans: precise → phrase → vector.
+/// First non-empty set wins via one combinator (no hand chain).
+#[allow(clippy::too_many_arguments)]
+fn run_ladder(
+    normalized: &ResolvedSearchPlan,
+    filter: &StorageFilter,
+    has_searchable_files: bool,
+    limit: usize,
+    storage: &dyn RecallStorage,
+    embedder: Option<&dyn fluent_llm::embeddings::EmbeddingProvider>,
+    nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
+    policy: RecallPolicy,
+    timings: &mut TimingCollector,
+) -> Result<Option<RungOutcome>, RecallError> {
+    let outcome = fluent_concurrency::ladder::first_accept_in_order_sync(
+        ["precise", "phrase", "vector"],
+        |rung: &str| -> Result<Option<RungOutcome>, RecallError> {
+            match rung {
+                "precise" => run_precise_rung(
+                    normalized,
+                    filter,
+                    has_searchable_files,
+                    limit,
+                    storage,
+                    nlp,
+                    policy,
+                ),
+                "phrase" => run_phrase_rung(normalized, filter, limit, storage),
+                _ => run_vector_rung(
+                    normalized,
+                    filter,
+                    has_searchable_files,
+                    limit,
+                    storage,
+                    embedder,
+                    nlp,
+                    policy,
+                ),
+            }
+        },
+        |_: &RecallError| true,
+    )?;
+    timings.record("recall");
+    Ok(outcome)
+}
+
+/// Single-rung recall for single-route plans: the pre-ladder loop
+/// verbatim, so those surfaces stay byte-identical.
+#[allow(clippy::too_many_arguments)]
+fn run_single_rung(
+    normalized: &ResolvedSearchPlan,
+    filter: &StorageFilter,
+    has_searchable_files: bool,
+    limit: usize,
+    storage: &dyn RecallStorage,
+    embedder: Option<&dyn fluent_llm::embeddings::EmbeddingProvider>,
+    nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
+    policy: RecallPolicy,
+    timings: &mut TimingCollector,
+) -> Result<Option<RungOutcome>, RecallError> {
+    let vector_by_route = {
+        let _embed_phase = crate::profile::Phase::new("recall.query_embed");
+        if has_searchable_files && plan_uses_vector(normalized) {
+            embed_vector_routes(&normalized.routes, embedder)?
+        } else {
+            HashMap::new()
+        }
+    };
+    timings.record("query_embedding");
+    let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
+    let mut recall_depth = RECALL_INITIAL_DEPTH;
+    if has_searchable_files {
+        recall_depth = collect_adaptive_recall(
+            normalized,
+            filter,
+            &vector_by_route,
+            nlp,
+            limit,
+            storage,
+            &mut candidates,
+            policy,
+        )?;
+    }
+    timings.record("recall");
+    log_corroboration(&normalized.routes, &candidates, storage);
+    apply_gate_policy(&normalized.routes, &mut candidates, &policy);
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((candidates, recall_depth, vector_by_route)))
+}
+
+/// Rung 1: precise routes (everything but vector) through the
+/// adaptive loop plus gate. Empty (or file-less) abstains.
+#[allow(clippy::too_many_arguments)]
+fn run_precise_rung(
+    normalized: &ResolvedSearchPlan,
+    filter: &StorageFilter,
+    has_searchable_files: bool,
+    limit: usize,
+    storage: &dyn RecallStorage,
+    nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
+    policy: RecallPolicy,
+) -> Result<Option<RungOutcome>, RecallError> {
+    if !has_searchable_files {
+        return Ok(None);
+    }
+    let mut precise = normalized.clone();
+    precise
+        .routes
+        .retain(|route| route.mode != SearchPlanRouteMode::Vector);
+    if precise.routes.is_empty() {
+        return Ok(None);
+    }
+    let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
+    let depth = collect_adaptive_recall(
+        &precise,
+        filter,
+        &HashMap::new(),
+        nlp,
+        limit,
+        storage,
+        &mut candidates,
+        policy,
+    )?;
+    log_corroboration(&precise.routes, &candidates, storage);
+    apply_gate_policy(&precise.routes, &mut candidates, &policy);
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((candidates, depth, HashMap::new())))
+}
+
+/// Rung 2: phrase-identity discovery on precise abstention. Query
+/// subwords (camel-aware) must all appear in the entity's phrases;
+/// full coverage keeps controls dark while rescuing symbols the
+/// token-exact FTS misses.
+fn run_phrase_rung(
+    normalized: &ResolvedSearchPlan,
+    filter: &StorageFilter,
+    limit: usize,
+    storage: &dyn RecallStorage,
+) -> Result<Option<RungOutcome>, RecallError> {
+    let Some(query) = normalized.routes.first().map(|route| route.query.clone()) else {
+        return Ok(None);
+    };
+    let subwords = crate::query::corroboration::corroboration_query_terms(&query);
+    if subwords.is_empty() {
+        return Ok(None);
+    }
+    let hits = storage.search_phrases(&subwords, limit, filter)?;
+    if hits.is_empty() {
+        return Ok(None);
+    }
+    let route = RecallRoute {
+        id: "phrase".to_string(),
+        mode: RecallPath::Phrase,
+        query,
+        filter: filter.clone(),
+        vector_route_id: None,
+        lemmas: Vec::new(),
+    };
+    let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
+    add_recall_hits(&mut candidates, &hits, &route, storage, 0)?;
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((candidates, limit, HashMap::new())))
+}
+
+/// Rung 3: concept-vector last resort for conceptual intent.
+/// Runs only on rungs-1–2 abstention; needs no model (query
+/// vector is deterministic). Results read approximate.
+#[allow(clippy::too_many_arguments)]
+fn run_vector_rung(
+    normalized: &ResolvedSearchPlan,
+    filter: &StorageFilter,
+    has_searchable_files: bool,
+    limit: usize,
+    storage: &dyn RecallStorage,
+    _embedder: Option<&dyn fluent_llm::embeddings::EmbeddingProvider>,
+    _nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
+    _policy: RecallPolicy,
+) -> Result<Option<RungOutcome>, RecallError> {
+    if !has_searchable_files {
+        return Ok(None);
+    }
+    if !normalized
+        .routes
+        .iter()
+        .any(|route| route.mode == SearchPlanRouteMode::Vector)
+    {
+        return Ok(None);
+    }
+    let Some(query) = normalized.routes.first().map(|route| route.query.clone()) else {
+        return Ok(None);
+    };
+    let vector = crate::query::concept_vector::concept_query_vector(&query);
+    if vector.iter().all(|value| *value == 0.0) {
+        return Ok(None);
+    }
+    let hits = storage.search_concepts(&vector, limit, filter)?;
+    // Similarity floor keeps controls dark: nearest-junk never
+    // serves, however empty the earlier rungs are.
+    let hits: Vec<StorageHit> = hits
+        .into_iter()
+        .filter(|hit| {
+            hit.score >= f64::from(crate::query::concept_vector::CONCEPT_SIMILARITY_FLOOR)
+        })
+        .collect();
+    if hits.is_empty() {
+        return Ok(None);
+    }
+    let route = RecallRoute {
+        id: "concept".to_string(),
+        mode: RecallPath::Vector,
+        query,
+        filter: filter.clone(),
+        vector_route_id: None,
+        lemmas: Vec::new(),
+    };
+    let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
+    add_recall_hits(&mut candidates, &hits, &route, storage, 0)?;
+    if candidates.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some((candidates, limit, HashMap::new())))
+}
+
+/// Gate the candidate set under the policy (strict drops junk-only
+/// sets; fail-open keeps vector inspection sets). Shared by rungs.
+fn apply_gate_policy(
+    routes: &[ResolvedSearchPlanRoute],
+    candidates: &mut HashMap<String, RecallCandidate>,
+    policy: &RecallPolicy,
+) {
+    if policy.gate.is_keep_all() {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut gate_terms = Vec::new();
+    for route in routes {
+        for term in crate::query::funnel::significant_terms(&route.query) {
+            if seen.insert(term.clone()) {
+                gate_terms.push(term);
+            }
+        }
+    }
+    let report =
+        crate::query::gate::apply_recall_gate(candidates, &gate_terms, &policy.gate);
+    tracing::info!(
+        target: "recall_gate",
+        kept = report.kept,
+        dropped = report.dropped,
+        "relevance gate before fusion",
+    );
+}
+
+/// Log the corroboration P-signal over one rung's set. Observe-only:
+/// no serving decision consults it.
+fn log_corroboration(
+    routes: &[ResolvedSearchPlanRoute],
+    candidates: &HashMap<String, RecallCandidate>,
+    storage: &dyn RecallStorage,
+) {
+    if candidates.is_empty() {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut corroboration_terms = Vec::new();
+    for route in routes {
+        for term in crate::query::funnel::significant_terms(&route.query) {
+            if seen.insert(term.clone()) {
+                corroboration_terms.push(term);
+            }
+        }
+    }
+    if corroboration_terms.is_empty() {
+        return;
+    }
+    let ids: Vec<String> = candidates.keys().cloned().collect();
+    let phrases_by_entity = storage.phrases_for_entities(&ids).unwrap_or_default();
+    let report = crate::query::corroboration::corroborate_set(
+        &phrases_by_entity,
+        &corroboration_terms,
+        crate::query::corroboration::CORROBORATION_FLOOR,
+        crate::query::corroboration::CORROBORATION_WINDOW,
+    );
+    tracing::info!(
+        target: "corroboration",
+        total = report.total,
+        corroborated = report.corroborated,
+        "corroboration over recall set",
+    );
 }
 
 /// Guarded recall: refuse before reading when the backend reports a
@@ -640,6 +977,7 @@ fn build_recall_routes(
     nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
     policy: RecallPolicy,
 ) -> Vec<RecallRoute> {
+    let _ = nlp;
     let mut output: Vec<RecallRoute> = plan
         .routes
         .iter()
@@ -652,31 +990,20 @@ fn build_recall_routes(
             lemmas: Vec::new(),
         })
         .collect();
-    // Lemma route (P1 L2): normalized query lemmas looked up in
-    // `fragment_lemmas`. Skipped on empty normalization.
-    let lemma_query = plan
+    // No lemma discovery route: lemma-only fragments never enter
+    // the set (mechanism test pins the non-creation invariant).
+    let first_query = plan
         .routes
         .first()
         .map(|route| route.query.clone())
         .unwrap_or_default();
-    let lemmas = crate::query::ingest::query_lemmas(nlp, &lemma_query);
-    if !lemmas.is_empty() {
-        output.push(RecallRoute {
-            id: "lemma".to_string(),
-            mode: RecallPath::Lemma,
-            query: lemma_query.clone(),
-            filter: filter.clone(),
-            vector_route_id: None,
-            lemmas,
-        });
-    }
     // Summary route: generated-comment recall over `fragment_summaries`.
     // Computed in both Shadow and Act; fused only in Act.
-    if policy.summary != SummaryMode::Disabled && !lemma_query.trim().is_empty() {
+    if policy.summary != SummaryMode::Disabled && !first_query.trim().is_empty() {
         output.push(RecallRoute {
             id: "summary".to_string(),
             mode: RecallPath::Summary,
-            query: lemma_query,
+            query: first_query,
             filter: filter.clone(),
             vector_route_id: None,
             lemmas: Vec::new(),
@@ -742,6 +1069,11 @@ fn recall_route_hits(
         RecallPath::Graph => {
             let _phase = crate::profile::Phase::new("recall.route_graph");
             storage.search_callers(&route.query, depth, &route.filter)
+        }
+        RecallPath::Phrase => {
+            // Phrase discovery runs as its own rung, never as a
+            // route: this arm is unreachable by construction.
+            Ok(Vec::new())
         }
     }
 }
@@ -1032,6 +1364,10 @@ fn push_found(
 #[cfg(test)]
 #[path = "../../tests/query_recall.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/query_ladder.rs"]
+mod ladder_tests;
 
 #[cfg(test)]
 #[path = "../../tests/query_vector_lift.rs"]

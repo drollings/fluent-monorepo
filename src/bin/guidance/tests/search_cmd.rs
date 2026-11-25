@@ -184,6 +184,7 @@ fn missing_index_is_a_named_error() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect_err("missing index must fail");
     assert!(error.contains("run `guidance index` first"), "{error}");
@@ -207,6 +208,7 @@ fn invalid_symbol_type_is_a_named_error() {
         &["namespace".to_string()],
         &rg_opts(),
         false,
+        None,
     );
     assert!(result.is_err());
 }
@@ -244,6 +246,7 @@ async fn rg_route_reports_context_and_symbols() {
         &[],
         &options,
         false,
+        None,
     )
     .expect("rg route");
     assert!(rendered.contains("coverage: rg_exhaustive"), "{rendered}");
@@ -285,6 +288,7 @@ async fn rg_absent_limit_returns_every_match_line() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect("rg route");
     for name in ["m1.rs", "m2.rs", "m3.rs"] {
@@ -325,6 +329,7 @@ async fn rg_explicit_limit_still_truncates() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect("rg route");
     assert!(rendered.contains("coverage: rg_truncated"), "{rendered}");
@@ -358,6 +363,7 @@ async fn rg_route_searches_without_an_index() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect("rg route");
     assert!(rendered.contains("a.rs:1:"), "{rendered}");
@@ -414,6 +420,7 @@ async fn fuse_search_output_is_byte_stable() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect("fuse route");
     assert_eq!(
@@ -458,6 +465,7 @@ async fn vector_mode_declines_without_embedder() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect_err("vector mode without a backend must decline");
     assert!(
@@ -502,6 +510,7 @@ async fn vector_mode_refuses_without_stored_vectors() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect_err("vector mode without stored vectors must decline");
     assert!(
@@ -785,6 +794,7 @@ async fn item_chunk_citations_verify_item_ranges() {
         &[],
         &rg_opts(),
         false,
+        None,
     )
     .expect("fuse route");
     let expected = common_core::hash::blake3_hex("pub fn alpha() -> i32 {\n    1\n}\n".as_bytes());
@@ -1177,4 +1187,26 @@ fn for_surface_grounds_fts_and_leaves_vector_raw() {
         derived.gate.min_matched_terms
     );
     assert!(vector.gate.fail_open);
+}
+
+#[test]
+fn abstention_reason_names_attempted_rungs() {
+    use guidance_core::search_types::SearchPlanRouteMode::{Fts, Graph, Vector};
+    assert_eq!(
+        abstention_reason(&[Fts, Vector]),
+        "(no precise match, no corroborating phrase, and no approximate concept)"
+    );
+    assert_eq!(
+        abstention_reason(&[Fts]),
+        "(no precise match and no corroborating phrase)"
+    );
+    assert_eq!(
+        abstention_reason(&[Fts, Graph]),
+        "(no precise match and no corroborating phrase)"
+    );
+    assert_eq!(
+        abstention_reason(&[Vector]),
+        "(no approximate concept match)"
+    );
+    assert!(abstention_reason(&[]).contains("no indexed routes"));
 }

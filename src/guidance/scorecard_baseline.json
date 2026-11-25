@@ -3,7 +3,7 @@
     "speed.explain_p50_us": 12600.0,
     "speed.explain_p99_us": 12700.0
   },
-  "date": "2026-11-16",
+  "date": "2026-11-25",
   "history": [
     {
       "bounds": {},
@@ -620,19 +620,92 @@
         "speed.explain_p50_us": 650.0,
         "speed.explain_p99_us": 650.0
       }
+    },
+    {
+      "bounds": {
+        "speed.explain_p50_us": 12600.0,
+        "speed.explain_p99_us": 12700.0
+      },
+      "changes": {
+        "coldstart.mrr.tune": [
+          0.8055555555555557,
+          0.888888888888889
+        ],
+        "explain_answer_floor.control_abstain": [
+          null,
+          1.0
+        ],
+        "explain_spam.citation_ok": [
+          null,
+          1.0
+        ],
+        "explain_spam.fixture_free": [
+          null,
+          1.0
+        ],
+        "explain_spam.span_ok": [
+          null,
+          1.0
+        ],
+        "read.fact_recall.tune": [
+          0.8854166666666666,
+          0.8541666666666666
+        ],
+        "read.file_recall_at_5.tune": [
+          0.7447916666666666,
+          0.7083333333333333
+        ],
+        "read.no_result_false": [
+          0.0,
+          0.08333333333333333
+        ],
+        "read.p50_ms": [
+          12.723113,
+          8.292421
+        ],
+        "read.p95_ms": [
+          21.518607,
+          14.957938
+        ],
+        "read.tokens_per_correct": [
+          233.7887323943662,
+          188.82608695652175
+        ],
+        "speed.explain_p50_us": [
+          6204.854,
+          6220.293
+        ],
+        "speed.explain_p99_us": [
+          6390.171,
+          6377.5
+        ]
+      },
+      "date": "2026-11-25",
+      "reason": "G3 lemma-discovery removal: honest abstentions on scaffolding-laden concept queries and inflections (no fuzzy rescue); overall dev flat, controls flat, paraphrase blocks tight; speed ratchets cleared by batching",
+      "tolerances": {
+        "read.p50_ms": 1.0,
+        "read.p95_ms": 1.5,
+        "read.tokens_per_correct": 0.5,
+        "speed.explain_p50_us": 650.0,
+        "speed.explain_p99_us": 650.0
+      }
     }
   ],
   "metrics": {
     "breaker.trip_signal": 1.0,
     "coldstart.answer_error.tune": 0.0,
     "coldstart.control_abstained.heldout": 0.0,
-    "coldstart.mrr.tune": 0.8055555555555557,
+    "coldstart.mrr.tune": 0.888888888888889,
     "coldstart.synthesis_avoided.tune": 0.3333333333333333,
     "decision.calls_avoided": 1.0,
     "decision.rung_ok": 1.0,
     "decision.shadow_ok": 1.0,
     "decision.triage_precision": 0.6904761904761906,
     "decision.triage_recall": 0.6388888888888888,
+    "explain_answer_floor.control_abstain": 1.0,
+    "explain_spam.citation_ok": 1.0,
+    "explain_spam.fixture_free": 1.0,
+    "explain_spam.span_ok": 1.0,
     "fixpoint.clean_skip": 1.0,
     "fixpoint.comment_write_skips": 1.0,
     "graph.call_precision": 1.0,
@@ -656,19 +729,19 @@
     "read.corpus_leakage": 1.0,
     "read.degraded_rate": 1.0,
     "read.fact_recall.heldout": 0.6979166666666666,
-    "read.fact_recall.tune": 0.8854166666666666,
+    "read.fact_recall.tune": 0.8541666666666666,
     "read.file_recall_at_5.heldout": 0.5416666666666667,
-    "read.file_recall_at_5.tune": 0.7447916666666666,
-    "read.no_result_false": 0.0,
-    "read.p50_ms": 12.723113,
-    "read.p95_ms": 21.518607,
-    "read.tokens_per_correct": 233.7887323943662,
+    "read.file_recall_at_5.tune": 0.7083333333333333,
+    "read.no_result_false": 0.08333333333333333,
+    "read.p50_ms": 8.292421,
+    "read.p95_ms": 14.957938,
+    "read.tokens_per_correct": 188.82608695652175,
     "read.unsupported_claims": 0.0,
-    "speed.explain_p50_us": 6204.854,
-    "speed.explain_p99_us": 6390.171,
+    "speed.explain_p50_us": 6220.293,
+    "speed.explain_p99_us": 6377.5,
     "sync.noop_hash_calls": 0.0
   },
-  "reason": "M2.4 answer cache: both assembly paths persist, mode-discriminated keys, generation invalidation. Pin read.cache_hit_rate=1.0 as a ratchet; no other metric regressed.",
+  "reason": "G3 lemma-discovery removal: honest abstentions on scaffolding-laden concept queries and inflections (no fuzzy rescue); overall dev flat, controls flat, paraphrase blocks tight; speed ratchets cleared by batching",
   "tolerance_source": "repeat-run variance (3 fast-tier runs, max spread <1%); deterministic metrics tol 0, timing 10% of value, ceilings 2x value; bootstrap pending long-run calibration",
   "tolerances": {
     "read.p50_ms": 1.0,

@@ -258,7 +258,7 @@ pub fn fuse_candidates(mut candidates: Vec<RecallCandidate>) -> Vec<RecallCandid
 }
 
 /// Sort evidence by rank (missing last), path (`fts` < `vector`), fragment
-/// id. Source: `sortEvidence`. The key order lives in [`evidence_order`]
+/// id. Source: `sortEvidence`. The key order lives in `evidence_order`
 /// (single source of truth); owned call sites compose it with
 /// `common_core::sort::sorted_by_vec`, this slice form keeps the in-place
 /// spelling for borrowed data.
@@ -284,6 +284,7 @@ fn path_order(path: RecallPath) -> u8 {
         RecallPath::Lemma => 2,
         RecallPath::Summary => 3,
         RecallPath::Graph => 4,
+        RecallPath::Phrase => 5,
     }
 }
 

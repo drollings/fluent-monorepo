@@ -64,7 +64,7 @@ impl Device {
             .map(|(_, device, _)| *device)
     }
 
-    /// Canonical spelling of this device (the [`DEVICE_TABLE`] name, so
+    /// Canonical spelling of this device (the `DEVICE_TABLE` name, so
     /// display and parse stay single-sourced): `"auto" | "cpu" | "metal" |
     /// "vulkan" | "cuda"`.
     #[must_use]

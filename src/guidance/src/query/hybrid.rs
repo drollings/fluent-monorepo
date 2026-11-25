@@ -25,11 +25,16 @@ pub fn plan_from_query(query: &str, planned: &PlannedQuery, limit: usize) -> Sea
             mode: Fts,
             query: query.to_string(),
         },
-        SearchPlanRoute {
+    ];
+    // Concept vectors serve rung 3 on abstraction failure; only
+    // conceptual intent earns the route (other intents abstain
+    // honestly instead of approximate-matching everything).
+    if planned.intent == QueryIntent::Conceptual {
+        routes.push(SearchPlanRoute {
             mode: Vector,
             query: query.to_string(),
-        },
-    ];
+        });
+    }
     if planned.intent == QueryIntent::Graph {
         let shaped: Vec<&str> = query
             .split(|c: char| !c.is_alphanumeric() && c != '_' && c != ':')
@@ -118,7 +123,8 @@ pub fn stage_from_hit(hit: &SearchHit) -> Stage {
     }
 }
 
-/// zvec `matchedBy` vocabulary for a fused hit.
+/// zvec `matchedBy` vocabulary for a fused hit, plus the
+/// corroborated rung label (phrase-identity discovery).
 #[must_use]
 pub fn matched_by_name(matched_by: SearchMatchedBy) -> &'static str {
     match matched_by {
@@ -126,6 +132,7 @@ pub fn matched_by_name(matched_by: SearchMatchedBy) -> &'static str {
         SearchMatchedBy::Vector => "vector",
         SearchMatchedBy::FtsAndVector => "fts+vector",
         SearchMatchedBy::Summary => "summary",
+        SearchMatchedBy::Corroborated => "corroborated",
     }
 }
 

@@ -147,7 +147,7 @@ impl<H> VTable<H> {
     }
 
     /// Consume the table into its arms in order (for one-shot dispatch).
-    /// Prefer [`switch_ref`](crate::decision::switch_ref) with a
+    /// Prefer [`switch_ref`] with a
     /// borrowed table when the ballot is reused across calls.
     #[must_use]
     pub fn into_arms(self) -> Vec<VArm<H>> {

@@ -37,3 +37,20 @@ fn callee_keys_drop_empties_and_dedup() {
     assert_eq!(keys.len(), 1);
     assert!(keys.contains("add+parity"));
 }
+
+#[test]
+fn phrase_keys_keep_word_order_unlike_concept_keys() {
+    // Ordered identity vs sorted linking over the one shared
+    // splitter: the same words in a different order are a
+    // different phrase but the same concept.
+    assert_eq!(phrase_key("Adds One To Every Total"), "adds one to every total");
+    assert_eq!(phrase_key("  Totals   two\tNumbers\n"), "totals two numbers");
+    assert_eq!(phrase_key(""), "");
+    assert_eq!(phrase_key("   "), "");
+    assert_ne!(phrase_key("alpha helper"), phrase_key("helper alpha"));
+    assert_eq!(
+        concept_key("alpha helper"),
+        concept_key("helper alpha"),
+        "linking still ignores order"
+    );
+}

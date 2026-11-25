@@ -1,7 +1,7 @@
 //! Guidance search database: the P1 fragment/capability/summary/answer/graph
 //! schema and its methods, composed with the generic node-document store.
 //!
-//! `GuidanceSearchDb` owns a shared [`VectorDocStore`](search_vector::vector_store::VectorDocStore)
+//! `GuidanceSearchDb` owns a shared [`VectorDocStore`]
 //! (generic `nodes` tables) and layers the guidance extension tables on the
 //! same `SqliteStore` handle, so on-disk `.db` files stay byte-identical
 //! with the pre-split layout. Moved verbatim from `search-vector` (same SQL,
@@ -9,10 +9,12 @@
 
 pub mod answers;
 pub mod capabilities;
+pub mod concepts;
 pub mod embedding_status;
 pub mod files;
 pub mod fragments;
 pub mod graph_rows;
+pub mod phrases;
 pub(crate) mod schema;
 pub mod summaries;
 pub mod symbols;
@@ -28,6 +30,8 @@ pub use fragments::{
     FragmentLemma, FragmentRecord, FragmentRow, ScoredFragment, SymbolRecord, FTS_COLUMN_WEIGHTS,
 };
 pub use graph_rows::{GraphEdgeRow, GraphSymbolRow};
+pub use phrases::PhraseRecord;
+pub use concepts::ConceptVectorRow;
 pub use search_vector::vector_store::{SearchResult, VectorDbError, VectorDocStore};
 pub use summaries::{build_summary_fts_match, SummaryRecord};
 
@@ -266,6 +270,8 @@ mod summary_tests;
 mod graph_edge_tests;
 
 #[cfg(test)]
+#[path = "../../../tests/query_phrases.rs"]
+mod phrase_tests;#[cfg(test)]
 #[path = "../../../tests/file_status.rs"]
 mod file_status_tests;
 

@@ -414,6 +414,9 @@ pub enum RecallPath {
     Vector,
     /// Lemma-token recall (P1 L2).
     Lemma,
+    /// Phrase-identity recall (corroborated discovery over ordered
+    /// phrase postings; serves only on precise abstention).
+    Phrase,
     /// Generated-summary recall (additive; shadow-only until authorized).
     Summary,
     /// Call-graph recall (files whose recorded calls name a symbol).
@@ -437,7 +440,7 @@ impl RecallPath {
     #[must_use]
     pub fn retrieval_tier(self) -> RetrievalTier {
         match self {
-            Self::Fts | Self::Lemma => RetrievalTier::Lexical,
+            Self::Fts | Self::Lemma | Self::Phrase => RetrievalTier::Lexical,
             Self::Vector => RetrievalTier::Semantic,
             Self::Summary => RetrievalTier::Model,
             Self::Graph => RetrievalTier::Exact,
@@ -543,6 +546,9 @@ pub enum SearchMatchedBy {
     /// Generated-summary only (additive; shadow-only until authorized).
     #[serde(rename = "summary")]
     Summary,
+    /// Phrase-identity only (rung-2 corroborated discovery).
+    #[serde(rename = "corroborated")]
+    Corroborated,
 }
 
 impl SearchMatchedBy {
@@ -606,7 +612,7 @@ impl From<&str> for RetrievalTier {
 impl From<SearchMatchedBy> for RetrievalTier {
     fn from(matched_by: SearchMatchedBy) -> Self {
         match matched_by {
-            SearchMatchedBy::Fts => Self::Lexical,
+            SearchMatchedBy::Fts | SearchMatchedBy::Corroborated => Self::Lexical,
             SearchMatchedBy::Vector => Self::Semantic,
             SearchMatchedBy::FtsAndVector => Self::Fusion,
             SearchMatchedBy::Summary => Self::Model,
@@ -866,18 +872,21 @@ pub use crate::query::rrf::rrf_fuse;
 /// Source: `pipeline/search/index.ts` (`deriveMatchedBy`; empty defaults
 /// to `fts`). The summary route is additive: it wins the headline only
 /// when neither exact lexical route fired, so `fts`/`vector` verdicts
-/// stay zvec-exact.
+/// stay zvec-exact. Phrase-only hits read `corroborated` (rung 2).
 #[must_use]
 pub fn derive_matched_by(paths: &[RecallPath]) -> SearchMatchedBy {
     let fts = paths.contains(&RecallPath::Fts);
     let vector = paths.contains(&RecallPath::Vector);
     let summary = paths.contains(&RecallPath::Summary);
+    let phrase = paths.contains(&RecallPath::Phrase);
     if fts && vector {
         SearchMatchedBy::FtsAndVector
     } else if vector {
         SearchMatchedBy::Vector
     } else if summary {
         SearchMatchedBy::Summary
+    } else if phrase {
+        SearchMatchedBy::Corroborated
     } else {
         SearchMatchedBy::Fts
     }

@@ -141,8 +141,8 @@ pub enum ParsePolicy {
 }
 
 /// Policy-dispatched array parse: `StrictFenced` delegates to
-/// [`parse_json_array_fenced`], `Tolerant` to
-/// [`parse_json_array_with_recovery`]. Single dispatch home so policy
+/// `parse_json_array_fenced`, `Tolerant` to
+/// `parse_json_array_with_recovery`. Single dispatch home so policy
 /// selection cannot drift per call site.
 pub fn parse_json_array_with_policy(
     text: &str,
@@ -157,7 +157,7 @@ pub fn parse_json_array_with_policy(
 
 /// Generic tolerant array parse (direct → fence-strip → first-value → repair).
 /// Test oracle for the broad pipeline; production decomposition uses
-/// [`parse_json_array_fenced`]. Kept for telemetry comparisons, not dead.
+/// `parse_json_array_fenced`. Kept for telemetry comparisons, not dead.
 #[allow(dead_code)]
 pub(crate) fn parse_json_array_with_recovery(
     text: &str,

@@ -8,13 +8,13 @@
 //! here or in `guidance::read::navigator` (straight-line rank-only
 //! code documents its stage order instead of minting plan types).
 //!
-//! [`ladder_plan`] builds a five-node linear [`TargetRegistry`](fluent_dag::target::TargetRegistry)
+//! [`ladder_plan`] builds a five-node linear [`TargetRegistry`]
 //! (each rung provides the capability the next rung depends on) and resolves
 //! the `fallback` seed through the `All` path, so the returned order is the
 //! canonical rung order. [`decide`](crate::decision::decide) walks that plan
 //! in [`ExecutionPlan::order`](fluent_dag::resolver::ExecutionPlan::order)
 //! through the rung table in [`crate::decision::rungs`]: the sanitize rung
-//! threads a single [`WorkContext`] through
+//! threads a single `WorkContext` through
 //! [`SanitizeUnit`](crate::decision::SanitizeUnit), the model rung calls the
 //! caller's factory with the redacted text, and a sanitize refusal surfaces
 //! as terminal [`Rejected`](crate::decision::DecisionError::Rejected)

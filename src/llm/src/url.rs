@@ -235,7 +235,7 @@ pub fn systemone_url(base: &str) -> String {
 /// A base already ending in `/embeddings` is returned as-is (after
 /// trimming trailing slashes); otherwise `/embeddings` is appended when
 /// the URL carries a path after the scheme, or `/v1/embeddings` for a
-/// bare scheme://host[:port]. Short or scheme-less inputs are handled via
+/// bare scheme://host with optional port. Short or scheme-less inputs are handled via
 /// scheme split (never byte-indexed), so they cannot panic.
 pub fn embeddings_url(base: &str) -> String {
     let trimmed = normalize_base(base);

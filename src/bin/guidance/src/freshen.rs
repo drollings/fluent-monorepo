@@ -59,14 +59,21 @@ pub fn freshen_files(
 
 /// Search-side entry: default guidance dir and config roots, hit
 /// files in. Returns true when anything moved (caller re-runs once).
+/// An explicit metadata dir overrides the configured one (same
+/// precedence as every other command); absent means today's
+/// config-file resolution.
 pub fn freshen_search_hits(
     workspace: &Path,
     db: &guidance_core::query::search_db::GuidanceSearchDb,
     db_path: &Path,
     files: &[PathBuf],
+    json_dir: Option<&Path>,
 ) -> Result<bool, String> {
     let cfg = crate::load_project_config(workspace);
-    let guidance_dir = guidance_core::config::resolve_guidance_dir(&cfg, workspace);
+    let guidance_dir = match json_dir {
+        Some(dir) => dir.to_path_buf(),
+        None => guidance_core::config::resolve_guidance_dir(&cfg, workspace),
+    };
     let src_dirs = crate::src_dirs_from_config_with(workspace, &cfg);
     let (generated, changed) =
         freshen_files(workspace, &guidance_dir, db, db_path, &src_dirs, files)?;

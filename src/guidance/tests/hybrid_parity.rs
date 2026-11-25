@@ -138,8 +138,9 @@ fn known_item_parity_matrix() {
     let mean_rr = sum_rr / cases.len() as f64;
     eprintln!("parity: mean_rr={mean_rr:.3} p@1=1.0 cases={}", cases.len());
     assert!((mean_rr - 1.0).abs() < f64::EPSILON, "mean_rr={mean_rr}");
-    // The inflection case must carry lemma-path evidence (not just FTS).
+    // No lemma route runs: the inflection top hit stands on the
+    // precise route alone, with no lemma-path evidence by design.
     let (_, _, lemma_evidence) =
         top_path(&db, "service run", QueryIntent::GeneralSearch, Some(&nlp));
-    assert!(lemma_evidence, "L2 must contribute evidence on inflections");
+    assert!(!lemma_evidence, "no lemma discovery route remains");
 }

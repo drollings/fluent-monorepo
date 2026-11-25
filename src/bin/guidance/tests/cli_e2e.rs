@@ -563,3 +563,106 @@ fn sync_default_no_embed_doc_cards_present_second_noop() {
     );
     assert!(out.status.success(), "--embed with no backend: {out:?}");
 }
+
+#[test]
+fn search_json_dir_overrides_configured_mirror() {
+    // The mirror location is an operator choice, not a workspace
+    // property: with the configured mirror absent, search refuses;
+    // with --json-dir naming the built mirror it serves — and
+    // --freshen writes land beside the override, never beside the
+    // configured location. Two files so dirtying one leaves partial
+    // (convergeable) rather than total (refused) staleness.
+    let dir = workspace();
+    std::fs::write(
+        dir.path().join("b.rs"),
+        "/// Adds two.\npub fn beta_two() -> u64 {\n    2\n}\n",
+    )
+    .expect("write b");
+    std::fs::write(
+        dir.path().join(".guidance-context.json"),
+        r#"{"guidance_dir": ".elsewhere", "db_path": ".scratch.db"}"#,
+    )
+    .expect("write cfg");
+    let root = dir.path().to_str().unwrap().to_string();
+    let scratch = dir.path().join(".scratch");
+    let scratch = scratch.to_str().unwrap().to_string();
+    let db = dir.path().join("scratch.db");
+    let db = db.to_str().unwrap().to_string();
+
+    let out = run(
+        dir.path(),
+        &["index", ".", "--workspace", &root, "--json-dir", &scratch],
+    );
+    assert!(out.status.success(), "index: {out:?}");
+    let out = run(
+        dir.path(),
+        &[
+            "sync",
+            "--workspace",
+            &root,
+            "--json-dir",
+            &scratch,
+            "--db",
+            &db,
+        ],
+    );
+    assert!(out.status.success(), "sync: {out:?}");
+
+    // Without the flag the configured (absent) mirror refuses.
+    let out = run(
+        dir.path(),
+        &[
+            "search",
+            "e2e_anchor_fn",
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+        ],
+    );
+    assert!(!out.status.success(), "absent mirror must refuse: {out:?}");
+
+    // With the flag the scratch mirror serves.
+    let out = run(
+        dir.path(),
+        &[
+            "search",
+            "e2e_anchor_fn",
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+            "--json-dir",
+            &scratch,
+        ],
+    );
+    assert!(out.status.success(), "flagged mirror serves: {out:?}");
+    assert!(stdout(&out).contains("e2e_anchor_fn"), "{out:?}");
+
+    // Freshen writes land beside the override, never beside the
+    // configured location.
+    std::fs::write(
+        dir.path().join("lib.rs"),
+        "/// Adds two.\npub fn e2e_anchor_fn(x: u64) -> u64 {\n    x + 2\n}\n",
+    )
+    .expect("touch");
+    let out = run(
+        dir.path(),
+        &[
+            "search",
+            "e2e_anchor_fn",
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+            "--json-dir",
+            &scratch,
+            "--freshen",
+        ],
+    );
+    assert!(out.status.success(), "freshen serves: {out:?}");
+    assert!(
+        !dir.path().join(".elsewhere").exists(),
+        "freshen must not write the configured location"
+    );
+}

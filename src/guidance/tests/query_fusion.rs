@@ -340,11 +340,10 @@ fn fuse_candidates_is_deterministic_across_runs() {
 
 #[test]
 fn lemma_route_carries_full_recall_where_fts_finds_nothing() {
-    // Inflection pin: the literal query token occurs in no indexed text,
-    // so the FTS route contributes no trace while the lemma route reports
-    // found at rank 1 — fused recall stays 1.0 on the lemma trace alone.
-    // Exact assertions, not thresholds: any regression in lemma
-    // normalization or lemma-route attachment fails this pin.
+    // Non-creation pin: the literal query token occurs in no indexed
+    // text, so FTS contributes no trace — and no lemma route runs
+    // to rescue it. Fused recall stays empty: lemma-only contact
+    // never becomes a candidate (corroboration needs an anchor).
     let nlp = spacy_rs::pipeline::NlpPipeline::en_default().expect("pipeline");
     let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
     let file = crate::search_types::FileInfo {
@@ -378,20 +377,7 @@ fn lemma_route_carries_full_recall_where_fts_finds_nothing() {
     };
     let output =
         crate::query::recall::run_recall(&plan, &storage, None, Some(&nlp)).expect("recall");
-    assert_eq!(output.hits.len(), 1);
-    assert_eq!(output.hits[0].entity.id, "file-a");
-    let trace = output.hits[0].trace.as_ref().expect("trace");
-    // FTS found nothing: it contributes no recall trace at all.
-    assert!(trace.recall.iter().all(|item| item.path != RecallPath::Fts));
-    // The lemma route carries the full recall at rank 1.
-    let lemma = trace
-        .recall
-        .iter()
-        .find(|item| item.path == RecallPath::Lemma)
-        .expect("lemma trace");
-    assert!(lemma.found);
-    assert_eq!(lemma.rank, Some(1));
-    assert_eq!(lemma.route_id.as_deref(), Some("lemma"));
+    assert!(output.hits.is_empty(), "lemma-only yields nothing: {:?}", output.hits.iter().map(|hit| &hit.entity.id).collect::<Vec<_>>());
 }
 
 #[test]

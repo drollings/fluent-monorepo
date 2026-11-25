@@ -5,7 +5,7 @@
 //! lock-heartbeat pacing, file-identity guards, and cache-contained local
 //! paths. Pure validation and marker logic live in
 //! [`super::artifact_resolve`]; the [`super::artifact`] facade owns the
-//! public types and calls [`download_source_snapshot`].
+//! public types and calls `download_source_snapshot`.
 
 use std::io;
 use std::path::{Component, Path, PathBuf};

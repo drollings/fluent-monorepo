@@ -26,6 +26,10 @@ fn every_matched_by_carries_exactly_one_tier() {
         SearchMatchedBy::Summary.retrieval_tier(),
         RetrievalTier::Model
     );
+    assert_eq!(
+        SearchMatchedBy::Corroborated.retrieval_tier(),
+        RetrievalTier::Lexical
+    );
     for tier in [
         RetrievalTier::Exact,
         RetrievalTier::Lexical,

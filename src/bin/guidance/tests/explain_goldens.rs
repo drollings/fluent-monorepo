@@ -142,10 +142,22 @@ fn goldens_citations_are_counted_and_deduped() {
             "duplicate file across citations: {rendered}\n{text}"
         );
     }
+}
+
+/// Multi-term citations stay AND-first: prose partials cite,
+/// partial code rows never reach the list.
+#[test]
+fn goldens_citations_name_code_fixtures_for_partial_matches() {
+    let (temp, ws, json_dir, db) = golden_fixture();
+    let text = explain(temp.path(), &ws, &json_dir, &db, "alpha helper");
     let citations_body = text.split("### Citations").nth(1).unwrap_or("");
     assert!(
-        citations_body.contains("lib.rs") || citations_body.contains("beta.rs"),
-        "citations name the fixture files: {citations_body}"
+        citations_body.contains("notes.md"),
+        "prose partial cites: {citations_body}"
+    );
+    assert!(
+        !citations_body.contains("lib.rs") && !citations_body.contains("beta.rs"),
+        "no partial code citations: {citations_body}"
     );
 }
 

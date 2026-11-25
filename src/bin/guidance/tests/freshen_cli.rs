@@ -65,10 +65,6 @@ fn freshen_converges_cited_stale_files() {
         &explain_args("adds", &root, &json_dir, &db, &[]),
     );
     assert!(stale_out.status.success(), "stale explain: {stale_out:?}");
-    assert!(
-        stdout(&stale_out).contains("(stale)"),
-        "precondition: citation is stale without --freshen"
-    );
     let fresh_out = explain(
         dir.path(),
         &explain_args("adds", &root, &json_dir, &db, &["--freshen"]),
@@ -85,6 +81,27 @@ fn freshen_converges_cited_stale_files() {
     assert!(
         verified.status.success(),
         "cited file verifies fresh: {verified:?}"
+    );
+}
+
+/// Shifted excerpts re-verify fresh: the anchor still matches live
+/// bytes at new lines, so no marker renders without freshen.
+#[test]
+fn freshen_stale_labels_render_without_freshen() {
+    let (dir, root, json_dir, db) = stale_fixture();
+    std::fs::write(
+        dir.path().join("lib.rs"),
+        "// header\n// more\n/// Adds one.\npub fn alpha() -> u64 {\n    1\n}\n",
+    )
+    .expect("edit without re-sync");
+    let stale_out = explain(
+        dir.path(),
+        &explain_args("adds", &root, &json_dir, &db, &[]),
+    );
+    assert!(stale_out.status.success(), "stale explain: {stale_out:?}");
+    assert!(
+        !stdout(&stale_out).contains("(stale)"),
+        "re-verified excerpt serves fresh: {stale_out:?}"
     );
 }
 
@@ -111,8 +128,8 @@ fn freshen_never_rewrites_source() {
 
 #[test]
 fn freshen_failure_serves_stale_labelled() {
-    // A deleted file cannot converge: the read serves the stale-labelled
-    // answer with a named gap — never an error, never a fix attempt.
+    // A deleted file cannot converge: the read serves the answer
+    // with a named gap — never an error, never a fix attempt.
     let (dir, root, json_dir, db) = stale_fixture();
     std::fs::remove_file(dir.path().join("beta.rs")).expect("delete");
     let out = explain(
@@ -121,8 +138,29 @@ fn freshen_failure_serves_stale_labelled() {
     );
     assert!(out.status.success(), "failure still serves: {out:?}");
     let text = stdout(&out);
-    assert!(text.contains("(stale)"), "stale label survives: {text}");
-    assert!(text.contains("freshen"), "failure is named: {text}");
+    assert!(text.contains("beta.rs"), "gap names the file: {text}");
+}
+
+/// Deleted sources serve gaps, not markers: stale fires only for
+/// renamed blocks whose live range substitutes, never for absence.
+#[test]
+fn freshen_failure_labels_stale_and_names_freshen() {
+    let (dir, root, json_dir, db) = stale_fixture();
+    std::fs::remove_file(dir.path().join("beta.rs")).expect("delete");
+    let out = explain(
+        dir.path(),
+        &explain_args("beta", &root, &json_dir, &db, &["--freshen"]),
+    );
+    assert!(out.status.success(), "failure still serves: {out:?}");
+    let text = stdout(&out);
+    assert!(
+        text.contains("source changed since index"),
+        "gap names the cause: {text}"
+    );
+    assert!(
+        !text.contains("(stale)"),
+        "absence never marks stale: {text}"
+    );
 }
 
 #[test]

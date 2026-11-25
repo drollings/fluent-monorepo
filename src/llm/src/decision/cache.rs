@@ -5,7 +5,7 @@
 //! `get_or_load` seam cannot drive the async network load, so the async
 //! `get_or_decide` composes `get`/`insert` around the same eviction engine
 //! and inserts only `Ok` decisions admitted by the shared
-//! [`CacheAdmission`](crate::cache::CacheAdmission): `Unavailable`/`Decode`
+//! [`CacheAdmission`]: `Unavailable`/`Decode`
 //! errors and degraded successes never populate the cache (pinned by the
 //! must-not-cache controls).
 

@@ -212,6 +212,122 @@ impl RecallStorage for GuidanceDbStorage<'_> {
             .collect()
     }
 
+    fn phrases_for_entity(&self, entity_id: &str) -> Result<Vec<String>, RecallError> {
+        self.db
+            .phrases_for_entity(entity_id)
+            .map_err(|error| db_error(&error))
+    }
+
+    fn phrases_for_entities(
+        &self,
+        entity_ids: &[String],
+    ) -> Result<std::collections::HashMap<String, Vec<String>>, RecallError> {
+        self.db
+            .phrases_for_entities(entity_ids)
+            .map_err(|error| db_error(&error))
+    }
+
+    fn search_phrases(
+        &self,
+        subwords: &[String],
+        limit: usize,
+        filter: &StorageFilter,
+    ) -> Result<Vec<StorageHit>, RecallError> {
+        let ids = self
+            .db
+            .entities_for_covering_phrases(subwords, filter.file_ids.as_deref(), limit)
+            .map_err(|error| db_error(&error))?;
+        let mut out = Vec::new();
+        for (index, id) in ids.iter().enumerate() {
+            let rows = self
+                .db
+                .fragments_for_entity(id)
+                .map_err(|error| db_error(&error))?;
+            let Some(major) = rows
+                .iter()
+                .find(|row| row.id == *id)
+                .or_else(|| rows.first())
+            else {
+                continue;
+            };
+            if let Some(allowed) = &filter.file_ids {
+                if !allowed.contains(&major.file_id) {
+                    continue;
+                }
+            }
+            let Some(file) = self
+                .db
+                .get_file(&major.file_id)
+                .map_err(|error| db_error(&error))?
+            else {
+                continue;
+            };
+            out.push(StorageHit {
+                fragment: entity_fragment(major),
+                file: file_info(&file),
+                rank: index + 1,
+                score: 1.0,
+            });
+        }
+        Ok(out)
+    }
+
+    fn search_concepts(
+        &self,
+        query: &[f32],
+        limit: usize,
+        filter: &StorageFilter,
+    ) -> Result<Vec<StorageHit>, RecallError> {
+        use search_vector::math::{knn_brute_force_q8, QuantizedEmbedding};
+        if query.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let candidates = self
+            .db
+            .concept_vectors_filtered(filter.file_ids.as_deref())
+            .map_err(|error| db_error(&error))?;
+        let query_q8 = QuantizedEmbedding::from_f32(query);
+        let ranked = knn_brute_force_q8(
+            &query_q8,
+            candidates.iter().map(|(id, q8)| (id, q8)),
+            limit * 2,
+        );
+        let mut out = Vec::new();
+        for (id, distance) in ranked.into_iter().take(limit) {
+            let similarity = (1.0 - distance).clamp(0.0, 1.0);
+            let rows = self
+                .db
+                .fragments_for_entity(id)
+                .map_err(|error| db_error(&error))?;
+            let Some(major) = rows
+                .iter()
+                .find(|row| &row.id == id)
+                .or_else(|| rows.first())
+            else {
+                continue;
+            };
+            if let Some(allowed) = &filter.file_ids {
+                if !allowed.contains(&major.file_id) {
+                    continue;
+                }
+            }
+            let Some(file) = self
+                .db
+                .get_file(&major.file_id)
+                .map_err(|error| db_error(&error))?
+            else {
+                continue;
+            };
+            out.push(StorageHit {
+                fragment: entity_fragment(major),
+                file: file_info(&file),
+                rank: out.len() + 1,
+                score: similarity.into(),
+            });
+        }
+        Ok(out)
+    }
+
     fn get_entity(&self, entity_id: &str) -> Result<Option<(Entity, FileInfo)>, RecallError> {
         let rows = self
             .db
@@ -438,6 +554,92 @@ pub fn content_hash_for_entity(fragment: &EntityFragment) -> String {
         FragmentContent::Image { .. } => "",
     };
     common_core::hash::blake3_hex(text.as_bytes())
+}
+
+/// Phrase rows for one fragment: whole symbol names, qualified
+/// `scope::name`, signature heads, doc sentences, headings —
+/// identity units keyed by the ordered phrase key (linking reuses
+/// `concept_key` at read time). Missing pieces are skipped, never
+/// invented; metadata-free fragments yield nothing.
+#[must_use]
+pub fn phrase_records(fragment: &EntityFragment) -> Vec<crate::query::search_db::PhraseRecord> {
+    use crate::query::canonical::phrase_key;
+    use crate::query::search_db::PhraseRecord;
+    let mut out = Vec::new();
+    let mut push = |phrase: String, kind: &str| {
+        if !phrase.is_empty() {
+            out.push(PhraseRecord {
+                file_id: fragment.file_id.clone(),
+                fragment_id: fragment.id.clone(),
+                phrase,
+                kind: kind.to_string(),
+            });
+        }
+    };
+    match &fragment.metadata {
+        Some(EntityMetadata::Code {
+            symbol_name,
+            scope,
+            signature,
+            doc,
+            ..
+        }) => {
+            if let Some(name) = symbol_name {
+                push(phrase_key(name), "name");
+                if let Some(scope) = scope.as_ref().filter(|scope| !scope.is_empty()) {
+                    push(phrase_key(&format!("{scope}::{name}")), "qualified");
+                }
+            }
+            if let Some(head) = signature.as_deref().and_then(|text| text.lines().next()) {
+                push(phrase_key(head), "signature");
+            }
+            if let Some(doc) = doc {
+                for sentence in split_sentences(doc) {
+                    push(phrase_key(&sentence), "doc");
+                }
+            }
+        }
+        Some(EntityMetadata::Markdown {
+            heading: Some(heading),
+            ..
+        }) => {
+            push(phrase_key(heading), "heading");
+        }
+        Some(EntityMetadata::Markdown { .. }) | None => {}
+    }
+    out
+}
+
+/// Sentence split for doc/heading text: one phrase per sentence so
+/// long comments index as their claims, not as one blob. Splits on
+/// sentence-terminal punctuation and line breaks.
+fn split_sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\n' {
+            push_sentence(&mut out, &mut current);
+            continue;
+        }
+        current.push(ch);
+        if matches!(ch, '.' | '!' | '?')
+            && chars.peek().is_none_or(|next| !next.is_alphanumeric())
+        {
+            push_sentence(&mut out, &mut current);
+        }
+    }
+    push_sentence(&mut out, &mut current);
+    out
+}
+
+/// Move a trimmed non-empty sentence into the output.
+fn push_sentence(out: &mut Vec<String>, current: &mut String) {
+    let sentence = current.trim().to_string();
+    current.clear();
+    if !sentence.is_empty() {
+        out.push(sentence);
+    }
 }
 
 /// Identity row for one definition; `None` for chunks without metadata.

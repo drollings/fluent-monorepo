@@ -15,6 +15,15 @@
 /// match (the resolver rejects them before comparing).
 #[must_use]
 pub fn concept_key(symbol: &str) -> String {
+    let mut parts = concept_subwords(symbol);
+    parts.sort();
+    parts.join("+")
+}
+
+/// Canonical subwords of one name: the shared splitter both key
+/// flavors compose over. Sorted for linking (`concept_key`),
+/// ordered for identity (`phrase_key`); one splitter, never two.
+pub(crate) fn concept_subwords(symbol: &str) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     // Separator rule shared with `split_tokens` (non-alphanumeric
     // splits), but case must survive until after the camel split:
@@ -31,8 +40,7 @@ pub fn concept_key(symbol: &str) -> String {
             }
         }
     }
-    parts.sort();
-    parts.join("+")
+    parts
 }
 
 /// Canonical keys for a callee-name set: one key per name, empty
@@ -45,6 +53,17 @@ pub fn callee_keys(callees: &[String]) -> std::collections::BTreeSet<String> {
         .map(|callee| concept_key(callee))
         .filter(|key| !key.is_empty())
         .collect()
+}
+
+/// Ordered phrase key: lowercase words in written order,
+/// single-spaced. Identity for descriptive phrases (doc sentences,
+/// headings, qualified names) — the same words in a different
+/// order are a different phrase. Shares the splitter with
+/// `concept_key` (one splitter, two key flavors: ordered identity
+/// here, sorted linking there).
+#[must_use]
+pub fn phrase_key(phrase: &str) -> String {
+    concept_subwords(phrase).join(" ")
 }
 
 #[cfg(test)]

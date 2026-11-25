@@ -9,7 +9,7 @@ use crate::queue_core::{BoundedCloseQueue, FifoStorage};
 /// A bounded, concurrent, multi-producer/multi-consumer queue with
 /// close-wakes-waiters semantics.
 ///
-/// Thin wrapper over the shared [`BoundedCloseQueue`] shell parameterized by
+/// Thin wrapper over the shared `BoundedCloseQueue` shell parameterized by
 /// FIFO storage: same close-wakes-waiters discipline as
 /// `crate::queue::BoundedPriorityQueue`, FIFO order. The backing store is a
 /// `std::sync::Mutex` — never held across an `.await` (every guard is scoped

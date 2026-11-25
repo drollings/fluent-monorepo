@@ -171,6 +171,23 @@ pub const EXPLAIN_CONTEXT_BUDGET: usize = 12;
 /// (today's CLI default, preserved).
 pub const CLI_DEFAULT_LIMIT: usize = 10;
 
+/// Abstention reason for an empty recall set, derived from the plan
+/// shape (which rungs the ladder could attempt). Keeps the contract
+/// sentence intact; the parenthesized line names the attempted rungs.
+#[must_use]
+pub fn abstention_reason(route_modes: &[SearchPlanRouteMode]) -> &'static str {
+    let precise = route_modes
+        .iter()
+        .any(|mode| *mode != SearchPlanRouteMode::Vector);
+    let vector = route_modes.contains(&SearchPlanRouteMode::Vector);
+    match (precise, vector) {
+        (true, true) => "(no precise match, no corroborating phrase, and no approximate concept)",
+        (true, false) => "(no precise match and no corroborating phrase)",
+        (false, true) => "(no approximate concept match)",
+        (false, false) => "(no indexed routes matched)",
+    }
+}
+
 /// Clamp a requested limit into `[1, MAX_LIMIT]`.
 #[must_use]
 pub fn clamp_limit(limit: usize) -> usize {
@@ -249,6 +266,7 @@ pub fn cmd_search(
     rg_options: &RgDisplayOptions,
     include_fixtures: bool,
     freshen: bool,
+    json_dir: Option<&str>,
 ) {
     let result = if freshen {
         run_search_impl(
@@ -269,6 +287,7 @@ pub fn cmd_search(
             include_fixtures,
             true,
             3,
+            json_dir,
         )
     } else {
         run_search(
@@ -287,6 +306,7 @@ pub fn cmd_search(
             symbol_type_names,
             rg_options,
             include_fixtures,
+            json_dir,
         )
     };
     match result {
@@ -317,6 +337,7 @@ pub fn run_search(
     symbol_type_names: &[String],
     rg_options: &RgDisplayOptions,
     include_fixtures: bool,
+    json_dir: Option<&str>,
 ) -> Result<String, String> {
     run_search_impl(
         query,
@@ -336,6 +357,7 @@ pub fn run_search(
         include_fixtures,
         false,
         0,
+        json_dir,
     )
 }
 
@@ -358,6 +380,7 @@ fn run_search_impl(
     include_fixtures: bool,
     freshen: bool,
     rounds: u8,
+    json_dir: Option<&str>,
 ) -> Result<String, String> {
     let mode = match resolve_mode(fts, vector, rg, fuse) {
         Ok(mode) => mode,
@@ -449,10 +472,12 @@ fn run_search_impl(
         return match recall_on_index(workspace, db_path, &plan, &nlp_holder, policy) {
             Ok(hits) => {
                 if hits.is_empty() {
-                    return Ok("No results found.\n".to_string());
+                    let modes: Vec<SearchPlanRouteMode> =
+                        plan.routes.iter().map(|route| route.mode).collect();
+                    return Ok(format!("No results found.\n{}\n", abstention_reason(&modes)));
                 }
                 if freshen {
-                    match freshen_hit_files(workspace, db_path, &hits) {
+                    match freshen_hit_files(workspace, db_path, &hits, json_dir) {
                         Ok(true) if rounds > 0 => {
                             return run_search_impl(
                                 query,
@@ -472,6 +497,7 @@ fn run_search_impl(
                                 include_fixtures,
                                 true,
                                 rounds - 1,
+                                json_dir,
                             );
                         }
                         Ok(_) => {}
@@ -554,10 +580,12 @@ fn run_search_impl(
                 });
             }
             if hits.is_empty() {
-                return Ok("No results found.\n".to_string());
+                let modes: Vec<SearchPlanRouteMode> =
+                    plan.routes.iter().map(|route| route.mode).collect();
+                return Ok(format!("No results found.\n{}\n", abstention_reason(&modes)));
             }
             if freshen {
-                match freshen_hit_files(workspace, db_path, &hits) {
+                match freshen_hit_files(workspace, db_path, &hits, json_dir) {
                     Ok(true) if rounds > 0 => {
                         return run_search_impl(
                             query,
@@ -577,6 +605,7 @@ fn run_search_impl(
                             include_fixtures,
                             true,
                             rounds - 1,
+                            json_dir,
                         );
                     }
                     Ok(_) => {}
@@ -950,7 +979,12 @@ pub fn cite_hits(hits: &[SearchHit], workspace: &str) -> Vec<String> {
 
 /// Converge the indexed files behind recall hits, then report
 /// whether anything moved — a fresh tree pays stats only.
-fn freshen_hit_files(workspace: &str, db_path: &str, hits: &[SearchHit]) -> Result<bool, String> {
+fn freshen_hit_files(
+    workspace: &str,
+    db_path: &str,
+    hits: &[SearchHit],
+    json_dir: Option<&str>,
+) -> Result<bool, String> {
     use guidance_core::sync_engine::absolute_or;
     let root = absolute_or(PathBuf::from(workspace));
     let db = GuidanceSearchDb::open(Path::new(db_path))
@@ -966,7 +1000,13 @@ fn freshen_hit_files(workspace: &str, db_path: &str, hits: &[SearchHit]) -> Resu
     if files.is_empty() {
         return Ok(false);
     }
-    crate::freshen::freshen_search_hits(&root, &db, Path::new(db_path), &files)
+    crate::freshen::freshen_search_hits(
+        &root,
+        &db,
+        Path::new(db_path),
+        &files,
+        json_dir.map(Path::new),
+    )
 }
 
 /// Test-only hit over a real file with one text evidence range.

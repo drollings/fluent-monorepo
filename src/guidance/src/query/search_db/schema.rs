@@ -67,6 +67,24 @@ pub(crate) fn init_guidance_schema(store: &SqliteStore) -> Result<(), VectorDbEr
                     id INTEGER PRIMARY KEY,
                     lemma TEXT NOT NULL UNIQUE
                 );
+                CREATE TABLE IF NOT EXISTS phrase_terms (
+                    id INTEGER PRIMARY KEY,
+                    phrase TEXT NOT NULL UNIQUE
+                );
+                CREATE TABLE IF NOT EXISTS concept_vectors (
+                    fragment_rowid INTEGER NOT NULL PRIMARY KEY,
+                    file_id TEXT NOT NULL,
+                    q8 BLOB NOT NULL
+                ) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS fragment_phrases (
+                    fragment_rowid INTEGER NOT NULL,
+                    phrase_id INTEGER NOT NULL,
+                    file_id TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (fragment_rowid, phrase_id)
+                ) WITHOUT ROWID;
+                CREATE INDEX IF NOT EXISTS idx_phrases_phrase ON fragment_phrases(phrase_id);
+                CREATE INDEX IF NOT EXISTS idx_phrases_file ON fragment_phrases(file_id);
                 CREATE TABLE IF NOT EXISTS graph_edges (
                     importer TEXT NOT NULL,
                     specifier TEXT NOT NULL,

@@ -172,6 +172,67 @@ fn write_items_optional_commits_without_vectors() {
 }
 
 #[test]
+fn write_items_commits_phrase_postings_beside_lemmas() {
+    // Dual-write proof: the batch commit persists identity phrases
+    // through the same file-scoped replace path as symbols.
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("memory db");
+    let fragments = [code_fragment(
+        "fa",
+        "alpha",
+        None,
+        "Adds one",
+        "fn alpha() {}",
+        1,
+    )];
+    let blocks = [scope_block("alpha", "alpha", "", "Adds one")];
+    FragmentWriter::write_items(
+        &db,
+        &item_file("f"),
+        FileKind::Code,
+        &fragments,
+        &blocks,
+        &[],
+        None,
+        VectorPolicy::Optional,
+    )
+    .expect("commit");
+    let phrases = db.phrases_for_file("f").expect("read back");
+    let names: Vec<(&str, &str)> = phrases
+        .iter()
+        .map(|row| (row.phrase.as_str(), row.kind.as_str()))
+        .collect();
+    assert!(
+        names.contains(&("alpha", "name")),
+        "symbol name posted: {names:?}"
+    );
+    // Dual-write: the same commit still populates word-lemma rows.
+    assert!(
+        !db.fragments_for_lemmas(&["adds".to_string()], 10)
+            .expect("lemma readback")
+            .is_empty(),
+        "lemma rows ride the same commit"
+    );
+    // Concept vectors ride the same commit too: one q8 row for the
+    // fragment, decoding to unit length.
+    let concepts = db.concept_vectors_for_file("f").expect("concept readback");
+    assert_eq!(concepts.len(), 1, "one concept row: {concepts:?}");
+    assert_eq!(
+        concepts[0].q8.len(),
+        crate::query::concept_vector::CONCEPT_VECTOR_Q8_BYTES_PER_FRAGMENT,
+        "q8-only, no f32 copy"
+    );
+    let decoded =
+        search_vector::math::quantized_from_bytes(&concepts[0].q8).expect("q8 decodes");
+    let norm: f32 = decoded
+        .to_f32()
+        .iter()
+        .map(|x| x * x)
+        .sum::<f32>()
+        .sqrt();
+    assert!((norm - 1.0).abs() < 0.05, "unit length survives q8: {norm}");
+}
+
+#[test]
 fn write_items_attaches_block_lemmas_to_owning_fragment() {
     let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("memory db");
     let fragments = [

@@ -656,7 +656,10 @@ fn bench_score_to_out(
         },
         "queries": query_scores,
         "gates": {},
-        "provenance": {"labels_version": 3, "rng_seed": 42, "token_estimator": "fluent_llm::tokens", "code_sha": code_sha, "code_dirty": code_dirty},
+        // Labels generation 4: seed set grown to a stratified battery
+        // (tune + sealed confirm + paraphrase probes); re-score old
+        // runs only against matching labels, never across versions.
+        "provenance": {"labels_version": 4, "rng_seed": 42, "token_estimator": "fluent_llm::tokens", "code_sha": code_sha, "code_dirty": code_dirty},
     });
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;

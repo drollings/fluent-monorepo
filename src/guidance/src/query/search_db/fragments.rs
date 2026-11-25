@@ -68,7 +68,7 @@ impl FileRecord {
 }
 
 /// Freshness fingerprint of a file's committed fragment row (see
-/// [`GuidanceDb::fragment_freshness`]).
+/// `GuidanceSearchDb::fragment_freshness`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FragmentFreshness {
     /// File size in bytes at ingest time.
@@ -828,6 +828,11 @@ impl super::GuidanceSearchDb {
                 )?;
                 fluent_db::query::execute(
                     tx,
+                    "DELETE FROM fragment_phrases WHERE file_id = ?1",
+                    params![file.id],
+                )?;
+                fluent_db::query::execute(
+                    tx,
                     "DELETE FROM fragments WHERE file_id = ?1",
                     params![file.id],
                 )?;
@@ -933,7 +938,7 @@ impl super::GuidanceSearchDb {
 
     /// Freshness fingerprint of a file's committed fragment row.
     ///
-    /// Mirrors exactly what [`GuidanceDb::upsert_fragments`] stores
+    /// Mirrors exactly what `GuidanceSearchDb::upsert_fragments` stores
     /// (`size_bytes`, `last_modified_time`) plus whether any fragment
     /// already carries an embedding — so callers can skip re-ingesting
     /// unchanged files, but still re-ingest when a newly configured
@@ -971,7 +976,7 @@ impl super::GuidanceSearchDb {
     }
 
     /// Freshness fingerprints for every indexed file in one pass: the
-    /// bulk form of [`GuidanceDb::fragment_freshness`] for the sync
+    /// bulk form of `GuidanceSearchDb::fragment_freshness` for the sync
     /// change gate. One file-table scan plus one embedded-set scan
     /// instead of a probe per file — a per-file loop here costs seconds
     /// on thousand-file trees while the scans cost milliseconds.

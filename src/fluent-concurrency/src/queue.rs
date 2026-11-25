@@ -193,7 +193,7 @@ impl<T: Send> QueueStorage<T> for PriorityAdapter<T> {
 
 /// A bounded, concurrent priority queue with close-wakes-waiters semantics.
 ///
-/// Thin wrapper over the shared [`BoundedCloseQueue`] shell parameterized by
+/// Thin wrapper over the shared `BoundedCloseQueue` shell parameterized by
 /// the priority adapter: same close-wakes-waiters behavior as
 /// `crate::pool::Queue`, same [`PriorityQueue`] ordering (descending, FIFO
 /// within priority, priority-zero fast path). Ordering, capacity errors, and

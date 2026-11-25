@@ -221,8 +221,7 @@ impl ComponentCascade {
 
     /// Append a unit to the end of the cascade.
     ///
-    /// Canonical insertion name. [`register`](Self::register) is the
-    /// backward-compatible alias (it does not build a `WorkContext` or
+    /// Canonical insertion name (it does not build a `WorkContext` or
     /// supervise, unlike `SupervisedBatch::register`).
     pub fn push(&mut self, unit: Arc<dyn WvrComponent>) {
         self.units.push(unit as Arc<dyn WvrWorkUnit>);

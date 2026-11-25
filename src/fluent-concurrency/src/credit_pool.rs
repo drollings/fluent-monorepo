@@ -200,8 +200,8 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
     /// take the pool at most once and all return after shutdown.
     ///
     /// Canonical lifecycle name is `drain` (it waits out in-flight jobs);
-    /// [`shutdown`](Self::shutdown) and [`close`](Self::close) are aliases
-    /// so `WorkerPool::shutdown` / `Queue::close` call sites read uniformly.
+    /// `WorkerPool::shutdown` / `Queue::close` call sites read uniformly
+    /// against their own types, not this one.
     pub async fn drain(&self) {
         let pool = {
             let mut guard = self.pool.lock().await;

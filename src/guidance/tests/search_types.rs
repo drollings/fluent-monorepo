@@ -95,6 +95,11 @@ fn matched_by_provenance_matches_default() {
         derive_matched_by(&[RecallPath::Fts, RecallPath::Summary]),
         SearchMatchedBy::Summary
     );
+    // Rung provenance: phrase-only hits read corroborated.
+    assert_eq!(
+        derive_matched_by(&[RecallPath::Phrase]),
+        SearchMatchedBy::Corroborated
+    );
     // zvec default: empty sources read as fts.
     assert_eq!(derive_matched_by(&[]), SearchMatchedBy::Fts);
 }
