@@ -999,7 +999,15 @@ async fn main() {
             let json_dir: &str = resolved_guidance.as_str();
             // The fragment index (`GuidanceSearchDb`) is populated by `sync --db`;
             // `index` owns member-doc generation for the path scope.
-            index_cmd::cmd_index(workspace, json_dir, Some(path), *force);
+            // The CLI default PATH (".") means "the workspace": pass
+            // None so the display and the scope agree (a literal "."
+            // would resolve against the process CWD downstream).
+            let path_opt = if path == "." {
+                None
+            } else {
+                Some(path.as_str())
+            };
+            index_cmd::cmd_index(workspace, json_dir, path_opt, *force);
         }
         Some(Commands::Run {
             workspace,
@@ -1799,7 +1807,10 @@ async fn cmd_sync(
             // Single shared mapping: the engine resolves exactly what
             // the pipeline writes, so this read never disagrees with it.
             let engine = SyncEngine::new(guidance_dir.clone(), source_dir.clone());
-            let json_path = engine.sidecar_path(source_path);
+            let Some(json_path) = engine.sidecar_path(source_path) else {
+                eprintln!("error: {path} is outside the configured source roots");
+                std::process::exit(1);
+            };
             // Stored source hashes for the member-JSON clock gate (empty on
             // any failure — the gate then keeps mtime behavior).
             let stored_hash: Option<String> =
@@ -1978,6 +1989,39 @@ async fn cmd_sync(
         return 0;
     } else {
         let src_dirs = src_dirs_from_config_with(&workspace_path, &cfg);
+
+        // H-25: refuse a DB whose recorded files escape the workspace
+        // (copied/stale DB): the propagation wave would otherwise
+        // attempt regeneration outside the tree. Existing files only —
+        // missing rows are purge business. `--force` opts back in.
+        if !force && !dry_run {
+            let escaped =
+                guidance_core::query::search_db::GuidanceSearchDb::open(Path::new(db_path))
+                    .ok()
+                    .and_then(|db| db.list_files().ok())
+                    .map(|files| {
+                        guidance_core::sync_engine::out_of_root_files(
+                            &files,
+                            &src_dirs,
+                            &workspace_path,
+                        )
+                    })
+                    .unwrap_or_default();
+            if !escaped.is_empty() {
+                eprintln!(
+                    "sync refused: the index records {} file(s) outside the workspace roots:",
+                    escaped.len()
+                );
+                for path in escaped.iter().take(5) {
+                    eprintln!("  {}", path.display());
+                }
+                if escaped.len() > 5 {
+                    eprintln!("  ... and {} more", escaped.len() - 5);
+                }
+                eprintln!("hint: re-index from a fresh database, or re-run with --force to proceed anyway");
+                return 1;
+            }
+        }
 
         let mut total_files = 0usize;
         let mut stale_files = 0usize;
@@ -2539,6 +2583,45 @@ async fn refresh_search_index(
         let _phase = profile::Phase::new("index.embed");
         run_embed_phase(workspace_path, db_path, verbose, embed, no_llm);
     }
+    // Fragment vector ANN migration (H-59): one-time foreground build
+    // from stored q8 vectors (slow at scale — minutes at 28k×768);
+    // incremental inserts keep it converged afterwards. Skips small
+    // DBs and built indexes; never fails the sync (warns instead).
+    {
+        let _phase = profile::Phase::new("index.fragment_hnsw");
+        match GuidanceSearchDb::open(&db_file).and_then(|db| {
+            db.ensure_fragment_hnsw_built()
+                .map(|built| (built, db.fragment_hnsw_len()))
+        }) {
+            Ok((true, points)) => println!("sync: fragment HNSW ready ({points} points)"),
+            Ok((false, _)) => {}
+            Err(error) => eprintln!("warning: fragment HNSW build skipped: {error}"),
+        }
+    }
+    // Fragment vector LSM drain: converge staged upserts into the
+    // graph in the background (bounded batches; the host thread pool
+    // owns the thread, the library only provides the mechanism — no
+    // raw thread spawning inside the crate). Never fails the sync
+    // (warns instead); a killed drain only strands rows in SQL
+    // (served exact, reconverged by the next rebuild), never loses
+    // or duplicates them.
+    {
+        let _phase = profile::Phase::new("index.fragment_hnsw_drain");
+        match GuidanceSearchDb::open(&db_file) {
+            Ok(db) => {
+                tokio::task::spawn_blocking(move || {
+                    match db.drain_fragment_staged(GuidanceSearchDb::DEFAULT_DRAIN_BUDGET) {
+                        Ok(0) => {}
+                        Ok(drained) => println!("sync: fragment HNSW drained ({drained} staged)"),
+                        Err(error) => eprintln!("warning: fragment HNSW drain skipped: {error}"),
+                    }
+                });
+            }
+            Err(error) => eprintln!(
+                "warning: fragment HNSW drain skipped (cannot open index at {db_path}): {error}"
+            ),
+        }
+    }
     let json_src = guidance_dir.join("src");
     // Node counts now derive from the fragment index (see
     // `handle_guidance_status`); the shared `nodes` document store is
@@ -2759,7 +2842,7 @@ fn adopt_renames(guidance_dir: &Path, src_dirs: &[PathBuf], verbose: bool) -> us
             if guidance_core::offload::is_test_path(source) {
                 continue;
             }
-            if engine.sidecar_path(source).exists() {
+            if engine.sidecar_path(source).is_some_and(|p| p.exists()) {
                 continue;
             }
             let Some(hash) = guidance_core::diff::hash_file(source) else {
@@ -2793,7 +2876,9 @@ fn mark_stuck(guidance_dir: &Path, src_dirs: &[PathBuf], files: &[String]) {
             continue;
         };
         let engine = SyncEngine::new(guidance_dir.to_path_buf(), src_dir.clone());
-        let sidecar = engine.sidecar_path(&source);
+        let Some(sidecar) = engine.sidecar_path(&source) else {
+            continue;
+        };
         if !sidecar.is_file() {
             continue;
         }
@@ -2867,8 +2952,13 @@ async fn walk_and_gen_async(
         let rel = path.strip_prefix(&map_dir).unwrap_or(path);
         // Single shared mapping with the pipeline: staleness reads the
         // same `guidance_dir/src/<rel>.json` the gen step writes.
-        let json_path =
-            guidance_core::sync_engine::guidance_json_path(path, &map_dir, &guidance_dir);
+        // A walked file outside the map root has no mirror: skip it
+        // rather than probing (let alone writing) outside the tree.
+        let Some(json_path) =
+            guidance_core::sync_engine::guidance_json_path(path, &map_dir, &guidance_dir)
+        else {
+            continue;
+        };
         // The stuck flag forces regen even when the clock says fresh:
         // only a clean save clears the hold, so skipping mtime-fresh
         // stuck files would latch them stale forever. This mirrors the
@@ -4644,7 +4734,10 @@ fn cmd_verify(path: &str, workspace: &str, deep: bool) {
         eprintln!("verify: {path} is outside the configured source roots");
         std::process::exit(2);
     };
-    let sidecar = engine.sidecar_path(&candidate);
+    let sidecar = engine.sidecar_path(&candidate).unwrap_or_else(|| {
+        eprintln!("verify: {path} is outside the configured source roots");
+        std::process::exit(2);
+    });
     let granularity = probe_timestamp_granularity(&gdir);
     let display = candidate
         .strip_prefix(&workspace_path)

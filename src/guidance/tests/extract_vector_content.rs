@@ -115,5 +115,8 @@ fn search_terms_home_matches_vector_content_bytes() {
     let via_home = search_terms_for_fragment(&meta, "body", None);
     let via_content = vector_content_for_fragment(&meta, "body", None);
     assert_eq!(via_home, via_content);
-    assert!(via_home.starts_with("symbol: function add\n"), "{via_home:?}");
+    assert!(
+        via_home.starts_with("symbol: function add\n"),
+        "{via_home:?}"
+    );
 }

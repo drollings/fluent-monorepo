@@ -65,6 +65,16 @@ pub trait RecallStorage: Send + Sync {
     ) -> Result<Vec<StorageHit>, RecallError> {
         Ok(Vec::new())
     }
+    /// Call-graph recall (fragments in files whose recorded calls name
+    /// the symbol). Defaults to empty; the fragment index serves it.
+    fn search_callers(
+        &self,
+        _symbol: &str,
+        _limit: usize,
+        _filter: &StorageFilter,
+    ) -> Result<Vec<StorageHit>, RecallError> {
+        Ok(Vec::new())
+    }
     /// Entity + file lookup by public entity id.
     fn get_entity(&self, entity_id: &str) -> Result<Option<(Entity, FileInfo)>, RecallError>;
     /// Entities + files for one file id (diagnosis fallback).
@@ -191,6 +201,34 @@ pub struct RecallPolicy {
     pub gate: super::gate::RecallGate,
 }
 
+impl RecallPolicy {
+    /// Term-floor policy for interactive search: `min_matched_terms`
+    /// derived from the plan's distinct significant terms (half,
+    /// clamped `[1, 3]` via `scaled_min_terms`); the vector-margin
+    /// axis stays keep-all so this variant moves only the grounding
+    /// axis. Term-free plans stay keep-all.
+    #[must_use]
+    pub fn term_gated(plan: &SearchPlan) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        let mut count = 0_usize;
+        for route in &plan.routes {
+            for term in super::funnel::significant_terms(&route.query) {
+                if seen.insert(term) {
+                    count += 1;
+                }
+            }
+        }
+        Self {
+            summary: SummaryMode::Disabled,
+            gate: super::gate::RecallGate {
+                min_matched_terms: super::gate::scaled_min_terms(count),
+                vector_margin: 1.0,
+                fail_open: true,
+            },
+        }
+    }
+}
+
 /// Run the hybrid recall pipeline end to end. Source: `searchWorkspaceIndex`.
 /// The lemma route (P1 L2) always participates; it yields nothing when
 /// normalization is empty.
@@ -234,10 +272,13 @@ pub fn run_recall_with_policy(
     };
     timings.record("search_filter");
     let has_searchable_files = !filter_matches_no_files(&filter);
-    let vector_by_route = if has_searchable_files && plan_uses_vector(&normalized) {
-        embed_vector_routes(&normalized.routes, embedder)?
-    } else {
-        HashMap::new()
+    let vector_by_route = {
+        let _embed_phase = crate::profile::Phase::new("recall.query_embed");
+        if has_searchable_files && plan_uses_vector(&normalized) {
+            embed_vector_routes(&normalized.routes, embedder)?
+        } else {
+            HashMap::new()
+        }
     };
     timings.record("query_embedding");
     let mut candidates: HashMap<String, RecallCandidate> = HashMap::new();
@@ -287,6 +328,15 @@ pub fn run_recall_with_policy(
     }
     timings.record("force_track");
     let fused = fuse_candidates(candidates.into_values().collect());
+    // H-58: caller-evidence weight, scoped to caller-seeking plans by
+    // construction (no graph route = identity, so non-relational
+    // queries are byte-identical). Post-fuse pass like the scope
+    // prior — the RRF kernel stays untouched.
+    let has_graph_route = normalized
+        .routes
+        .iter()
+        .any(|route| route.mode == crate::search_types::SearchPlanRouteMode::Graph);
+    let fused = crate::query::fusion::apply_graph_vote_weight(fused, has_graph_route);
     timings.record("fusion");
     let visible = apply_limit_and_track(fused, limit, normalized.track_entity_id.as_deref());
     let hits: Vec<SearchHit> = visible
@@ -628,8 +678,12 @@ fn recall_route_hits(
     storage: &dyn RecallStorage,
 ) -> Result<Vec<StorageHit>, RecallError> {
     match route.mode {
-        RecallPath::Fts => storage.search_fts(&route.query, depth, &route.filter),
+        RecallPath::Fts => {
+            let _phase = crate::profile::Phase::new("recall.route_fts");
+            storage.search_fts(&route.query, depth, &route.filter)
+        }
         RecallPath::Vector => {
+            let _phase = crate::profile::Phase::new("recall.route_vector");
             let route_id = route.vector_route_id.as_deref().unwrap_or(&route.id);
             match vector_by_route.get(route_id) {
                 Some(vector) => storage.search_vector(vector, depth, &route.filter),
@@ -637,12 +691,20 @@ fn recall_route_hits(
             }
         }
         RecallPath::Lemma => {
+            let _phase = crate::profile::Phase::new("recall.route_lemma");
             if route.lemmas.is_empty() {
                 return Ok(Vec::new());
             }
             storage.search_lemmas(&route.lemmas, depth, &route.filter)
         }
-        RecallPath::Summary => storage.search_summaries(&route.query, depth, &route.filter),
+        RecallPath::Summary => {
+            let _phase = crate::profile::Phase::new("recall.route_summary");
+            storage.search_summaries(&route.query, depth, &route.filter)
+        }
+        RecallPath::Graph => {
+            let _phase = crate::profile::Phase::new("recall.route_graph");
+            storage.search_callers(&route.query, depth, &route.filter)
+        }
     }
 }
 
@@ -855,6 +917,25 @@ fn force_track_entity(
                         candidate,
                         route,
                         "Target entity could not be scored by vector search",
+                    ),
+                }
+            }
+            SearchPlanRouteMode::Graph => {
+                let mut targeted = filter.clone();
+                targeted.file_ids = Some(vec![file.id.clone()]);
+                targeted.group_ids = vec![entity_id.to_string()];
+                let hits = storage.search_callers(&route.query, recall_depth, &targeted)?;
+                match hits
+                    .iter()
+                    .find(|hit| public_entity_id(&hit.fragment) == entity_id)
+                {
+                    Some(hit) => {
+                        push_found(candidate, route, recall_depth + 1, hit.score, &hit.fragment);
+                    }
+                    None => push_miss(
+                        candidate,
+                        route,
+                        "Target entity did not match the graph query",
                     ),
                 }
             }

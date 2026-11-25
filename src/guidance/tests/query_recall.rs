@@ -999,6 +999,7 @@ fn gate_narrows_grounded_hits_and_fails_open_off_topic() {
         gate: RecallGate {
             min_matched_terms: scaled_min_terms(1),
             vector_margin: 1.0,
+            fail_open: true,
         },
     };
     let output = run_recall_with_policy(&plan, &storage, None, None, policy).expect("recall");
@@ -1024,6 +1025,7 @@ fn gate_narrows_grounded_hits_and_fails_open_off_topic() {
         gate: RecallGate {
             min_matched_terms: scaled_min_terms(2),
             vector_margin: 0.1,
+            fail_open: true,
         },
     };
     let output = run_recall_with_policy(&plan, &storage, None, None, policy).expect("recall");
@@ -1114,6 +1116,7 @@ fn floored_gate_narrows_fused_hits_without_empties() {
             gate: crate::query::gate::RecallGate {
                 min_matched_terms: 2,
                 vector_margin: 1.0,
+                fail_open: true,
             },
         },
     )
@@ -1133,9 +1136,60 @@ fn floored_gate_narrows_fused_hits_without_empties() {
             gate: crate::query::gate::RecallGate {
                 min_matched_terms: 99,
                 vector_margin: 1.0,
+                fail_open: true,
             },
         },
     )
     .expect("recall");
     assert!(!open.hits.is_empty(), "would-empty keeps everything");
+}
+
+#[test]
+fn term_gated_derives_floor_from_plan_terms() {
+    use crate::query::gate::scaled_min_terms;
+    use crate::query::recall::RecallPolicy;
+    let plan = SearchPlan {
+        routes: vec![
+            SearchPlanRoute {
+                mode: SearchPlanRouteMode::Fts,
+                query: "PRIOR_BOOST swamps RRF error message".to_string(),
+            },
+            SearchPlanRoute {
+                mode: SearchPlanRouteMode::Vector,
+                query: "PRIOR_BOOST swamps RRF error message".to_string(),
+            },
+        ],
+        ..Default::default()
+    };
+    let policy = RecallPolicy::term_gated(&plan);
+    // Distinct significant terms across routes drive one shared floor;
+    // the vector-margin axis stays keep-all (single-variable slice).
+    let mut seen = std::collections::HashSet::new();
+    let mut count = 0_usize;
+    for route in &plan.routes {
+        for term in crate::query::funnel::significant_terms(&route.query) {
+            if seen.insert(term) {
+                count += 1;
+            }
+        }
+    }
+    assert_eq!(policy.gate.min_matched_terms, scaled_min_terms(count));
+    assert!(policy.gate.vector_margin >= 1.0);
+    assert_eq!(policy.summary, crate::query::recall::SummaryMode::Disabled);
+}
+
+#[test]
+fn term_gated_term_free_plan_stays_keep_all() {
+    use crate::query::recall::RecallPolicy;
+    let plan = SearchPlan {
+        routes: vec![SearchPlanRoute {
+            mode: SearchPlanRouteMode::Fts,
+            query: "!!!".to_string(),
+        }],
+        ..Default::default()
+    };
+    assert!(
+        RecallPolicy::term_gated(&plan).gate.is_keep_all(),
+        "no significant terms means no floor"
+    );
 }

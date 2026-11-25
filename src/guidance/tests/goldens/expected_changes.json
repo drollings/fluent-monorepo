@@ -88,6 +88,19 @@
         "q2-calibration"
       ],
       "why": "Ownership answers render one cited row per component package plus the verified doc context; the answer body grows and cites owner evidence instead of consuming code rows"
+    },
+    {
+      "id": "query-stopword-filter",
+      "goldens": [
+        "q1-components",
+        "q2-calibration",
+        "q4-capabilities",
+        "q5-clean",
+        "q6-ranking",
+        "q7-control-nonexistent",
+        "q8-control-unknown-symbol"
+      ],
+      "why": "fts_match_tokens drops fixed-list stopwords (never-empty fallback): stopword-only content/path matches stop recalling, noise citations (capability_match/main 131-span on non-matching queries) leave, payload and max_span drop, q3-sync and q9-control byte-identical"
     }
   ]
 }

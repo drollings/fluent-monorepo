@@ -422,3 +422,42 @@ fn summary_index_promotes_only_through_authorize() {
         "authorization binds the measured model"
     );
 }
+
+#[test]
+fn term_lead_spec_pins_version_and_state_shape() {
+    use super::{
+        term_lead_question, term_lead_spec, term_lead_state, TERM_LEAD_POINT, TERM_LEAD_VERSION,
+    };
+    let spec = term_lead_spec();
+    assert!(
+        spec.validate().is_ok(),
+        "score spec with rungs must validate"
+    );
+    assert_eq!(spec.id, TERM_LEAD_POINT);
+    assert_eq!(spec.version, TERM_LEAD_VERSION);
+    assert_eq!(spec.kind, "score");
+    assert!(!spec.cacheable);
+    // Repo text lives in state only: comment, signature, and the
+    // candidate ballot all travel as data, never as instructions.
+    let state = term_lead_state(
+        "Supervise the llama fleet.",
+        "fn supervise_fleet(servers: &[LlamaServer])",
+        &["llama".to_string(), "model".to_string()],
+    );
+    assert!(state.contains("Supervise the llama fleet."), "{state}");
+    assert!(state.contains("supervise_fleet"), "{state}");
+    assert!(state.contains("llama, model"), "{state}");
+    assert_eq!(
+        term_lead_question("llama"),
+        "Does `llama` distinctly lead to this code?"
+    );
+}
+
+#[test]
+fn term_lead_rule_maps_confidence_to_rungs() {
+    use super::term_lead_rung;
+    assert_eq!(term_lead_rung(0.85), "strong");
+    assert_eq!(term_lead_rung(0.5), "ok");
+    assert_eq!(term_lead_rung(0.3), "weak");
+    assert_eq!(term_lead_rung(0.05), "reject");
+}

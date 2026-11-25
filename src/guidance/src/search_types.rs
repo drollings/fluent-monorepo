@@ -309,6 +309,8 @@ pub enum SearchPlanRouteMode {
     Fts,
     /// Vector route.
     Vector,
+    /// Call-graph route (callers of a named symbol).
+    Graph,
 }
 
 /// One recall route in a search plan.
@@ -414,6 +416,8 @@ pub enum RecallPath {
     Lemma,
     /// Generated-summary recall (additive; shadow-only until authorized).
     Summary,
+    /// Call-graph recall (files whose recorded calls name a symbol).
+    Graph,
 }
 
 impl From<SearchPlanRouteMode> for RecallPath {
@@ -422,6 +426,7 @@ impl From<SearchPlanRouteMode> for RecallPath {
         match mode {
             SearchPlanRouteMode::Fts => Self::Fts,
             SearchPlanRouteMode::Vector => Self::Vector,
+            SearchPlanRouteMode::Graph => Self::Graph,
         }
     }
 }
@@ -435,6 +440,7 @@ impl RecallPath {
             Self::Fts | Self::Lemma => RetrievalTier::Lexical,
             Self::Vector => RetrievalTier::Semantic,
             Self::Summary => RetrievalTier::Model,
+            Self::Graph => RetrievalTier::Exact,
         }
     }
 }

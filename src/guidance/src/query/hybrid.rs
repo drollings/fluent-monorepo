@@ -10,28 +10,40 @@ use crate::search_types::{
 };
 
 /// Build a two-route hybrid plan from a query string. `FsmEngine` feeds
-/// route construction (not narrowing): identifier-shaped intents prefer
-/// symbol-filtered recall downstream.
+/// route construction (not narrowing): SingleIdentifier queries prefer
+/// symbol-filtered recall; Graph intent with one shaped symbol earns a
+/// call-graph route naming that symbol instead (definition-seeking
+/// would promote the definition over the caller — H-52).
 #[must_use]
 pub fn plan_from_query(query: &str, intent: QueryIntent, limit: usize) -> SearchPlan {
-    use crate::search_types::SearchPlanRouteMode::{Fts, Vector};
+    use crate::search_types::SearchPlanRouteMode::{Fts, Graph, Vector};
+    let mut routes = vec![
+        SearchPlanRoute {
+            mode: Fts,
+            query: query.to_string(),
+        },
+        SearchPlanRoute {
+            mode: Vector,
+            query: query.to_string(),
+        },
+    ];
+    if intent == QueryIntent::Graph {
+        let shaped: Vec<&str> = query
+            .split(|c: char| !c.is_alphanumeric() && c != '_' && c != ':')
+            .filter(|token| crate::query::tokens::is_identifier_shaped(token))
+            .collect();
+        if shaped.len() == 1 {
+            routes.push(SearchPlanRoute {
+                mode: Graph,
+                query: shaped[0].to_string(),
+            });
+        }
+    }
     SearchPlan {
-        routes: vec![
-            SearchPlanRoute {
-                mode: Fts,
-                query: query.to_string(),
-            },
-            SearchPlanRoute {
-                mode: Vector,
-                query: query.to_string(),
-            },
-        ],
+        routes,
         limit: Some(limit),
         trace: true,
-        prefer_symbol: Some(matches!(
-            intent,
-            QueryIntent::SingleIdentifier | QueryIntent::Graph
-        )),
+        prefer_symbol: Some(intent == QueryIntent::SingleIdentifier),
         ..Default::default()
     }
 }

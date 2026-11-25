@@ -134,3 +134,70 @@ fn drop_index_clears_graph_tables() {
         "expected empty"
     );
 }
+
+#[test]
+fn callers_lookup_resolves_calling_files() {
+    // H-53: graph-anchored recall for Graph intent. Caller files
+    // are those whose recorded calls name the target symbol.
+    let db = graph_db();
+    for (id, rel, text) in [
+        (
+            "caller",
+            "src/caller.rs",
+            "pub fn caller_fn() { target_sym() }\n",
+        ),
+        ("callee", "src/callee.rs", "pub fn target_sym() {}\n"),
+    ] {
+        db.upsert_fragments(
+            &crate::query::search_db::FileRecord {
+                id: id.to_string(),
+                absolute_path: format!("/repo/{rel}"),
+                relative_path: rel.to_string(),
+                root_path: "/repo".to_string(),
+                size_bytes: text.len() as u64,
+                last_modified_time: 100,
+                kind: Some("code".to_string()),
+                format: "rust".to_string(),
+                content_hash: None,
+                index_status: Some("indexed".to_string()),
+                fail_count: 0,
+                last_error: None,
+            },
+            &[crate::query::search_db::FragmentRecord {
+                id: format!("{id}-frag"),
+                group: None,
+                file_id: id.to_string(),
+                range_json: "{\"kind\":\"file\"}".to_string(),
+                content_kind: "text".to_string(),
+                content_text: Some(text.to_string()),
+                cjk_text: String::new(),
+                symbol_type: Some("function".to_string()),
+                symbol_name: Some(format!("{id}_fn")),
+                scope: None,
+                signature: None,
+                doc: None,
+                modifiers: String::new(),
+                heading: None,
+                heading_level: None,
+                embedding: None,
+            }],
+            &[],
+        )
+        .expect("upsert");
+    }
+    db.replace_file_graph(
+        "/repo/src/caller.rs",
+        &[],
+        &[("caller_fn".to_string(), vec!["target_sym()".to_string()])],
+    )
+    .expect("caller graph");
+    db.replace_file_graph(
+        "/repo/src/callee.rs",
+        &[],
+        &[("target_sym".to_string(), vec![])],
+    )
+    .expect("callee graph");
+    let callers = db.files_calling("target_sym").expect("lookup");
+    assert_eq!(callers, vec!["caller".to_string()]);
+    assert!(db.files_calling("missing_sym").expect("lookup").is_empty());
+}

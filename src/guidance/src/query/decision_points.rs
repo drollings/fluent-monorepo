@@ -20,6 +20,12 @@ pub const STALENESS_POINT: &str = "staleness";
 pub const SUMMARY_INDEX_POINT: &str = "summary_index";
 pub const SCOPE_POINT: &str = "scope";
 pub const RERANK_POINT: &str = "rerank";
+/// Term-lead point: which candidate terms distinctly lead to the
+/// code a comment plus a declaration signature describes. The LLM
+/// generates the prompt (comment + signature as data); the model
+/// answers per-term distinctiveness, and the pure rule below stays
+/// authoritative until a calibration entry authorizes the point.
+pub const TERM_LEAD_POINT: &str = "term_lead";
 
 /// Question version 2: the options cover the ambiguous read-plane
 /// intents (`Graph`, `Ownership`, `Orientation`, `Provenance`
@@ -35,6 +41,9 @@ pub const SCOPE_VERSION: u64 = 1;
 /// Rerank version: bounded relevance choice over one candidate.
 /// Bumped only with a recorded reason; the registry key pins it.
 pub const RERANK_VERSION: u64 = 1;
+/// Term-lead version: per-term score over one candidate term.
+/// Provisional rung cutoffs below revisit with a >=50-label audit.
+pub const TERM_LEAD_VERSION: u64 = 1;
 
 fn spec(
     id: &str,
@@ -227,6 +236,61 @@ pub fn rerank_spec() -> QuestionSpec {
 #[must_use]
 pub fn rerank_state(query: &str, scope_crate: &str, excerpt: &str) -> String {
     format!("Query: {query}\nScope: {scope_crate}\nFinding: {excerpt}")
+}
+
+/// Term-lead score: the pinned rubric over one candidate term.
+/// Options are the fixed four-rung relevance set (bounded by
+/// construction); comment, signature, and candidates fill state,
+/// never options or template (repo text stays out of instruction
+/// slots, same doctrine as scope and rerank).
+#[must_use]
+pub fn term_lead_spec() -> QuestionSpec {
+    spec(
+        TERM_LEAD_POINT,
+        TERM_LEAD_VERSION,
+        "score",
+        "How distinctively does this term lead to the code described?",
+        "reject,weak,ok,strong",
+        0.9,
+        0.7,
+        5000,
+    )
+}
+
+/// Term-lead state payload: comment plus declaration signature plus
+/// the candidate ballot as data. The LLM generates this prompt; the
+/// model answers per term, one score call each.
+#[must_use]
+pub fn term_lead_state(comment: &str, signature: &str, candidates: &[String]) -> String {
+    format!(
+        "Comment: {comment}\nSignature: {signature}\nCandidates: {}",
+        candidates.join(", ")
+    )
+}
+
+/// Term-lead question for one candidate: the per-term score call.
+#[must_use]
+pub fn term_lead_question(term: &str) -> String {
+    format!("Does `{term}` distinctly lead to this code?")
+}
+
+/// Deterministic rung for one distinctiveness confidence: the rule
+/// behind the `term_lead` point while the registry stays empty.
+/// Cutoffs are provisional (even rungs over the unit interval);
+/// the revisit trigger is a >=50-label term-lead audit, which may
+/// move them only with the audit as evidence, never to move a
+/// golden.
+#[must_use]
+pub fn term_lead_rung(confidence: f64) -> &'static str {
+    if confidence >= 0.7 {
+        "strong"
+    } else if confidence >= 0.45 {
+        "ok"
+    } else if confidence >= 0.25 {
+        "weak"
+    } else {
+        "reject"
+    }
 }
 
 /// Fail-closed rerank authorization: hard drops wait for a passing

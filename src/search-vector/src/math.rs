@@ -26,7 +26,7 @@ pub trait VectorIndex {
 /// `NodeId`-specialized `BruteForceIndex`; `NodeId` callers use the
 /// adapter below).
 /// For `Id = NodeId`, [`knn_hits`](Self::knn_hits) returns workspace
-/// [`KnnHit`] rows directly without a second lookup.
+/// [`KnnHit`](fluent_types::KnnHit) rows directly without a second lookup.
 pub struct PlainBruteForceIndex<Id: Clone + Eq + std::hash::Hash> {
     pub entries: Vec<(Id, Vec<f32>, String)>,
     names: std::collections::HashMap<Id, String>,

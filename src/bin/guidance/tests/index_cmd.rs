@@ -524,3 +524,111 @@ fn fragment_ingestion_scopes_to_a_single_file() {
         assert!(!hits.is_empty(), "{term} must stay FTS-visible");
     }
 }
+
+#[test]
+fn index_dot_path_means_workspace_not_cwd() {
+    // Regression: the CLI default PATH (".") was forwarded as
+    // `Some(".")`, so `index -w ELSEWHERE` (no PATH) resolved the
+    // target against the process CWD and swept the wrong tree.
+    // `None` and `Some(".")` must behave identically: the workspace.
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("only.rs"), "pub fn only_fn() {}\n").expect("write");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
+    let workspace = dir.path().to_str().unwrap().to_string();
+    for (i, path) in [None, Some(".")].into_iter().enumerate() {
+        // Fresh guidance dir per spelling: the second run must
+        // re-generate, proving scope equivalence (not skip-identical).
+        let json_dir = dir.path().join(format!(".guidance-{i}"));
+        let json_dir = json_dir.to_str().unwrap().to_string();
+        let (generated, failed) = run_index(&workspace, &json_dir, path).expect("index");
+        assert_eq!(
+            generated + failed,
+            1,
+            "path {path:?} must index exactly the one workspace file, not the CWD tree"
+        );
+    }
+    // The sidecar mirrors under the guidance dir, never beside CWD sources.
+    assert!(
+        !std::path::Path::new("only.rs.json").exists(),
+        "no sidecar may escape into the process CWD"
+    );
+}
+
+#[test]
+fn index_unconfigured_src_layout_mirrors_without_doubling() {
+    // Conventional `src/` layout without a configured `src_dirs`:
+    // `src/a.rs` must land in `.guidance/src/a.rs.json`, never in a
+    // doubled `.guidance/src/src/a.rs.json` (the workspace-root
+    // fallback used to nest `src/` twice).
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("src");
+    std::fs::create_dir(&src).expect("mkdir");
+    std::fs::write(src.join("a.rs"), "pub fn a_fn() {}\n").expect("write");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
+    let workspace = dir.path().to_str().unwrap().to_string();
+    let json_dir = dir.path().join(".guidance");
+    let json_dir = json_dir.to_str().unwrap().to_string();
+    let (generated, failed) = run_index(&workspace, &json_dir, None).expect("index");
+    assert_eq!(generated + failed, 1, "one file in, one outcome out");
+    assert!(
+        dir.path()
+            .join(".guidance")
+            .join("src")
+            .join("a.rs.json")
+            .is_file(),
+        "sidecar mirrors the source root without doubling"
+    );
+    assert!(
+        !dir.path()
+            .join(".guidance")
+            .join("src")
+            .join("src")
+            .exists(),
+        "no doubled src/src carrying the same content"
+    );
+}
+
+#[test]
+fn index_relative_subpath_stays_inside_workspace() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sub = dir.path().join("sub");
+    std::fs::create_dir(&sub).expect("mkdir");
+    std::fs::write(sub.join("inner.rs"), "pub fn inner_fn() {}\n").expect("write");
+    std::fs::write(dir.path().join("top.rs"), "pub fn top_fn() {}\n").expect("write");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("write config");
+    let workspace = dir.path().to_str().unwrap().to_string();
+    let json_dir = dir.path().join(".guidance");
+    let json_dir = json_dir.to_str().unwrap().to_string();
+    let (generated, failed) = run_index(&workspace, &json_dir, Some("sub")).expect("index");
+    assert_eq!(generated + failed, 1, "relative sub scope indexes one file");
+    assert!(
+        !dir.path().join("sub.rs.json").exists(),
+        "no sidecar beside the scope"
+    );
+}
+
+#[test]
+fn fragment_ingestion_indexes_markdown_docs() {
+    // H-45 spike: Doc-scope markdown must reach fragments + FTS
+    // (doc cards don't serve search recall; H-10 mechanism).
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("guide.md"),
+        "# Hard gates\n\nOnly exact hits pass the bar.\n",
+    )
+    .expect("write");
+    let db_path = dir.path().join("frag.db");
+    let stats = ingest_workspace_fragments(&db_path, dir.path(), &[dir.path().to_path_buf()])
+        .expect("ingest");
+    assert_eq!(stats.files, 1, "{stats:?}");
+    assert_eq!(stats.skipped_docs, 0, "{stats:?}");
+    let db = guidance_core::query::search_db::GuidanceSearchDb::open(&db_path).expect("open");
+    let hits = db
+        .search_fts(
+            "gates",
+            5,
+            &guidance_core::query::search_db::FragmentFilter::default(),
+        )
+        .expect("fts");
+    assert!(!hits.is_empty(), "doc text must be FTS-visible");
+}

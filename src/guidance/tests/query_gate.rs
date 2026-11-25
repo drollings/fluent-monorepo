@@ -119,6 +119,7 @@ fn term_floor_drops_ungrounded_hits() {
     let gate = RecallGate {
         min_matched_terms: 2,
         vector_margin: 1.0,
+        fail_open: true,
     };
     let mut candidates = HashMap::from([
         (
@@ -151,6 +152,7 @@ fn vector_margin_drops_only_stragglers() {
     let gate = RecallGate {
         min_matched_terms: 0,
         vector_margin: 0.1,
+        fail_open: true,
     };
     let mut candidates = HashMap::from([
         (
@@ -180,6 +182,7 @@ fn forced_candidates_are_exempt() {
     let gate = RecallGate {
         min_matched_terms: 99,
         vector_margin: 0.0,
+        fail_open: true,
     };
     let mut forced = candidate("t", "nothing", vec![RecallPath::Fts], None);
     forced.forced = true;
@@ -199,6 +202,7 @@ fn gate_that_would_empty_keeps_everything() {
     let gate = RecallGate {
         min_matched_terms: 99,
         vector_margin: 1.0,
+        fail_open: true,
     };
     let mut candidates = HashMap::from([(
         "a".to_string(),
@@ -220,6 +224,7 @@ fn empty_inputs_pass_through() {
     let gate = RecallGate {
         min_matched_terms: 2,
         vector_margin: 0.1,
+        fail_open: true,
     };
     let mut candidates = HashMap::new();
     let report = apply_recall_gate(&mut candidates, &terms(&["router"]), &gate);
@@ -258,6 +263,7 @@ fn substring_must_not_ground_token_gate() {
     let gate = RecallGate {
         min_matched_terms: 1,
         vector_margin: 1.0,
+        fail_open: true,
     };
     let mut candidates = HashMap::from([(
         "a".to_string(),
@@ -279,6 +285,7 @@ fn non_finite_vector_scores_are_ignored() {
     let gate = RecallGate {
         min_matched_terms: 0,
         vector_margin: 0.1,
+        fail_open: true,
     };
     let mut candidates = HashMap::from([
         (
@@ -312,6 +319,7 @@ fn paraphrase_control_vetoes_floor_promotion() {
     let gate = RecallGate {
         min_matched_terms: 1,
         vector_margin: 1.0,
+        fail_open: true,
     };
     let mut candidates = HashMap::from([
         (
@@ -371,6 +379,7 @@ fn precision_golden_grounded_keeps_ungrounded_drops() {
         let gate = RecallGate {
             min_matched_terms: floor,
             vector_margin: 1.0,
+            fail_open: true,
         };
         let mut candidates = HashMap::from([
             (
@@ -405,6 +414,7 @@ fn vector_only_best_hit_never_drops_on_margin() {
     let gate = RecallGate {
         min_matched_terms: 0,
         vector_margin: 0.3,
+        fail_open: true,
     };
     let mut candidates = HashMap::from([
         (
@@ -430,4 +440,117 @@ fn vector_only_best_hit_never_drops_on_margin() {
         }
     );
     assert!(candidates.contains_key("best"));
+}
+
+#[test]
+fn default_gate_stays_fail_open() {
+    assert!(RecallGate::default().fail_open);
+    assert!(RecallGate::default().is_keep_all());
+}
+
+#[test]
+fn strict_gate_empties_all_junk_set() {
+    // Must-abstain shape: every candidate misses the term floor, so a
+    // strict gate returns empty instead of invoking fail-open.
+    let gate = RecallGate {
+        min_matched_terms: 1,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let mut candidates = HashMap::from([
+        (
+            "a".to_string(),
+            candidate("a", "unrelated struct", vec![RecallPath::Vector], Some(0.5)),
+        ),
+        (
+            "b".to_string(),
+            candidate("b", "other module", vec![RecallPath::Fts], None),
+        ),
+    ]);
+    let report = apply_recall_gate(&mut candidates, &terms(&["router"]), &gate);
+    assert_eq!(
+        report,
+        GateReport {
+            kept: 0,
+            dropped: 2
+        }
+    );
+    assert!(candidates.is_empty());
+}
+
+#[test]
+fn strict_gate_keeps_grounded_and_drops_junk() {
+    let gate = RecallGate {
+        min_matched_terms: 1,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let mut candidates = HashMap::from([
+        (
+            "good".to_string(),
+            candidate("good", "router guide", vec![RecallPath::Fts], None),
+        ),
+        (
+            "junk".to_string(),
+            candidate(
+                "junk",
+                "unrelated struct",
+                vec![RecallPath::Vector],
+                Some(0.5),
+            ),
+        ),
+    ]);
+    let report = apply_recall_gate(&mut candidates, &terms(&["router"]), &gate);
+    assert_eq!(
+        report,
+        GateReport {
+            kept: 1,
+            dropped: 1
+        }
+    );
+    assert!(candidates.contains_key("good"));
+}
+
+#[test]
+fn floor_sees_symbol_signature_doc_and_heading() {
+    // Doc-grounded hit ("adds" via the doc comment, as in the
+    // item-range citation test): metadata counts, so a strict gate
+    // keeps it. Body-only junk with the same floor still drops.
+    use crate::search_types::{CodeSymbolType, EntityMetadata};
+    let gate = RecallGate {
+        min_matched_terms: 1,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let mut grounded = candidate("good", "pub fn alpha() -> i32", vec![RecallPath::Fts], None);
+    grounded.entity.metadata = Some(EntityMetadata::Code {
+        symbol_type: CodeSymbolType::Function,
+        symbol_name: Some("alpha".to_string()),
+        scope: None,
+        node_type: None,
+        signature: Some("pub fn alpha() -> i32".to_string()),
+        doc: Some("Adds one.".to_string()),
+        modifiers: Vec::new(),
+    });
+    let mut candidates = HashMap::from([
+        ("good".to_string(), grounded),
+        (
+            "junk".to_string(),
+            candidate(
+                "junk",
+                "pub struct NoTransform",
+                vec![RecallPath::Vector],
+                Some(0.5),
+            ),
+        ),
+    ]);
+    let report = apply_recall_gate(&mut candidates, &terms(&["adds"]), &gate);
+    assert_eq!(
+        report,
+        GateReport {
+            kept: 1,
+            dropped: 1
+        }
+    );
+    assert!(candidates.contains_key("good"));
 }

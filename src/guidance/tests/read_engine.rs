@@ -1811,13 +1811,7 @@ fn uncalibrated_support_leaves_unverified() {
     // Backend consumption order is fixed: doc judge (2), finding
     // judge (2), support judge (1). Scope short-circuits without
     // sending when the crate shortlist has fewer than two candidates.
-    let backend = support_script(&[
-        "strong",
-        "strong",
-        "relevant",
-        "relevant",
-        "supported",
-    ]);
+    let backend = support_script(&["strong", "strong", "relevant", "relevant", "supported"]);
     let judge = JudgeCtx {
         backend: std::sync::Arc::new(backend),
         model: "d".to_string(),
@@ -1878,9 +1872,7 @@ fn authorized_support_verifies_and_drops() {
         // Backend consumption order is fixed: docs (2), findings (2),
         // support (1). Scope short-circuits without sending when the
         // crate shortlist has fewer than two candidates.
-        let backend = support_script(&[
-            "strong", "strong", "relevant", "relevant", verdict,
-        ]);
+        let backend = support_script(&["strong", "strong", "relevant", "relevant", verdict]);
         let judge = JudgeCtx {
             backend: std::sync::Arc::new(backend),
             model: "d".to_string(),
@@ -2072,8 +2064,16 @@ fn embedder_without_indexed_vectors_falls_back_byte_identically() {
     // No vectors are indexed in this fixture, so the vector arm yields
     // nothing and the embedder path must serve exactly the FTS + lemma
     // rows the `None` path serves.
-    let without = engine.explain(&explain_request("what are the major components", true), &plain, None);
-    let with = engine.explain(&explain_request("what are the major components", true), &embedded, None);
+    let without = engine.explain(
+        &explain_request("what are the major components", true),
+        &plain,
+        None,
+    );
+    let with = engine.explain(
+        &explain_request("what are the major components", true),
+        &embedded,
+        None,
+    );
     assert_eq!(without.citations, with.citations);
     assert_eq!(
         crate::read::render::render_answer(&without),
@@ -2108,7 +2108,11 @@ fn wired_composed_path_goldens_resolve_controls_silent() {
             .citations
             .iter()
             .any(|cite| cite.source.display().contains(file));
-        assert!(resolved, "golden {query:?} must cite {file}: {:?}", answer.citations);
+        assert!(
+            resolved,
+            "golden {query:?} must cite {file}: {:?}",
+            answer.citations
+        );
         cases.push(ScoredCase {
             score: 1.0,
             expected: true,
@@ -2124,7 +2128,11 @@ fn wired_composed_path_goldens_resolve_controls_silent() {
             let source = cite.source.display();
             source.contains("a1.rs") || source.contains("b2.rs")
         });
-        assert!(silent, "control {query:?} must stay silent: {:?}", answer.citations);
+        assert!(
+            silent,
+            "control {query:?} must stay silent: {:?}",
+            answer.citations
+        );
         cases.push(ScoredCase {
             score: 0.0,
             expected: false,

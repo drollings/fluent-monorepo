@@ -127,7 +127,11 @@ pub async fn run_summarize(
             let Some(file_id) = known.get(&selected.path.to_string_lossy().into_owned()) else {
                 continue;
             };
-            let sidecar = guidance_json_path(&selected.path, &selected.root, json_dir);
+            let Some(sidecar) = guidance_json_path(&selected.path, &selected.root, json_dir) else {
+                // No mirror mapping: the file escapes its root, so
+                // there is nothing to summarize into.
+                continue;
+            };
             let input = guidance_core::summary::SummaryFileInput {
                 file_id,
                 text: &text,

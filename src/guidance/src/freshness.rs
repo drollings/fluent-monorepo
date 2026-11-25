@@ -527,7 +527,14 @@ pub fn adopt_renamed_sidecar(
     source_path: &std::path::Path,
     source_hash: &str,
 ) -> Option<std::path::PathBuf> {
-    let rel = source_path.strip_prefix(source_dir).unwrap_or(source_path);
+    // Fail closed like the gen path: absolutize both sides and
+    // require the prefix. The old `unwrap_or` fallback let an
+    // absolute `rel` survive, and `join` discards the sidecar dir
+    // for absolute segments — renaming the orphan beside the
+    // source instead of inside the mirror.
+    let source_path = crate::sync_engine::absolute_or(source_path.to_path_buf());
+    let source_dir = crate::sync_engine::absolute_or(source_dir.to_path_buf());
+    let rel = source_path.strip_prefix(&source_dir).ok()?;
     let expected = sidecar_dir.join(format!("{}.json", rel.display()));
     if expected.exists() {
         return None;

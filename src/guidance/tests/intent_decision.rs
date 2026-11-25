@@ -150,3 +150,55 @@ fn read_intent_path_token_does_not_steal_ownership_or_mechanism() {
         QueryIntent::Graph
     );
 }
+
+#[test]
+fn where_is_defined_with_one_shaped_symbol_is_single_identifier() {
+    use crate::query::strategy::intent_precheck;
+
+    // NL definition forms earn the intent-decided prefer_symbol
+    // route (H-1 doctrine), matching the read-plane verdict.
+    for query in [
+        "where is DependencyGraph defined",
+        "where is apply_scope_prior defined",
+    ] {
+        let intake = FsmEngine::new().intake(query);
+        let pre = intent_precheck(&intake).expect("decided");
+        assert_eq!(pre.intent, QueryIntent::SingleIdentifier, "{query:?}");
+    }
+    // Prose, ownership, and multi-symbol queries stay out: the arm
+    // needs exactly one shaped name plus a definition cue.
+    for query in [
+        "what is a target used for",
+        "which crate owns DependencyGraph",
+        "where is the cache flushed",
+        "compare DependencyGraph and JumpIndex",
+    ] {
+        let intake = FsmEngine::new().intake(query);
+        let intent = intent_precheck(&intake).map(|pre| pre.intent);
+        assert_ne!(intent, Some(QueryIntent::SingleIdentifier), "{query:?}");
+    }
+}
+
+#[test]
+fn callers_of_with_one_shaped_symbol_is_graph() {
+    // H-53: FsmEngine was missing the Graph arm read::intent has.
+    use crate::query::strategy::intent_precheck;
+
+    for query in [
+        "callers of fuse_candidates",
+        "callers of out_of_root_files",
+        "caller of render_leaderboard",
+    ] {
+        let intake = FsmEngine::new().intake(query);
+        let pre = intent_precheck(&intake).expect("decided");
+        assert_eq!(pre.intent, QueryIntent::Graph, "{query:?}");
+    }
+    for query in [
+        "callers of the cache",      // no shaped symbol
+        "what is a target used for", // ambiguous, still judgment
+    ] {
+        let intake = FsmEngine::new().intake(query);
+        let intent = intent_precheck(&intake).map(|pre| pre.intent);
+        assert_ne!(intent, Some(QueryIntent::Graph), "{query:?}");
+    }
+}

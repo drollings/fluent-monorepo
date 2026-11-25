@@ -131,6 +131,57 @@ pub fn is_identifier_shaped(name: &str) -> bool {
     upper && lower
 }
 
+/// Split one raw token at camelCase boundaries: lower→Upper starts a
+/// new part; an acronym run (`HTTPServer`) splits before the last
+/// upper (`http`, `server`). Underscores already split upstream.
+/// Single home: the recall gate and the term-lead scorer share it so
+/// identifier evidence cannot diverge between the two.
+#[must_use]
+pub fn split_camel_token(token: &str) -> Vec<String> {
+    let chars: Vec<char> = token.chars().collect();
+    if chars.is_empty() {
+        return Vec::new();
+    }
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for i in 1..chars.len() {
+        let prev = chars[i - 1];
+        let curr = chars[i];
+        let boundary = curr.is_uppercase()
+            && (prev.is_lowercase()
+                || (prev.is_uppercase()
+                    && chars.get(i + 1).is_some_and(|next| next.is_lowercase())));
+        if boundary {
+            parts.push(chars[start..i].iter().collect());
+            start = i;
+        }
+    }
+    parts.push(chars[start..].iter().collect());
+    parts
+}
+
+/// Token set of one text with camelCase sub-tokens, lowercased:
+/// grounding is task-value (does the evidence name the subject),
+/// never substring. Shared by the recall gate's candidate evidence
+/// and the term-lead scorer's comment/signature evidence.
+#[must_use]
+pub fn tokens_with_camel_subtokens(text: &str) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for raw in text.split(|c: char| !c.is_alphanumeric()) {
+        if raw.is_empty() {
+            continue;
+        }
+        out.insert(raw.to_lowercase());
+        for part in split_camel_token(raw) {
+            let lowered = part.to_lowercase();
+            if !lowered.is_empty() {
+                out.insert(lowered);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "../../tests/tokens.rs"]
 mod tests;

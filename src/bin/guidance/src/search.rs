@@ -11,7 +11,7 @@ use guidance_core::graph_index::{ContextDirection, ContextEdge, ContextFamily, R
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::{plan_from_query, stages_from_hits};
 use guidance_core::query::ingest::LazyNlp;
-use guidance_core::query::recall::{run_recall, run_recall_with_policy};
+use guidance_core::query::recall::{run_recall_with_policy, RecallPolicy};
 use guidance_core::query::rg_backend::{RgBackend, RgHit, RgOptions};
 use guidance_core::query::search_db::GuidanceSearchDb;
 use guidance_core::query::strategy::FsmEngine;
@@ -122,15 +122,20 @@ pub fn build_search_plan(
             let intent = fsm.run(query).intent;
             let mut plan = plan_from_query(query, intent, limit);
             plan.trace = trace;
-            // Symbol preference is intent-scoped, never forced: only
-            // Symbol/Graph queries earn symbol-filtered routes. An
-            // explicit flag for any other intent is ignored — light
-            // verbs must not hijack mechanism queries.
+            // Symbol preference is intent-decided, never flag-gated: the
+            // library default (`plan_from_query`) already grants
+            // symbol-filtered routes to Symbol/Graph queries, and the
+            // scope gate below keeps the flag from hijacking any other
+            // intent. An explicit flag only re-asserts what the intent
+            // already earns — light verbs must not hijack mechanism
+            // queries, and identifier queries must not lose their
+            // symbol route to a default-off flag.
             let scoped = matches!(
                 guidance_core::read::intent::classify(query),
                 QueryIntent::SingleIdentifier | QueryIntent::Graph
             );
-            plan.prefer_symbol = Some(prefer_symbol && scoped);
+            plan.prefer_symbol =
+                Some(plan.prefer_symbol.unwrap_or(false) || (prefer_symbol && scoped));
             plan.globs = globs_opt;
             plan.symbol_types = symbol_types_opt;
             plan
@@ -140,8 +145,9 @@ pub fn build_search_plan(
                 SearchMode::Fts => SearchPlanRouteMode::Fts,
                 _ => SearchPlanRouteMode::Vector,
             };
-            // Single-route modes honor the flag only for symbol-scoped
-            // intents, same rule as the fused path.
+            // Single-route modes follow the same intent-decided rule as
+            // the fused path: Symbol/Graph queries earn symbol-filtered
+            // recall by classification, never by flag.
             let scoped = matches!(
                 guidance_core::read::intent::classify(query),
                 QueryIntent::SingleIdentifier | QueryIntent::Graph
@@ -153,7 +159,7 @@ pub fn build_search_plan(
                 }],
                 limit: Some(limit),
                 trace,
-                prefer_symbol: Some(prefer_symbol && scoped),
+                prefer_symbol: Some(scoped || (prefer_symbol && scoped)),
                 globs: globs_opt,
                 symbol_types: symbol_types_opt,
                 ..Default::default()
@@ -239,6 +245,24 @@ pub fn render_rg_hits(hits: &[RgHit], limit: usize) -> String {
         }
     }
     out
+}
+
+/// Recall policy for single-route modes (H-22, H-24 parity with Fuse).
+/// FTS is lexically grounded: the shared term floor, strict, so a
+/// junk-only query abstains instead of citing junk. Vector gets the
+/// same floor but fail-open: mixed sets narrow, pure-junk sets stay —
+/// a semantic hit is supposed to mention no query terms, and the mode
+/// doubles as the raw-ANN inspection path, so it never empties.
+fn single_route_policy(plan: &SearchPlan, mode: SearchMode) -> RecallPolicy {
+    match mode {
+        SearchMode::Fts => {
+            let mut policy = RecallPolicy::term_gated(plan);
+            policy.gate.fail_open = false;
+            policy
+        }
+        SearchMode::Vector => RecallPolicy::term_gated(plan),
+        _ => RecallPolicy::default(),
+    }
 }
 
 /// Run the `search` command: recall shell (fused/single-route) or L0 rg.
@@ -452,13 +476,14 @@ fn run_search_impl(
     // recall share a single pipeline build, on first lemma need.
     let nlp_holder = LazyNlp::new();
     if mode == SearchMode::Fuse {
-        return match recall_on_index(
-            workspace,
-            db_path,
-            &plan,
-            &nlp_holder,
-            guidance_core::query::recall::RecallPolicy::default(),
-        ) {
+        // H-8: term-floor gate on the grounding axis (vector-margin
+        // axis stays keep-all); forced hits exempt.
+        // H-9b: strict (fail-open off) — an all-junk set empties so
+        // the CLI answers "No results found" instead of citing junk.
+        // Measured via run-live/diff + control_abstain_rate.
+        let mut policy = guidance_core::query::recall::RecallPolicy::term_gated(&plan);
+        policy.gate.fail_open = false;
+        return match recall_on_index(workspace, db_path, &plan, &nlp_holder, policy) {
             Ok(hits) => {
                 if hits.is_empty() {
                     return Ok("No results found.\n".to_string());
@@ -541,7 +566,12 @@ fn run_search_impl(
     // Built lazily on lemma need — recall always needs it here.
     // Shares the command holder created above.
     let nlp = nlp_holder.get();
-    match run_recall(&plan, &storage, embedder.as_deref(), nlp) {
+    // H-22: single-route parity with Fuse. FTS is lexically grounded
+    // (term floor, strict: junk-only queries abstain); Vector stays
+    // keep-all — a semantic hit is supposed to mention no query
+    // terms, and the mode is the raw-ANN inspection path.
+    let policy = single_route_policy(&plan, mode);
+    match run_recall_with_policy(&plan, &storage, embedder.as_deref(), nlp, policy) {
         Ok(output) => {
             let mut hits = output.hits;
             // Eval corpus never enters any arm, even opt-in.

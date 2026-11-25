@@ -1,4 +1,5 @@
 use super::identifier;
+use super::tokens;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryIntent {
@@ -241,6 +242,71 @@ pub fn intent_precheck(qc: &QueryClass) -> Option<QueryClass> {
         result.domain = "identifier".into();
         result.confidence = 0.9;
         return Some(result);
+    }
+    // Graph navigation naming one shaped symbol: mirrors the
+    // read-plane cue list. Prose without a shaped name stays
+    // ambiguous (judgment-eligible, never an exact arm).
+    let lower = trimmed.to_lowercase();
+    let graph_cue = [
+        "callers of",
+        "caller of",
+        "callees of",
+        "callee of",
+        "calls ",
+        "called by",
+        "dependents of",
+        "depends on",
+    ]
+    .iter()
+    .any(|cue| lower.contains(cue));
+    if graph_cue
+        && qc
+            .tokens
+            .iter()
+            .filter(|token| tokens::is_identifier_shaped(token))
+            .count()
+            == 1
+    {
+        result.intent = QueryIntent::Graph;
+        result.domain = "graph".into();
+        result.confidence = 0.9;
+        return Some(result);
+    }
+    // NL definition form naming one shaped symbol: same verdict as
+    // the read-plane classifier, so the intent-decided
+    // prefer_symbol route fires for NL forms too (H-1 doctrine).
+    // Shared shape rule (`tokens::is_identifier_shaped`) keeps prose
+    // ("where is the cache flushed") and ownership out.
+    let shaped: Vec<&String> = qc
+        .tokens
+        .iter()
+        .filter(|token| super::tokens::is_identifier_shaped(token))
+        .collect();
+    if shaped.len() == 1 {
+        let lower = trimmed.to_lowercase();
+        let definition_cue = ["where is", "what is", "define", "definition of"]
+            .iter()
+            .any(|cue| lower.contains(cue));
+        let ownership_cue = qc.tokens.iter().any(|token| {
+            matches!(
+                token.to_lowercase().as_str(),
+                "owns"
+                    | "owner"
+                    | "owners"
+                    | "crate"
+                    | "crates"
+                    | "member"
+                    | "members"
+                    | "live"
+                    | "lives"
+            )
+        });
+        if definition_cue && !ownership_cue {
+            result.intent = QueryIntent::SingleIdentifier;
+            result.domain = "identifier".into();
+            result.confidence = 0.9;
+            return Some(result);
+        }
     }
     None
 }

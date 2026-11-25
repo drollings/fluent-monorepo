@@ -346,7 +346,7 @@ pub fn build_project_cards(
             .push(facts);
         let mut aliases = vec![facts.package.clone()];
         if let Some(index) = jumps {
-            aliases.extend(index.terms_for_crate(&facts.package).iter().cloned());
+            aliases.extend(index.keys_for_crate(&facts.package).iter().cloned());
             aliases.extend(index.defines_for_crate(&facts.package).iter().cloned());
         }
         aliases.sort();
@@ -397,7 +397,8 @@ pub fn build_project_cards(
             format!("Code: {}.", code_paths.join(", ")),
         ];
         // Jump vocabulary for member crates (validated defines plus
-        // funnel terms): orientation answers can name what the
+        // distinctive keys: identifiers and rare phrases, never
+        // generic unigrams): orientation answers can name what the
         // component navigates.
         // Absent without a jump index — the pre-index body is the stub
         // above, byte-identical. Member descriptions and manifests stay
@@ -484,9 +485,19 @@ pub fn import_project_cards_with(
     let mut report = ProjectMapReport::default();
     let mut fresh = Vec::new();
     for card in &cards {
-        let unchanged = known
-            .get(card.key.as_str())
-            .is_some_and(|existing| existing.content_hash == card.content_hash);
+        // Whole-row receipt: the body hash alone misses alias-only
+        // changes (a rollup fix that touches no body would never
+        // reach the database). Every content column the store writes
+        // participates; only the key, kind, and stamp stay out.
+        let unchanged = known.get(card.key.as_str()).is_some_and(|existing| {
+            existing.content_hash == card.content_hash
+                && existing.title == card.title
+                && existing.source_path == card.source_path
+                && existing.anchor == card.anchor
+                && existing.aliases_json == card.aliases_json
+                && existing.code_paths_json == card.code_paths_json
+                && existing.symbols_json == card.symbols_json
+        });
         if unchanged {
             report.skipped_unchanged += 1;
             continue;

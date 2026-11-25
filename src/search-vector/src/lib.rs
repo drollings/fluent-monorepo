@@ -21,6 +21,7 @@
 
 pub mod db;
 pub mod hnsw;
+pub mod key_index;
 pub mod math;
 pub mod salience;
 pub mod vector_index;

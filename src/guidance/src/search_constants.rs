@@ -8,6 +8,17 @@
 /// Source: `src/engine/pipeline/search/index.ts` (`RRF_K = 60`).
 pub const RRF_K: f64 = 60.0;
 
+/// Vector-rank floor for fusion (H-7): vector postings deeper than this
+/// rank are ignored when the candidate already has a found non-vector
+/// posting. Recall runs deep (200+) while fused answers are short, so
+/// bottom-quartile vector votes are noise that must not outvote
+/// unanimous lexical consensus (lit-001: vector#155 flipped
+/// fts#1+lemma#1). Pure-vector candidates keep every posting, so
+/// conceptual queries order byte-identically with or without the floor.
+/// Changes only with measured evidence (lit-001 first-hit + zero
+/// conceptual reorder).
+pub const VECTOR_RANK_FLOOR: usize = 50;
+
 /// Adaptive recall: initial per-route depth.
 /// Source: `pipeline/search/index.ts` (`RECALL_INITIAL_DEPTH = 200`).
 pub const RECALL_INITIAL_DEPTH: usize = 200;

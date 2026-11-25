@@ -27,7 +27,9 @@ fn decision_for(label: &str, top: f64) -> Decision {
     .expect("decision")
 }
 
-fn client_for(decisions: Vec<Result<Decision, fluent_llm::decision::DecisionError>>) -> fluent_llm::client::LlmClient {
+fn client_for(
+    decisions: Vec<Result<Decision, fluent_llm::decision::DecisionError>>,
+) -> fluent_llm::client::LlmClient {
     fluent_llm::client::LlmClient::deciding(
         "http://127.0.0.1",
         "decision",
@@ -60,7 +62,9 @@ fn wired_scope_goldens_resolve_controls_silent() {
     let controls = [0.6, 0.55, 0.0];
     for (i, top) in controls.iter().enumerate() {
         let outcome = if *top == 0.0 {
-            Err(fluent_llm::decision::DecisionError::Unavailable("down".to_string()))
+            Err(fluent_llm::decision::DecisionError::Unavailable(
+                "down".to_string(),
+            ))
         } else {
             Ok(decision_for("alpha", *top))
         };
@@ -79,11 +83,36 @@ fn wired_scope_goldens_resolve_controls_silent() {
 #[test]
 fn wired_scope_bars_hold_in_shared_eval() {
     let mut cases = vec![
-        ScoredCase { score: 0.95, expected: true, control: false, provenance: provenance() },
-        ScoredCase { score: 0.92, expected: true, control: false, provenance: provenance() },
-        ScoredCase { score: 0.6, expected: false, control: true, provenance: provenance() },
-        ScoredCase { score: 0.55, expected: false, control: true, provenance: provenance() },
-        ScoredCase { score: 0.0, expected: false, control: true, provenance: provenance() },
+        ScoredCase {
+            score: 0.95,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.92,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.6,
+            expected: false,
+            control: true,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.55,
+            expected: false,
+            control: true,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.0,
+            expected: false,
+            control: true,
+            provenance: provenance(),
+        },
     ];
     assert!(control_fires(&cases, 0.5) > 0);
     assert_eq!(control_fires(&cases, 0.9), 0);

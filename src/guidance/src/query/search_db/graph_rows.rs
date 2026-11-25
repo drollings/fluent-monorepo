@@ -54,6 +54,13 @@ impl GraphSymbolRow {
     }
 }
 
+/// Callee name of one recorded call expression: the last `::`
+/// segment before any argument list (`path::to::sym(args)` -> `sym`).
+fn callee_name(call: &str) -> &str {
+    let bare = call.split('(').next().unwrap_or(call);
+    bare.rsplit("::").next().unwrap_or(bare)
+}
+
 impl super::GuidanceSearchDb {
     /// Replace one file's persisted graph inputs (delete + insert in one
     /// transaction). `specifiers` are raw import texts; `resolved` stays
@@ -117,6 +124,43 @@ impl super::GuidanceSearchDb {
                 Ok(())
             })
             .map_err(VectorDbError::from)
+    }
+
+    /// File ids whose recorded calls name `symbol`. Calls are stored
+    /// as full expressions (`path::to::sym`, `sym(args)`), so matching
+    /// parses each JSON array and compares the callee name exactly —
+    /// a bare substring would also hit longer identifiers sharing
+    /// the stem.
+    pub fn files_calling(&self, symbol: &str) -> Result<Vec<String>, VectorDbError> {
+        let pattern = format!("%{symbol}%");
+        let rows: Vec<(String, String)> = self
+            .docs
+            .sqlite_store()
+            .query_rows(
+                "SELECT DISTINCT file, calls_json FROM graph_symbols WHERE calls_json LIKE ?1",
+                &[&pattern],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .map_err(VectorDbError::from)?;
+        let files = self.list_files()?;
+        let mut ids = Vec::new();
+        for (caller, calls_json) in &rows {
+            let calls: Vec<String> = serde_json::from_str(calls_json).unwrap_or_default();
+            if !calls.iter().any(|call| callee_name(call) == symbol) {
+                continue;
+            }
+            let trimmed = caller.trim_start_matches("./");
+            for file in &files {
+                if file.absolute_path == *caller
+                    || file.relative_path.trim_start_matches("./") == trimmed
+                {
+                    ids.push(file.id.clone());
+                }
+            }
+        }
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
     }
 
     /// All persisted import edges, ordered for deterministic hydration.

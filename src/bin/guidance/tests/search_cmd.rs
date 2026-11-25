@@ -86,6 +86,53 @@ fn fuse_plan_carries_trace_and_filters() {
     assert_eq!(plan.symbol_types, Some(vec![CodeSymbolType::Function]));
 }
 
+// H-1: identifier queries earn symbol-filtered recall by intent, not by
+// flag. The library default (`plan_from_query`) grants it for
+// SingleIdentifier|Graph; the CLI shell must not clobber that default
+// when the flag is absent.
+
+#[test]
+fn identifier_query_earns_symbol_recall_without_flag() {
+    let plan = build_search_plan(
+        "fuse_candidates",
+        SearchMode::Fuse,
+        7,
+        false,
+        false,
+        &[],
+        &[],
+    );
+    assert_eq!(plan.prefer_symbol, Some(true));
+}
+
+#[test]
+fn non_identifier_query_ignores_symbol_flag() {
+    let plan = build_search_plan(
+        "how do I parse a file",
+        SearchMode::Fuse,
+        7,
+        false,
+        true,
+        &[],
+        &[],
+    );
+    assert_eq!(plan.prefer_symbol, Some(false));
+}
+
+#[test]
+fn single_route_identifier_query_earns_symbol_recall_without_flag() {
+    let plan = build_search_plan(
+        "fuse_candidates",
+        SearchMode::Fts,
+        5,
+        false,
+        false,
+        &[],
+        &[],
+    );
+    assert_eq!(plan.prefer_symbol, Some(true));
+}
+
 #[test]
 fn single_route_plans_select_exactly_one_mode() {
     let fts = build_search_plan("needle", SearchMode::Fts, 5, false, false, &[], &[]);
@@ -1101,4 +1148,33 @@ fn span_repo_sweep_classifies_unresolved() {
         }
     }
     assert!(checked > 0, "sweep covered no symbols");
+}
+
+#[test]
+fn single_route_policy_grounds_fts_and_leaves_vector_raw() {
+    use guidance_core::query::recall::RecallPolicy;
+    let plan = SearchPlan {
+        routes: vec![SearchPlanRoute {
+            mode: SearchPlanRouteMode::Fts,
+            query: "swamps RRF error message".to_string(),
+        }],
+        ..Default::default()
+    };
+    let fts = super::single_route_policy(&plan, SearchMode::Fts);
+    // Same floor derivation as Fuse, but strict: junk-only FTS
+    // queries abstain instead of citing junk.
+    let derived = RecallPolicy::term_gated(&plan);
+    assert_eq!(fts.gate.min_matched_terms, derived.gate.min_matched_terms);
+    assert_eq!(fts.gate.vector_margin, derived.gate.vector_margin);
+    assert!(!fts.gate.fail_open);
+    assert!(!fts.gate.is_keep_all());
+    // H-24: vector gets the same grounding floor but fail-open —
+    // mixed sets narrow, pure-junk sets stay (raw-ANN inspection
+    // contract preserved; never empties).
+    let vector = super::single_route_policy(&plan, SearchMode::Vector);
+    assert_eq!(
+        vector.gate.min_matched_terms,
+        derived.gate.min_matched_terms
+    );
+    assert!(vector.gate.fail_open);
 }

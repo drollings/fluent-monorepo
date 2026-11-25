@@ -8,14 +8,24 @@
 //! rebuildable, never trusted without its marker, and an unreadable or
 //! stale manifest reads as absent, never as evidence.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Manifest filename inside the guidance dir.
 pub const JUMPS_FILE: &str = "doc_jumps.json";
 
 /// Manifest schema version: a mismatch rebuilds, never misreads.
-pub const JUMPS_MANIFEST_VERSION: u32 = 3;
+pub const JUMPS_MANIFEST_VERSION: u32 = 4;
+
+/// Longest phrase list per chunk: heading pairs first, then adjacent
+/// significant-term bigrams, first-seen. Phrases match queries with
+/// high accuracy (joint rarity); unigrams match everything.
+pub const JUMP_PHRASE_CAP: usize = 12;
+
+/// Longest distinctive-key rollup per crate: identifiers plus rare
+/// phrases, rarity-ordered. Replaces the 96-cap alphabetical union
+/// that kept generic a-words and cut late-alphabet distinctive terms.
+pub const CRATE_KEY_CAP: usize = 24;
 
 /// Per-file read cap, mirroring the explain doc walk.
 pub const JUMP_MAX_FILE_BYTES: u64 = 100_000;
@@ -35,6 +45,9 @@ pub struct JumpRecord {
     /// Doc domain from the shared decomposition.
     pub domain: String,
     /// Funnel terms of the chunk text (shared query vocabulary).
+    /// Diagnostics only: the query-side index reads defines, symbols,
+    /// and phrases — never this list — so generic unigrams cannot
+    /// flood crate matching.
     pub terms: Vec<String>,
     /// Identifier-shaped symbols in the chunk (prose excluded).
     #[serde(default)]
@@ -48,6 +61,12 @@ pub struct JumpRecord {
     /// symbols not defined in this chunk.
     #[serde(default)]
     pub mentions: Vec<String>,
+    /// Rare phrases of the chunk: heading pairs first, then adjacent
+    /// significant-term bigrams. The searchable phrase tier beside
+    /// identifiers (P1); absent on pre-v4 manifests (defaulted, and
+    /// the version skew rebuilds them).
+    #[serde(default)]
+    pub phrases: Vec<String>,
 }
 
 /// One manifest source row: content hash behind the ambiguity window.
@@ -79,26 +98,310 @@ pub struct JumpSyncReport {
     pub chunks: usize,
 }
 
-/// Query-side index: crate → sorted deduped funnel terms, plus the
-/// crate → sorted deduped defined identifiers for exact anchoring.
+/// Query-side index: crate → rarity-ordered distinctive keys
+/// (identifiers plus rare phrases, never generic unigrams), crate →
+/// defined identifiers for exact anchoring, and chunk → posting for
+/// per-chunk attribution.
 #[derive(Debug, Clone, Default)]
 pub struct JumpIndex {
-    by_crate: HashMap<String, Vec<String>>,
-    by_defines: HashMap<String, Vec<String>>,
+    keys: HashMap<String, Vec<String>>,
+    defines: HashMap<String, Vec<String>>,
+    chunks: HashMap<String, ChunkPosting>,
+}
+
+/// Per-chunk posting: the owning crate plus the chunk's own
+/// distinctive keys (defines, then symbols, then phrases). The P2
+/// match target: queries meet chunks, crates follow the chunk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChunkPosting {
+    /// Owning crate from the shared attribution table.
+    pub crate_name: String,
+    /// Chunk keys, exactness-priority order, capped.
+    pub keys: Vec<String>,
 }
 
 impl JumpIndex {
-    /// Funnel terms attributed to one crate (empty when unattributed).
+    /// Distinctive keys attributed to one crate: identifiers plus rare
+    /// phrases, rarest first, capped at `CRATE_KEY_CAP` (empty when
+    /// unattributed). Replaces the funnel-terms union.
     #[must_use]
-    pub fn terms_for_crate(&self, crate_name: &str) -> &[String] {
-        self.by_crate.get(crate_name).map_or(&[], Vec::as_slice)
+    pub fn keys_for_crate(&self, crate_name: &str) -> &[String] {
+        self.keys.get(crate_name).map_or(&[], Vec::as_slice)
     }
 
     /// Defined identifiers attributed to one crate (empty when none).
     #[must_use]
     pub fn defines_for_crate(&self, crate_name: &str) -> &[String] {
-        self.by_defines.get(crate_name).map_or(&[], Vec::as_slice)
+        self.defines.get(crate_name).map_or(&[], Vec::as_slice)
     }
+
+    /// Per-chunk posting by chunk id (absent for unknown ids).
+    #[must_use]
+    pub fn chunk_posting(&self, chunk_id: &str) -> Option<&ChunkPosting> {
+        self.chunks.get(chunk_id)
+    }
+}
+
+/// Exactness tier of one distinctive key: identifiers outrank rare
+/// unigrams outrank phrases at equal rarity (P3 doctrine: exact
+/// evidence is the highest-precision tier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum KeyTier {
+    Define = 0,
+    Symbol = 1,
+    Unigram = 2,
+    Phrase = 3,
+}
+
+/// Rarity cutoff: keys documented in more than `max(1, N/20)` chunks
+/// are corpus-generic and never stored. Provisional: the revisit
+/// trigger is a >=50-label term-lead audit, which may move it only
+/// with the audit as evidence.
+fn crate_key_df_cutoff(total_chunks: usize) -> usize {
+    (total_chunks / 20).max(1)
+}
+
+/// Display/lowered/tier triples of one chunk: defines and symbols
+/// always (validated navigable anchors), rare unigrams (term
+/// document-frequency at or under the cutoff), and phrases (kept or
+/// cut later by their own key frequency — a generic-generic pair
+/// like "model never" dies on its own rarity).
+fn chunk_candidate_keys(
+    jump: &JumpRecord,
+    term_frequencies: &HashMap<String, usize>,
+    cutoff: usize,
+) -> Vec<(String, String, KeyTier)> {
+    let mut out: Vec<(String, String, KeyTier)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |display: &str, tier: KeyTier, out: &mut Vec<(String, String, KeyTier)>| {
+        let lowered = display.to_lowercase();
+        if seen.insert((lowered.clone(), tier)) {
+            out.push((display.to_string(), lowered, tier));
+        }
+    };
+    for key in &jump.defines {
+        push(key, KeyTier::Define, &mut out);
+    }
+    for key in &jump.symbols {
+        push(key, KeyTier::Symbol, &mut out);
+    }
+    for term in &jump.terms {
+        if term_frequencies.get(term).copied().unwrap_or(0) <= cutoff {
+            push(term, KeyTier::Unigram, &mut out);
+        }
+    }
+    for phrase in &jump.phrases {
+        push(phrase, KeyTier::Phrase, &mut out);
+    }
+    out
+}
+
+/// Document frequencies of display-lowered keys across chunks: the
+/// rarity denominator behind the crate rollup.
+fn chunk_key_frequencies(
+    jumps: &[JumpRecord],
+    term_frequencies: &HashMap<String, usize>,
+    cutoff: usize,
+) -> HashMap<String, usize> {
+    let mut frequencies = HashMap::new();
+    for jump in jumps {
+        let mut seen = std::collections::HashSet::new();
+        for (_, lowered, _) in chunk_candidate_keys(jump, term_frequencies, cutoff) {
+            if seen.insert(lowered.clone()) {
+                *frequencies.entry(lowered).or_insert(0) += 1;
+            }
+        }
+    }
+    frequencies
+}
+
+/// Pure index build over jump records: shared by the manifest loader
+/// and the attribution probe (one home, no second counter).
+#[must_use]
+pub fn build_jump_index(jumps: &[JumpRecord]) -> JumpIndex {
+    let term_frequencies = term_doc_frequencies(jumps);
+    let cutoff = crate_key_df_cutoff(jumps.len());
+    let key_frequencies = chunk_key_frequencies(jumps, &term_frequencies, cutoff);
+    let mut keys: HashMap<String, Vec<(String, usize, KeyTier, usize)>> = HashMap::new();
+    let mut defines: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
+    let mut chunks = HashMap::new();
+    for jump in jumps {
+        let candidates = chunk_candidate_keys(jump, &term_frequencies, cutoff);
+        for (display, lowered, tier) in &candidates {
+            let df = key_frequencies.get(lowered).copied().unwrap_or(1);
+            // Defines and symbols always roll up (validated anchors);
+            // unigrams and phrases only when rare.
+            if *tier <= KeyTier::Symbol || df <= cutoff {
+                keys.entry(jump.crate_name.clone()).or_default().push((
+                    display.clone(),
+                    df,
+                    *tier,
+                    display.len(),
+                ));
+            }
+            defines
+                .entry(jump.crate_name.clone())
+                .or_default()
+                .extend(jump.defines.iter().cloned());
+        }
+        let mut posting: Vec<String> = candidates
+            .into_iter()
+            .filter(|(_, lowered, tier)| {
+                *tier <= KeyTier::Symbol
+                    || key_frequencies.get(lowered).copied().unwrap_or(1) <= cutoff
+            })
+            .map(|(display, _, _)| display)
+            .collect();
+        posting.truncate(CRATE_KEY_CAP);
+        chunks.insert(
+            jump.chunk_id.clone(),
+            ChunkPosting {
+                crate_name: jump.crate_name.clone(),
+                keys: posting,
+            },
+        );
+    }
+    let by_keys: HashMap<String, Vec<String>> = keys
+        .into_iter()
+        .map(|(crate_name, mut scored)| {
+            scored.sort_by(|left, right| {
+                left.1
+                    .cmp(&right.1)
+                    .then_with(|| left.2.cmp(&right.2))
+                    .then_with(|| left.3.cmp(&right.3))
+                    .then_with(|| left.0.cmp(&right.0))
+            });
+            let mut seen = std::collections::HashSet::new();
+            scored.retain(|(display, _, _, _)| seen.insert(display.to_lowercase()));
+            scored.truncate(CRATE_KEY_CAP);
+            (
+                crate_name,
+                scored
+                    .into_iter()
+                    .map(|(display, _, _, _)| display)
+                    .collect(),
+            )
+        })
+        .collect();
+    let by_defines: HashMap<String, Vec<String>> = defines
+        .into_iter()
+        .map(|(crate_name, set)| (crate_name, set.into_iter().collect()))
+        .collect();
+    JumpIndex {
+        keys: by_keys,
+        defines: by_defines,
+        chunks,
+    }
+}
+
+/// One ranked candidate: the term plus its unit-interval confidence
+/// that it distinctly leads to the described code. Ordinal, never a
+/// calibrated probability — the `term_lead` calibration entry decides
+/// what the ladder may act on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TermLead {
+    /// Candidate term (caller casing preserved).
+    pub term: String,
+    /// Distinctiveness confidence in `[0, 1]`.
+    pub confidence: f64,
+}
+
+/// Document frequency of every funnel term across jump chunks: the
+/// rarity denominator behind distinctive-term ranking. Single home —
+/// the project-map alias union reads through the ranker, never
+/// through a second counter.
+#[must_use]
+pub fn term_doc_frequencies(jumps: &[JumpRecord]) -> HashMap<String, usize> {
+    let mut frequencies = HashMap::new();
+    for jump in jumps {
+        let mut seen = std::collections::HashSet::new();
+        for term in &jump.terms {
+            if seen.insert(term.clone()) {
+                *frequencies.entry(term.clone()).or_insert(0) += 1;
+            }
+        }
+    }
+    frequencies
+}
+
+/// Distinctiveness confidence that `term` leads to the code described
+/// by `comment` plus `signature`. Rarity (`ln((N+1)/(df+1))`,
+/// normalized to the unit interval) multiplies grounding: an exact
+/// token hit in the declaration signature grounds strongest (camelCase
+/// sub-tokens count — `llama` in `LlamaServer` is named, not guessed),
+/// a comment hit next, absence zeros. The product is the point — a
+/// corpus-generic term can never be confident even when mentioned,
+/// and an unmentioned novelty can never outrank grounded rarity.
+/// Token evidence follows the recall gate's rule (camelCase
+/// sub-tokens, never substring). Pure and total: unknown terms read
+/// maximal rarity with zero grounding (fail-open mid-table).
+#[must_use]
+pub fn score_term_lead<S: ::std::hash::BuildHasher>(
+    term: &str,
+    comment: &str,
+    signature: &str,
+    doc_frequencies: &HashMap<String, usize, S>,
+    total_docs: usize,
+) -> f64 {
+    let lowered = term.to_lowercase();
+    let chunks = total_docs.max(1) as f64;
+    let df = doc_frequencies.get(&lowered).copied().unwrap_or(0) as f64;
+    let rarity = ((chunks + 1.0) / (df + 1.0)).ln() / (chunks + 1.0).ln().max(1.0);
+    let comment_tokens = crate::query::tokens::tokens_with_camel_subtokens(comment);
+    let signature_tokens = crate::query::tokens::tokens_with_camel_subtokens(signature);
+    let in_comment = comment_tokens.contains(&lowered);
+    let in_signature = signature_tokens.contains(&lowered);
+    let grounding = if in_signature && in_comment {
+        1.0
+    } else if in_signature {
+        0.85
+    } else if in_comment {
+        0.55
+    } else {
+        0.0
+    };
+    (rarity * (0.25 + 0.75 * grounding)).clamp(0.0, 1.0)
+}
+
+/// Rank candidates most-distinctive-first, stable on ties
+/// (first-seen wins, so the ballot order breaks silence, not noise).
+/// `top_n` binds the ballot for the 10-option distribution cap.
+#[must_use]
+pub fn rank_term_leads<S: ::std::hash::BuildHasher>(
+    candidates: &[String],
+    comment: &str,
+    signature: &str,
+    doc_frequencies: &HashMap<String, usize, S>,
+    total_docs: usize,
+    top_n: usize,
+) -> Vec<TermLead> {
+    let mut scored: Vec<(usize, TermLead)> = candidates
+        .iter()
+        .enumerate()
+        .map(|(index, term)| {
+            let confidence = score_term_lead(term, comment, signature, doc_frequencies, total_docs);
+            (
+                index,
+                TermLead {
+                    term: term.clone(),
+                    confidence,
+                },
+            )
+        })
+        .collect();
+    scored.sort_by(|left, right| {
+        right
+            .1
+            .confidence
+            .partial_cmp(&left.1.confidence)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    scored
+        .into_iter()
+        .take(top_n)
+        .map(|(_, lead)| lead)
+        .collect()
 }
 
 /// Wikilink targets in one text: the target of every `[[target]]`,
@@ -156,6 +459,32 @@ fn strip_fenced_code(text: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+/// Rare phrases of one chunk: heading pairs first, then adjacent
+/// significant-term bigrams in text order, first-seen, capped at
+/// `JUMP_PHRASE_CAP`. Adjacent pairs carry joint rarity (a phrase
+/// matches only the chunks that name both words together); the title
+/// leads because headings name the chunk's subject.
+#[must_use]
+pub fn chunk_phrases(title: &str, text: &str) -> Vec<String> {
+    fn push_phrase(out: &mut Vec<String>, first: &str, second: &str) {
+        if out.len() >= JUMP_PHRASE_CAP {
+            return;
+        }
+        let phrase = format!("{first} {second}");
+        if !out.contains(&phrase) {
+            out.push(phrase);
+        }
+    }
+    let mut out = Vec::new();
+    for pair in crate::query::funnel::significant_terms(title).windows(2) {
+        push_phrase(&mut out, &pair[0], &pair[1]);
+    }
+    for pair in crate::query::funnel::significant_terms(text).windows(2) {
+        push_phrase(&mut out, &pair[0], &pair[1]);
+    }
+    out
 }
 
 /// Explicit `<!-- defines: A, B -->` markers in one text, strongest
@@ -334,6 +663,7 @@ pub fn derive_jumps_for_doc(source_path: &str, text: &str) -> Vec<JumpRecord> {
         .map(|chunk| {
             let terms = crate::query::funnel::significant_terms(&chunk.text);
             let (symbols, defines, mentions) = doc_keys(&chunk.text, &chunk.title, &doc_defines);
+            let phrases = chunk_phrases(&chunk.title, &chunk.text);
             JumpRecord {
                 chunk_id: chunk.id,
                 source_path: chunk.source_path,
@@ -344,6 +674,7 @@ pub fn derive_jumps_for_doc(source_path: &str, text: &str) -> Vec<JumpRecord> {
                 symbols,
                 defines,
                 mentions,
+                phrases,
             }
         })
         .collect()
@@ -562,33 +893,15 @@ pub fn sync_jumps(workspace: &Path, guidance_dir: &Path) -> Result<JumpSyncRepor
 }
 
 /// Load the query-side index: `None` when absent or stale (fail-open —
-/// recall works without jumps, never from them).
+/// recall works without jumps, never from them). The build itself is
+/// the pure `build_jump_index` above.
 #[must_use]
 pub fn load_jump_index(workspace: &Path, guidance_dir: &Path) -> Option<JumpIndex> {
     if manifest_stale(workspace, guidance_dir) {
         return None;
     }
     let manifest = read_manifest(guidance_dir)?;
-    let mut by_crate: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
-    let mut by_defines: HashMap<String, std::collections::BTreeSet<String>> = HashMap::new();
-    for jump in &manifest.jumps {
-        let entry = by_crate.entry(jump.crate_name.clone()).or_default();
-        entry.extend(jump.terms.iter().cloned());
-        let defines = by_defines.entry(jump.crate_name.clone()).or_default();
-        defines.extend(jump.defines.iter().cloned());
-    }
-    let by_crate: BTreeMap<String, Vec<String>> = by_crate
-        .into_iter()
-        .map(|(crate_name, terms)| (crate_name, terms.into_iter().collect()))
-        .collect();
-    let by_defines: BTreeMap<String, Vec<String>> = by_defines
-        .into_iter()
-        .map(|(crate_name, defines)| (crate_name, defines.into_iter().collect()))
-        .collect();
-    Some(JumpIndex {
-        by_crate: by_crate.into_iter().collect(),
-        by_defines: by_defines.into_iter().collect(),
-    })
+    Some(build_jump_index(&manifest.jumps))
 }
 
 #[cfg(test)]

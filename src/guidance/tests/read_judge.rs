@@ -144,7 +144,11 @@ fn flow_match_arm_agrees_with_judge_on_confident_verdicts() {
             Ok(strong("strong")),
             Ok(strong("strong")),
         ]));
-    let judge = DocJudge::new(&*backend, "decision".to_string(), std::time::Duration::from_secs(2));
+    let judge = DocJudge::new(
+        &*backend,
+        "decision".to_string(),
+        std::time::Duration::from_secs(2),
+    );
     let client = LlmClient::deciding("http://127.0.0.1:9", "decision", Arc::clone(&backend));
     let query = "how does sync work";
     let id = "doc/a.md#one".to_string();
@@ -168,7 +172,8 @@ fn flow_match_arm_agrees_with_judge_on_confident_verdicts() {
     ));
     assert_eq!(index, 0, "flow picks the same winner");
     assert_eq!(
-        decision.expect("flow decision").label, "strong",
+        decision.expect("flow decision").label,
+        "strong",
         "same label, same confidence axis"
     );
 }
@@ -202,7 +207,11 @@ fn flow_abstains_where_judge_reports_raw_confidence() {
     );
     let backend: Arc<dyn fluent_llm::decision::DecideBackend> =
         Arc::new(ScriptedDecideBackend::new(vec![Ok(weak)]));
-    let judge = DocJudge::new(&*backend, "decision".to_string(), std::time::Duration::from_secs(2));
+    let judge = DocJudge::new(
+        &*backend,
+        "decision".to_string(),
+        std::time::Duration::from_secs(2),
+    );
     let client = LlmClient::deciding("http://127.0.0.1:9", "decision", Arc::clone(&backend));
     let verdicts = judge.judge(
         "how does sync work",
@@ -213,14 +222,7 @@ fn flow_abstains_where_judge_reports_raw_confidence() {
 
     let ask = FlowAsk::ask_packed(0.8, pack);
     let arms = vec!["strong".to_string(), "considered".to_string()];
-    let (index, decision) = block_on(match_arm(
-        &client,
-        "st",
-        "q?",
-        &arms,
-        &ask,
-        1,
-    ));
+    let (index, decision) = block_on(match_arm(&client, "st", "q?", &arms, &ask, 1));
     assert_eq!(index, 1, "below-gate resolves to default");
     assert!(decision.is_none(), "no decision below the bar");
 }

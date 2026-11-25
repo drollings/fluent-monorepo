@@ -168,6 +168,43 @@ fn hnsw_lookup_unbuilt_is_none() {
 }
 
 #[test]
+fn over_cap_k_truncates_to_the_bound() {
+    // The fetch cap is enforced, not merely asserted: an absurd `k`
+    // never reaches the `ef` math (which would overflow) nor the
+    // traversal (which would over-allocate) — results are bounded by
+    // the cap on every entry shape.
+    let idx = HnswIndex::new();
+    for i in 0..20_i64 {
+        let mut vec = vec![0.01 * (i as f32); 8];
+        vec[(i as usize) % 8] += 1.0;
+        idx.insert(i, &vec);
+    }
+    let query = vec![1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let absurd = usize::MAX;
+    let raw = idx.search(&query, absurd);
+    assert_eq!(raw.len(), 20, "whole corpus, nothing more");
+    assert!(
+        raw.len() <= MAX_KNN_CANDIDATES,
+        "raw traversal respects the fetch cap"
+    );
+    let resolved = idx
+        .search_with_ids(&query, absurd)
+        .expect("resolves through the checked core");
+    assert_eq!(resolved.len(), 20);
+    let filtered = idx
+        .search_filtered_with_ids(&query, absurd, 64, None)
+        .expect("explicit-ef path respects the cap");
+    assert_eq!(filtered.len(), 20);
+    assert_eq!(hnsw_lookup(&idx, &query, absurd).expect("lookup").len(), 20);
+    assert_eq!(
+        hnsw_lookup_filtered(&idx, &query, absurd, 64, None)
+            .expect("filtered lookup")
+            .len(),
+        20
+    );
+}
+
+#[test]
 fn hnsw_lookup_empty_query_is_none() {
     // M0: an empty probe is malformed → the caller must fall back
     // (mirrors the `k == 0` arm of the lookup contract).
@@ -210,4 +247,68 @@ fn hnsw_lookup_resolves_keys_with_distances() {
     let all = hnsw_lookup(&idx, &[1.0, 0.0, 0.0], 10).expect("overfetch → Some");
     assert!(!all.is_empty(), "overfetch resolves at least one neighbour");
     assert!(all.iter().all(|(key, _)| *key == 101 || *key == 202));
+}
+
+#[test]
+fn default_ef_matches_historical_formula() {
+    // The over-search factor (4x, floor 64) predates the seam split;
+    // naming it keeps every call site on one formula.
+    assert_eq!(super::default_ef(0), 64);
+    assert_eq!(super::default_ef(1), 64);
+    assert_eq!(super::default_ef(16), 64);
+    assert_eq!(super::default_ef(17), 68);
+    assert_eq!(super::default_ef(100), 400);
+}
+
+#[test]
+fn search_with_ef_matches_default_search() {
+    // Refactor guard: the default path delegates to the ef path.
+    let idx = HnswIndex::new();
+    idx.insert(1, &[1.0, 0.0, 0.0, 0.0]);
+    idx.insert(2, &[0.0, 1.0, 0.0, 0.0]);
+    idx.insert(3, &[0.0, 0.0, 1.0, 0.0]);
+    let query = [0.9, 0.1, 0.0, 0.0];
+    assert_eq!(
+        idx.search(&query, 2),
+        idx.search_with_ef(&query, 2, super::default_ef(2))
+    );
+    assert!(idx.search(&query, 0).is_empty(), "k == 0 stays empty");
+    assert!(idx.search(&[], 2).is_empty(), "empty query stays empty");
+}
+
+#[test]
+fn search_filtered_restricts_to_allow_list() {
+    // In-filter recall: only allowed d_ids surface, even when the
+    // nearest point is excluded. Post-filter, never a bypass.
+    let idx = HnswIndex::new();
+    idx.insert(101, &[1.0, 0.0]);
+    idx.insert(202, &[0.0, 1.0]);
+    idx.insert(303, &[0.9, 0.1]);
+    // d_id 0 is nearest to [1,0] but excluded: d_id 2 must lead.
+    let hits = idx.search_filtered(&[1.0, 0.0], 2, Some(&[1, 2]));
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|(d, _)| *d == 1 || *d == 2));
+    assert_eq!(hits[0].0, 2);
+    // Empty allow-list recalls nothing; None means unfiltered.
+    assert!(idx.search_filtered(&[1.0, 0.0], 2, Some(&[])).is_empty());
+    assert_eq!(
+        idx.search_filtered(&[1.0, 0.0], 2, None),
+        idx.search(&[1.0, 0.0], 2)
+    );
+    // Guards mirror `search`: empty query and k == 0 never touch the kernel.
+    assert!(idx.search_filtered(&[], 2, Some(&[0])).is_empty());
+    assert!(idx.search_filtered(&[1.0, 0.0], 0, Some(&[0])).is_empty());
+}
+
+#[test]
+fn search_filtered_with_ids_resolves_caller_keys() {
+    // Generation-checked filtered recall maps d_ids back to caller keys.
+    let idx = HnswIndex::new();
+    idx.insert(101, &[1.0, 0.0]);
+    idx.insert(202, &[0.0, 1.0]);
+    let resolved = idx
+        .search_filtered_with_ids(&[1.0, 0.0], 2, super::default_ef(2), Some(&[1]))
+        .expect("filtered episode resolves");
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0].0, 202);
 }

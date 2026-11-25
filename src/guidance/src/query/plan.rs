@@ -106,6 +106,7 @@ pub fn validate_search_plan(plan: &SearchPlan) -> Result<ResolvedSearchPlan, Rec
                     format!("vector-{vector_count}")
                 }
             }
+            SearchPlanRouteMode::Graph => "graph".to_string(),
         };
         if query.is_empty() {
             return Err(RecallError::EmptyRouteQuery { route_id: id });

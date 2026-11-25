@@ -134,21 +134,104 @@ pub fn apply_scope_prior_scaled(
     }
     candidates
 }
+/// Graph-vote weight: on caller-seeking plans (the plan fires the graph
+/// route) a graph posting counts double. Mechanism: the graph route
+/// answers the question asked (caller evidence), while lexical routes
+/// are vocabulary fallbacks — so caller evidence weighs as two
+/// independent witnesses. Per-term re-scoring from the traces (not a
+/// composite scale — lexical terms keep weight 1.0), then the same
+/// re-sort + re-rank as the scope prior. `has_graph_route = false`
+/// returns the input untouched (blast radius is caller-seeking
+/// queries by construction). Weight 2.0 is the smallest integer that
+/// promotes a graph#1-backed candidate over a 3-route lexical
+/// consensus (rel-003 arithmetic); revisit with learned weights once
+/// the >=50-label audit battery lands.
+#[must_use]
+pub fn apply_graph_vote_weight(
+    mut candidates: Vec<RecallCandidate>,
+    has_graph_route: bool,
+) -> Vec<RecallCandidate> {
+    const GRAPH_VOTE_WEIGHT: f64 = 2.0;
+    if !has_graph_route {
+        return candidates;
+    }
+    for candidate in &mut candidates {
+        let backed = candidate.recall.iter().any(|trace| {
+            trace.found
+                && trace.rank.is_some()
+                && trace.path == crate::search_types::RecallPath::Graph
+        });
+        if !backed {
+            continue;
+        }
+        let mut weighted = 0.0;
+        for trace in &candidate.recall {
+            if !trace.found {
+                continue;
+            }
+            let Some(rank) = trace.rank else { continue };
+            // Mirror the kernel's floor: a deep vector vote already
+            // trimmed from the composite stays trimmed here.
+            let has_lexical = candidate
+                .recall
+                .iter()
+                .any(|other| other.found && other.path != crate::search_types::RecallPath::Vector);
+            if trace.path == crate::search_types::RecallPath::Vector
+                && rank > crate::search_constants::VECTOR_RANK_FLOOR
+                && has_lexical
+            {
+                continue;
+            }
+            let weight = if trace.path == crate::search_types::RecallPath::Graph {
+                GRAPH_VOTE_WEIGHT
+            } else {
+                1.0
+            };
+            weighted += weight / (crate::search_constants::RRF_K + rank as f64);
+        }
+        candidate.score = RrfScore::new(weighted);
+    }
+    common_core::score::sort_by_score_desc(
+        &mut candidates,
+        |candidate| candidate.score.0,
+        |a, b| a.id.cmp(&b.id),
+    );
+    for (index, candidate) in candidates.iter_mut().enumerate() {
+        candidate.rank = index + 1;
+    }
+    candidates
+}
+/// Scoring composes the shared seam
+/// (`crate::query::rrf::score_postings` — the one kernel-call site);/// the trace filtering, composite wrap, and rank assignment stay here
+/// (domain logic, not math).
 /// Score, order, and rank candidates: `score = Σ 1/(K + rank)` over found
 /// recalls, lexicographic id tie-break. Source: `fuseCandidates`.
 /// Scoring composes the shared seam
-/// (`crate::query::rrf::score_postings` — the one kernel-call site);
-/// the trace filtering, composite wrap, and rank assignment stay here
+/// (`crate::query::rrf::score_postings` — the one kernel-call site);/// the trace filtering, composite wrap, and rank assignment stay here
 /// (domain logic, not math).
 #[must_use]
 pub fn fuse_candidates(mut candidates: Vec<RecallCandidate>) -> Vec<RecallCandidate> {
     let postings: Vec<(String, usize)> = candidates
         .iter()
         .flat_map(|candidate| {
+            // Deep-vector floor (H-7): a bottom-quartile vector vote must
+            // not outvote lexical consensus — but it stays the deciding
+            // vote when the candidate has nothing else (conceptual
+            // queries keep every posting; fail-open like the gate).
+            let has_lexical = candidate
+                .recall
+                .iter()
+                .any(|trace| trace.found && trace.path != crate::search_types::RecallPath::Vector);
             candidate
                 .recall
                 .iter()
                 .filter(|trace| trace.found && trace.rank.is_some())
+                .filter(move |trace| {
+                    let rank = trace.rank.unwrap_or(usize::MAX);
+                    trace.path != crate::search_types::RecallPath::Vector
+                        || rank <= crate::search_constants::VECTOR_RANK_FLOOR
+                        || !has_lexical
+                })
                 .map(|trace| (candidate.id.clone(), trace.rank.unwrap_or(usize::MAX)))
         })
         .collect();
@@ -200,6 +283,7 @@ fn path_order(path: RecallPath) -> u8 {
         RecallPath::Vector => 1,
         RecallPath::Lemma => 2,
         RecallPath::Summary => 3,
+        RecallPath::Graph => 4,
     }
 }
 

@@ -956,6 +956,15 @@ pub fn serve_stdio_with_options(
     } else {
         GuidanceSearchDb::open_in_memory().map_err(|e| McpError::Db(e.to_string()))?
     };
+    // Long-lived handle: converge the fragment HNSW once at startup so
+    // every served query probes the graph (~3ms) instead of the exact
+    // scan (~35ms). Break-even is ~5 queries (M9); a session serves
+    // far more. Warn-and-continue (stderr keeps the stdio protocol
+    // clean): exact fallback covers any failure, and in-memory DBs
+    // skip trivially below threshold.
+    if let Err(error) = db.ensure_fragment_hnsw_built() {
+        eprintln!("warning: fragment HNSW not serving ({error}); exact fallback covers queries");
+    }
 
     let server = McpServer::new(Arc::new(db)).with_workspace(workspace, json_dir, toolset);
     common_core::jsonrpc::serve_stdio(&server).map_err(McpError::Io)

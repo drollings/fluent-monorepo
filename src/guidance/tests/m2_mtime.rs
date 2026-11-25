@@ -293,3 +293,34 @@ fn stuck_flag_reads_stale_without_moving_mtime() {
         "flagged sidecar reads stale"
     );
 }
+
+#[test]
+fn adopt_refuses_escaping_source() {
+    // Same fail-closed mapping as the gen path: a source outside the
+    // root must not resolve to a sidecar path, or the rename would
+    // land outside the mirror.
+    let dir = tempdir();
+    let sources = dir.path().join("src");
+    std::fs::create_dir_all(&sources).expect("mkdir");
+    let sidecars = dir.path().join("sidecars");
+    std::fs::create_dir_all(&sidecars).expect("mkdir");
+    // Plant one orphan sidecar whose stored hash matches, so the
+    // only thing standing between the rename and an outside write
+    // is the path mapping itself.
+    let body = b"pub fn e() void {}\n";
+    let hash = common_core::hash::sha256_hex(body);
+    json_store::save_guidance(
+        &sidecars.join("old.zig.json"),
+        &test_doc(),
+        &receipt(&[], Some(&hash)),
+    )
+    .expect("save");
+    let elsewhere = dir.path().join("elsewhere.rs");
+    std::fs::write(&elsewhere, body).expect("write");
+    let moved = crate::freshness::adopt_renamed_sidecar(&sidecars, &sources, &elsewhere, &hash);
+    assert!(moved.is_none(), "escaping source adopts nothing");
+    assert!(
+        !dir.path().join("elsewhere.rs.json").exists(),
+        "no beside-source sidecar may be created"
+    );
+}

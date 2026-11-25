@@ -103,14 +103,38 @@ impl VectorDocStore {
             Ok(fluent_db::query::last_insert_rowid(conn))
         })?;
 
-        // Insert into HNSW index if embedding is provided. The connection lock
-        // is released before the index lock so the `hnsw → id_map → conn`
-        // ordering is never inverted (R9).
+        // Insert into HNSW through the threshold gate: below-threshold
+        // corpora never pay graph inserts (dispatch could never serve
+        // them); the crossing insert bulk-builds once from SQL instead.
+        // The connection lock is released before any index lock so the
+        // `hnsw → id_map → conn` ordering is never inverted (R9).
         if let Some(emb) = embedding {
-            self.hnsw_insert(node_id, emb);
+            self.hnsw_insert_gated(node_id, emb)?;
         }
 
         Ok(node_id)
+    }
+
+    /// Threshold-gated HNSW insert (router-proven lazy doctrine): while the
+    /// graph is unbuilt, count embedded rows and skip the graph insert until
+    /// the corpus crosses the policy threshold — then bulk-build once from
+    /// SQL, which already holds this row. One cheap COUNT per
+    /// pre-threshold upsert instead of one graph insert; query behavior is
+    /// unchanged (an unbuilt graph always dispatches to brute force).
+    fn hnsw_insert_gated(&self, node_id: i64, embedding: &[f32]) -> Result<(), VectorDbError> {
+        if self.hnsw.is_built() {
+            self.hnsw_insert(node_id, embedding);
+            return Ok(());
+        }
+        if AdaptiveHnsw::for_nodes().should_use_built(self.embedded_count()?) {
+            self.rebuild_hnsw()?;
+        }
+        Ok(())
+    }
+
+    /// Embedded-row count backing the insert gate.
+    fn embedded_count(&self) -> Result<usize, VectorDbError> {
+        Ok(self.get_embedding_count()?.max(0) as usize)
     }
 
     /// Insert a vector into the HNSW index.
@@ -178,7 +202,7 @@ impl VectorDocStore {
         if k == 0 {
             return None;
         }
-        if !AdaptiveHnsw::default().dispatch(self.hnsw.is_built(), self.hnsw.len()) {
+        if !AdaptiveHnsw::for_nodes().dispatch(self.hnsw.is_built(), self.hnsw.len()) {
             return None;
         }
         // The shared lookup short-circuits malformed probes (empty query)

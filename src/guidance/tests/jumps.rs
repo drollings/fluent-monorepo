@@ -345,3 +345,376 @@ fn hygiene_drops_scaffolding_terms_from_chunks() {
         );
     }
 }
+
+// Distinctive-term ranking: the decision-model rule behind the
+// `term_lead` point. A comment plus a declaration signature names
+// the code; the ranked candidates must put the terms that
+// distinctively lead to it on top, never the corpus-generic ones.
+fn lead_corpus() -> Vec<JumpRecord> {
+    // Four chunks: `llama`/`deterministicprefilter` are rare (one
+    // chunk each), `model`/`never` are everywhere.
+    let texts = [
+        (
+            "doc/a/A.md",
+            "# A\n\nLlama servers supervise the inference fleet.\n",
+        ),
+        (
+            "doc/a/B.md\n",
+            "# B\n\nThe model never serves traffic here.\n",
+        ),
+        ("doc/a/C.md", "# C\n\nEvery model never scales alone.\n"),
+        (
+            "doc/a/D.md",
+            "# D\n\nDeterministicprefilter guards the model route.\n",
+        ),
+    ];
+    texts
+        .into_iter()
+        .flat_map(|(path, text)| derive_jumps_for_doc(path, text))
+        .collect()
+}
+
+#[test]
+fn distinctive_terms_beat_generic_for_comment_plus_signature() {
+    let jumps = lead_corpus();
+    let freq = term_doc_frequencies(&jumps);
+    let comment = "Supervise the local inference fleet of llama servers.";
+    let signature = "fn supervise(servers: &[LlamaServer])";
+    let candidates = vec![
+        "model".to_string(),
+        "never".to_string(),
+        "llama".to_string(),
+        "fleet".to_string(),
+    ];
+    let ranked = rank_term_leads(&candidates, comment, signature, &freq, jumps.len(), 4);
+    let order: Vec<&str> = ranked.iter().map(|lead| lead.term.as_str()).collect();
+    assert_eq!(
+        order[0], "llama",
+        "signature-grounded rare term first: {order:?}"
+    );
+    assert_eq!(
+        order[1], "fleet",
+        "comment-and-signature term second: {order:?}"
+    );
+    assert!(
+        order[2..].contains(&"model") && order[2..].contains(&"never"),
+        "generic terms sink even when mentioned: {order:?}"
+    );
+    assert!(
+        ranked[0].confidence > ranked[3].confidence,
+        "strict separation, not a tie: {ranked:?}"
+    );
+}
+
+#[test]
+fn signature_hit_outranks_comment_only_hit() {
+    let jumps = lead_corpus();
+    let freq = term_doc_frequencies(&jumps);
+    let comment = "Guards the model route deterministically.";
+    let signature = "fn deterministicprefilter(route: Route)";
+    let sig_only = score_term_lead("deterministicprefilter", "", signature, &freq, jumps.len());
+    let comment_only = score_term_lead("deterministicprefilter", comment, "", &freq, jumps.len());
+    assert!(
+        sig_only > comment_only,
+        "declaration signature grounds stronger than prose: {sig_only} vs {comment_only}"
+    );
+}
+
+#[test]
+fn unknown_terms_stay_fail_open_never_confident() {
+    let jumps = lead_corpus();
+    let freq = term_doc_frequencies(&jumps);
+    // Unseen term: maximal rarity but zero grounding — mid-table, never top.
+    let novel = score_term_lead(
+        "zzzquux",
+        "llama fleet",
+        "fn supervise()",
+        &freq,
+        jumps.len(),
+    );
+    let grounded = score_term_lead("llama", "llama fleet", "fn supervise()", &freq, jumps.len());
+    assert!(
+        grounded > novel,
+        "ungrounded novelty must not beat grounded rarity: {grounded} vs {novel}"
+    );
+    assert!(
+        (0.0..=1.0).contains(&novel),
+        "confidence stays a unit interval: {novel}"
+    );
+}
+
+#[test]
+fn ranking_is_deterministic_and_bounded() {
+    let jumps = lead_corpus();
+    let freq = term_doc_frequencies(&jumps);
+    let candidates = vec![
+        "model".to_string(),
+        "llama".to_string(),
+        "fleet".to_string(),
+    ];
+    let first = rank_term_leads(
+        &candidates,
+        "fleet of llama",
+        "fn fleet()",
+        &freq,
+        jumps.len(),
+        2,
+    );
+    let second = rank_term_leads(
+        &candidates,
+        "fleet of llama",
+        "fn fleet()",
+        &freq,
+        jumps.len(),
+        2,
+    );
+    assert_eq!(first, second, "same inputs byte-identical outputs");
+    assert_eq!(first.len(), 2, "top_n binds the ballot");
+}
+
+// P1+P2 tranche: phrases plus per-chunk postings replace the
+// unigram union. The production defect under test: the crate rollup
+// truncates an alphabetically-sorted union at 96, so late-alphabet
+// distinctive terms die while generic a-words survive.
+fn alphabet_crate_docs() -> Vec<(String, String)> {
+    // 30 chunks sharing one generic sentence; each carries a unique
+    // rare word spread across the alphabet. The union (~150 terms)
+    // overflows the 96-cap; alphabetical truncation cuts `zulu`.
+    let rare = [
+        "amber", "brisk", "cinder", "drift", "ember", "flint", "glimmer", "harbor", "ivory",
+        "juniper", "kelp", "lumen", "meadow", "north", "onyx", "prism", "quartz", "ridge", "sable",
+        "tundra", "umber", "vale", "willow", "xenon", "yarrow", "zulu", "comet", "basalt", "dune",
+        "fjord",
+    ];
+    rare.iter()
+        .enumerate()
+        .map(|(i, word)| {
+            (
+                format!("doc/router/NOTE{i}.md"),
+                format!(
+                    "# Note{i}\n\nThe model never serves traffic here. {word} converges the mirror river{i} stone{i}.\n"
+                ),
+            )
+        })
+        .collect()
+}
+
+fn old_union_rollup(jumps: &[JumpRecord], crate_name: &str) -> Vec<String> {
+    // Exactly what the pre-tranche project map does: union, sort,
+    // dedup, truncate 96.
+    let mut union: Vec<String> = jumps
+        .iter()
+        .filter(|jump| jump.crate_name == crate_name)
+        .flat_map(|jump| jump.terms.iter().cloned())
+        .collect();
+    union.sort();
+    union.dedup();
+    union.truncate(crate::query::funnel::FUNNEL_TERM_CAP * 2);
+    union
+}
+
+#[test]
+fn phrases_derive_heading_and_rare_bigrams_bounded() {
+    let jumps = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "# SyncEngine\n\nSyncEngine converges the mirror fleet.\n",
+    );
+    assert!(!jumps.is_empty(), "expected non-empty");
+    for jump in &jumps {
+        assert!(jump.phrases.len() <= JUMP_PHRASE_CAP, "{jump:?}");
+    }
+    let phrases: std::collections::BTreeSet<&str> = jumps
+        .iter()
+        .flat_map(|jump| jump.phrases.iter().map(String::as_str))
+        .collect();
+    assert!(
+        phrases.contains("syncengine converges"),
+        "adjacent significant pair: {phrases:?}"
+    );
+    // Deterministic: re-derive byte-identical.
+    let again = derive_jumps_for_doc(
+        "doc/guidance/NOTE.md",
+        "# SyncEngine\n\nSyncEngine converges the mirror fleet.\n",
+    );
+    assert_eq!(
+        jumps.iter().map(|jump| &jump.phrases).collect::<Vec<_>>(),
+        again.iter().map(|jump| &jump.phrases).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn rollup_orders_by_rarity_caps_and_drops_unigrams() {
+    let docs = alphabet_crate_docs();
+    let jumps: Vec<JumpRecord> = docs
+        .iter()
+        .flat_map(|(path, text)| derive_jumps_for_doc(path, text))
+        .collect();
+    let index = build_jump_index(&jumps);
+    let keys = index.keys_for_crate("fluent-router");
+    assert!(keys.len() <= CRATE_KEY_CAP, "cap binds: {keys:?}");
+    assert!(
+        keys.contains(&"zulu".to_string()),
+        "rare-first keeps the late-alphabet distinctive term the old truncation cut: {keys:?}"
+    );
+    assert!(
+        !keys.contains(&"model".to_string()) && !keys.contains(&"never".to_string()),
+        "corpus-generic unigrams never stored: {keys:?}"
+    );
+}
+
+#[test]
+fn chunk_postings_attribute_the_owning_crate() {
+    let jumps = derive_jumps_for_doc(
+        "doc/dag/GRAPH.md",
+        "# DependencyGraph\n\nDependencyGraph orders the steps.\n",
+    );
+    let index = build_jump_index(&jumps);
+    let chunk_id = &jumps[0].chunk_id;
+    let posting = index
+        .chunk_posting(chunk_id)
+        .expect("every derived chunk posts");
+    assert_eq!(posting.crate_name, "fluent-dag");
+    assert!(
+        posting.keys.contains(&"DependencyGraph".to_string()),
+        "identifier-shaped keys survive with case: {posting:?}"
+    );
+}
+
+#[test]
+fn distinctive_rollup_beats_union_on_attribution() {
+    // Precision probe: two crates sharing one generic sentence, each
+    // with its own identifiers. Same query representation both arms
+    // (the probe chunk's significant terms); only the stored index
+    // differs. The old union arm votes for the wrong crate through
+    // generics; the new arm must not.
+    let docs = [
+        (
+            "doc/guidance/SYNC.md",
+            "# SyncEngine\n\nSyncEngine converges the mirror. The model never serves traffic.\n",
+        ),
+        (
+            "doc/guidance/STORE.md",
+            "# MirrorStore\n\nMirrorStore persists snapshots. The model never serves traffic.\n",
+        ),
+        (
+            "doc/guidance/JOURNAL.md",
+            "# Journal\n\nJournal records edits. The model never serves traffic.\n",
+        ),
+        (
+            "doc/router/MOCK.md",
+            "# MockRouter\n\nMockRouter routes requests. The model never serves traffic.\n",
+        ),
+        (
+            "doc/router/FLEET.md",
+            "# FleetSupervisor\n\nFleetSupervisor supervises servers. The model never serves traffic.\n",
+        ),
+        (
+            "doc/router/CLASS.md",
+            "# ClassifierStage\n\nClassifierStage labels intents. The model never serves traffic.\n",
+        ),
+    ];
+    let jumps: Vec<JumpRecord> = docs
+        .iter()
+        .flat_map(|(path, text)| derive_jumps_for_doc(path, text))
+        .collect();
+    assert!(
+        jumps.iter().any(|jump| jump.crate_name == "guidance-core")
+            && jumps.iter().any(|jump| jump.crate_name == "fluent-router"),
+        "probe spans two crates: {:?}",
+        jumps
+            .iter()
+            .map(|jump| &jump.crate_name)
+            .collect::<Vec<_>>()
+    );
+    let index = build_jump_index(&jumps);
+    let probe = &jumps[0];
+    let query = probe.terms.clone();
+    assert!(query.contains(&"model".to_string()), "{query:?}");
+    let old_own = old_union_rollup(&jumps, "guidance-core");
+    let old_foreign = old_union_rollup(&jumps, "fluent-router");
+    let new_own = index.keys_for_crate("guidance-core");
+    let new_foreign = index.keys_for_crate("fluent-router");
+    // FTS matching is case-insensitive: compare lowered, as the index does.
+    let lowered = |keys: &[String]| {
+        keys.iter()
+            .map(|key| key.to_lowercase())
+            .collect::<Vec<_>>()
+    };
+    let (new_own, new_foreign) = (lowered(new_own), lowered(new_foreign));
+    let old_foreign_hits = query
+        .iter()
+        .filter(|term| old_foreign.contains(term))
+        .count();
+    let new_foreign_hits = query
+        .iter()
+        .filter(|term| new_foreign.contains(term))
+        .count();
+    assert!(
+        old_foreign_hits >= 3,
+        "old arm votes wrong-crate through generics: {query:?} vs {old_foreign:?}"
+    );
+    assert_eq!(
+        new_foreign_hits, 0,
+        "new arm casts zero wrong-crate votes: {query:?} vs {new_foreign:?}"
+    );
+    for term in ["syncengine", "converges", "mirror"] {
+        assert!(
+            new_own.contains(&term.to_string()),
+            "distinctive recall intact: {term} in {new_own:?}"
+        );
+    }
+    assert!(
+        !new_own.contains(&"model".to_string()),
+        "generics dropped from the rollup: {new_own:?}"
+    );
+    let _ = old_own;
+}
+
+#[test]
+fn union_truncation_cuts_distinctive_keeps_generic() {
+    // Defect pin: the pre-tranche union sorts alphabetically and
+    // truncates at 96, so the lexicographic-maximum distinctive term
+    // always dies while generics survive. The rollup test above shows
+    // the new arm keeping it.
+    let docs = alphabet_crate_docs();
+    let jumps: Vec<JumpRecord> = docs
+        .iter()
+        .flat_map(|(path, text)| derive_jumps_for_doc(path, text))
+        .collect();
+    let old = old_union_rollup(&jumps, "fluent-router");
+    assert_eq!(old.len(), crate::query::funnel::FUNNEL_TERM_CAP * 2);
+    assert!(
+        !old.contains(&"zulu".to_string()),
+        "alphabetical truncation cuts the maximum: {old:?}"
+    );
+    assert!(
+        old.contains(&"model".to_string()),
+        "generics survive the cut: {old:?}"
+    );
+}
+
+#[test]
+fn version_four_refuses_version_three_manifests() {
+    // Schema bump: stored v3 (no phrases) reads stale and rebuilds;
+    // serde default keeps forward reads total, never trusted.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let workspace = dir.path().join("ws");
+    let guidance = dir.path().join(".guidance");
+    std::fs::create_dir_all(workspace.join("doc")).expect("mkdir");
+    std::fs::write(
+        workspace.join("doc").join("a.md"),
+        "# A\n\nAlpha beta gamma.\n",
+    )
+    .expect("write");
+    sync_jumps(&workspace, &guidance).expect("sync");
+    let path = guidance.join("doc_jumps.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("parse");
+    assert_eq!(manifest["version"], serde_json::json!(4u32));
+    manifest["version"] = serde_json::json!(3u32);
+    manifest.as_object_mut().expect("object").remove("jumps");
+    manifest["jumps"] = serde_json::json!([]);
+    std::fs::write(&path, serde_json::to_string(&manifest).expect("encode")).expect("write");
+    assert!(manifest_stale(&workspace, &guidance));
+    assert!(load_jump_index(&workspace, &guidance).is_none());
+}

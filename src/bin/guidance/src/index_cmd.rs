@@ -51,17 +51,38 @@ pub fn run_index(
     if !workspace_path.is_dir() {
         return Err(format!("workspace not found: {workspace}"));
     }
-    let target = path.map_or_else(|| workspace_path.clone(), PathBuf::from);
+    // Targets resolve against the workspace, never the process CWD:
+    // the CLI default PATH (".") and bare relative scopes would
+    // otherwise escape into whatever tree invoked the binary (a full
+    // sidecar sweep of the wrong tree). Absolute targets pass through.
+    let target = match path {
+        None => workspace_path.clone(),
+        Some(p) => {
+            let raw = PathBuf::from(p);
+            let joined = if raw.is_absolute() {
+                raw
+            } else {
+                workspace_path.join(raw)
+            };
+            joined
+                .components()
+                .filter(|c| *c != std::path::Component::CurDir)
+                .collect()
+        }
+    };
     if !target.exists() {
         return Err(format!("path not found: {}", target.display()));
     }
     common_core::ensure_dir_or_panic(&guidance_dir);
     // Sidecars mirror their source root: resolve the target against the
     // configured source roots, so a workspace-root engine never nests
-    // `src/` twice (`guidance_dir/src/src/...`).
+    // `src/` twice (`guidance_dir/src/src/...`). Unconfigured
+    // workspaces share `default_source_roots` with `sync` (members,
+    // else `./src`, else the workspace) instead of falling back to
+    // the bare workspace root — one doctrine, no doubled segments.
     let cfg = guidance_core::config::load_config(&workspace_path).unwrap_or_default();
     let src_dirs: Vec<PathBuf> = if cfg.src_dirs.is_empty() {
-        vec![workspace_path.clone()]
+        guidance_core::read::project_map::default_source_roots(&workspace_path)
     } else {
         cfg.src_dirs
             .iter()
@@ -224,10 +245,6 @@ pub fn ingest_workspace_fragments(
             }
             if selected.kind == FileKind::Image {
                 stats.skipped_images += 1;
-                continue;
-            }
-            if selected.scope == guidance_core::source_scope::SourceScope::Doc {
-                stats.skipped_docs += 1;
                 continue;
             }
             // Change gate: an unchanged file keeps its committed row —

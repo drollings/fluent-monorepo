@@ -76,6 +76,11 @@ const ENTRIES: &[Entry] = &[
         component: Some("guidance"),
     },
     Entry {
+        prefix: "src/guidance-bench",
+        package: "guidance-bench",
+        component: None,
+    },
+    Entry {
         prefix: "src/coral",
         package: "coral-context",
         component: Some("coral"),

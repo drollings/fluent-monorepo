@@ -521,7 +521,11 @@ fn embed_input_row_truncates_content_to_cap() {
     let mut fragment = frow("huge");
     fragment.content_text = Some("x".repeat(5000));
     let input = super::embed_input_for_row(&fragment).expect("input");
-    assert!(input.len() <= super::MAX_EMBEDDING_INPUT_CHARS, "{len}", len = input.len());
+    assert!(
+        input.len() <= super::MAX_EMBEDDING_INPUT_CHARS,
+        "{len}",
+        len = input.len()
+    );
     assert!(input.starts_with("symbol: function alpha\n"), "{input:?}");
 }
 
@@ -596,8 +600,12 @@ fn identical_inputs_embed_to_identical_bytes() {
     }
     let first_db = GuidanceSearchDb::open_in_memory().expect("db");
     seed(&first_db, &[row("fn")]);
-    backfill_fragment_embeddings(&first_db, Some(&StubEmbedder::new()), &IndexOptions::default())
-        .expect("first");
+    backfill_fragment_embeddings(
+        &first_db,
+        Some(&StubEmbedder::new()),
+        &IndexOptions::default(),
+    )
+    .expect("first");
     let second_db = GuidanceSearchDb::open_in_memory().expect("db");
     seed(&second_db, &[row("fn")]);
     backfill_fragment_embeddings(

@@ -123,6 +123,57 @@ fn query_rows_from_iter_empty_iterator_matches_nothing() {
 }
 
 #[test]
+fn query_rows_in_chunks_fetches_text_ids_across_chunks_skipping_missing() {
+    let conn = conn();
+    conn.execute_batch("CREATE TABLE f (id TEXT PRIMARY KEY, v INTEGER NOT NULL)")
+        .unwrap();
+    for (id, v) in [("a", 1), ("b", 2), ("c", 3), ("d", 4)] {
+        conn.execute(
+            "INSERT INTO f (id, v) VALUES (?1, ?2)",
+            rusqlite::params![id, v],
+        )
+        .unwrap();
+    }
+    // 5 probes, chunk size 2 -> 2 full chunks + 1 remainder; one id is
+    // absent from the table and must be skipped, never error.
+    let ids = vec![
+        "a".to_string(),
+        "missing".to_string(),
+        "b".to_string(),
+        "c".to_string(),
+        "d".to_string(),
+    ];
+    let mut rows =
+        query_rows_in_chunks(&conn, "SELECT id, v FROM f WHERE id", "", &ids, 2, |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })
+        .unwrap();
+    rows.sort();
+    assert_eq!(
+        rows,
+        vec![
+            ("a".to_string(), 1),
+            ("b".to_string(), 2),
+            ("c".to_string(), 3),
+            ("d".to_string(), 4),
+        ]
+    );
+}
+
+#[test]
+fn query_rows_in_chunks_empty_probes_match_nothing() {
+    let conn = conn();
+    conn.execute_batch("CREATE TABLE g (id TEXT PRIMARY KEY)")
+        .unwrap();
+    let ids: Vec<String> = Vec::new();
+    let rows = query_rows_in_chunks(&conn, "SELECT id FROM g WHERE id", "", &ids, 2, |row| {
+        row.get::<_, String>(0)
+    })
+    .unwrap();
+    assert!(rows.is_empty(), "expected empty");
+}
+
+#[test]
 fn last_insert_rowid_tracks_inserts() {
     let conn = conn();
     conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY)")

@@ -193,6 +193,25 @@ impl RecallStorage for GuidanceDbStorage<'_> {
             .collect()
     }
 
+    fn search_callers(
+        &self,
+        symbol: &str,
+        limit: usize,
+        filter: &StorageFilter,
+    ) -> Result<Vec<StorageHit>, RecallError> {
+        let hits = self
+            .db
+            .search_callers(symbol, limit, &fragment_filter(filter))
+            .map_err(|error| db_error(&error))?;
+        hits.into_iter()
+            .enumerate()
+            .filter_map(|(index, hit)| {
+                self.storage_hit(&hit.id, &hit.file_id, hit.score, index + 1)
+                    .transpose()
+            })
+            .collect()
+    }
+
     fn get_entity(&self, entity_id: &str) -> Result<Option<(Entity, FileInfo)>, RecallError> {
         let rows = self
             .db

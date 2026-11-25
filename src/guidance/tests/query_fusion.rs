@@ -90,6 +90,61 @@ fn fuse_ignores_unfound_recalls() {
     assert!(fused[0].forced);
 }
 
+// H-7: a bottom-quartile vector posting must not outvote unanimous
+// lexical consensus (lit-001: vector#155 flipped fts#1+lemma#1).
+#[test]
+fn deep_vector_posting_does_not_outvote_lexical_consensus() {
+    let mut lex = candidate("lex");
+    lex.recall.push(found(RecallPath::Fts, "fts", 1));
+    lex.recall.push(found(RecallPath::Lemma, "lemma", 1));
+    let mut noisy = candidate("noisy");
+    noisy.recall.push(found(RecallPath::Fts, "fts", 3));
+    noisy.recall.push(found(RecallPath::Lemma, "lemma", 6));
+    noisy.recall.push(found(
+        RecallPath::Vector,
+        "vector",
+        crate::search_constants::VECTOR_RANK_FLOOR + 105,
+    ));
+    let fused = fuse_candidates(vec![lex, noisy]);
+    assert_eq!(fused[0].id, "lex", "lexical consensus must win");
+}
+
+// H-7 control: pure-vector candidates (conceptual queries) keep every
+// posting — the floor only trims deep vector votes that compete
+// against lexical evidence, never the only vote a hit has.
+#[test]
+fn pure_vector_candidates_keep_deep_postings() {
+    let mut near = candidate("near");
+    near.recall.push(found(
+        RecallPath::Vector,
+        "vector",
+        crate::search_constants::VECTOR_RANK_FLOOR + 10,
+    ));
+    let mut far = candidate("far");
+    far.recall.push(found(
+        RecallPath::Vector,
+        "vector",
+        crate::search_constants::VECTOR_RANK_FLOOR + 20,
+    ));
+    let fused = fuse_candidates(vec![far, near]);
+    assert_eq!(fused[0].id, "near");
+    assert!(fused[0].score.value() > 0.0);
+    assert!(fused[1].score.value() > 0.0);
+}
+
+// H-7 boundary: shallow vector votes still fuse (only the deep tail
+// is trimmed).
+#[test]
+fn shallow_vector_postings_still_fuse() {
+    let mut plain = candidate("plain");
+    plain.recall.push(found(RecallPath::Fts, "fts", 5));
+    let mut boosted = candidate("boosted");
+    boosted.recall.push(found(RecallPath::Fts, "fts", 5));
+    boosted.recall.push(found(RecallPath::Vector, "vector", 9));
+    let fused = fuse_candidates(vec![plain, boosted]);
+    assert_eq!(fused[0].id, "boosted");
+}
+
 #[test]
 fn evidence_sorts_by_rank_then_path_then_id() {
     let frag = |id: &str| crate::search_types::EntityFragment {
@@ -441,4 +496,63 @@ fn m6_fuse_duplicate_ranks_across_routes_sum() {
     let fused = fuse_candidates(vec![a]);
     assert!((fused[0].score.value() - 2.0 / 61.0).abs() < 1e-12);
     assert_eq!(fused[0].rank, 1);
+}
+
+// H-58: graph-vote weight on caller-seeking plans. The graph route
+// answers the question asked (caller evidence), while lexical routes
+// are vocabulary fallbacks — so a graph posting counts double when
+// the plan fires the graph route. rel-002 shape: junk fts#9+lemma#2
+// must lose to golden graph#8+lemma#21 after weighting.
+#[test]
+fn graph_vote_weight_promotes_caller_evidence_on_graph_plans() {
+    let mut junk = candidate("junk");
+    junk.recall.push(found(RecallPath::Fts, "fts", 9));
+    junk.recall.push(found(RecallPath::Lemma, "lemma", 2));
+    let mut golden = candidate("golden");
+    golden.recall.push(found(RecallPath::Graph, "graph", 8));
+    golden.recall.push(found(RecallPath::Lemma, "lemma", 21));
+    let fused = fuse_candidates(vec![junk, golden]);
+    assert_eq!(fused[0].id, "junk", "unweighted junk consensus wins first");
+    let weighted = apply_graph_vote_weight(fused, true);
+    assert_eq!(
+        weighted[0].id, "golden",
+        "graph vote must promote the caller"
+    );
+    assert_eq!(weighted[0].rank, 1);
+    assert_eq!(weighted[1].rank, 2);
+}
+
+// H-58 scoping: without a graph route in the plan the pass is the
+// identity (same order, same scores, same ranks) — blast radius is
+// caller-seeking queries by construction.
+#[test]
+fn graph_vote_weight_is_noop_without_graph_route() {
+    let mut junk = candidate("junk");
+    junk.recall.push(found(RecallPath::Fts, "fts", 9));
+    junk.recall.push(found(RecallPath::Lemma, "lemma", 2));
+    let mut golden = candidate("golden");
+    golden.recall.push(found(RecallPath::Fts, "fts", 1));
+    let fused = fuse_candidates(vec![junk, golden]);
+    let before: Vec<(String, u64, usize)> = fused
+        .iter()
+        .map(|c| (c.id.clone(), c.score.value().to_bits(), c.rank))
+        .collect();
+    let after = apply_graph_vote_weight(fused, false);
+    let after_ids: Vec<(String, u64, usize)> = after
+        .iter()
+        .map(|c| (c.id.clone(), c.score.value().to_bits(), c.rank))
+        .collect();
+    assert_eq!(before, after_ids, "no graph route means byte-identical");
+}
+
+// H-58: candidates without a graph posting are untouched even on
+// graph plans (no leakage from the weight to lexical-only hits).
+#[test]
+fn graph_vote_weight_leaves_lexical_only_candidates_untouched() {
+    let mut lex = candidate("lex");
+    lex.recall.push(found(RecallPath::Fts, "fts", 1));
+    let fused = fuse_candidates(vec![lex]);
+    let before = fused[0].score.value();
+    let weighted = apply_graph_vote_weight(fused, true);
+    assert_eq!(weighted[0].score.value().to_bits(), before.to_bits());
 }

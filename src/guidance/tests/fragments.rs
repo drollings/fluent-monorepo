@@ -415,6 +415,19 @@ fn match_expression_quotes_specials_and_splits_axes() {
 }
 
 #[test]
+fn match_expression_drops_query_stopwords() {
+    // Fixed-list stopwords ("does", "to", "after") must not become OR
+    // terms: they inflate every match set without discriminating.
+    // Content terms survive; single-stopword queries keep their token
+    // via the never-empty fallback in `fts_match_tokens`.
+    let expr = build_fts_match("how does sync decide").expect("expr");
+    assert!(expr.contains("sync"), "got {expr}");
+    assert!(expr.contains("decide"), "got {expr}");
+    assert!(!expr.contains("\"does\""), "got {expr}");
+    assert!(!expr.contains("\"to\""), "got {expr}");
+}
+
+#[test]
 fn files_and_group_diagnostics_round_trip() {
     let db = GuidanceSearchDb::open_in_memory().expect("db");
     seed_alpha(&db);
@@ -711,4 +724,64 @@ fn bulk_freshness_matches_single_probes() {
     }
     assert!(map.get("file-a").expect("row").embedded);
     assert!(!map.contains_key("never-ingested"));
+}
+
+#[test]
+fn and_expression_conjoins_terms_within_each_axis() {
+    // AND-then-OR precision pass: same axes as the OR builder,
+    // conjunction within each axis instead of disjunction.
+    let expr = build_fts_match_and("find AlphaSymbol").expect("expr");
+    assert!(expr.contains("alphasymbol"), "got {expr}");
+    assert!(expr.contains(" AND "), "got {expr}");
+    // Nothing indexable → None (never match-all), same as OR.
+    assert!(build_fts_match_and("!!!").is_none());
+}
+
+#[test]
+fn and_first_narrows_then_falls_back_to_or() {
+    // Conjunction wins when terms co-occur; the OR fallback
+    // preserves recall when no fragment carries every term.
+    let db = GuidanceSearchDb::open_in_memory().expect("db");
+    db.upsert_fragments(
+        &file_a(),
+        &[
+            frag("both", None, "alpha_fn", "redwood cedar stand"),
+            frag("one", None, "other_fn", "redwood birch stand"),
+        ],
+        &[],
+    )
+    .expect("upsert");
+    let hits = db
+        .search_fts("redwood cedar", 10, &FragmentFilter::default())
+        .expect("search");
+    assert_eq!(
+        hits.iter().map(|hit| hit.id.as_str()).collect::<Vec<_>>(),
+        vec!["both"]
+    );
+    let hits = db
+        .search_fts("redwood quarryqqq", 10, &FragmentFilter::default())
+        .expect("search");
+    assert_eq!(hits.len(), 2, "OR fallback recalls {hits:?}");
+}
+
+#[test]
+fn weighted_symbol_match_outranks_diluted_content_mention() {
+    // `sym` names the term but buries it in a long body; `men`
+    // merely mentions it in a short body. Weighted BM25 must rank
+    // the definition first despite the length handicap.
+    let db = GuidanceSearchDb::open_in_memory().expect("db");
+    db.upsert_fragments(
+        &file_a(),
+        &[
+            frag("sym", None, "redwood_fn", "redwood alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega"),
+            frag("men", None, "other_fn", "redwood alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega redwood"),
+        ],
+        &[],
+    )
+    .expect("upsert");
+    let hits = db
+        .search_fts("redwood", 10, &FragmentFilter::default())
+        .expect("search");
+    let ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
+    assert_eq!(ids, vec!["sym", "men"], "definition first: {ids:?}");
 }

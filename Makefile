@@ -66,7 +66,7 @@ RUST_SRC_DIR := src
 GUIDANCE_DIR  := .guidance
 GUIDANCE_DB   := .guidance.db
 ENV_DIR      := .env
-HASH_DIR     := $(GUIDANCE_DIR)/src
+HASH_DIR     := $(GUIDANCE_DIR)
 
 # Verbosity control: V=1 enables shell echo. Gate logs live in GATE_LOG_DIR.
 V ?= 0
@@ -137,13 +137,13 @@ env-init: check-prereqs venv ## Initialize development environment
 	@echo "Environment ready."
 
 .PHONY: clean
-clean: clean-db ## Remove build artifacts and markers (keeps venv and .guidance config)
+clean: clean-guidance ## Remove build artifacts and markers (keeps venv and .guidance config)
 	$(Q)rm -rf target $(HASH_DIR)
 
 ##@ Guidance Management
 
-.PHONY: clean-db
-clean-db: ## Remove build artifacts and markers (keeps venv and .guidance config)
+.PHONY: clean-guidance
+clean-guidance: ## Remove build artifacts and markers (keeps venv and .guidance config)
 	$(Q)rm -f $(GUIDANCE_DB)
 
 .PHONY: clean-all
@@ -416,6 +416,7 @@ COMPONENT_NAMES := \
 	fluent-egui \
 	coral-router \
 	guidance \
+	guidance-bench \
 	llm \
 	wasm-plugin \
 	wasm-llm-tools
@@ -431,6 +432,7 @@ dag_PKGS                := fluent-dag
 fluent-egui_PKGS        := fluent-egui
 coral-router_PKGS       := fluent-router coral-router
 guidance_PKGS           := guidance-core guidance fluent-concept
+guidance-bench_PKGS  := guidance-bench
 llm_PKGS                := fluent-llm
 wasm-plugin_PKGS        := fluent-wasm-plugin
 wasm-llm-tools_PKGS     := wasm-llm-tools

@@ -210,6 +210,42 @@ fn import_stores_incrementally_and_skips_unchanged() {
 }
 
 #[test]
+fn import_restores_alias_only_changes() {
+    // The skip predicate must cover the whole row: a rollup change
+    // (same body, new aliases) re-stores instead of skipping, or
+    // index-side vocabulary fixes never reach the database.
+    let dir = map_fixture();
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
+    let first = import_project_cards(dir.path(), "fixture", &db, None).expect("import");
+    assert!(first.cards > 0, "{first:?}");
+    let jumps = crate::jumps::derive_jumps_for_doc(
+        "doc/router/NOTE.md",
+        "# MockRouter\n\nMockRouter routes requests onward.\n",
+    );
+    assert!(
+        jumps.iter().any(|jump| jump.crate_name == "fluent-router"),
+        "{jumps:?}"
+    );
+    let index = crate::jumps::build_jump_index(&jumps);
+    assert!(
+        !index.keys_for_crate("fluent-router").is_empty(),
+        "fixture index carries keys"
+    );
+    let second = import_project_cards(dir.path(), "fixture", &db, Some(&index)).expect("re-import");
+    assert!(second.cards >= 1, "alias-only change re-stores: {second:?}");
+    let stored: Vec<ProjectCard> = db.project_cards_all().expect("read");
+    let router = stored
+        .iter()
+        .find(|card| card.key == "crate:fluent-router")
+        .expect("router card");
+    assert!(
+        router.aliases_json.contains("MockRouter"),
+        "new rollup reaches the row: {}",
+        router.aliases_json
+    );
+}
+
+#[test]
 fn readme_builds_verbatim_doc_cards() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(

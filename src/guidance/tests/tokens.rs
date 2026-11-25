@@ -81,3 +81,17 @@ fn is_identifier_shaped_rejects_all_caps_without_separator() {
     assert!(is_identifier_shaped("FOO_BAR"));
     assert!(is_identifier_shaped("ReadEngine"));
 }
+
+#[test]
+fn camel_subtokens_name_identifier_constituents() {
+    // Shared home (moved from the recall gate): lower→Upper starts a
+    // part, acronym runs split before the last upper, and the set
+    // carries both wholes and parts, lowercased — never substring.
+    assert_eq!(split_camel_token("LlamaServer"), vec!["Llama", "Server"]);
+    assert_eq!(split_camel_token("HTTPServer"), vec!["HTTP", "Server"]);
+    let set = tokens_with_camel_subtokens("fn supervise(servers: &[LlamaServer])");
+    assert!(set.contains("llama"), "{set:?}");
+    assert!(set.contains("server"), "{set:?}");
+    assert!(set.contains("supervise"), "{set:?}");
+    assert!(!set.contains("llam"), "{set:?}");
+}

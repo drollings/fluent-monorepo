@@ -45,8 +45,11 @@ fn navigator_judge_agrees_with_hand_rolled_judge() {
     assert_eq!(verdicts[0].label, DocLabel::Strong);
     let client = paired_client(&judge_ctx);
     assert_eq!(client.decider.model, "decision");
-    let shadowed =
-        fluent_llm::client::block_on(judge_with_client::<DocLabel>(&client, "how does sync work", &candidates));
+    let shadowed = fluent_llm::client::block_on(judge_with_client::<DocLabel>(
+        &client,
+        "how does sync work",
+        &candidates,
+    ));
     assert_eq!(shadowed.len(), 1);
     assert_eq!(shadowed[0].label, DocLabel::Strong);
     assert_eq!(shadowed[0].id, verdicts[0].id);

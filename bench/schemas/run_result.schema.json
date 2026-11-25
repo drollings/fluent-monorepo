@@ -1,62 +1,212 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "RunResult",
-  "description": "One bench run artifact (PROMPT_GUIDANCE_LEADERBOARD_v5 §11.1)",
-  "type": "object",
-  "required": [
-    "run_id", "stack", "stack_sha256", "lane", "corpus", "split",
-    "metrics", "gates", "provenance"
-  ],
-  "properties": {
-    "run_id": { "type": "string" },
-    "stack": { "type": "string" },
-    "stack_sha256": { "type": "string" },
-    "lane": { "enum": ["hermetic", "live"] },
-    "corpus": { "type": "string" },
-    "split": { "enum": ["tune", "heldout"] },
-    "metrics": {
-      "type": "object",
-      "required": ["recall_at_5", "recall_at_10", "mrr", "ndcg_at_10"],
-      "properties": {
-        "recall_at_1": { "type": "number" },
-        "recall_at_5": { "type": "number" },
-        "recall_at_10": { "type": "number" },
-        "recall_at_20": { "type": "number" },
-        "mrr": { "type": "number" },
-        "ndcg_at_10": { "type": "number" },
-        "abstain_precision": { "type": "number" },
-        "abstain_recall": { "type": "number" },
-        "ece": { "type": "number" },
-        "warm_p50_ms": { "type": "number" },
-        "warm_p95_ms": { "type": "number" },
-        "tokens_per_response": { "type": "number" },
-        "bytes_per_loc": { "type": "number" },
-        "stale_unflagged": { "type": "integer" },
-        "origin_correct": { "type": "number" }
-      },
-      "additionalProperties": true
-    },
-    "gates": {
-      "type": "object",
-      "properties": {
-        "incremental_equivalence": { "type": "boolean" },
-        "origin_correctness": { "type": "boolean" },
-        "scope_isolation": { "type": "boolean" },
-        "determinism": { "type": "boolean" }
-      },
-      "additionalProperties": true
-    },
-    "provenance": {
-      "type": "object",
-      "required": ["git_sha", "labels_version", "rng_seed"],
-      "properties": {
-        "git_sha": { "type": "string" },
-        "labels_version": { "type": "integer" },
-        "rng_seed": { "type": "integer" },
-        "token_estimator": { "type": "string" }
-      },
-      "additionalProperties": true
-    }
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "RunResult",
+ "description": "One bench run artifact (PROMPT_GUIDANCE_LEADERBOARD_v5 \u00a711.1)",
+ "type": "object",
+ "required": [
+  "run_id",
+  "stack",
+  "stack_sha256",
+  "lane",
+  "corpus",
+  "split",
+  "metrics",
+  "gates",
+  "provenance"
+ ],
+ "properties": {
+  "run_id": {
+   "type": "string"
   },
-  "additionalProperties": false
+  "stack": {
+   "type": "string"
+  },
+  "stack_sha256": {
+   "type": "string"
+  },
+  "lane": {
+   "enum": [
+    "hermetic",
+    "live"
+   ]
+  },
+  "corpus": {
+   "type": "string"
+  },
+  "split": {
+   "enum": [
+    "tune",
+    "heldout"
+   ]
+  },
+  "metrics": {
+   "type": "object",
+   "required": [
+    "recall_at_5",
+    "recall_at_10",
+    "mrr",
+    "ndcg_at_10"
+   ],
+   "properties": {
+    "recall_at_1": {
+     "type": "number"
+    },
+    "recall_at_5": {
+     "type": "number"
+    },
+    "recall_at_10": {
+     "type": "number"
+    },
+    "recall_at_20": {
+     "type": "number"
+    },
+    "mrr": {
+     "type": "number"
+    },
+    "ndcg_at_10": {
+     "type": "number"
+    },
+    "abstain_precision": {
+     "type": "number"
+    },
+    "abstain_recall": {
+     "type": "number"
+    },
+    "ece": {
+     "type": "number"
+    },
+    "warm_p50_ms": {
+     "type": "number"
+    },
+    "warm_p95_ms": {
+     "type": "number"
+    },
+    "tokens_per_response": {
+     "type": "number"
+    },
+    "bytes_per_loc": {
+     "type": "number"
+    },
+    "stale_unflagged": {
+     "type": "integer"
+    },
+    "origin_correct": {
+     "type": "number"
+    },
+    "per_class": {
+     "type": "object",
+     "description": "Per-class means of the aggregate metrics (same rollup as the flat aggregate, grouped by golden class). Additive and optional: readers must tolerate its absence on pre-per-class runs.",
+     "additionalProperties": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "number"
+      }
+     }
+    }
+   },
+   "additionalProperties": true
+  },
+  "gates": {
+   "type": "object",
+   "properties": {
+    "incremental_equivalence": {
+     "type": "boolean"
+    },
+    "origin_correctness": {
+     "type": "boolean"
+    },
+    "scope_isolation": {
+     "type": "boolean"
+    },
+    "determinism": {
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": true
+  },
+  "provenance": {
+   "type": "object",
+   "required": [
+    "labels_version",
+    "rng_seed"
+   ],
+   "properties": {
+    "git_sha": {
+     "type": "string"
+    },
+    "labels_version": {
+     "type": "integer"
+    },
+    "rng_seed": {
+     "type": "integer"
+    },
+    "token_estimator": {
+     "type": "string"
+    },
+    "code_sha": {
+     "type": "string"
+    },
+    "dirty": {
+     "type": "boolean"
+    }
+   },
+   "additionalProperties": true
+  },
+  "queries": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "id",
+     "ndcg_at_10"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "class": {
+      "type": "string"
+     },
+     "split": {
+      "type": "string"
+     },
+     "ndcg_at_10": {
+      "type": "number"
+     },
+     "mrr": {
+      "type": "number"
+     },
+     "recall_at_1": {
+      "type": "number"
+     },
+     "recall_at_5": {
+      "type": "number"
+     },
+     "recall_at_10": {
+      "type": "number"
+     },
+     "first_hit_rank": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "top1": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "control_abstained": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     }
+    },
+    "additionalProperties": true
+   }
+  }
+ },
+ "additionalProperties": false
 }

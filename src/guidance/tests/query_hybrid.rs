@@ -131,3 +131,39 @@ fn stages_carry_provenance_vocabulary() {
         .iter()
         .any(|entry| entry.name == "search_total"));
 }
+
+#[test]
+fn graph_intent_with_one_shaped_symbol_adds_graph_route() {
+    // H-53: "callers of X" plans carry a graph route querying the
+    // bare symbol; non-Graph intent earns no graph route.
+    use crate::query::hybrid::plan_from_query;
+    use crate::search_types::SearchPlanRouteMode;
+    let plan = plan_from_query("callers of fuse_candidates", QueryIntent::Graph, 10);
+    let graph: Vec<&crate::search_types::SearchPlanRoute> = plan
+        .routes
+        .iter()
+        .filter(|route| route.mode == SearchPlanRouteMode::Graph)
+        .collect();
+    assert_eq!(graph.len(), 1, "one graph route: {:?}", plan.routes);
+    assert_eq!(graph[0].query, "fuse_candidates");
+    let plain = plan_from_query("callers of fuse_candidates", QueryIntent::GeneralSearch, 10);
+    assert!(
+        plain
+            .routes
+            .iter()
+            .all(|route| route.mode != SearchPlanRouteMode::Graph),
+        "no graph route without Graph intent"
+    );
+}
+
+#[test]
+fn graph_intent_does_not_earn_symbol_preference() {
+    // Caller-seeking and definition-seeking pull opposite
+    // directions; the symbol route would promote the definition
+    // over the caller (H-52 post-mortem).
+    use crate::query::hybrid::plan_from_query;
+    let plan = plan_from_query("callers of fuse_candidates", QueryIntent::Graph, 10);
+    assert_eq!(plan.prefer_symbol, Some(false));
+    let single = plan_from_query("fuse_candidates", QueryIntent::SingleIdentifier, 10);
+    assert_eq!(single.prefer_symbol, Some(true));
+}

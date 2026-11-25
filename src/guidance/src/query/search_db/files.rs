@@ -123,7 +123,11 @@ impl super::GuidanceSearchDb {
                 }
                 Ok(())
             })
-            .map_err(VectorDbError::from)
+            .map_err(VectorDbError::from)?;
+        // The fragment HNSW must converge with the emptied tables:
+        // rebuild on zero rows swaps in an empty graph with cleared
+        // maps (verify-drop would cover it, but emptiness is exact).
+        self.rebuild_fragment_hnsw().map(|_| ())
     }
 
     /// Delete a file record and all its fragments/lemmas (P2 diff `deleted`),
@@ -176,6 +180,9 @@ impl super::GuidanceSearchDb {
                 Ok(())
             })
             .map_err(VectorDbError::from)
+        // No HNSW removal: purged fragments vanish from the allow-list
+        // (live SQL) and from fetch-by-id, so their graph points verify-
+        // drop. Compaction (`rebuild_fragment_hnsw`) reclaims the space.
     }
 
     /// Ids of files in `failed` status (failed-retry-once input).

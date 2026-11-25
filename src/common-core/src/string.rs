@@ -1134,6 +1134,8 @@ pub fn apply_spans_rightmost(text: &str, spans: Vec<(usize, usize, &str)>) -> St
 ///
 /// assert_eq!(fts_match_tokens("find AlphaSymbol"), vec!["find", "alphasymbol"]);
 /// assert_eq!(fts_match_tokens("hello hello"), vec!["hello"]);
+/// assert_eq!(fts_match_tokens("how does sync decide"), vec!["how", "sync", "decide"]);
+/// assert_eq!(fts_match_tokens("as"), vec!["as"]);
 /// assert_eq!(fts_match_tokens("!!!"), Vec::<String>::new());
 /// ```
 #[must_use]
@@ -1148,7 +1150,20 @@ pub fn fts_match_tokens(query: &str) -> Vec<String> {
             tokens.push(lower);
         }
     }
-    tokens
+    // Fixed-list stopwords narrow multi-term queries (less OR-flood,
+    // smaller match sets) but never silence: a query whose every token
+    // is a stopword (`as`, `do`) keeps the unfiltered list so exact
+    // keyword lookup still recalls (funnel fail-open philosophy).
+    let kept: Vec<String> = tokens
+        .iter()
+        .filter(|token| !STOP_WORDS.contains(token.as_str()))
+        .cloned()
+        .collect();
+    if kept.is_empty() {
+        tokens
+    } else {
+        kept
+    }
 }
 
 /// Quote one FTS5 match token: wrap in double quotes, doubling embedded

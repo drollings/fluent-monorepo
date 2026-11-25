@@ -345,6 +345,11 @@ pub(crate) fn append_fragment_filter(
     }
 }
 
+/// FTS5 column weights for fragment recall, in DDL column order
+/// (`content_text, symbol_name, doc, cjk_text`). Symbol-first:
+/// definitions outrank mentions (existing tie-break doctrine).
+pub const FTS_COLUMN_WEIGHTS: [f64; 4] = [1.0, 2.0, 1.0, 1.0];
+
 /// Build the FTS5 `MATCH` expression for a query: ASCII tokens hit the
 /// text/symbol columns, CJK runs hit the bigram column (P0 `cjk-bigram`
 /// contract). Returns `None` when nothing is indexable — callers return
@@ -372,6 +377,185 @@ pub fn build_fts_match(query: &str) -> Option<String> {
         None
     } else {
         Some(parts.join(" OR "))
+    }
+}
+
+/// AND-first precision variant of [`build_fts_match`]: conjunction
+/// within each axis, OR across axes. Empty exactly when OR is empty.
+#[must_use]
+pub fn build_fts_match_and(query: &str) -> Option<String> {
+    use common_core::string::{cjk_bigrams, fts_match_tokens, fts_quote};
+    let ascii = fts_match_tokens(query);
+    let bigrams = cjk_bigrams(query);
+    let mut parts = Vec::new();
+    if !ascii.is_empty() {
+        let and: Vec<String> = ascii.iter().map(|t| fts_quote(t)).collect();
+        parts.push(format!(
+            "{{content_text symbol_name doc}} : ({})",
+            and.join(" AND ")
+        ));
+    }
+    if !bigrams.is_empty() {
+        let and: Vec<String> = bigrams.iter().map(|b| fts_quote(b)).collect();
+        parts.push(format!("cjk_text : ({})", and.join(" AND ")));
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" OR "))
+    }
+}
+
+/// Cold-start manifest for the fragment HNSW (H-59c shape, minimal).
+/// The H-56 dump (`index.hnsw.graph/data/meta.json`) carries the graph;
+/// this carries everything needed to validate + reattach it: dims for
+/// the load descriptor, counts + corpus fingerprint for staleness, and
+/// the position-aligned identity maps the graph alone cannot restore.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct FragmentHnswManifest {
+    dims: usize,
+    embedded_count: i64,
+    graph_len: usize,
+    corpus_fp: String,
+    keys: Vec<String>,
+    hashes: Vec<String>,
+    basename: String,
+}
+
+/// Synchronous upsert staging: the LSM memtable half of the fragment
+/// vector path. Fresh vectors land here in microseconds (post-commit,
+/// so every staged id is already a live SQL row); the graph is the
+/// bulk tier fed by rebuilds and drains. Re-ingest updates in place
+/// (no growth); a full memtable refuses with `MemtableFull` (the
+/// caller mini-drains through the direct graph insert — never
+/// eviction, which would lose rows with no stale marker). Capacity
+/// is uncalibrated until the M7c/M8 measurement (scan cost + drain
+/// throughput); the per-query scan stays exact either way.
+pub(crate) const STAGED_MEMTABLE_CAP: usize = 2048;
+
+/// Staging full: fall back to the direct graph insert (bounded
+/// synchronous mini-drain of one), never eviction.
+#[derive(Debug)]
+pub(crate) struct MemtableFull;
+
+/// Process-local staged vectors keyed by fragment id: identity triple
+/// (positions for deterministic scan order) plus the full-precision
+/// vectors the exact staged scan reads. Not persisted, not shared
+/// across corpora — one memtable per fragment index.
+pub(crate) struct StagedMemtable {
+    keys: search_vector::key_index::KeyIndex<String>,
+    vectors: Vec<Vec<f32>>,
+}
+
+impl StagedMemtable {
+    pub(crate) fn new() -> Self {
+        Self {
+            keys: search_vector::key_index::KeyIndex::new(),
+            vectors: Vec::new(),
+        }
+    }
+
+    /// Test observability until the drain (which consumes staging in
+    /// production code) lands.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        debug_assert_eq!(self.keys.len(), self.vectors.len());
+        self.keys.len()
+    }
+
+    /// Append-or-update: re-ingest refreshes hash + vector in place
+    /// (position stable); new ids append while under cap.
+    pub(crate) fn stage(
+        &mut self,
+        id: String,
+        vector: Vec<f32>,
+        hash: [u8; 32],
+    ) -> Result<(), MemtableFull> {
+        if let Some(position) = self.keys.set_hash(&id, hash) {
+            debug_assert!(position < self.vectors.len());
+            self.vectors[position] = vector;
+            return Ok(());
+        }
+        if self.keys.len() >= STAGED_MEMTABLE_CAP {
+            return Err(MemtableFull);
+        }
+        let placed = self.keys.insert(id, hash);
+        debug_assert_eq!(placed, self.vectors.len());
+        self.vectors.push(vector);
+        Ok(())
+    }
+
+    /// Exact cosine scan over staged vectors (per-row dims guard —
+    /// foreign-dims rows skip exactly like the SQL exact path),
+    /// insertion order (deterministic for a fixed op sequence).
+    /// Returns `(id, distance, staged-hash)` triples: the hash lets the
+    /// merge verify against live bytes without re-locking (a concurrent
+    /// re-stage can only cause drops, never wrong hits).
+    pub(crate) fn scan(&self, query: &[f32], k: usize) -> Vec<(String, f32, [u8; 32])> {
+        debug_assert_eq!(self.keys.len(), self.vectors.len());
+        let hits = vector::knn_brute_force(
+            query,
+            self.keys
+                .keys()
+                .iter()
+                .zip(self.vectors.iter())
+                .map(|(id, vec)| (id.clone(), vec.as_slice())),
+            k,
+        );
+        hits.into_iter()
+            .map(|(id, dist)| {
+                let hash = self
+                    .keys
+                    .lookup(&id)
+                    .and_then(|position| self.keys.hashes().get(position).copied())
+                    .unwrap_or([0u8; 32]);
+                (id, dist, hash)
+            })
+            .collect()
+    }
+
+    /// Retire exactly the entries unchanged since `snapshot`
+    /// (`(id, hash)` pairs, typically the drain's or rebuild's
+    /// pre-pass snapshot): re-staged entries (new hash), new
+    /// entries, and unknown ids are left alone. The commit step of
+    /// every convergence path — concurrent upserts are never
+    /// disturbed, and a kill between retire and graph-insert can
+    /// only strand a row in SQL (served exact till the next
+    /// rebuild), never lose it and never duplicate it.
+    /// Returns the retired count.
+    pub(crate) fn retire_if_unchanged(&mut self, snapshot: &[(String, [u8; 32])]) -> usize {
+        let mut retired = 0_usize;
+        for (id, hash) in snapshot {
+            let unchanged = match self.keys.lookup(id) {
+                Some(position) => self.keys.hashes().get(position) == Some(hash),
+                None => false,
+            };
+            if !unchanged {
+                continue;
+            }
+            // Single-mutation pair: the key removal reports its
+            // position, and the parallel vector drops the same slot —
+            // no double lookup, no desync window.
+            if let Some(position) = self.keys.remove(id) {
+                self.vectors.swap_remove(position);
+                retired += 1;
+            }
+        }
+        retired
+    }
+
+    /// Owned oldest-first snapshot for the time-boxed drain (brief
+    /// clone under the staged guard; the drain verifies each entry
+    /// against live SQL before graphing it).
+    pub(crate) fn snapshot(&self) -> Vec<(String, Vec<f32>, [u8; 32])> {
+        debug_assert_eq!(self.keys.len(), self.vectors.len());
+        self.keys
+            .keys()
+            .iter()
+            .zip(self.vectors.iter())
+            .zip(self.keys.hashes().iter())
+            .map(|((id, vec), hash)| (id.clone(), vec.clone(), *hash))
+            .collect()
     }
 }
 
@@ -436,7 +620,8 @@ impl super::GuidanceSearchDb {
         if rows.is_empty() {
             return Ok(0);
         }
-        self.docs
+        let count = self
+            .docs
             .sqlite_store()
             .transaction(|tx| {
                 for (id, vector) in rows {
@@ -450,7 +635,16 @@ impl super::GuidanceSearchDb {
                 }
                 Ok(rows.len())
             })
-            .map_err(VectorDbError::from)
+            .map_err(VectorDbError::from)?;
+        // Post-commit (conn released — R9): feed the new vectors to the
+        // fragment HNSW. Superseded points stay in the graph; verify-by-
+        // hash drops them at query time.
+        for (id, vector) in rows {
+            let quantized = vector::QuantizedEmbedding::from_f32(vector);
+            let bytes = vector::quantized_to_bytes(&quantized);
+            self.fragment_hnsw_insert(id, vector, &bytes);
+        }
+        Ok(count)
     }
 
     /// Sync all JSON files from a directory into the shared `nodes`
@@ -722,7 +916,19 @@ impl super::GuidanceSearchDb {
                 }
                 Ok(fragments.len())
             })
-            .map_err(VectorDbError::from)
+            .map_err(VectorDbError::from)?;
+        // Post-commit (conn released — R9): feed the new vectors to the
+        // fragment HNSW. Re-ingest duplicates stay in the graph under the
+        // same TEXT ids; verify-by-hash drops the stale points at query
+        // time, so no removal pass is needed here.
+        for fragment in fragments {
+            if let Some(embedding) = fragment.embedding.as_deref() {
+                let quantized = vector::QuantizedEmbedding::from_f32(embedding);
+                let bytes = vector::quantized_to_bytes(&quantized);
+                self.fragment_hnsw_insert(&fragment.id, embedding, &bytes);
+            }
+        }
+        Ok(fragments.len())
     }
 
     /// Freshness fingerprint of a file's committed fragment row.
@@ -848,6 +1054,27 @@ impl super::GuidanceSearchDb {
             .map_err(VectorDbError::from)
     }
 
+    /// Call-graph recall: FTS over the symbol restricted to files
+    /// whose recorded calls name it. Empty when no caller is
+    /// recorded (never match-all).
+    pub fn search_callers(
+        &self,
+        symbol: &str,
+        limit: usize,
+        filter: &FragmentFilter,
+    ) -> Result<Vec<ScoredFragment>, VectorDbError> {
+        let mut callers = self.files_calling(symbol)?;
+        if let Some(ids) = &filter.file_ids {
+            callers.retain(|id| ids.contains(id));
+        }
+        if callers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut scoped = filter.clone();
+        scoped.file_ids = Some(callers);
+        self.search_fts(symbol, limit, &scoped)
+    }
+
     /// Ranked lexical recall over the FTS5 index. Scores are `-bm25`
     /// (higher is better); recall assigns 1-based ranks. An unindexable
     /// query yields no rows (never match-all).
@@ -857,16 +1084,42 @@ impl super::GuidanceSearchDb {
         limit: usize,
         filter: &FragmentFilter,
     ) -> Result<Vec<ScoredFragment>, VectorDbError> {
-        let Some(match_expr) = build_fts_match(query) else {
+        let Some(or_expr) = build_fts_match(query) else {
             return Ok(Vec::new());
         };
-        let mut sql = String::from(
-            "SELECT f.id, f.file_id, bm25(fragments_fts) AS r FROM fragments_fts \
-             JOIN fragments f ON f.rowid = fragments_fts.rowid \
+        // AND-first precision pass; OR fallback preserves recall when
+        // no fragment carries every term (never-empty by design).
+        if let Some(and_expr) = build_fts_match_and(query) {
+            if and_expr != or_expr {
+                let hits = self.search_fts_expr(&and_expr, limit, filter)?;
+                if !hits.is_empty() {
+                    return Ok(hits);
+                }
+            }
+        }
+        self.search_fts_expr(&or_expr, limit, filter)
+    }
+
+    /// Ranked lexical recall for one FTS5 `MATCH` expression. Scores
+    /// are `-bm25` (higher is better); recall assigns 1-based ranks.
+    /// Column weights are [`FTS_COLUMN_WEIGHTS`], baked per query.
+    fn search_fts_expr(
+        &self,
+        match_expr: &str,
+        limit: usize,
+        filter: &FragmentFilter,
+    ) -> Result<Vec<ScoredFragment>, VectorDbError> {
+        let mut sql = format!(
+            "SELECT f.id, f.file_id, bm25(fragments_fts, {}, {}, {}, {}) AS r \
+             FROM fragments_fts JOIN fragments f ON f.rowid = fragments_fts.rowid \
              LEFT JOIN files fl ON fl.id = f.file_id \
              WHERE fragments_fts MATCH ?1",
+            FTS_COLUMN_WEIGHTS[0],
+            FTS_COLUMN_WEIGHTS[1],
+            FTS_COLUMN_WEIGHTS[2],
+            FTS_COLUMN_WEIGHTS[3],
         );
-        let mut values = vec![rusqlite::types::Value::Text(match_expr)];
+        let mut values = vec![rusqlite::types::Value::Text(match_expr.to_owned())];
         let mut param = 2;
         append_fragment_filter(&mut sql, &mut values, filter, &mut param);
         // Deterministic tie-break independent of ingest order and
@@ -920,11 +1173,656 @@ impl super::GuidanceSearchDb {
         Ok(id)
     }
 
+    /// Ranked vector recall: HNSW candidate generation with verify-by-hash
+    /// and exact brute-force fallback (H-59). The ANN path serves only
+    /// when the graph is built and above the adaptive threshold; every
+    /// hit is verified by content hash against live bytes (stale
+    /// duplicates and purged rows can never surface), with deterministic
+    /// `(distance, id)` order. Anything short or suspicious falls back
+    /// to the exact scan — recall never depends on the graph.
+    pub fn search_vector_fragments(
+        &self,
+        embedding: &[f32],
+        limit: usize,
+        filter: &FragmentFilter,
+    ) -> Result<Vec<ScoredFragment>, VectorDbError> {
+        if let Some(hits) = self.search_vector_fragments_ann(embedding, limit, filter)? {
+            return Ok(hits);
+        }
+        self.search_vector_fragments_exact(embedding, limit, filter)
+    }
+
+    /// Filtered ANN recall. `Ok(None)` means "take the exact fallback":
+    /// unbuilt/small graph, narrow filters (brute force is cheaper), or
+    /// any verification shortfall. `Ok(Some(hits))` is verified live and
+    /// deterministically ordered.
+    fn search_vector_fragments_ann(
+        &self,
+        embedding: &[f32],
+        limit: usize,
+        filter: &FragmentFilter,
+    ) -> Result<Option<Vec<ScoredFragment>>, VectorDbError> {
+        if limit == 0 || embedding.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        // Single dispatch verdict (COST axis: scale only): unbuilt and
+        // below-threshold corpora take the exact fallback; drift (insert
+        // skips) is producer-self-doubt — same fallback now, and the
+        // distinct verdict tells ensure/drain (not this path) to rebuild.
+        match search_vector::hnsw::AdaptiveHnsw::for_fragments().dispatch_detailed(
+            self.fragment_hnsw.is_built(),
+            self.fragment_hnsw.len(),
+            self.fragment_hnsw_skips
+                .load(std::sync::atomic::Ordering::Relaxed)
+                != 0,
+        ) {
+            search_vector::hnsw::Dispatch::Hnsw => {}
+            search_vector::hnsw::Dispatch::BruteForce
+            | search_vector::hnsw::Dispatch::VerifyRequired => return Ok(None),
+        }
+        // Single-dims domain: a query/index dims mismatch falls back to
+        // the exact per-row skipping scan. Production is homogeneous
+        // (generation-gated rotation wipes + re-ingests).
+        if self.fragment_hnsw.dims() != embedding.len() {
+            return Ok(None);
+        }
+        let allowed = self.fragment_allow_list(filter)?;
+        if let Some(ids) = &allowed {
+            if ids.is_empty() {
+                return Ok(Some(Vec::new()));
+            }
+            if ids.len() <= limit {
+                return Ok(None);
+            }
+        }
+        // Headroom absorbs verify-dropped stale points; any remaining
+        // shortfall falls back to the exact scan below. Uncalibrated
+        // (M8.2 measures shortfall-rate vs factor on real distribution).
+        let k = Self::ann_probe_depth(limit);
+        let ef = search_vector::hnsw::default_ef(k);
+        self.fragment_ann_probe(embedding, limit, k, ef, allowed.as_deref())
+    }
+
+    /// ANN tier with explicit probe depth + beam: the calibration seam
+    /// for ef/headroom sweeps (production calls it with the pinned
+    /// `ann_probe_depth`/`default_ef` values). `allowed` is the
+    /// precomputed live-SQL allow-list (`None` = unfiltered). Behavior
+    /// is the former `search_vector_fragments_ann` body, verbatim.
+    pub(crate) fn fragment_ann_probe(
+        &self,
+        embedding: &[f32],
+        limit: usize,
+        k: usize,
+        ef: usize,
+        allowed: Option<&[usize]>,
+    ) -> Result<Option<Vec<ScoredFragment>>, VectorDbError> {
+        let pairs = self
+            .fragment_hnsw
+            .search_filtered_with_ef(embedding, k, ef, allowed);
+        // Exact scan over the staging tier (fresh upserts/backfills the
+        // graph has not converged yet). Both tiers merge below — never
+        // a fallback chain between tiers (a miss in one is "not yet
+        // drained", never "absent").
+        let staged = common_core::sync::lock(&self.fragment_staged).scan(embedding, k);
+        if pairs.is_empty() && staged.is_empty() {
+            return Ok(None);
+        }
+        // Snapshot the maps (brief clones, no conn held) — the live fetch
+        // verifies every hit against these hashes, so a concurrent
+        // rebuild can only cause drops (fallback), never wrong hits.
+        // Lock order stays `staged → map → conn`.
+        let (keys, hashes) = {
+            let map = common_core::sync::lock(&self.fragment_hnsw_map);
+            (map.keys().to_vec(), map.hashes().to_vec())
+        };
+        let mut wanted: Vec<(usize, f32)> = Vec::with_capacity(pairs.len());
+        for (d_id, dist) in pairs {
+            if keys.get(d_id).is_some() && hashes.get(d_id).is_some() {
+                wanted.push((d_id, dist));
+            }
+        }
+        // Filtered queries confine staged hits to the live allow-list
+        // (positions translate through the main map — the list is live
+        // SQL, never memtable-derived). Unfiltered queries rely on the
+        // fetch-verify below (purged ids miss the fetch and drop).
+        let allowed_ids: Option<std::collections::HashSet<&str>> = allowed.as_ref().map(|list| {
+            list.iter()
+                .filter_map(|d_id| keys.get(*d_id).map(String::as_str))
+                .collect()
+        });
+        let mut staged_kept: Vec<(String, f32, [u8; 32])> = Vec::with_capacity(staged.len());
+        for (id, dist, hash) in staged {
+            if let Some(set) = &allowed_ids {
+                if !set.contains(id.as_str()) {
+                    continue;
+                }
+            }
+            staged_kept.push((id, dist, hash));
+        }
+        if wanted.is_empty() && staged_kept.is_empty() {
+            return Ok(None);
+        }
+        let mut ids: Vec<String> = wanted.iter().map(|(d_id, _)| keys[*d_id].clone()).collect();
+        for (id, ..) in &staged_kept {
+            if !ids.iter().any(|known| known == id) {
+                ids.push(id.clone());
+            }
+        }
+        let live: std::collections::HashMap<String, (String, Vec<u8>)> = self
+            .docs
+            .sqlite_store()
+            .with_conn(|conn| {
+                fluent_db::query::query_rows_in_chunks(
+                    conn,
+                    "SELECT id, file_id, embedding_q8 FROM fragments WHERE id",
+                    "",
+                    &ids,
+                    500,
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            (row.get::<_, String>(1)?, row.get::<_, Vec<u8>>(2)?),
+                        ))
+                    },
+                )
+            })
+            .map_err(VectorDbError::from)?
+            .into_iter()
+            .collect();
+        // Verify (drop stale/purged); graph dups keep the best distance,
+        // staged hits always win their id (the memtable holds the latest
+        // write; the graph may hold a superseded point). Deterministic
+        // order, truncate.
+        let mut best: HashMap<&str, (f32, &str, &str)> = HashMap::new();
+        for (d_id, dist) in &wanted {
+            let id = keys[*d_id].as_str();
+            let Some((file_id, blob)) = live.get(id) else {
+                continue;
+            };
+            if common_core::hash::blake3_hash(blob) != hashes[*d_id] {
+                continue;
+            }
+            best.entry(id)
+                .and_modify(|slot| {
+                    if *dist < slot.0 {
+                        *slot = (*dist, file_id.as_str(), id);
+                    }
+                })
+                .or_insert((*dist, file_id.as_str(), id));
+        }
+        for (id, dist, staged_hash) in &staged_kept {
+            let id_str = id.as_str();
+            let Some((file_id, blob)) = live.get(id_str) else {
+                continue; // purged since staging: never surface
+            };
+            if *staged_hash != common_core::hash::blake3_hash(blob) {
+                continue; // superseded since staging: never surface
+            }
+            best.insert(id_str, (*dist, file_id.as_str(), id_str));
+        }
+        if best.len() < limit {
+            return Ok(None);
+        }
+        let mut ranked: Vec<(f32, &str, &str)> = best.into_values().collect();
+        ranked.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.2.cmp(b.2))
+        });
+        ranked.truncate(limit);
+        Ok(Some(
+            ranked
+                .into_iter()
+                .map(|(dist, file_id, id)| ScoredFragment {
+                    file_id: file_id.to_string(),
+                    id: id.to_string(),
+                    score: f64::from(vector::distance_to_similarity(dist)),
+                })
+                .collect(),
+        ))
+    }
+
+    /// Raw traversal pairs (test seam): positions + distances with no
+    /// map resolve. Compares save/load position stability.
+    #[cfg(test)]
+    pub(crate) fn fragment_ann_raw_pairs(
+        &self,
+        embedding: &[f32],
+        k: usize,
+        ef: usize,
+    ) -> Vec<(usize, f32)> {
+        self.fragment_hnsw
+            .search_filtered_with_ef(embedding, k, ef, None)
+    }
+
+    /// Probe depth for the fragment ANN read: the requested limit plus
+    /// headroom for verify-dropped stale points. The factor is
+    /// uncalibrated (M8.2); the control group (no-drift queries) must
+    /// show zero fallbacks at any candidate factor, and the shortfall
+    /// rate decides the factor — never golden movement.
+    pub(crate) const fn ann_probe_depth(limit: usize) -> usize {
+        limit * 2 + 10
+    }
+
+    /// Translate a [`FragmentFilter`] into HNSW positions. `None` means
+    /// unfiltered (no allow-list needed); `Some` is exact — purged rows
+    /// cannot appear because the list is live SQL.
+    fn fragment_allow_list(
+        &self,
+        filter: &FragmentFilter,
+    ) -> Result<Option<Vec<usize>>, VectorDbError> {
+        if filter.file_ids.is_none()
+            && filter.group_ids.is_empty()
+            && filter.symbol_names.is_empty()
+            && filter.symbol_types.is_empty()
+            && filter.modified_after.is_none()
+            && filter.modified_before.is_none()
+        {
+            return Ok(None);
+        }
+        let mut sql = String::from(
+            "SELECT f.id FROM fragments f \
+             LEFT JOIN files fl ON fl.id = f.file_id \
+             WHERE 1 = 1",
+        );
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+        let mut param = 1;
+        append_fragment_filter(&mut sql, &mut values, filter, &mut param);
+        let ids: Vec<String> = self
+            .docs
+            .sqlite_store()
+            .with_conn(|conn| {
+                fluent_db::query::query_rows_from_iter(conn, &sql, values, |row| {
+                    row.get::<_, String>(0)
+                })
+            })
+            .map_err(VectorDbError::from)?;
+        let map = common_core::sync::lock(&self.fragment_hnsw_map);
+        Ok(Some(ids.iter().filter_map(|id| map.lookup(id)).collect()))
+    }
+
+    /// Insert one fragment vector: stage it (µs, lock-free — the
+    /// staged guard is the only lock taken, so the upsert hot path
+    /// never waits for a drain, rebuild, or another insert) and let
+    /// the graph bulk tier converge later. At cap, mini-drain through
+    /// the direct graph insert instead of evicting. Serialized only
+    /// where it must be (the overflow path takes the write lock for
+    /// its graph+map pair). Readers stay lock-free: verify-by-hash
+    /// covers any race, and dimension mismatches are skipped +
+    /// counted, never poison.
+    pub(crate) fn fragment_hnsw_insert(&self, id: &str, embedding: &[f32], q8_blob: &[u8]) {
+        if embedding.is_empty() {
+            return;
+        }
+        // Dims gate on atomics only (advisory under concurrency — the
+        // per-row guards in the staged scan and the re-check inside
+        // the direct insert are the enforcement).
+        let dims = self.fragment_hnsw.dims();
+        if dims != 0 && dims != embedding.len() {
+            self.fragment_hnsw_skips
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+        let hash = common_core::hash::blake3_hash(q8_blob);
+        match common_core::sync::lock(&self.fragment_staged).stage(
+            id.to_string(),
+            embedding.to_vec(),
+            hash,
+        ) {
+            Ok(()) => {}
+            Err(MemtableFull) => self.fragment_hnsw_insert_direct(id, embedding, hash),
+        }
+    }
+
+    /// Direct graph insert: the cap-overflow mini-drain and the drain's
+    /// per-point commit step. Acquires `fragment_hnsw_write` for the
+    /// graph+map pair (brief — never held across points by callers);
+    /// re-checks the dims gate inside, since the advisory upsert gate
+    /// may have raced a rotation.
+    fn fragment_hnsw_insert_direct(&self, id: &str, embedding: &[f32], hash: [u8; 32]) {
+        let _write = common_core::sync::lock(&self.fragment_hnsw_write);
+        let dims = self.fragment_hnsw.dims();
+        if dims != 0 && dims != embedding.len() {
+            self.fragment_hnsw_skips
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+        let expected = self.fragment_hnsw.len();
+        let assigned = self.fragment_hnsw.insert(expected as i64, embedding);
+        debug_assert_eq!(assigned, expected);
+        let mut map = common_core::sync::lock(&self.fragment_hnsw_map);
+        if assigned != map.len() {
+            return;
+        }
+        let placed = map.insert(id.to_string(), hash);
+        debug_assert_eq!(placed, assigned);
+    }
+
+    /// Default per-wave drain budget (provisional until the M8 drain
+    /// throughput measurement sizes it; the bound is wall-clock so slow
+    /// profiles degrade gracefully instead of overrunning sync).
+    pub const DEFAULT_DRAIN_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
+    /// Time-boxed drain: move staged entries (oldest-first) into the
+    /// graph until `budget` elapses or staging empties. Safe to run on
+    /// a background thread: upserts stage lock-free and readers merge
+    /// lock-free, so neither ever waits for a drain wave; each graph
+    /// point commits under the write lock one pair at a time (never
+    /// held across points). Each entry verifies against live SQL
+    /// before graphing (purged or superseded rows discard instead);
+    /// foreign-dims entries count as skips (same doctrine as the
+    /// insert gate). Commit is per-point retire-then-graph: an entry
+    /// leaves staging iff unchanged since the snapshot, so rows
+    /// upserted mid-drain are never disturbed — and a kill between
+    /// retire and insert can only strand a row in SQL (served exact,
+    /// reconverged by the next rebuild), never lose or duplicate it.
+    /// A zero budget drains nothing. Returns the consumed count
+    /// (graphed + discarded). Idempotent: an empty memtable drains zero.
+    pub fn drain_fragment_staged(
+        &self,
+        budget: std::time::Duration,
+    ) -> Result<usize, VectorDbError> {
+        let deadline = std::time::Instant::now() + budget;
+        // Snapshot under the staged guard only — no write lock held
+        // across the loop, so concurrent stages proceed freely.
+        let staged = common_core::sync::lock(&self.fragment_staged).snapshot();
+        if staged.is_empty() {
+            return Ok(0);
+        }
+        // Live bytes for verify-before-graph (one chunked fetch, no
+        // locks held — purged ids miss and discard, same purge-safety
+        // as the merge).
+        let live: std::collections::HashMap<String, Vec<u8>> = self
+            .docs
+            .sqlite_store()
+            .with_conn(|conn| {
+                let ids: Vec<String> = staged.iter().map(|(id, _, _)| id.clone()).collect();
+                fluent_db::query::query_rows_in_chunks(
+                    conn,
+                    "SELECT id, embedding_q8 FROM fragments WHERE id",
+                    "",
+                    &ids,
+                    500,
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)),
+                )
+            })
+            .map_err(VectorDbError::from)?
+            .into_iter()
+            .collect();
+        let mut consumed = 0_usize;
+        for (id, vector, hash) in staged {
+            if std::time::Instant::now() >= deadline {
+                break; // leftovers stay staged, in order, for the next wave
+            }
+            // Retire-first commit (see doc above): skip entries the
+            // snapshot no longer describes.
+            let retired = common_core::sync::lock(&self.fragment_staged)
+                .retire_if_unchanged(&[(id.clone(), hash)]);
+            if retired == 0 {
+                continue;
+            }
+            // Single-dims domain (insert-gate doctrine): foreign dims
+            // count as skips and consume (never retried forever).
+            let dims = self.fragment_hnsw.dims();
+            if dims != 0 && dims != vector.len() {
+                self.fragment_hnsw_skips
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                consumed += 1;
+                continue;
+            }
+            let Some(blob) = live.get(&id) else {
+                consumed += 1; // purged since staging: discard
+                continue;
+            };
+            if hash != common_core::hash::blake3_hash(blob) {
+                consumed += 1; // superseded since staging: discard
+                continue;
+            }
+            self.fragment_hnsw_insert_direct(&id, &vector, hash);
+            consumed += 1;
+        }
+        Ok(consumed)
+    }
+
+    /// Persist the fragment HNSW beside the DB (`{db}.frag-hnsw/`):
+    /// H-56 graph dump plus our manifest. Returns the point count
+    /// (0 = nothing to save). Save failures are the caller's to
+    /// surface — the in-memory graph keeps serving this process.
+    pub(crate) fn save_fragment_hnsw_to(
+        &self,
+        dir: &std::path::Path,
+    ) -> Result<usize, VectorDbError> {
+        if !self.fragment_hnsw.is_built() || self.fragment_hnsw.is_empty() {
+            return Ok(0);
+        }
+        std::fs::create_dir_all(dir)
+            .map_err(|error| VectorDbError::Serialization(error.to_string()))?;
+        let saved = self
+            .fragment_hnsw
+            .save(dir, "index")
+            .map_err(|error| VectorDbError::Serialization(error.to_string()))?;
+        let map = common_core::sync::lock(&self.fragment_hnsw_map);
+        let mut sorted = map.keys().to_vec();
+        sorted.sort();
+        let manifest = FragmentHnswManifest {
+            dims: self.fragment_hnsw.dims(),
+            embedded_count: self.embedded_fragment_count()?,
+            graph_len: saved.len,
+            corpus_fp: common_core::hash::blake3_hex(sorted.join("\0").as_bytes()),
+            keys: map.keys().to_vec(),
+            // Single-hash encoding: the stored digests ARE blake3(q8
+            // bytes), hex-encoded verbatim (never re-hashed — the
+            // verifier compares blake3(live bytes) directly).
+            hashes: map
+                .hashes()
+                .iter()
+                .map(|hash| common_core::hash::hex_encode(hash.as_slice()))
+                .collect(),
+            basename: saved.basename,
+        };
+        std::fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string_pretty(&manifest)
+                .map_err(|error| VectorDbError::Serialization(error.to_string()))?,
+        )
+        .map_err(|error| VectorDbError::Serialization(error.to_string()))?;
+        Ok(saved.len)
+    }
+
+    /// Reload a persisted fragment HNSW: validate the manifest against
+    /// live rows (count + corpus fingerprint + dims + a 16-point hash
+    /// verify-sample), install the graph in place, restore the identity
+    /// maps. Anything stale, foreign, or corrupt refuses with `Ok(false)`
+    /// — the caller rebuilds. `Ok(true)` means the index serves immediately.
+    pub(crate) fn load_fragment_hnsw_from(
+        &self,
+        dir: &std::path::Path,
+    ) -> Result<bool, VectorDbError> {
+        let Ok(raw) = std::fs::read_to_string(dir.join("manifest.json")) else {
+            return Ok(false);
+        };
+        let Ok(manifest) = serde_json::from_str::<FragmentHnswManifest>(&raw) else {
+            return Ok(false);
+        };
+        if manifest.keys.len() != manifest.hashes.len() {
+            return Ok(false);
+        }
+        if self.embedded_fragment_count()? != manifest.embedded_count {
+            return Ok(false);
+        }
+        // Corpus fingerprint over sorted live ids: order-independent,
+        // so add/delete drift refuses even at equal counts.
+        let mut live: Vec<String> = self.docs.sqlite_store().query_rows(
+            "SELECT id FROM fragments WHERE embedding IS NOT NULL OR embedding_q8 IS NOT NULL",
+            &[],
+            |row| row.get::<_, String>(0),
+        )?;
+        live.sort();
+        if common_core::hash::blake3_hex(live.join("\0").as_bytes()) != manifest.corpus_fp {
+            return Ok(false);
+        }
+        let expected = search_vector::hnsw::HnswMeta::new(
+            manifest.dims,
+            search_vector::hnsw::HnswParams::default(),
+        );
+        // Decode everything validatable before touching the graph: a
+        // refusal after install would leave a husk behind.
+        let hashes: Option<Vec<[u8; 32]>> = manifest
+            .hashes
+            .iter()
+            .map(|hex| {
+                let bytes = (0..hex.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+                    .collect::<Result<Vec<u8>, _>>()
+                    .ok()?;
+                bytes.try_into().ok()
+            })
+            .collect();
+        let Some(hashes) = hashes else {
+            return Ok(false);
+        };
+        if hashes.len() != manifest.keys.len() {
+            return Ok(false);
+        }
+        // Verify-sample before installing: the first entries' stored
+        // digests must match live bytes. Refuses stale or poisoned
+        // dumps (post-save rewrites, legacy double-hashed manifests)
+        // that count + fingerprint + dims all miss — the caller
+        // rebuilds, so a refusal converges instead of silently
+        // degrading to exact fallback forever.
+        {
+            let sample: Vec<String> = manifest.keys.iter().take(16).cloned().collect();
+            let live: std::collections::HashMap<String, Vec<u8>> = self
+                .docs
+                .sqlite_store()
+                .with_conn(|conn| {
+                    fluent_db::query::query_rows_from_iter(
+                        conn,
+                        &format!(
+                            "SELECT id, embedding_q8 FROM fragments WHERE id IN ({})",
+                            fluent_db::sqlite::in_clause_or_null(sample.len())
+                        ),
+                        sample,
+                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)),
+                    )
+                })
+                .map_err(VectorDbError::from)?
+                .into_iter()
+                .collect();
+            for (key, hash) in manifest.keys.iter().zip(hashes.iter()).take(16) {
+                let Some(blob) = live.get(key) else {
+                    return Ok(false);
+                };
+                if common_core::hash::blake3_hash(blob) != *hash {
+                    return Ok(false);
+                }
+            }
+        }
+        let Ok(loaded) = self
+            .fragment_hnsw
+            .load_from_dump(dir, &manifest.basename, &expected)
+        else {
+            return Ok(false);
+        };
+        let _write = common_core::sync::lock(&self.fragment_hnsw_write);
+        if loaded != manifest.graph_len || loaded != manifest.keys.len() {
+            // Graph installed but maps disagree — leave maps empty so
+            // every hit verify-drops to the exact fallback, and mark
+            // skips so ensure rebuilds instead of serving the husk.
+            let mut map = common_core::sync::lock(&self.fragment_hnsw_map);
+            map.clear();
+            self.fragment_hnsw_skips
+                .store(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok(false);
+        }
+        let mut map = common_core::sync::lock(&self.fragment_hnsw_map);
+        if !map.restore(manifest.keys, hashes) {
+            // Unreachable (lengths pre-validated above) — husk handling
+            // mirrors the graph/map-disagree arm: never serve partials.
+            map.clear();
+            self.fragment_hnsw_skips
+                .store(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok(false);
+        }
+        self.fragment_hnsw_skips
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        Ok(true)
+    }
+
+    /// Rebuild the fragment HNSW from all stored q8 vectors.
+    /// Migration + compaction in one foreground pass; slow at scale,
+    /// so call once per DB, then incremental inserts keep it converged.
+    pub fn rebuild_fragment_hnsw(&self) -> Result<usize, VectorDbError> {
+        let rows: Vec<(String, Vec<u8>)> = self
+            .docs
+            .sqlite_store()
+            .query_rows(
+                "SELECT id, embedding_q8 FROM fragments WHERE embedding_q8 IS NOT NULL ORDER BY rowid",
+                &[],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)),
+            )
+            .map_err(VectorDbError::from)?;
+        let _write = common_core::sync::lock(&self.fragment_hnsw_write);
+        // Snapshot staging first: entries upserted concurrently with
+        // this rebuild are post-commit (already in the SQL rows above
+        // or arriving after) and must survive convergence — only the
+        // unchanged snapshot retires at the end.
+        let staged_before: Vec<(String, [u8; 32])> = common_core::sync::lock(&self.fragment_staged)
+            .snapshot()
+            .into_iter()
+            .map(|(id, _, hash)| (id, hash))
+            .collect();
+        // Decode outside the graph: corrupt rows never reach the index
+        // (callers skip them the same way the exact path does). The
+        // index holds exactly one dims (first decoded wins); the rest
+        // are counted as skips, which disables ANN serving until the
+        // corpus is homogeneous again.
+        let mut decoded: Vec<(String, Vec<f32>, [u8; 32])> = Vec::with_capacity(rows.len());
+        let mut dims = 0_usize;
+        let mut skipped = 0_usize;
+        for (id, blob) in &rows {
+            if let Some(quantized) = vector::quantized_from_bytes(blob) {
+                let vec = quantized.to_f32();
+                if dims == 0 {
+                    dims = vec.len();
+                }
+                if vec.len() != dims {
+                    skipped += 1;
+                    continue;
+                }
+                decoded.push((id.clone(), vec, common_core::hash::blake3_hash(blob)));
+            }
+        }
+        let blobs: Vec<(i64, Vec<u8>)> = decoded
+            .iter()
+            .enumerate()
+            .map(|(d, (_, vec, _))| (d as i64, vector::vec_to_bytes(vec)))
+            .collect();
+        let examined = self
+            .fragment_hnsw
+            .rebuild_from(blobs.into_iter(), |bytes| Some(vector::bytes_to_vec(bytes)))
+            .map_err(VectorDbError::from)?;
+        let mut map = common_core::sync::lock(&self.fragment_hnsw_map);
+        map.clear();
+        for (id, _, hash) in decoded {
+            map.insert(id, hash);
+        }
+        // Converged: every staged entry is post-commit, so the rebuilt
+        // store already holds it — retire the unchanged snapshot
+        // (concurrent upserts during this rebuild keep their entries
+        // for the next wave instead of being cleared).
+        common_core::sync::lock(&self.fragment_staged).retire_if_unchanged(&staged_before);
+        self.fragment_hnsw_skips
+            .store(skipped, std::sync::atomic::Ordering::Relaxed);
+        Ok(examined)
+    }
+
     /// Ranked vector recall (P6: quantized-first brute-force cosine KNN
     /// with an FP32 fallback for legacy rows; HNSW wiring rides with the P6
     /// calibration). Dimension mismatches and corrupt rows are skipped;
     /// recall assigns 1-based ranks.
-    pub fn search_vector_fragments(
+    pub fn search_vector_fragments_exact(
         &self,
         embedding: &[f32],
         limit: usize,

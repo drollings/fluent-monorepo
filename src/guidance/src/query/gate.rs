@@ -15,8 +15,8 @@
 //! The default gate keeps everything (byte-identical recall until a
 //! calibration entry promotes measured values). Forced (tracked)
 //! candidates are exempt, and a gate that would drop every candidate
-//! drops none (fail-open: a converged index never answers empty from
-//! gating alone).
+//! drops none unless the caller opts into strictness
+//! (`fail_open: false`), which returns the empty set as an abstain.
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +25,11 @@ use crate::search_types::RecallPath;
 
 /// Gate thresholds for one recall. Keep-all default: recall behaves
 /// byte-identically until calibration promotes measured values.
+/// `fail_open` is the abstain doctrine switch: true keeps a set that
+/// would otherwise empty (a converged index never answers empty from
+/// gating alone); false lets an all-junk set empty so the caller can
+/// answer "no confident match" honestly. Default true — strictness
+/// is always an explicit opt-in per call site.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RecallGate {
     /// Minimum significant query terms a hit's content must mention.
@@ -34,6 +39,8 @@ pub struct RecallGate {
     /// best vector evidence drop. `1.0` or more keeps everything
     /// (similarities live in `[0, 1]`).
     pub vector_margin: f64,
+    /// False lets an all-dropped set empty (abstain path).
+    pub fail_open: bool,
 }
 
 impl Default for RecallGate {
@@ -41,6 +48,7 @@ impl Default for RecallGate {
         Self {
             min_matched_terms: 0,
             vector_margin: 1.0,
+            fail_open: true,
         }
     }
 }
@@ -78,56 +86,47 @@ pub struct GateReport {
 /// Token-set intersection with camelCase sub-tokens, never substring:
 /// grounding is task-value (does the evidence name the subject).
 fn candidate_tokens(candidate: &RecallCandidate) -> std::collections::HashSet<String> {
-    let raw = match &candidate.entity.content {
-        crate::search_types::FragmentContent::Text { text } => text.clone(),
-        crate::search_types::FragmentContent::Image { .. } => String::new(),
-    };
+    let mut texts = Vec::new();
+    match &candidate.entity.content {
+        crate::search_types::FragmentContent::Text { text } => texts.push(text.clone()),
+        crate::search_types::FragmentContent::Image { .. } => {}
+    }
+    // Recall matches these metadata fields lexically; the grounding
+    // axis must see the same evidence, or doc/signature-grounded hits
+    // read as ungrounded and a strict gate wrongly abstains.
+    match &candidate.entity.metadata {
+        Some(crate::search_types::EntityMetadata::Code {
+            symbol_name,
+            scope,
+            signature,
+            doc,
+            ..
+        }) => {
+            texts.extend(symbol_name.iter().cloned());
+            texts.extend(scope.iter().cloned());
+            texts.extend(signature.iter().cloned());
+            texts.extend(doc.iter().cloned());
+        }
+        Some(crate::search_types::EntityMetadata::Markdown { heading, scope, .. }) => {
+            texts.extend(heading.iter().cloned());
+            texts.extend(scope.iter().cloned());
+        }
+        None => {}
+    }
     let mut out = std::collections::HashSet::new();
-    for token in raw.split(|c: char| !c.is_alphanumeric()) {
-        if token.is_empty() {
-            continue;
-        }
-        out.insert(token.to_lowercase());
-        for part in split_camel_token(token) {
-            let lowered = part.to_lowercase();
-            if !lowered.is_empty() {
-                out.insert(lowered);
-            }
-        }
+    for raw in &texts {
+        out.extend(crate::query::tokens::tokens_with_camel_subtokens(raw));
     }
     out
 }
 
-/// Split one raw token at camelCase boundaries: lower→Upper starts a
-/// new part; an acronym run (`HTTPServer`) splits before the last
-/// upper (`http`, `server`). Underscores already split upstream.
-fn split_camel_token(token: &str) -> Vec<String> {
-    let chars: Vec<char> = token.chars().collect();
-    if chars.is_empty() {
-        return Vec::new();
-    }
-    let mut parts = Vec::new();
-    let mut start = 0;
-    for i in 1..chars.len() {
-        let prev = chars[i - 1];
-        let curr = chars[i];
-        let boundary = curr.is_uppercase()
-            && (prev.is_lowercase()
-                || (prev.is_uppercase()
-                    && chars.get(i + 1).is_some_and(|next| next.is_lowercase())));
-        if boundary {
-            parts.push(chars[start..i].iter().collect());
-            start = i;
-        }
-    }
-    parts.push(chars[start..].iter().collect());
-    parts
-}
-
 /// How many significant query terms one candidate's content mentions.
-/// Token-set intersection, never substring: grounding is task-value
-/// (does the evidence name the subject), not confidence in a string
-/// match.
+/// Token-set intersection with camelCase sub-tokens, never substring:
+/// grounding is task-value (does the evidence name the subject).
+/// Metadata counts alongside body text: the lexical route matches
+/// symbol names, signatures, doc comments, and headings, so a hit
+/// grounded only through those fields (e.g. "adds" via a doc comment)
+/// is grounded, not junk.
 #[must_use]
 pub fn matched_term_count(candidate: &RecallCandidate, query_terms: &[String]) -> usize {
     if query_terms.is_empty() {
@@ -199,11 +198,20 @@ pub fn apply_recall_gate<S: ::std::hash::BuildHasher>(
             }
         }
     }
-    // Fail-open: gating never empties a non-empty candidate set.
+    // Fail-open (doctrine default): gating never empties a non-empty
+    // candidate set. Strict callers opt out per call site and take
+    // the empty set as an honest abstain.
     if !drop.is_empty() && drop.len() >= candidates.len() {
+        if gate.fail_open {
+            return GateReport {
+                kept: candidates.len(),
+                dropped: 0,
+            };
+        }
+        candidates.clear();
         return GateReport {
-            kept: candidates.len(),
-            dropped: 0,
+            kept: 0,
+            dropped: drop.len(),
         };
     }
     for id in &drop {

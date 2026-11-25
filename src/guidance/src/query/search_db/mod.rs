@@ -24,8 +24,8 @@ pub use capabilities::{
 };
 pub use embedding_status::EmbeddingStatusRecord;
 pub use fragments::{
-    build_fts_match, FileRecord, FragmentFilter, FragmentFreshness, FragmentLemma, FragmentRecord,
-    FragmentRow, ScoredFragment, SymbolRecord,
+    build_fts_match, build_fts_match_and, FileRecord, FragmentFilter, FragmentFreshness,
+    FragmentLemma, FragmentRecord, FragmentRow, ScoredFragment, SymbolRecord, FTS_COLUMN_WEIGHTS,
 };
 pub use graph_rows::{GraphEdgeRow, GraphSymbolRow};
 pub use search_vector::vector_store::{SearchResult, VectorDbError, VectorDocStore};
@@ -33,24 +33,92 @@ pub use summaries::{build_summary_fts_match, SummaryRecord};
 
 use std::path::Path;
 
+/// Cold-start dir for a file DB's fragment HNSW (`{db}.frag-hnsw/`).
+/// Self-locating (no shared dir, no collisions); a DB copied without
+/// its sidecar fails validation and rebuilds.
+fn fragment_hnsw_dump_dir(db_path: &Path) -> std::path::PathBuf {
+    let mut dir = db_path.as_os_str().to_owned();
+    dir.push(".frag-hnsw");
+    std::path::PathBuf::from(dir)
+}
+
 /// Full hybrid search engine for guidance: generic node documents plus the
 /// P1 fragment index (FTS5 + vectors + lemmas) that the hybrid recall path
 /// queries. The generic surface delegates to the shared [`VectorDocStore`].
 pub struct GuidanceSearchDb {
     docs: VectorDocStore,
+    /// Fragment vector ANN (H-59): cosine HNSW over dequantized fragment
+    /// embeddings. The graph holds positions (`d_id`); fragment identity
+    /// lives in the parallel maps below (`HnswIndex`'s own i64 map is
+    /// unused for fragments — positions are the node ids). Reads are
+    /// lock-free through the index seqlock; mutations serialize on
+    /// `fragment_hnsw_write`. Stale points (re-ingest duplicates,
+    /// purged rows) can never surface: every hit is verified by content
+    /// hash against live bytes, with exact brute-force fallback.
+    fragment_hnsw: search_vector::hnsw::HnswIndex,
+    /// `d_id` → fragment TEXT id + content hash, plus the reverse map.
+    /// One mutex so the three vectors swap atomically. The maps live in
+    /// the shared [`search_vector::key_index::KeyIndex`] triple; the
+    /// position contract (traversed `d_id` IS the key) is unchanged.
+    fragment_hnsw_map: std::sync::Mutex<search_vector::key_index::KeyIndex<String>>,
+    /// Synchronous upsert staging (LSM memtable): fresh vectors land
+    /// here in microseconds; the graph is the bulk tier fed by the
+    /// bounded drain and rebuilds. Reads merge both tiers with
+    /// staged-wins precedence. Process-local by design — never
+    /// persisted; convergence retires entries generation-checked,
+    /// so concurrent upserts are never disturbed.
+    /// Lock order: readers take `staged → map → conn` (never nested —
+    /// each guard drops before the next); writers take
+    /// `fragment_hnsw_write` for graph+map pairs only. Staging takes
+    /// just the staged guard. No path takes a guard while holding
+    /// another in the reverse order.
+    fragment_staged: std::sync::Mutex<fragments::StagedMemtable>,
+    /// Serializes graph+map pairs (overflow inserts, per-point drain
+    /// commits, rebuild swaps) — held briefly, never across a drain
+    /// loop or a staging call. Readers never take it; staging takes
+    /// only the staged guard.
+    fragment_hnsw_write: std::sync::Mutex<()>,
+    /// Insert-time dimension skips since the last rebuild. The graph
+    /// holds exactly one dims (first-wins); rows that don't match are
+    /// skipped, and ANY skip disables ANN serving (exact brute force
+    /// covers mixed corpora per-row, as before). Rebuild resets the
+    /// count — a completed embedder rotation self-heals on the next
+    /// ensure. Production is homogeneous (generation-gated rotation
+    /// wipes + re-ingests), so this only fires on drift.
+    fragment_hnsw_skips: std::sync::atomic::AtomicUsize,
+    /// Cold-start dir for the fragment HNSW (`{db}.frag-hnsw/`):
+    /// the H-56 graph dump plus our manifest. `None` for in-memory
+    /// DBs (no durable path). Set once at open, never mutated.
+    fragment_hnsw_dir: Option<std::path::PathBuf>,
 }
 
 impl GuidanceSearchDb {
     pub fn open(path: &Path) -> Result<Self, VectorDbError> {
         let docs = VectorDocStore::open(path)?;
         schema::init_guidance_schema(docs.sqlite_store())?;
-        Ok(Self { docs })
+        Ok(Self {
+            docs,
+            fragment_hnsw: search_vector::hnsw::HnswIndex::new(),
+            fragment_hnsw_map: std::sync::Mutex::new(search_vector::key_index::KeyIndex::new()),
+            fragment_staged: std::sync::Mutex::new(fragments::StagedMemtable::new()),
+            fragment_hnsw_write: std::sync::Mutex::new(()),
+            fragment_hnsw_skips: std::sync::atomic::AtomicUsize::new(0),
+            fragment_hnsw_dir: Some(fragment_hnsw_dump_dir(path)),
+        })
     }
 
     pub fn open_in_memory() -> Result<Self, VectorDbError> {
         let docs = VectorDocStore::open_in_memory()?;
         schema::init_guidance_schema(docs.sqlite_store())?;
-        Ok(Self { docs })
+        Ok(Self {
+            docs,
+            fragment_hnsw: search_vector::hnsw::HnswIndex::new(),
+            fragment_hnsw_map: std::sync::Mutex::new(search_vector::key_index::KeyIndex::new()),
+            fragment_staged: std::sync::Mutex::new(fragments::StagedMemtable::new()),
+            fragment_hnsw_write: std::sync::Mutex::new(()),
+            fragment_hnsw_skips: std::sync::atomic::AtomicUsize::new(0),
+            fragment_hnsw_dir: None,
+        })
     }
 
     /// The shared connection handle (also hosts the generic node tables).
@@ -118,6 +186,63 @@ impl GuidanceSearchDb {
         self.docs.hnsw_len()
     }
 
+    /// Whether the fragment vector HNSW has been built.
+    pub fn has_fragment_hnsw(&self) -> bool {
+        self.fragment_hnsw.is_built()
+    }
+
+    /// Points in the fragment vector HNSW (includes stale duplicates
+    /// awaiting verify-drop or compaction; live count is the SQL truth).
+    pub fn fragment_hnsw_len(&self) -> usize {
+        self.fragment_hnsw.len()
+    }
+
+    /// Entries in the synchronous upsert staging (process-local; the
+    /// ANN merge tier, not the graph). Test observability until the
+    /// drain (which consumes staging in production code) lands.
+    #[cfg(test)]
+    pub(crate) fn fragment_staged_len(&self) -> usize {
+        common_core::sync::lock(&self.fragment_staged).len()
+    }
+
+    /// One-time migration: build the fragment HNSW from all stored q8
+    /// vectors (foreground and slow at scale), then persist it for fast
+    /// cold starts. Skips small DBs (below the adaptive threshold ANN
+    /// never serves). Prefers a persisted dump when the live corpus
+    /// matches it exactly; rebuilds on any drift. See
+    /// `rebuild_fragment_hnsw`.
+    pub fn ensure_fragment_hnsw_built(&self) -> Result<bool, VectorDbError> {
+        if self.fragment_hnsw.is_built()
+            && self
+                .fragment_hnsw_skips
+                .load(std::sync::atomic::Ordering::Relaxed)
+                == 0
+        {
+            return Ok(false);
+        }
+        if let Some(dir) = self.fragment_hnsw_dir.clone() {
+            match self.load_fragment_hnsw_from(&dir) {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!("fragment HNSW load refused ({error}); rebuilding");
+                }
+            }
+        }
+        if self.embedded_fragment_count()? as usize
+            <= search_vector::hnsw::AdaptiveHnsw::for_fragments().threshold
+        {
+            return Ok(false);
+        }
+        self.rebuild_fragment_hnsw()?;
+        if let Some(dir) = self.fragment_hnsw_dir.clone() {
+            if let Err(error) = self.save_fragment_hnsw_to(&dir) {
+                tracing::warn!("fragment HNSW persist skipped ({error})");
+            }
+        }
+        Ok(true)
+    }
+
     /// Whether a table exists (schema-gate input).
     pub fn has_table(&self, table: &str) -> bool {
         self.docs.has_table(table)
@@ -151,3 +276,11 @@ mod node_sync_tests;
 #[cfg(test)]
 #[path = "../../../tests/schema.rs"]
 mod schema_golden;
+
+#[cfg(test)]
+#[path = "../../../tests/fragment_hnsw_probe.rs"]
+mod fragment_hnsw_probe;
+
+#[cfg(test)]
+#[path = "../../../tests/fragment_hnsw.rs"]
+mod fragment_hnsw_tests;

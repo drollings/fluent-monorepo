@@ -57,6 +57,47 @@ fn unbuilt_index_matches_brute_force_byte_for_byte() {
 }
 
 #[test]
+fn small_corpus_never_pays_graph_inserts() {
+    // Lazy doctrine: below threshold no graph exists (dispatch could never
+    // serve it), and recall equals the brute-force tail exactly.
+    let db = dispatch_db();
+    insert_embedded(&db, 3);
+    assert!(!db.has_hnsw(), "unbuilt graph below threshold");
+    assert_eq!(db.hnsw_len(), 0);
+    let query = dispatch_vec(0);
+    assert!(db.hnsw_search(&query, 2).is_none(), "gate closed");
+    let shape = |hits: Vec<crate::vector_store::SearchResult>| {
+        hits.into_iter()
+            .map(|hit| (hit.id, hit.similarity.to_bits()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        shape(db.vector_search(&query, 2).expect("search")),
+        shape(
+            db.bruteforce_vector_search(&query, 2)
+                .expect("ground truth")
+        ),
+    );
+}
+
+#[test]
+fn crossing_threshold_bulk_builds_from_sql() {
+    // The crossing insert bulk-builds once from the store (which already
+    // holds the row), so the graph serves immediately after.
+    use crate::hnsw::DEFAULT_HNSW_THRESHOLD;
+    let db = dispatch_db();
+    insert_embedded(&db, DEFAULT_HNSW_THRESHOLD);
+    assert!(!db.has_hnsw(), "at threshold: still unbuilt (strict `>`)");
+    insert_embedded(&db, 1);
+    assert!(db.has_hnsw(), "crossing insert builds the graph");
+    let query = dispatch_vec(0);
+    assert!(
+        db.hnsw_search(&query, 5).is_some(),
+        "above-threshold built index probes"
+    );
+}
+
+#[test]
 fn dispatch_gate_threshold_boundary() {
     // Below/at the threshold a built index still routes to brute force
     // (`hnsw_search` abstains); above it the probe runs.

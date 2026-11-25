@@ -218,8 +218,16 @@ impl SyncEngine {
     fn build_pipeline(ast_parser: &mut AstParser) -> Pipeline<'_, SyncContext, SyncEngineError> {
         let p = Pipeline::new()
             .step(|ctx: &mut SyncContext| {
-                let json_path =
-                    guidance_json_path(&ctx.source_path, &ctx.source_dir, &ctx.guidance_dir);
+                // Fail closed: an out-of-root source has no mirror
+                // path, so there is nothing to save it to.
+                let Some(json_path) =
+                    guidance_json_path(&ctx.source_path, &ctx.source_dir, &ctx.guidance_dir)
+                else {
+                    return Err(SyncEngineError::Parse(format!(
+                        "source outside source root: {}",
+                        ctx.source_path.display()
+                    )));
+                };
                 let receipt = crate::components::SidecarReceipt::new(
                     ctx.components.clone(),
                     Some(common_core::hash::sha256_hex(ctx.source.as_bytes())),
@@ -239,8 +247,15 @@ impl SyncEngine {
             .step(|ctx: &mut SyncContext| {
                 // Completion always touches, even on a no-op save: the
                 // stamp is what makes the next pass a stat-only verdict.
-                let json_path =
-                    guidance_json_path(&ctx.source_path, &ctx.source_dir, &ctx.guidance_dir);
+                // Same fail-closed mapping as the save step above.
+                let Some(json_path) =
+                    guidance_json_path(&ctx.source_path, &ctx.source_dir, &ctx.guidance_dir)
+                else {
+                    return Err(SyncEngineError::Parse(format!(
+                        "source outside source root: {}",
+                        ctx.source_path.display()
+                    )));
+                };
                 crate::freshness::completion_touch(&json_path, &ctx.source_path, ctx.granularity)
                     .map_err(common_core::error::IoError)?;
                 Ok(())
@@ -255,7 +270,16 @@ impl SyncEngine {
         if is_test_path(source_path) {
             return Ok(false);
         }
-        let json_path = self.guidance_json_path(source_path);
+        // No mirror mapping, no work: an out-of-root source is skipped,
+        // never generated beside itself.
+        let Some(json_path) = self.guidance_json_path(source_path) else {
+            tracing::warn!(
+                target: "sync_engine",
+                path = %source_path.display(),
+                "skipping source outside the source root"
+            );
+            return Ok(false);
+        };
 
         if !self.should_generate_for(source_path, &json_path) {
             return Ok(false);
@@ -379,7 +403,9 @@ impl SyncEngine {
     }
 
     pub fn load_doc(&self, source_path: &Path) -> Result<Option<GuidanceDoc>, SyncEngineError> {
-        let json_path = self.guidance_json_path(source_path);
+        let Some(json_path) = self.guidance_json_path(source_path) else {
+            return Ok(None);
+        };
         let doc = json_store::load_guidance(&json_path)?;
         Ok(doc)
     }
@@ -435,7 +461,9 @@ impl SyncEngine {
         mut classify: impl FnMut(StalenessVerdict),
     ) {
         self.walk_source_files(|source_path| {
-            let json_path = self.guidance_json_path(source_path);
+            let Some(json_path) = self.guidance_json_path(source_path) else {
+                return;
+            };
             classify(self.freshness_verdict_for(source_path, &json_path, probe));
         });
     }
@@ -446,7 +474,9 @@ impl SyncEngine {
     pub fn stale_files(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         self.walk_source_files(|source_path| {
-            let json_path = self.guidance_json_path(source_path);
+            let Some(json_path) = self.guidance_json_path(source_path) else {
+                return;
+            };
             if self.should_generate_for(source_path, &json_path) {
                 out.push(source_path.to_path_buf());
             }
@@ -454,15 +484,16 @@ impl SyncEngine {
         out
     }
 
-    fn guidance_json_path(&self, source_path: &Path) -> PathBuf {
+    fn guidance_json_path(&self, source_path: &Path) -> Option<PathBuf> {
         guidance_json_path(source_path, &self.source_dir, &self.guidance_dir)
     }
 
     /// Sidecar path for a source file: the single shared mapping, so
     /// out-of-engine callers (CLI verify) resolve exactly what the
-    /// pipeline reads and writes.
+    /// pipeline reads and writes. `None` when the source escapes the
+    /// source root — fail closed, never map outside the mirror.
     #[must_use]
-    pub fn sidecar_path(&self, source_path: &Path) -> PathBuf {
+    pub fn sidecar_path(&self, source_path: &Path) -> Option<PathBuf> {
         self.guidance_json_path(source_path)
     }
 
@@ -576,20 +607,60 @@ pub fn absolute_or(path: PathBuf) -> PathBuf {
         .unwrap_or(path)
 }
 
+/// Recorded files that exist on disk outside every source root
+/// (copied/stale DB rows). The sync startup guard fails before the
+/// propagation wave can attempt them; relative rows resolve against
+/// the workspace on purpose — never the process CWD, which is what
+/// made a copied DB write into the invoker's tree.
+/// Missing files are not violations: the purge path owns them.
+#[must_use]
+pub fn out_of_root_files(
+    files: &[crate::query::search_db::fragments::FileRecord],
+    roots: &[std::path::PathBuf],
+    workspace: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let workspace = absolute_or(workspace.to_path_buf());
+    let roots: Vec<PathBuf> = roots.iter().map(|root| absolute_or(root.clone())).collect();
+    let mut out = Vec::new();
+    for file in files {
+        let recorded = PathBuf::from(&file.absolute_path);
+        let absolute = if recorded.is_absolute() {
+            recorded
+        } else {
+            workspace.join(recorded)
+        };
+        if absolute.is_file() && !roots.iter().any(|root| absolute.starts_with(root)) {
+            out.push(absolute);
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// Compute the guidance JSON path for a source file: the path relative to
-/// Sidecar path for one source file: `guidance_dir/src/<rel>.json`.
-/// The single shared implementation behind both `SyncEngine::guidance_json_path` and the
-/// pipeline step.
-pub fn guidance_json_path(source_path: &Path, source_dir: &Path, guidance_dir: &Path) -> PathBuf {
+/// the source root, mirrored as `guidance_dir/src/<rel>.json`.
+/// Returns `None` when the source escapes the source root: the old
+/// `unwrap_or` fallback let an absolute `relative` survive, and
+/// `Path::join` discards the guidance dir for absolute segments —
+/// writing beside the source instead of inside the mirror. Fail
+/// closed; callers skip or error, never write outside.
+#[must_use]
+pub fn guidance_json_path(
+    source_path: &Path,
+    source_dir: &Path,
+    guidance_dir: &Path,
+) -> Option<PathBuf> {
     let source_path = absolute_or(source_path.to_path_buf());
     let source_dir = absolute_or(source_dir.to_path_buf());
-    let relative = source_path
-        .strip_prefix(&source_dir)
-        .unwrap_or(&source_path);
+    let relative = source_path.strip_prefix(&source_dir).ok()?;
     let json_name = format!("{}.json", relative.display());
-    absolute_or(guidance_dir.to_path_buf())
-        .join("src")
-        .join(&json_name)
+    Some(
+        absolute_or(guidance_dir.to_path_buf())
+            .join("src")
+            .join(json_name),
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -675,6 +746,10 @@ mod sync_fixpoint_tests;
 #[cfg(test)]
 #[path = "../tests/test_skip.rs"]
 mod test_skip_tests;
+
+#[cfg(test)]
+#[path = "../tests/sync_sidecar_escape.rs"]
+mod sync_sidecar_escape_tests;
 
 #[cfg(test)]
 mod tests {
