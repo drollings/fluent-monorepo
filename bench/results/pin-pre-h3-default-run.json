@@ -1,0 +1,22 @@
+{
+  "corpus": "monorepo",
+  "gates": {},
+  "lane": "hermetic",
+  "metrics": {
+    "mrr": 0.611111111111111,
+    "ndcg_at_10": 0.6666666666666666,
+    "queries": 6,
+    "recall_at_1": 0.5,
+    "recall_at_10": 0.8333333333333334,
+    "recall_at_5": 0.8333333333333334
+  },
+  "provenance": {
+    "labels_version": 1,
+    "rng_seed": 42,
+    "token_estimator": "fluent_llm::tokens"
+  },
+  "run_id": "default-hermetic-monorepo-tune",
+  "split": "tune",
+  "stack": "default",
+  "stack_sha256": "ca5766575ab365d9d4e0f5a042b6c058e979b6764e66318b882d1aa61ad5e584"
+}

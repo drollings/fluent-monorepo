@@ -1,0 +1,29 @@
+[package]
+name = "fluent-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "Federated MCP knowledge-base server: taxonomy, registry, fan-out, and merge over pluggable knowledge sources. Transport only — never retrieval; depends on common-core (foundation) plus fluent-wvr, fluent-concurrency, and fluent-llm, never on guidance or any domain crate."
+autotests = false
+autobenches = false
+
+[dependencies]
+common-core = { path = "../common-core" }
+fluent-wvr = { path = "../fluent-wvr" }
+fluent-concurrency = { path = "../fluent-concurrency" }
+fluent-llm = { path = "../llm" }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "no_domain_imports"
+path = "tests/no_domain_imports.rs"

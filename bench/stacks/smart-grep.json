@@ -1,0 +1,109 @@
+{
+  "description": "Frozen deterministic multi-step grep baseline (v1): identifier variants (exact/camel/snake/case) + targeted reads, turns-to-answer recorded. Script: bench/scripts/smart-grep.sh. No index, no fusion, no models.",
+  "generation": {
+    "analyzer_ver": "n/a",
+    "dims": 0,
+    "model_id": "none",
+    "quant": "none",
+    "schema_ver": 1
+  },
+  "lanes": [
+    "full",
+    "degraded"
+  ],
+  "name": "smart-grep",
+  "schema_ver": 1,
+  "seams": {
+    "calibrator": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "change_detector": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "chunker": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "code_analyzer": {
+      "impl": "split-identifier-subword",
+      "params": {}
+    },
+    "contextualizer": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "deduper": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "embedder": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "expansion": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "fusion": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "grounding_verifier": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "kb_registry": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "lexical_index": {
+      "impl": "ripgrep-multistep-frozen-v1",
+      "params": {
+        "rank": "hit-count",
+        "steps": [
+          "exact",
+          "identifier-variants",
+          "token-union"
+        ]
+      }
+    },
+    "nlp_frame_layer": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "output_mode": {
+      "impl": "ranked-paths-plus-turns-v1",
+      "params": {}
+    },
+    "overlay": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "prose_analyzer": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "query_router": {
+      "impl": "frozen-variant-ladder-v1",
+      "params": {}
+    },
+    "reranker": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "staleness": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "symbol_link_graph": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    },
+    "vector_index": {
+      "impl": "none-frozen-script-v1",
+      "params": {}
+    }
+  }
+}

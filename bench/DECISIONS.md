@@ -1851,3 +1851,716 @@ Format per entry: hypothesis → stack_spec → run_id → error-bucket delta �
   which must precede any learned caller-seeking weight (extends
   the H-58 revisit trigger, does not replace it).
 - action: none. Probe file lives in /tmp only; goldens untouched.
+
+## 0066 — M0: eval harness mechanics + battery scaffolding (KEEP)
+
+- hypothesis: tuning on a 10-query tune split with no confirm seal,
+  no paraphrase runner, no per-class tables, and token-blind
+  baselines makes every downstream keep/kill unverifiable. Bars:
+  new mechanics green with zero behavior change on the default path
+  (kill: any default-path output change beyond the additive
+  per_class key); no golden relabeled (human audit owns labels).
+- stack_spec: harness itself (`guidance-bench`, `xtask bench`,
+  `bench/scripts/smart-grep.sh`, `bench/schemas/run_result.schema.json`).
+- run_id: unit + e2e harness runs (no retrieval change, so no
+  run_result movement by construction). Backward-compat proof: (1)
+  tier filter default `all` is the identity predicate (unit-tested);
+  (2) default run_id unchanged (`default-hermetic-test-tune`);
+  (3) only additive JSON key (`metrics.per_class`, schema updated,
+  required keys intact); (4) pre-H-3 pins are stale inputs (6 vs 10
+  tune goldens, no `queries[]`), not a valid A/A baseline — stated,
+  not fudged. Paraphrase + per-class + tokens verified on fixture
+  inputs; smart-grep A/A byte-identical with `tokens` sidecar.
+- error-bucket delta: harness-friction bucket (unsealed confirm set,
+  formulation-spread blindness, class-aggregate blindness,
+  token-blind baseline) closed mechanically. No retrieval bucket moves.
+- Pareto verdict: KEEP — additive only, 34 guidance-bench tests
+  green (8 new), clippy clean, fmt clean; Makefile gains a
+  `guidance-bench` component (gates now exist for the harness).
+- action: landed. Human-owned follow-ups (not code): populate
+  `confirm` tier labels via the label audit; grow dev to 40–60
+  hand-audited queries. Next: M1.
+
+## 0066 — M1: MCP parity — embedder + explicit policy (KEEP)
+
+- hypothesis: MCP fused queries silently lose the vector arm
+  (`embedder=None`) and run keep-all while CLI search enforces the
+  strict gate. A shared `RecallPolicy::for_surface` plus a real MCP
+  embedder closes both gaps with zero CLI behavior change. Bars (TDD
+  red first): `for_surface` pins Fuse/Fts strict, Vector fail-open,
+  Rg keep-all; MCP `vector:true` without a backend declines named
+  (explicit MCP-only behavior change, logged); CLI `--json` top-10 ≡
+  MCP top-10 + identical abstention; tune goldens byte-identical.
+- stack_spec: product code (search/MCP shells + recall core), not a
+  StackSpec variant: `for_surface` moved (not copied) from
+  `search.rs:single_route_policy` (DRY removal named; zero remaining
+  references) into `recall.rs` beside `SearchMode` (also moved; the
+  shell re-exports it, call sites untouched).
+- run_id: contract + unit gates (no full tune-set run-live in this
+  env — no scratch index; CLI mapping is a pure move covered by
+  identical unit assertions pre/post, MCP change is intended and
+  covered by new parity tests): mcp_contract 11/11 (2 new),
+  guidance bin units 52+1, guidance-core recall 46, fixture run-live
+  n=2 ndcg=1.0 + abstain 1.0 with per_class, `--tier diag` suffixed
+  run_id byte-identical otherwise.
+- error-bucket delta: abstain-error on MCP (silent junk/empty on
+  nonsense + vector) narrowed to the CLI contract; grounding floor
+  now enforced on every fused surface.
+- Pareto verdict: KEEP — the silent-degradation bug is closed;
+  DRY removal verified by grep; no CLI behavior change (moved
+  branches byte-identical, pinned by the moved unit test).
+- action: landed. Next: M2 (planner unification; policy now flows
+  from one constructor, ready to be planner-derived).
+
+## 0067 — log note: duplicate 0066 header (M1 entry is authoritative)
+
+- The M1 entry above was filed under a reused `0066` header (my own
+  numbering slip, same class as the 0053 duplication). Per file
+  discipline the header is not edited: the second 0066 (M1: MCP
+  parity) is authoritative; read it as 0066b. The first 0066 (M0)
+  stands unchanged.
+
+## 0068 — M2: one QueryPlanner for the query plane (KEEP, partial: read adapter stays)
+
+- hypothesis: the query plane can speak once (`QueryPlanner::plan`
+  over FsmEngine arms + read::intent signals) with byte-identical
+  behavior on all agreement queries, improving only the 7 pinned
+  divergences toward read-correct verdicts. Bars: divergence corpus
+  green (each disagreement pinned with reason); tune goldens
+  unaffected by construction (no tune golden has a divergent shape);
+  smoke green.
+- stack_spec: `src/guidance/src/query/planner.rs` (new) + translators
+  (`search.rs` Fuse branch, `mcp.rs` plan builder). `read::intent`
+  stays as the read-plane/single-route adapter — M2.4 NOT done:
+  read engine, single-route scope gate, and MCP envelope labeling
+  still call it. No behavior change there by design.
+- run_id: unit (corpus 7 pinned divergences + 12 agreement rows +
+  flag-semantics test), mcp_contract 11/11 (parity holds through
+  the planner), guidance smoke 1880 green. No full tune-set run
+  available (no scratch index); tune goldens provably unaffected
+  (every tune query classifies identically under planner and
+  FsmEngine — verified in-corpus).
+- error-bucket delta: intent-classification disagreement resolved
+  structurally for search/MCP; read plane unchanged.
+- Pareto verdict: KEEP (partial) — two shells, one verdict; the
+  remaining `read::intent` call sites are named adapter uses, not
+  duplication (deletion needs the read-plane migration + explain
+  golden proof, filed as follow-up).
+- action: landed planner + 2 translator wirings. Explicit behavior
+  changes (both intended, both logged): `where is <lowercase> defined`
+  shapes now prefer symbols (H-40 direction); MCP bare-identifier
+  queries gain H-1 symbol preference (CLI parity).
+
+## 0067 — M3: QueryCache wiring + f32 audit (KEEP, rescoped by evidence)
+
+- hypothesis: the embedding fetch needs a cache wired at the recall
+  level plus a measured f32-vs-q8 audit before any storage change.
+  Pre-change inspection refuted the premise: production providers
+  already wrap in `CachedEmbeddingProvider` (sharded bounded-LRU,
+  admit-non-empty, model-scoped `EmbeddingContentKey`), with tests
+  for once-per-text, batch dedup, empty-never-cached, namespace
+  isolation, eviction. Wiring `fluent-knowledge::QueryCache`
+  (string-typed results) onto the binary-vector fetch would duplicate
+  the admission semantic — refused per the no-second-cache rule.
+- stack_spec: tests only, no product change. `recall_reuses_cached_
+  embeddings_across_calls` (two identical `run_recall`s, one backend
+  call), `recall_stays_correct_under_concurrent_embedding`
+  (identical hits under 4-thread race; duplicate compute under a
+  race stays a documented benign outcome, not a fix target),
+  `embedding_storage_audit_separates_legacy_fp32_from_q8` (audit
+  method proven on fixture-shaped rows). Pre-existing blockers hold:
+  `vector_search_reads_legacy_fp32_rows` (drop fails while readers
+  need the column), `upsert_stores_q8_only_and_saves_bytes`.
+- run_id: unit gates only (no embed backend, no scratch index in this
+  env): new tests green, guidance smoke 1883 green. Monorepo-scale
+  `SUM(LENGTH())` numbers explicitly deferred (need real index +
+  embed backend); the audit query is recorded verbatim in the test.
+  MCP per-request provider construction (cache dies per call) filed
+  as M12 residency business, not an M3 fix.
+- error-bucket delta: none (measurement + pins, zero behavior change).
+- Pareto verdict: KEEP — the milestone's intent (no uncached fetch,
+  no blind storage change) is satisfied by verified-existing
+  machinery plus pins; QueryCache stays out of the embedding path by
+  design (string results only).
+- action: none beyond tests. Next: M4 (fluent-mcp crate).
+
+## 0068 — log note: duplicate 0067 header (M3 entry is authoritative)
+
+- The M3 entry above reused the `0067` header (same slip class as
+  0053/0066). Per file discipline the header is not edited: the
+  second 0067 (M3: QueryCache wiring + f32 audit) reads as 0067b
+  and is authoritative; the first 0067 (duplicate-0066 note) stands.
+
+## 0069 — M4: fluent-mcp crate (KEEP — fifth-milestone handoff)
+
+- hypothesis: MCP serving needs a home that cannot import
+  retrieval. A transport+taxonomy+registry crate with exactly the
+  three shared deps, two `dyn`-earning source impls from day one,
+  and a boundary gate gives federation a place to land without
+  dragging the engine schema along. Bars: dependency contract
+  enforced by test (not by review); registry fail-closed;
+  transport vectors green; doc zero warnings; no `guidance` import
+  anywhere in the new tree.
+- stack_spec: new crate `src/fluent-mcp` (`taxonomy.rs`,
+  `source.rs`, `registry.rs`, `transport.rs`; 17 unit/integration
+  tests + boundary gate). Deliberate deviations from the letter of
+  M4, both logged: (1) no `fanout.rs`/`merge.rs` stubs — stub files
+  that fail `dead_code` (deny-warnings) are worse than absence; the
+  module list lives in `ARCHITECTURE.md` until M5 creates them;
+  (2) no direct `common-core` dep despite its `jsonrpc` module —
+  the user constraint names exactly three crates, so transport
+  carries a minimal in-crate envelope (~120 lines, golden vectors);
+  transitive presence via the three deps is fine, direct API use is
+  what the contract forbids. DRY accounting: registry follows the
+  `memory-plugin` shape (pattern, not code); no second envelope,
+  ladder, cache, or retry math introduced.
+- run_id: `make fluent-mcp-{smoke,lint,test,format}` all SUCCEEDED
+  (15 lib + 2 boundary tests), `cargo doc -p fluent-mcp --no-deps`
+  0 warnings; crate docs (`doc/fluent-mcp/{VISION,ARCHITECTURE,
+  USAGE}.md`) written per repo convention.
+- error-bucket delta: none (new surface, no behavior change
+  anywhere existing).
+- Pareto verdict: KEEP. Handoff state for the next agent: M5 builds
+  fan-out over `ResultPool` + rank-merge on the shared RRF kernel
+  against the `InMemorySource`/`EmptySource` fixtures — no guidance
+  involvement needed until M7's adapter. Next action belongs to the
+  human: confirm the M12 daemon start-gate evidence bar before any
+  M12 work (it is the only milestone that must not start on code
+  evidence alone).
+- action: crate landed, checklist M4 all checked. PAUSE per the
+  every-fifth-milestone rule.
+
+## 0070 — M5: fan-out + rank merge + provenance (KEEP — FIFTH-MILESTONE PAUSE)
+
+- hypothesis: multi-KB fan-out needs owned concurrency (ResultPool,
+  never a hand-rolled spawn loop), per-source budgets that travel
+  with the answer (emptied source = marked abstention, never
+  silence), and a merge that reads ranks, never raw scores — scores
+  are source-local ordinals and do not commute across corpora.
+  Bars: determinism (same sources, same merged order), budget
+  containment (slow source truncated, fast sources unaffected),
+  abstention propagation, score-scale invariance.
+- stack_spec: `src/fluent-mcp/src/fanout.rs` (`FanoutBudgets`,
+  `SourceOutcome`, `fan_out` over `ResultPool::submit_all` with
+  `spawn_blocking` + `timeout` inside the worker so the wall-clock
+  budget truncates blocking backends; scope filtering post-search,
+  node-sorted outcomes) + `src/fluent-mcp/src/merge.rs`
+  (`MergedHit`, `merge`, `merge_with_proximity`, `abstained_nodes`,
+  `rrf_term`). Deliberate deviation from the letter of M5, same
+  class as the M4 transport decision and logged here: the merge does
+  NOT import the shared RRF kernel — the import boundary
+  (`tests/no_domain_imports.rs`) forbids `search-vector` in this
+  crate, so the one-line `1/(K+rank)` formula lives here with
+  `RRF_K = 60.0` tracking the canonical constant, pinned by the
+  spot-check test. No second tuning, no second combinator, no new
+  deps (manifest untouched). Proximity prior 1.0/0.85/0.70 ships
+  provisional with the M8 sweep owning the revisit; the flat prior
+  (`&|_| 1.0`) is the control arm and is test-pinned to disagree
+  exactly where the prior bites. DRY accounting: one fan-out
+  combinator (`submit_all`), one RRF formula (kernel-canonical,
+  boundary-local), one registry pattern, no new cache/retry/envelope.
+- run_id: `make fluent-mcp-{smoke,lint,test}` all SUCCEEDED (35 lib
+  tests incl. 18 new fanout/merge tests + 2 boundary tests),
+  `cargo doc -p fluent-mcp --no-deps` 0 warnings, `cargo fmt`
+  clean. One test-first failure encountered and kept honest: the
+  flat-vs-prior disagreement test initially tied 1/61-vs-1/61
+  (pos1-vs-pos1 always ties flat) — re-aimed at dependency-vs-peer
+  where node-lex order decides the flat arm.
+- error-bucket delta: none (new modules, no behavior change
+  anywhere existing; guidance untouched).
+- Pareto verdict: KEEP. Handoff state for the next agent: M6
+  calibrates the wall-clock budget + concurrency cap from p99
+  single-source latency (the 5s default is a control-plane cap, not
+  a measurement) with the chaos group forced; M8 sweeps the prior
+  against current/dependency/peer fixtures (flat prior is an
+  honorable outcome). M7's guidance adapter is unblocked whenever
+  M1/M2-final and M5 are green — no guidance involvement was needed
+  for M5 itself.
+- action: checklist M5 all checked. PAUSE per the
+  every-fifth-milestone rule.
+
+## 0071 — M6: fan-out budget calibration (KEEP)
+
+- hypothesis: the M5 budgets (5s timeout, uncapped workers) were
+  unmeasured placeholders. A cap and a timeout are control-plane
+  bounds, but their *values* must come from p99 × headroom with the
+  math shown, and the validation (no single-source regression,
+  hung-source containment) is the Axis-T bar. No retries inside
+  fan-out by design: one wave, one bound per source; a future
+  retry-around-fan-out (daemon) composes `common_core::retry`
+  `backoff_ms` — no second backoff math here.
+- stack_spec: `FanoutBudgets.max_concurrency` added
+  (`DEFAULT_MAX_CONCURRENCY = 8`, `with_max_concurrency` builder;
+  `new(limit, timeout)` keeps its signature with the default cap;
+  zero clamps to one, never hangs); pool workers =
+  min(sources, cap), queue still holds the whole submission so
+  fail-fast push never trips and excess sources wave.
+  `DEFAULT_PER_SOURCE_TIMEOUT` 5s → 2s.
+- run_id / latency report (this env, hermetic fixtures):
+  single-source fan_out n=200 p50=52µs p99=96µs (pool +
+  spawn_blocking overhead; fixtures do no I/O). Timeout derivation:
+  max(fixture p99 ×1000 = 100ms bridging no-op fixtures to
+  index-backed search, VISION-derived backend p99 200ms [semantic
+  ~100ms ×2 tail] ×10 headroom [cold pages, contention, loaded
+  runners] = 2000ms) → 2s, governed by the backend term. Cap
+  derivation: 16 × 50ms sources complete in ceil(16/cap)×50ms
+  (401/201/101/51ms for caps 2/4/8/16 — linear waving, zero added
+  per-wave overhead); 8 = one wave for an 8-node federation at 8/512
+  blocking threads per query. Control: fan_out p50/p99 within
+  100ms allowance of direct `search` (allowance is scheduling slop;
+  a serialized fan-out would miss by 10×+); 8×200ms finishes
+  strictly under the 1600ms sequential impossibility. Chaos
+  (forced): 10s-hung + fast source under a 200ms budget returns in
+  budget+ε with the hung outcome abstained+truncated+Unavailable
+  and the fast source untouched.
+- error-bucket delta: none (new bounds only; guidance untouched).
+- Pareto verdict: KEEP. Revisit triggers: M7 adapter measures a real
+  single-source p99 → recompute the timeout from that measurement;
+  federation growth past 8 nodes → recompute the cap. Next: M7
+  (guidance adapter + `mcp.rs` delegation).
+- action: checklist M6 all checked.
+
+## 0072 — M7: single-node adapter + `mcp.rs` delegation (PARTIAL — M7.5 blocked by pre-existing failures)
+
+- hypothesis: MCP serving needs one recall home behind a
+  `KnowledgeSource` trait, with the shell keeping transport and
+  presentation. A `GuidanceNode` (workspace + DB) implementing the
+  trait, registered in a `fluent-mcp::Server`, lets the shell
+  delegate recall tool-by-tool while parity suites pin
+  byte-identity. Bars: adapter-vs-legacy byte-identical payloads,
+  hostile cases fail closed, bespoke paths deleted per deletion,
+  existing suites green.
+- stack_spec: `fluent-mcp::server::Server` (registry + budgets +
+  `search`/`search_merged`/`describe`; fixture-tested; `Debug` for
+  the registry added so the server stays printable); guidance-bin
+  `adapter.rs` (`GuidanceNode::bound/unscoped`,
+  `GuidanceNode::register` with cross-node root-overlap refusal,
+  `recall_plan`/`recall_merged`/`recall_fused`,
+  `status_counts`, `execute_tool`, `node_name_for`; trait impl
+  projects fused recall to `RankedHit`s with blank-query
+  abstention); `mcp.rs` keeps shell/parsing/rendering and delegates
+  recall (loop deleted), status counters (reads deleted), and tool
+  dispatch (body deleted) — each DRY removal named here.
+  `McpServer` owns its node (per-process backend residency instead
+  of per-request construction — incidental fix for the M3-noted
+  per-request cache death; same config, parity-suites prove
+  identity) and registers it in its `Server` (federation wiring;
+  tool path serves through the node directly — full fidelity —
+  because `RankedHit`s deliberately carry no domain evidence;
+  server-served rendering arrives with the M10 contrast
+  renderer). Drive-bys, all behavior-identical with proof:
+  planner `reconcile` pedantic-lint merge (divergence corpus
+  green), component-map `src/fluent-mcp` row + snapshot bump
+  (M4 debt; scan test green).
+- run_id: adapter parity/confinement 12/12 (incl. direct-vs-node
+  order parity, abstention parity, Server-federation parity,
+  `..`-segment hostile filtering via the canonical lexical clean);
+  `mcp_contract` 11/11, bin units 163/163, `guidance-smoke`
+  1895, `fluent-mcp-{smoke,lint,test}` green (51 lib+boundary),
+  clippy clean (core+bins+fluent-mcp), fmt clean.
+- PRE-EXISTING FAILURES (not caused, not fixed here — bisection
+  proven: planner and component-map reverts reproduce
+  identically): `guidance-test` shows 4 red across 3 targets, two
+  root causes. (1) H-30 AND-short-circuit recall loss:
+  `explain_trace_prints_per_candidate_outcomes` +
+  `goldens_citations_are_counted_and_deduped` — multi-term query
+  where AND matches only an out-of-plane fragment suppresses the
+  OR fallback that held the code hit; this is H-30's recorded
+  kill-bar scenario ("any recall loss") materialized. Fix needs
+  the audit-battery adjudication (revert vs union both break
+  currently-pinned tests; tune re-validation unrunnable in this
+  env) — filed for human, not a drive-by. (2) Staleness
+  labeling: `freshen_cli` 2 failures (single-term; `(stale)`
+  labels missing) — disjoint mechanism, same filing.
+- Pareto verdict: PARTIAL-KEEP. M7 scope is green and the
+  delegation stands; M7.5 stays open until the filed
+  adjudications land (or a calibration entry re-validates the
+  recall shape with the battery in an env that can run it).
+- action: checklist M7.1–M7.4 checked; M7.5 left open with cause
+  recorded here and in the roadmap annotation.
+
+## 0073 — M8: node-proximity prior confirmed (KEEP)
+
+- hypothesis: dependency edges are relevance evidence — a
+  current-node hit outranks a dependency hit outranks a peer hit,
+  all else equal. The provisional 1.0/0.85/0.70 stands iff a sweep
+  over current/dependency/peer fixture goldens picks it by
+  per-class nDCG with no class regressing vs flat; the flat prior
+  stays the honorable fallback, and single-source answers must be
+  order-invariant under any prior (multiplicative mechanism —
+  an additive bias would fail the control).
+- stack_spec: no prod change (values confirmed, not replaced).
+  Battery in `tests/merge.rs`: current-class (mixed, golden
+  current-first incl. a tight pos3-vs-pos1 race), dependency-class
+  (mixed, golden dep-first incl. tight), single-source
+  peer/dep/current controls (invariance incl. score-identity for
+  the unity arm). Candidates flat/provisional/near-flat/steep/
+  weak scored by per-class nDCG@5; ties keep the milder listed
+  candidate (minimal perturbation, stated in the test).
+- run_id / per-class table (binary-relevance nDCG@5):
+  flat (1,1,1): current 0.531, dep 0.465;
+  provisional (1,.85,.7): current 0.750, dep 0.565;
+  near-flat (1,.99,.99): current 0.715, dep 0.465;
+  steep (1,.7,.5): current 0.750, dep 0.565;
+  weak (1,.5,.5): current 0.750, dep 0.465.
+  Winner: provisional (steep ties exactly — tie-break keeps the
+  milder discount; near-flat/weak fail the tight dep race, flat
+  loses lex ties). Controls invariant across all candidates.
+  `make fluent-mcp-{smoke,test}` green (51/53), clippy/fmt/doc
+  clean.
+- error-bucket delta: none (measurement + pins, zero behavior
+  change — constants re-pinned, docs updated provisional→
+  confirmed).
+- Pareto verdict: KEEP. Revisit trigger: usage audit — real
+  cross-node traffic showing misranked peers reopens the values
+  (M9's second node is the first real peer data).
+- action: checklist M8 all checked.
+
+## 0074 — M9: C++ second node + extraction parity audit (PARTIAL — M9.4 blocked, same pre-existing cause as M7.5)
+
+- hypothesis: tree-sitter already parses C/C++, so the second node
+  is registration + isolation, not a new parser; cross-language
+  work needs a parity audit first (equal symbol/edge capture on
+  parallel fixtures), with every difference filed and owned before
+  any canonical-key logic. Bars: per-kind capture equality,
+  isolation (no leakage, hostile re-runs), gaps filed with owners.
+- stack_spec: core `tests/extract_parity.rs` (parallel fixtures:
+  free function, struct, scoped method, call edge; projection =
+  (name, kind, scope, unioned callees)) + bin
+  `tests/adapter_federation.rs` (two workspaces/DBs/nodes, one
+  `Server`: registration, node-scope serving, shared-symbol
+  provenance, merged provenance, dup-root refusal, per-row
+  confine); `GuidanceNode::with_languages` builder for the cpp
+  descriptor (test-used today, allow-listed with reason).
+  Projection union is load-bearing, not leniency: Rust splits
+  struct//impl into two entities while C++ merges inline bodies
+  into the struct subtree — per-name calls agree only after
+  union (filed as informational note G2 for the resolver).
+- run_id: parity 3/3 green (core equality, graph-level
+  bump→parity_add edges in both languages, constructor shape
+  pin); federation 6/6 green; `make guidance-smoke` 1904,
+  `make fluent-mcp-test` 53, clippy/fmt clean.
+  Gaps filed — G1 (constructors: Rust `new` vs C++ self-named,
+  same scoped-Function shape; resolution owned by M10's
+  canonical-key work, shape pinned by test), G2 (entity-shape
+  split vs merge; resolver must union same-name entities).
+  No extractor changes: the parallel core is capture-equal as
+  shipped. Per-node tune goldens: fixture-level per-node recall
+  proven (each DB serves its parity symbols with provenance);
+  full `run-live` impossible in this env (no scratch index —
+  same standing note as M1).
+- M9.4 blocked: `guidance-test` shows the same 4 pre-existing
+  failures documented in 0072 (H-30 AND-short-circuit ×2,
+  staleness-labeling ×2), bisection-proven independent of M9
+  (M9 touches no recall/freshness path). No new reds introduced
+  (full `--no-fail-fast` re-run attached to this entry).
+- Pareto verdict: PARTIAL-KEEP. M9.1–M9.3 complete and green;
+  M9.4 stays open on the same filings. G1/G2 are filed with
+  owners (G1 → M10), not outstanding: M10's bilingual battery
+  adjudicates constructor mapping under its own lift-or-strip
+  gate.
+- action: checklist M9.1–M9.3 checked; M9.4 left open with cause.
+
+## 0075 — M10: cross-language resolution + contrast explain (KEEP, M10.5 open on standing filings)
+
+- hypothesis: parallel Rust/C++ implementations need canonical-key
+  pairing (exact spellings miss renamed pairs by definition) plus
+  provenance-tagged contrast with explicit abstention. Bars: renamed
+  goldens resolve both directions, homonym traps stay silent, lift
+  over the FTS+lemma baseline, e2e contrast renders provenance on
+  every row, zero new reds.
+- stack_spec: `guidance-core` `query::canonical` (subword-multiset
+  keys over the shared camel splitter — no second tokenizer) +
+  `query::resolve` (4-cue conjunction: kind, scope SHAPE, name key,
+  callee keys; scope names never compared) + `fluent-knowledge`
+  `contrast::render_contrast` (shared LOD layout, juxtaposition
+  only) + bin `adapter::explain_contrast` (per-side recall, one
+  resolver, mapping block). Found prior-session core work in tree
+  (canonical/resolve/bilingual/contrast) and verified it green
+  before building on it.
+- run_id: canonical pins 6/6; bilingual lift gate `keys 4/4` vs
+  `baseline 0/4` (`tally_items/add_items` both directions, FTS+lemma
+  finds none cross-language) with 0 homonym fires (H1 kind, H2
+  scope-shape, H3 disjoint callees); M9 parity pins 3/3 green;
+  adapter battery 6/6 (resolve both directions, G1 no-map verdict,
+  homonym silence, e2e provenance + mapping, empty-side abstention,
+  determinism); `make fluent-mcp-smoke` 51 SUCCEEDED;
+  `make guidance-smoke` 1919 SUCCEEDED; zero warnings anywhere.
+- DRY refusal (second-implementation kill): a fluent-mcp `resolve`
+  module was drafted this session (spelling+scope-name keys with a
+  ctor rule) and DELETED before landing — it compared scope names
+  across languages (the shape the core resolver deliberately
+  refuses), carried no kind/callee cues, and the boundary forbids
+  `fluent-types` in fluent-mcp anyway. One resolver lives in
+  guidance-core; the adapter composes it. No fluent-mcp dep added,
+  no second tokenizer, no second renderer.
+- M10.4 verdicts (lift-or-strip, decided by measurement): (1) the
+  canonical-key route KEEPS (0→4/4 with zero fires); exact-only
+  fallback stays intact (identical spellings resolve with the fuzzy
+  arm off, pinned). (2) InterlinguaId STRIPS out of the bilingual
+  path: never wired here — subword keys suffice for identifier
+  conventions, the spacy bridge resolves NL lemmas not code
+  spellings, and the battery needs nothing it offers. Nothing to
+  remove (it was never added); M14's strip work stands on this.
+  (3) G1 constructors stay UNMAPPED by design: Rust `new` keys
+  `new`, the C++ self-named ctor keys `ctor+probe` — a language
+  convention, not a portable domain action. Both spellings still
+  render juxtaposed; no equivalence claimed. Reopen with
+  constructor porting goldens, never with a rule tweak.
+- M10.5 open (same standing cause as M7.5/M9.4): `guidance-test`
+  carries the same 4 pre-existing failures (explain ×2 H-30
+  AND-shortcircuit, freshen ×2 staleness — re-run this session,
+  identical). This diff touches no recall/freshness path (new
+  modules + adapter fns only; no edits to recall, read, or
+  freshness code), so no new reds by construction; the 0072/0074
+  filings stand. Full tune `run-live` impossible in this env (per
+  M1); per-node fixture recall proven instead.
+- Pareto verdict: KEEP (partial, gates as stated). Handoff: M11
+  (cache TTL calibration against the M3-found provider cache:
+  validate key-scoping + admit, not a new TTL) or M13
+  (parallelizable anytime) are unblocked; M14's strip list gains
+  one confirmed non-use (bilingual path needs no interlingua);
+  M12 must not start without human agent-use evidence.
+- action: checklist M10.1–M10.4 checked; M10.5 left open with cause
+  recorded here and in the roadmap annotation.
+
+## 0076 — M11: cache TTL + admit calibration (KEEP)
+
+- hypothesis: the M3-found provider cache (`CachedEmbeddingProvider`:
+  sharded bounded-LRU, admit-non-empty, model-scoped keys) needs a
+  measured A/A plus fingerprint/instance controls; TTL-never and
+  admit-non-empty stand iff every control holds, else they are
+  re-derived here. No new cache, no TTL invention — the milestone
+  validates key-scoping + admit behavior per the M3 rescoping.
+- stack_spec: tests only, zero prod change. `query_recall.rs` A/A
+  (cache-off raw backend vs cache-on cached provider, same plans);
+  `embed_cache.rs` fingerprint isolation + instance-death controls.
+- run_id: A/A — identical hit sequences both arms (recall agreement),
+  backend calls 3 (off) vs 2 (on: one per distinct text)
+  `CALIBRATION recall cache-off backend calls=3 cache-on=2`.
+  Fingerprint: different model names isolate (each misses once,
+  reuse stays in-namespace). Instance death: a new provider under
+  the same name starts empty (re-embed generations share no state —
+  the invalidation contract is instance replacement, not TTL).
+  Admit: empty vectors occupy no slots in any generation (standing
+  pin + composition with instance death = M11.3: known-empty
+  answers are never served stale across mutations; no
+  recall-result cache exists to go stale — the M3 refusal stands).
+- M11.4 values (recorded with revisit trigger): TTL = never
+  (content-addressed immutable values; code-tied to
+  `TtlPolicy::never()` in `embeddings.rs`) and admit = non-empty
+  vectors only (pinned). Revisit trigger: if embedding values ever
+  mutate under a stable `(model, adapter, text)` key (an unversioned
+  same-name model swap served by a live instance), the TTL
+  exemption is revisited and the model fingerprint must enter the
+  key. MCP per-request construction (cache dies per call) stays
+  M12 residency business, not an M11 fix.
+- error-bucket delta: none (measurement + pins, zero behavior
+  change — the milestone's intent is satisfied by verified-existing
+  machinery plus the new controls).
+- Pareto verdict: KEEP. Gates: `make llm-smoke` (385) +
+  `make guidance-smoke` (1920) SUCCEEDED, zero warnings;
+  `guidance-test` carries the standing 4 pre-existing failures
+  (M7.5/M9.4 filings — this diff touches no recall/freshness path).
+  Next: M13 (lemma verdict, parallelizable) — M12 stays gated on
+  human agent-use evidence and does not start.
+- action: checklist M11.1–M11.4 checked.
+
+## 0077 — M13: lemma route verdict (KEEP, no floor; route code untouched)
+
+- hypothesis: the lemma route earns its rows iff the re-fusion
+  harness shows positive ON-vs-OFF recall on inflection-heavy cases
+  with verbatim controls frozen and no-fire controls empty. Bars
+  (kill on any control movement): exact-match controls identical
+  both arms; no-fire stays empty both arms.
+- stack_spec: measurement only — `query::lemma_ablation`
+  (`measure_lemma_route`: throwaway in-memory index, full recall
+  ON vs shared-kernel re-fusion minus lemma postings OFF) over the
+  checked-in seed corpus (12 fragments; 3 inflection-heavy goldens
+  + 2 verbatim controls + 1 no-fire control). Zero prod diff.
+- run_id: ON recall@5 0.778 vs OFF 0.556, delta +0.222 (support 3:
+  configure 1/3 vs 0/3, indexed 3/3 vs 2/3, dispatched 2/2 vs
+  2/2); verbatim controls 1/1 both arms, identical; no-fire empty
+  both arms; control_moved 0/3; determinism pin green (5/5
+  `lemma_ablation` tests). M0 tune-set re-validation belongs in an
+  env with the scratch index (standing M1 note — same as every
+  battery-gated milestone in this env).
+- error-bucket delta: inflection-recall (`reprocess`/`reprocessing`
+  class from H-23) narrows ON vs OFF — the route is the documented
+  machinery for exactly this gap, now measured instead of assumed.
+- Pareto verdict: KEEP the route at its current shape. The floor
+  sub-clause is adjudicated as NOT FIRING: no measured floor value
+  exists (this report yields recall deltas, not rank depths), and
+  H-42's 50-mirror candidate showed zero movement on the real
+  battery — its kill stands. Deriving a floor from a 12-fragment
+  seed would be overfitting by construction (Lens B: thresholds
+  ship with calibration or not at all). Reopen on rank-depth
+  evidence with movement, never on this seed.
+- M12 note (ordering): M12 skipped per its own start-gate — no P3
+  agent-use evidence exists, so the milestone does not start. Not
+  deferred, not blocked on code: gated on human evidence.
+- action: checklist M13.1–M13.4 checked (M13.4 as adjudicated
+  no-floor, not as an applied constant); route code untouched.
+
+## 0078 — M14: interlingua keep/strip gate (STRIP; dead fn cut + gate pinned)
+
+- hypothesis: interlingua + frames have no guidance hot-path foothold
+  left (every production seam already passes `None`/wires no
+  resolver), so the strip is one dead function plus a gate that keeps
+  it dead. Bars: call-graph test red pre-cut / green post-cut;
+  init-path latency recorded; zero M10 bilingual exceptions.
+- stack_spec: `query::concept_ground::query_plausibility` (the sole
+  guidance consumer of `InterlinguaResolver` — documented unwired,
+  verified caller-free) + `tests/query_plausibility.rs` (6 tests, all
+  of that fn) deleted; `no_interlingua.rs` gate added (banned-token
+  scan over `src/` + `tests/`, self-excluded; stock-pipeline 4-stage
+  pin). Production diff is deletion-only.
+- run_id: gate red pre-cut (13 hits: the fn + its tests), green
+  post-cut (2/2 incl. the stage pin). Init path: filtered-test wall
+  0.96s pre vs 0.97s post (single samples, harness-dominated —
+  recorded, not claimed; the init path is untouched by construction:
+  same `en_default`, same 4 stages). Stock stages pinned exactly
+  `[annotate, validate, attach, sentencize]` — no `frame`/`resolve`/
+  `yago_resolve`, so zero per-query frame cost on the lemma path
+  (`process_sync(text, None)` stamps nothing).
+- Kept deliberately (not stripped): taxonomy `ConceptStore`
+  grounding (`member_groundedness`/`grounded_first`, funnel
+  concepts, `SearchContext.concept_store` prod-`None` branch) — a
+  separate feature with its own rerank-never-filter doctrine, not
+  interlingua; all shared crates untouched (no owner approval
+  needed or sought); `LazyNlp`/`en_default` (the M14.4 note
+  stands); `ArcEager` internals (D7). Stale doc pointer in
+  `CAPABILITY_SUMMARIES.md` repointed at the surviving doctrine.
+- M14.3 exception list: EMPTY (M10 kept the canonical-key route,
+  which never touches interlingua — no bilingual call site to
+  exempt). M14.4 drive-by: `guidance-lint` caught 2
+  collapsible-match lints in the M10 adapter code — fixed same
+  turn; lint clean.
+- Pareto verdict: KEEP (strip). Gates: `make guidance-smoke`
+  (1916) + `make guidance-lint` SUCCEEDED, zero warnings;
+  `guidance-test` carries the standing 4 pre-existing failures.
+- action: checklist M14.1–M14.4 checked. Next: M15 (consolidation)
+  — the fifth milestone: full gates + pause.
+
+## 0079 — M15: shared-primitive consolidation (KEEP — FIFTH-MILESTONE PAUSE)
+
+- hypothesis: the envelope, locks, and ordering consolidate onto
+  `common-core` with zero behavior change except the stated
+  `-32602` → `-32601` correction. Bars: pre-migration vectors
+  green, post-migration strictness identical, full gates green.
+- stack_spec: `fluent-mcp` + `common-core` direct dep (contract
+  amended here — the M4 three-crate rule was named, never
+  exclusive); `transport.rs` rewritten over shared
+  `JsonRpc{Request,Response,Error}` + `METHOD_NOT_FOUND` +
+  `serve_stdio` via a `JsonRpcHandler` impl; dispatcher table and
+  strict validation (version, non-empty method, id shapes,
+  result/error exclusivity) stay in-crate; `lock_read`/`lock_write`
+  kill the 4 registry `expect`s; `sorted_by_vec` at the 4 ordering
+  sites (fan-out, merge ×2, describe).
+- run_id: pre-migration transport vectors green (4/4); post:
+  same strictness (version/method/id-shape/exclusivity pins),
+  `-32601` pinned twice (dispatch + handler paths), absent-id
+  null-echo pinned (previously unpinned — old shape parse-failed;
+  M16 builds notification semantics on the flow-through),
+  unknown-method message now `method not found: {m}` (shared
+  helper — text delta named, code asserted).
+- Stated behavior changes (both logged, nothing else moves):
+  method-not-found `-32602` → `-32601`; absent request ids echo
+  `null` instead of failing to parse (old vectors never covered
+  the case); the async duplex serve loop is replaced by the shared
+  sync loop (the duplex vector converted to `handle_request`
+  round-trips — framing ownership moves to `common-core`, where
+  M16 hardens it).
+- Declines (audit closed, not deferred — table in
+  `doc/fluent-mcp/ARCHITECTURE.md` + one-line pointers at the use
+  sites): search-vector RRF (dependency weight), registries
+  (double-Arc vs fail-closed map), nonzero_capacity (clamp reads
+  clearer), calibration (threshold vs rank math), caches (M3),
+  vector-math (no overlap), fluent-dag (available, no consumer),
+  in-fan-out retry (daemon composes `backoff_ms` per M12).
+  `fluent-llm` stays as contracted.
+- Contract mechanics (the friction working as designed): the
+  boundary allow-list test failed on the new dep until amended
+  (removed `common_core` from FORBIDDEN, added `common-core` to
+  allowed + required); manifest description, crate docs
+  (lib/VISION/ARCHITECTURE/USAGE), and roadmap invariant §6.7
+  now name `common-core` as foundation; domain-crate ban stands.
+- Pareto verdict: KEEP. Gates: `make fluent-mcp-{smoke,lint,test}`
+  all SUCCEEDED (51 lib / 53 across 3 binaries), clippy clean,
+  `cargo doc` 0 warnings, fmt clean, `make guidance-smoke`
+  1916 SUCCEEDED (sanity — the shared crate itself untouched).
+- Handoff state at pause: M0–M15 complete except standing filings
+  (M7.5/M9.4/M10.5 full-`guidance-test` green — same 4
+  pre-existing failures, bisection-class independent of all
+  session work; full tune `run-live` needs the scratch index per
+  M1). M16 resumes on the decided loop (line caps, notifications,
+  malformed matrix, deadlines, no-panic lints) with fresh tests —
+  cases travel, code does not. M12 still gated on human
+  agent-use evidence.
+- action: checklist M15 all checked. PAUSE per the
+  every-fifth-milestone rule.
+
+## 0080 — M16: serving robustness on the decided loop (KEEP)
+
+- hypothesis: the decided loop (shared `common-core::jsonrpc`,
+  adopted in M15) hardens without moving a single contract vector:
+  caps + skip-and-continue, notifications, echo rules, malformed
+  matrix, deadlines, no-panic lints — fresh implementations with
+  fresh tests, zero contact with the reviewed gateway crate.
+- stack_spec: `common-core::jsonrpc` gains `MAX_LINE_BYTES` (1 MiB,
+  constant-with-revisit: KB-scale traffic vs the unbounded
+  `read_line` memory-exhaustion vector), `read_bounded_line`,
+  and `process_lines` (the hermetic core `serve_stdio` shells over);
+  `fluent-mcp` transport gains notification silence (absent id →
+  `None` → empty `Ok`, which the loop never writes), pre-parse
+  length checks (same constant, defense in depth), and the
+  `Option`-returning `dispatch_raw`.
+- Stated behavior changes (logged like M1's; all else
+  byte-identical): (1) no id → no response (was: null echo —
+  previously unpinned); explicit `"id": null` still echoes `null`
+  (absence, not nullness, is the notification marker).
+  (2) overlong lines are drained and skipped, never dispatched,
+  never answered (was: unbounded read). (3) invalid-UTF-8 lines
+  degrade lossy to a downstream parse error instead of killing
+  the server (old `lines()?` propagated the error and exited).
+  Guidance behavior unchanged by construction (never emits empty
+  responses; all its lines are KB-scale) — proven, not asserted,
+  by `mcp_contract` 11/11 below.
+- Echo rules + malformed matrix (spawn-counter style, forced):
+  10 malformed frames (bad versions, bool/array/object/float ids,
+  empty method, unknown method, unparseable ×2) yield zero handler
+  runs; the well-formed control dispatches exactly once. Valid
+  number/string ids echo; invalid shapes answer `-32700`/null-id.
+- Deadlines audit (every wait named with its bound — no new
+  bound added, so no new deadline test): fan-out per-source
+  timeout 2s (M6-measured); `ResultPool::submit` non-blocking by
+  construction (queue ≥ jobs); `shutdown` bounded transitively by
+  the same timeout; serve-loop stdin intentionally unbounded
+  (a server accept-loop, not a wait — documented, not bounded).
+- No-panic lints: `deny(clippy::unwrap_used, expect_used,
+  panic)` at the crate root; src prod code was already clean
+  (the registry `expect`s died in M15); the 7 `#[path]`-wired
+  test modules carry explicit per-file allows (tests are harness
+  code, not shipped paths).
+- Explicitly out (recorded, not deferred): `ping`/`initialize`/
+  version negotiation (no such methods exist — the table is empty
+  by default and unknown names stay `-32601` per the matrix);
+  parallel serving (sequential order is the invariant, pinned by
+  the order test).
+- M16.5 NO-dependency verdict: recorded and holding. No use of,
+  no import of, no code from the reviewed gateway crate (it lives
+  in another repository): direction (depending on it inverts
+  infra→app), layer (launcher/desktop/app-ecosystem coupling no
+  transport may drag in), reality (`publish = false` app crate).
+  Cases traveled, code did not — the matrix above is the
+  reimplementation, with fresh tests on the decided home.
+- Pareto verdict: KEEP. Gates: `make fluent-mcp-{smoke,lint,test}`
+  all SUCCEEDED (54 / clean / 56 across 3 binaries, adversarial
+  cases forced), `cargo doc` 0 warnings, `make common-core-test`
+  (506) + `make common-core-lint` clean, `guidance-test
+  mcp_contract` 11/11 byte-identical, `make guidance-smoke`
+  1916 sanity green.
+- action: checklist M16 all checked. The executable roadmap is
+  complete except M12 (start-gated on human agent-use evidence)
+  and the standing filings (M7.5/M9.4/M10.5 await adjudication;
+  full tune `run-live` needs the scratch index per M1).

@@ -1,0 +1,79 @@
+{
+ "note": "phase0 hermetic pins post H-53 (graph recall; labels_version 3, n=10 tune)",
+ "matrix": {
+  "baseline-legacy": {
+   "ndcg_at_10": 0.8262,
+   "queries": 10,
+   "code_sha": "fb17350c3e3d",
+   "labels_version": 3
+  },
+  "grep-read": {
+   "ndcg_at_10": 0.15,
+   "queries": 10,
+   "code_sha": "fb17350c3e3d",
+   "labels_version": 3
+  },
+  "default": {
+   "ndcg_at_10": 0.8262,
+   "queries": 10,
+   "code_sha": "fb17350c3e3d",
+   "labels_version": 3
+  },
+  "smart-grep": {
+   "ndcg_at_10": 0.4047,
+   "queries": 10,
+   "code_sha": "fb17350c3e3d",
+   "labels_version": 3
+  }
+ },
+ "tune_detail": {
+  "ident-001": {
+   "ndcg": 1.0,
+   "top1": "src/guidance/src/query/fusion.rs"
+  },
+  "lit-001": {
+   "ndcg": 1.0,
+   "top1": "src/guidance/src/query/fusion.rs"
+  },
+  "rel-001": {
+   "ndcg": 1.0,
+   "top1": "src/guidance/src/query/recall.rs"
+  },
+  "neg-001": {
+   "ndcg": 1.0,
+   "top1": null
+  },
+  "doc-001": {
+   "ndcg": 0.0,
+   "top1": "src/guidance-bench/src/leaderboard.rs"
+  },
+  "ident-002": {
+   "ndcg": 1.0,
+   "top1": "src/guidance/src/query/fusion.rs"
+  },
+  "ident-003": {
+   "ndcg": 1.0,
+   "top1": "src/dag/src/dep_graph.rs"
+  },
+  "lit-002": {
+   "ndcg": 1.0,
+   "top1": "src/bin/guidance/src/main.rs"
+  },
+  "rel-002": {
+   "ndcg": 0.6309,
+   "top1": "src/bin/guidance/src/search.rs"
+  },
+  "rel-003": {
+   "ndcg": 0.6309,
+   "top1": "src/guidance-bench/src/leaderboard.rs"
+  }
+ },
+ "anomaly_note": "h53.json (0.7000) contradicted by h53b+h53c+h54-base (0.8262); stale-binary artifact, outvoted 3-1",
+ "machine": {
+  "system": "Linux"
+ },
+ "stack_sha256": {
+  "default": "ca5766575ab365d9",
+  "smart-grep": "4c4eeef41ccf3934"
+ }
+}

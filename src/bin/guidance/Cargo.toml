@@ -91,6 +91,8 @@ fluent-wvr = { path = "../../fluent-wvr" }
 fluent-wasm-plugin = { path = "../../wasm-plugin" }
 wasm-llm-tools = { path = "../../wasm-llm-tools" }
 fluent-concurrency = { path = "../../fluent-concurrency" }
+fluent-mcp = { path = "../../fluent-mcp" }
+fluent-knowledge = { path = "../../knowledge" }
 clap = { workspace = true, features = ["derive"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -8,13 +8,10 @@ use std::sync::Arc;
 
 use common_core::jsonrpc::{JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse};
 use common_core::string::truncate_chars;
-use fluent_wvr::{WorkContext, WvrWorkUnit};
-use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
-use guidance_core::query::ingest::LazyNlp;
-use guidance_core::query::recall::run_recall;
+use guidance_core::query::planner::QueryPlanner;
+use guidance_core::query::recall::SearchMode;
 use guidance_core::query::search_db::GuidanceSearchDb;
-use guidance_core::query::strategy::FsmEngine;
 use guidance_core::search_types::{
     CodeSymbolType, FragmentContent, FragmentSpan, SearchHit, SearchMatchedBy, SearchPlan,
     SearchPlanRoute, SearchPlanRouteMode,
@@ -48,6 +45,17 @@ pub struct McpServer {
     /// selector (the `KnowledgeStore` seam precedent: same shape, own
     /// instance). `None` serves a fail-closed "not configured" error.
     tool_dispatch: Option<wasm_llm_tools::execution::SelectToolUnit>,
+    /// Serving node: one workspace + its DB, bound once per process
+    /// (backend construction moves here from per-request, so the
+    /// provider cache survives across calls; same config, same
+    /// results). Rebuilt when the workspace binds.
+    node: Arc<crate::adapter::GuidanceNode>,
+    /// Federation handle: this node registers here at bind time. The
+    /// single-node tool path serves through `node` directly (full
+    /// fidelity — evidence never crosses the federation boundary);
+    /// the server path starts serving multi-node queries from M9.
+    #[allow(dead_code)]
+    federation: fluent_mcp::server::Server,
 }
 
 /// MCP toolset: `agent` is search-only, `full` adds lifecycle/status.
@@ -313,10 +321,15 @@ pub fn build_explain_plans(params: &ExplainParams) -> Vec<SearchPlan> {
                     ..Default::default()
                 }
             } else {
-                let mut fsm = FsmEngine::new();
-                let intent = fsm.run(query).intent;
-                let mut plan = plan_from_query(query, intent, params.limit);
-                plan.prefer_symbol = Some(params.prefer_symbol);
+                // One planner, one verdict (shared with the CLI fused
+                // path): intent and symbol preference derive together;
+                // the plan below only translates the verdict into routes.
+                // Bare identifiers earn symbol preference without the
+                // flag (H-1 parity with the CLI); the flag only
+                // re-asserts what Symbol/Graph verdicts already earn.
+                let planned = QueryPlanner::plan(query, params.prefer_symbol);
+                let mut plan = plan_from_query(query, planned.intent, params.limit);
+                plan.prefer_symbol = Some(planned.prefer_symbol);
                 plan.symbol_types =
                     (!params.symbol_types.is_empty()).then(|| params.symbol_types.clone());
                 plan.include_paths = (!params.paths.is_empty()).then(|| params.paths.clone());
@@ -433,12 +446,18 @@ pub fn render_explain(
 
 impl McpServer {
     pub fn new(db: Arc<GuidanceSearchDb>) -> Self {
+        let node = Arc::new(crate::adapter::GuidanceNode::unscoped(
+            db.clone(),
+            "guidance",
+        ));
         Self {
             db,
             workspace: None,
             json_dir: None,
             toolset: Toolset::Agent,
             tool_dispatch: None,
+            node,
+            federation: fluent_mcp::server::Server::new(),
         }
     }
 
@@ -452,6 +471,26 @@ impl McpServer {
         self.workspace = workspace;
         self.json_dir = json_dir;
         self.toolset = toolset;
+        // Rebind the serving node to the workspace and register it
+        // for federation. A failed bind keeps the previous node
+        // (degraded serve, never a construction crash); a failed
+        // registration warns (the tool path serves through the node
+        // directly, so serving continues).
+        let name = crate::adapter::node_name_for(&self.workspace);
+        match crate::adapter::GuidanceNode::bound(self.db.clone(), self.workspace.clone(), &name) {
+            Ok(node) => {
+                let node = Arc::new(node);
+                if let Err(error) =
+                    crate::adapter::GuidanceNode::register(self.federation.registry(), node.clone())
+                {
+                    eprintln!("warning: node registration refused ({error}); serving unregistered");
+                }
+                self.node = node;
+            }
+            Err(error) => {
+                eprintln!("warning: node bind refused ({error}); serving previous node");
+            }
+        }
         self
     }
 
@@ -668,54 +707,59 @@ impl McpServer {
             }
         };
         let (freshness, note) = self.observe_freshness(&params);
-        let storage = GuidanceDbStorage::new(&self.db);
         let plans = build_explain_plans(&params);
-        // Rule-lemmatizer pipeline (no model): L2 inflections collapse at
-        // zero embedding cost; `None` degrades to L1-only. Built lazily
-        // on first lemma need, shared across the merged plans.
-        let nlp = LazyNlp::new();
-        // Multi-query merge: best rank wins per entity id, provenance kept.
-        let mut merged: Vec<SearchHit> = Vec::new();
-        for plan in &plans {
-            match run_recall(plan, &storage, None, nlp.get()) {
-                Ok(output) => {
-                    for hit in output.hits {
-                        if let Some(existing) = merged
-                            .iter_mut()
-                            .find(|known| known.entity.id == hit.entity.id)
-                        {
-                            if hit.score > existing.score {
-                                *existing = hit;
-                            }
-                        } else {
-                            merged.push(hit);
-                        }
-                    }
-                }
-                Err(error) => {
-                    // An empty recall (e.g. no FTS rows) is an empty result,
-                    // never a tool error — unless every query failed loudly.
-                    let empty = error.to_string();
-                    if !empty.contains("No results") && !empty.contains("no rows") {
-                        return JsonRpcResponse {
-                            jsonrpc: "2.0".into(),
-                            id: request.id.clone(),
-                            error: Some(JsonRpcError {
-                                code: -32000,
-                                message: error.to_string(),
-                            }),
-                            result: None,
-                        };
-                    }
-                }
-            }
+        // Surface mode mirrors the CLI flags (fts wins on conflict, as
+        // in `build_explain_plans`): the policy mapping below is the
+        // shared `RecallPolicy::for_surface`, not a second copy.
+        let mode = if params.fts {
+            SearchMode::Fts
+        } else if params.vector {
+            SearchMode::Vector
+        } else {
+            SearchMode::Fuse
+        };
+        // One node = this workspace + its DB, bound once per
+        // process: the adapter owns recall (plan → policy → core →
+        // confinement); the shell keeps parsing, freshness,
+        // rendering, and the envelope.
+        let node = &self.node;
+        // L3 embedder from the workspace project config — the same
+        // source the CLI search shell uses. Absence degrades through
+        // the existing embedder-absent paths, except explicit
+        // `vector:true`, which is a named decline (never a silent
+        // lemma fallback), identical in kind to the CLI decline.
+        if mode == SearchMode::Vector && !node.has_embedder() {
+            return JsonRpcResponse {
+                jsonrpc: "2.0".into(),
+                id: request.id.clone(),
+                error: Some(JsonRpcError {
+                    code: -32000,
+                    message:
+                        "guidance_explain vector:true needs an embedding backend: set models.embed \
+                        (e.g. \"llama:embed\") with its provider base_url and embed dims \
+                        in .guidance-context.json"
+                            .to_string(),
+                }),
+                result: None,
+            };
         }
-        merged.sort_by(|left, right| {
-            right
-                .score
-                .partial_cmp(&left.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        // Multi-query merge lives in the adapter (best rank wins per
+        // entity id, provenance kept): one recall home, not a second
+        // loop beside the core.
+        let merged = match node.recall_merged(&plans, mode) {
+            Ok(hits) => hits,
+            Err(error) => {
+                return JsonRpcResponse {
+                    jsonrpc: "2.0".into(),
+                    id: request.id.clone(),
+                    error: Some(JsonRpcError {
+                        code: -32000,
+                        message: error,
+                    }),
+                    result: None,
+                };
+            }
+        };
         let text = render_explain(
             &merged,
             params.limit,
@@ -864,10 +908,6 @@ impl McpServer {
             error: Some(JsonRpcError { code, message }),
             result: None,
         };
-        let dispatcher = match &self.tool_dispatch {
-            Some(dispatcher) => dispatcher,
-            None => return error(-32000, "tool dispatch not configured".to_string()),
-        };
         let query = match arguments.get("query").and_then(|v| v.as_str()) {
             Some(query) if !query.trim().is_empty() => query.to_string(),
             _ => return error(-32602, "query is required".to_string()),
@@ -878,22 +918,15 @@ impl McpServer {
                 format!("query exceeds {MAX_QUERY_CHARS} characters"),
             );
         }
-        let mut ctx = WorkContext::default();
-        ctx.metadata.insert("query".into(), query.clone().into());
-        let outcome = match arguments.get("tool").and_then(|v| v.as_str()) {
-            Some(name) => match dispatcher.descriptor(name) {
-                Some(descriptor) => dispatcher.execute_pinned(&ctx, &[descriptor]),
-                None => return error(-32602, format!("unknown tool: {name}")),
-            },
-            None => dispatcher.execute(&ctx),
-        };
-        let output = match outcome {
-            Ok(output) => output,
-            Err(exec_error) => return error(-32000, exec_error.to_string()),
-        };
-        let exec: wasm_llm_tools::execution::SelectedToolOutput = match output.data_take() {
+        // Selection and execution live in the adapter (one dispatch
+        // home); the shell maps the fault to the envelope.
+        let exec = match crate::adapter::execute_tool(
+            self.tool_dispatch.as_ref(),
+            &query,
+            arguments.get("tool").and_then(|v| v.as_str()),
+        ) {
             Ok(exec) => exec,
-            Err(decode_error) => return error(-32000, decode_error.to_string()),
+            Err(fault) => return error(fault.code, fault.message),
         };
         JsonRpcResponse {
             jsonrpc: "2.0".into(),
@@ -914,21 +947,16 @@ impl McpServer {
     }
 
     fn handle_guidance_status(&self, request: &JsonRpcRequest) -> JsonRpcResponse {
-        let node_count = self.db.fragment_count().unwrap_or(0);
-        let embedding_count = self.db.embedded_fragment_count().unwrap_or(0);
-
+        // Counters live in the adapter (one counts home); the shell
+        // wraps them in the content envelope.
+        let counts = self.node.status_counts();
         JsonRpcResponse {
             jsonrpc: "2.0".into(),
             id: request.id.clone(),
             result: Some(serde_json::json!({
                 "content": [{
                     "type": "text",
-                    "text": serde_json::json!({
-                        "node_count": node_count,
-                        "embedding_count": embedding_count,
-                        "hnsw_active": self.db.has_hnsw(),
-                        "hnsw_points": self.db.hnsw_len(),
-                    }).to_string()
+                    "text": counts.to_string()
                 }]
             })),
             error: None,

@@ -1,5 +1,6 @@
 pub mod aliases;
 pub mod calibration;
+pub mod canonical;
 pub mod capability_match;
 pub mod concept_ground;
 pub mod context_pack;
@@ -19,8 +20,10 @@ pub mod lemma_ablation;
 pub mod lemma_backend;
 pub mod llm_filter;
 pub mod plan;
+pub mod planner;
 pub mod recall;
 pub mod rerank;
+pub mod resolve;
 pub mod rg_backend;
 pub mod rrf;
 pub mod search_backend;

@@ -191,6 +191,22 @@ pub enum SummaryMode {
     Act,
 }
 
+/// Serving surface a recall plan runs on. Moved here from the CLI
+/// search shell so every surface constructs its policy from one
+/// mapping instead of copying the derivation per call site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchMode {
+    /// RRF fusion across FTS + vector + lemma routes.
+    #[default]
+    Fuse,
+    /// Lexical FTS route only.
+    Fts,
+    /// Vector route only (declines without an embedder).
+    Vector,
+    /// Standalone managed-rg L0 (never fused, index-independent).
+    Rg,
+}
+
 /// Additive recall policy: behavior beyond the deterministic routes.
 /// `run_recall` keeps the disabled default for existing callers.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -225,6 +241,28 @@ impl RecallPolicy {
                 vector_margin: 1.0,
                 fail_open: true,
             },
+        }
+    }
+
+    /// Recall policy for one serving surface (single home for the
+    /// Fuse/Vector/Fts/Rg mapping; moved from the CLI search shell,
+    /// not copied). Fuse and FTS run the term floor strict: junk-only
+    /// sets empty instead of citing junk. Vector keeps the floor but
+    /// fail-open: mixed sets narrow, pure-junk sets stay, because a
+    /// semantic hit is supposed to mention no query terms and the
+    /// mode doubles as the raw-ANN inspection path. Rg never fuses.
+    #[must_use]
+    pub fn for_surface(plan: &SearchPlan, mode: SearchMode) -> Self {
+        match mode {
+            // Fuse and FTS run the term floor strict: junk-only sets
+            // empty instead of citing junk.
+            SearchMode::Fuse | SearchMode::Fts => {
+                let mut policy = Self::term_gated(plan);
+                policy.gate.fail_open = false;
+                policy
+            }
+            SearchMode::Vector => Self::term_gated(plan),
+            SearchMode::Rg => Self::default(),
         }
     }
 }

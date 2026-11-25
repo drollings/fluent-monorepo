@@ -11,10 +11,10 @@ use guidance_core::graph_index::{ContextDirection, ContextEdge, ContextFamily, R
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::{plan_from_query, stages_from_hits};
 use guidance_core::query::ingest::LazyNlp;
+use guidance_core::query::planner::QueryPlanner;
 use guidance_core::query::recall::{run_recall_with_policy, RecallPolicy};
 use guidance_core::query::rg_backend::{RgBackend, RgHit, RgOptions};
 use guidance_core::query::search_db::GuidanceSearchDb;
-use guidance_core::query::strategy::FsmEngine;
 use guidance_core::query::strategy::QueryIntent;
 use guidance_core::query_engine::{OutputFormat, QueryEngine};
 use guidance_core::search_types::{
@@ -23,18 +23,9 @@ use guidance_core::search_types::{
 
 /// Recall route selection. At most one non-default mode flag may be set
 /// (one-probe discipline: combined mode flags are rejected, never merged).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SearchMode {
-    /// RRF fusion across FTS + vector + lemma routes.
-    #[default]
-    Fuse,
-    /// Lexical FTS route only.
-    Fts,
-    /// Vector route only (declines without an embedder).
-    Vector,
-    /// Standalone managed-rg L0 (never fused, index-independent).
-    Rg,
-}
+/// Single home: `guidance_core::query::recall::SearchMode`; re-exported
+/// here so call sites and tests keep working unchanged.
+pub use guidance_core::query::recall::SearchMode;
 
 /// Max output tokens for the concise answer. Sized for reasoning
 /// models, which spend budget thinking before answering: 256 never
@@ -118,24 +109,16 @@ pub fn build_search_plan(
     let symbol_types_opt = (!symbol_types.is_empty()).then(|| symbol_types.to_vec());
     match mode {
         SearchMode::Fuse => {
-            let mut fsm = FsmEngine::new();
-            let intent = fsm.run(query).intent;
-            let mut plan = plan_from_query(query, intent, limit);
+            // One planner, one verdict: intent classification and symbol
+            // preference derive together (H-1/H-52 doctrine); the plan
+            // below only translates the verdict into routes.
+            let planned = QueryPlanner::plan(query, prefer_symbol);
+            let mut plan = plan_from_query(query, planned.intent, limit);
             plan.trace = trace;
-            // Symbol preference is intent-decided, never flag-gated: the
-            // library default (`plan_from_query`) already grants
-            // symbol-filtered routes to Symbol/Graph queries, and the
-            // scope gate below keeps the flag from hijacking any other
-            // intent. An explicit flag only re-asserts what the intent
-            // already earns — light verbs must not hijack mechanism
-            // queries, and identifier queries must not lose their
-            // symbol route to a default-off flag.
-            let scoped = matches!(
-                guidance_core::read::intent::classify(query),
-                QueryIntent::SingleIdentifier | QueryIntent::Graph
-            );
-            plan.prefer_symbol =
-                Some(plan.prefer_symbol.unwrap_or(false) || (prefer_symbol && scoped));
+            // Symbol preference arrives with the verdict (intent-decided,
+            // never flag-gated): the planner already applied the scope
+            // rule, so the shell only carries it into the plan.
+            plan.prefer_symbol = Some(planned.prefer_symbol);
             plan.globs = globs_opt;
             plan.symbol_types = symbol_types_opt;
             plan
@@ -245,24 +228,6 @@ pub fn render_rg_hits(hits: &[RgHit], limit: usize) -> String {
         }
     }
     out
-}
-
-/// Recall policy for single-route modes (H-22, H-24 parity with Fuse).
-/// FTS is lexically grounded: the shared term floor, strict, so a
-/// junk-only query abstains instead of citing junk. Vector gets the
-/// same floor but fail-open: mixed sets narrow, pure-junk sets stay —
-/// a semantic hit is supposed to mention no query terms, and the mode
-/// doubles as the raw-ANN inspection path, so it never empties.
-fn single_route_policy(plan: &SearchPlan, mode: SearchMode) -> RecallPolicy {
-    match mode {
-        SearchMode::Fts => {
-            let mut policy = RecallPolicy::term_gated(plan);
-            policy.gate.fail_open = false;
-            policy
-        }
-        SearchMode::Vector => RecallPolicy::term_gated(plan),
-        _ => RecallPolicy::default(),
-    }
 }
 
 /// Run the `search` command: recall shell (fused/single-route) or L0 rg.
@@ -480,9 +445,11 @@ fn run_search_impl(
         // axis stays keep-all); forced hits exempt.
         // H-9b: strict (fail-open off) — an all-junk set empties so
         // the CLI answers "No results found" instead of citing junk.
-        // Measured via run-live/diff + control_abstain_rate.
-        let mut policy = guidance_core::query::recall::RecallPolicy::term_gated(&plan);
-        policy.gate.fail_open = false;
+        // Measured via run-live/diff + control_abstain_rate. The
+        // policy mapping lives in `RecallPolicy::for_surface` (single
+        // home shared with MCP), not inline here.
+        let policy =
+            guidance_core::query::recall::RecallPolicy::for_surface(&plan, SearchMode::Fuse);
         return match recall_on_index(workspace, db_path, &plan, &nlp_holder, policy) {
             Ok(hits) => {
                 if hits.is_empty() {
@@ -569,8 +536,9 @@ fn run_search_impl(
     // H-22: single-route parity with Fuse. FTS is lexically grounded
     // (term floor, strict: junk-only queries abstain); Vector stays
     // keep-all — a semantic hit is supposed to mention no query
-    // terms, and the mode is the raw-ANN inspection path.
-    let policy = single_route_policy(&plan, mode);
+    // terms, and the mode is the raw-ANN inspection path. Mapping
+    // owned by `RecallPolicy::for_surface` (shared with MCP).
+    let policy = RecallPolicy::for_surface(&plan, mode);
     match run_recall_with_policy(&plan, &storage, embedder.as_deref(), nlp, policy) {
         Ok(output) => {
             let mut hits = output.hits;

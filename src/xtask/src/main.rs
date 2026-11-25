@@ -426,7 +426,9 @@ fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
             split,
             tier,
             out,
-        } => bench_run(&stack, &goldens, &retrieval, &lane, &corpus, &split, &tier, &out),
+        } => bench_run(
+            &stack, &goldens, &retrieval, &lane, &corpus, &split, &tier, &out,
+        ),
         BenchCmd::Matrix {
             spec,
             retrievals,
@@ -588,7 +590,9 @@ fn bench_run(
     spec.validate().map_err(anyhow::Error::msg)?;
     let goldens = guidance_bench::GoldenQuery::load_jsonl(goldens).map_err(anyhow::Error::msg)?;
     let retrieval = load_retrieval(retrieval)?;
-    bench_score_to_out(&spec, stack, goldens, &retrieval, lane, corpus, split, tier, out)
+    bench_score_to_out(
+        &spec, stack, goldens, &retrieval, lane, corpus, split, tier, out,
+    )
 }
 
 /// Shared scorer: filter goldens to `split` (then `tier`), score,
@@ -934,7 +938,9 @@ fn bench_run_live(
         std::fs::write(&retrieval_out, text)?;
     }
     println!("wrote {}", retrieval_out.display());
-    bench_score_to_out(&spec, stack, goldens, &retrieval, lane, corpus, split, tier, out)
+    bench_score_to_out(
+        &spec, stack, goldens, &retrieval, lane, corpus, split, tier, out,
+    )
 }
 
 /// Score a paraphrase battery: rewords stay probes, never goldens.
@@ -953,9 +959,21 @@ fn bench_paraphrase(
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let v: serde_json::Value = serde_json::from_str(line)?;
         cases.push(guidance_bench::ParaphraseCase {
-            id: v.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-            source_id: v.get("source_id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-            query: v.get("query").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+            id: v
+                .get("id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+            source_id: v
+                .get("source_id")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+            query: v
+                .get("query")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
         });
     }
     let retrieval = load_retrieval(retrieval)?;

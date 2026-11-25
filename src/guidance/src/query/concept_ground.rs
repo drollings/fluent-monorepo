@@ -68,41 +68,9 @@ pub fn grounded_first(names: Vec<String>, store: &dyn fluent_concept::ConceptSto
     grounded
 }
 
-/// Query-triple plausibility evidence: the taxonomy groundedness of what the
-/// query *says* (subject/predicate/object lemmas via the existing
-/// `extract_triples` → `build_plausibility_inputs` → `score_plausibility`
-/// chain). Pure evidence — NOT wired into any backend here; any gating use
-/// needs its own calibration first.
-///
-/// Fail-open contract: `None` NLP, NLP error, zero triples, and `Loading`
-/// store all yield `None` (today's behavior preserved — absence of evidence
-/// is not evidence). All three inputs are caller-owned parameters (NLP +
-/// resolver live in the pipeline owner, the store in the router); this
-/// function introduces no seam and no second scorer.
-#[must_use]
-pub fn query_plausibility(
-    nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
-    resolver: &spacy_rs::interlingua::InterlinguaResolver,
-    store: &dyn fluent_concept::ConceptStore,
-    query: &str,
-) -> Option<f64> {
-    let nlp = nlp?;
-    let doc = nlp.process_sync(query, None).ok()?;
-    let triples = spacy_rs::triple::extract_triples(&doc);
-    if triples.is_empty() {
-        return None;
-    }
-    let inputs = spacy_rs::triple::build_plausibility_inputs(&doc, &triples, resolver);
-    fluent_concept::plausibility::score_plausibility(&inputs, store)
-}
-
 #[cfg(test)]
 #[path = "../../tests/query_concept_ground.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "../../tests/query_plausibility.rs"]
-mod plausibility_tests;
 
 #[cfg(test)]
 #[path = "../../tests/capability_decision.rs"]

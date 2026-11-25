@@ -63,10 +63,9 @@ ROUTER_FEATURES ?=
 ROUTER_FEATURE_ARGS := $(if $(ROUTER_FEATURES),--features $(ROUTER_FEATURES))
 
 RUST_SRC_DIR := src
-GUIDANCE_DIR  := .guidance
+GUIDANCE_DIR  := .guidance-context
 GUIDANCE_DB   := .guidance.db
 ENV_DIR      := .env
-HASH_DIR     := $(GUIDANCE_DIR)
 
 # Verbosity control: V=1 enables shell echo. Gate logs live in GATE_LOG_DIR.
 V ?= 0
@@ -115,10 +114,10 @@ commit: $(CARGO_BIN) | STRUCTURE.md ## Generate AI commit message from staged di
 .PHONY: venv
 venv: $(VENV) ## Install / verify Python dependencies
 
-$(HASH_DIR):
-	$(Q)mkdir -p $(HASH_DIR)
+$(GUIDANCE_DIR):
+	$(Q)mkdir -p $(GUIDANCE_DIR)
 
-$(VENV): requirements.txt | $(HASH_DIR)
+$(VENV): requirements.txt | $(GUIDANCE_DIR)
 	$(Q)echo "Syncing Python environment..."
 	$(Q)if [ ! -d $(VENV) ]; then $(UV) venv $(VENV); fi
 	$(Q)$(UV) pip install --no-cache -q -r requirements.txt
@@ -137,18 +136,18 @@ env-init: check-prereqs venv ## Initialize development environment
 	@echo "Environment ready."
 
 .PHONY: clean
-clean: clean-guidance ## Remove build artifacts and markers (keeps venv and .guidance config)
-	$(Q)rm -rf target $(HASH_DIR)
+clean: guidance-clean ## Remove build artifacts and markers (keeps venv and .guidance config)
+	$(Q)find $(GUIDANCE_DIR)/src -name '*.json' -type f -exec rm -rf {} \; 2> /dev/null || true
 
 ##@ Guidance Management
 
-.PHONY: clean-guidance
-clean-guidance: ## Remove build artifacts and markers (keeps venv and .guidance config)
-	$(Q)rm -f $(GUIDANCE_DB)
+.PHONY: guidance-clean
+guidance-clean: ## Remove build artifacts and markers (keeps venv and .guidance config)
+	$(Q)rm -rf $(GUIDANCE_DIR) 2> /dev/null
 
 .PHONY: clean-all
 clean-all: clean ## Remove stale JSON files from .guidance/src
-	$(Q)find $(GUIDANCE_DIR)/src -name '*.json' -type f -exec rm -rf {} \; || true
+	$(Q)rm -rf target $(GUIDANCE_DIR) 2> /dev/null
 
 .PHONY: explain
 explain: $(GUIDANCE_DB) ## Explain a module, function, or concept  make explain QUERY="sma"
@@ -415,6 +414,7 @@ COMPONENT_NAMES := \
 	dag \
 	fluent-egui \
 	coral-router \
+	fluent-mcp \
 	guidance \
 	guidance-bench \
 	llm \
@@ -431,6 +431,7 @@ fluent-concurrency_PKGS := fluent-concurrency
 dag_PKGS                := fluent-dag
 fluent-egui_PKGS        := fluent-egui
 coral-router_PKGS       := fluent-router coral-router
+fluent-mcp_PKGS         := fluent-mcp
 guidance_PKGS           := guidance-core guidance fluent-concept
 guidance-bench_PKGS  := guidance-bench
 llm_PKGS                := fluent-llm

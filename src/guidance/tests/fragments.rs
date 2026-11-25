@@ -510,6 +510,45 @@ fn vector_search_reads_legacy_fp32_rows() {
 }
 
 #[test]
+fn embedding_storage_audit_separates_legacy_fp32_from_q8() {
+    // M3.3 method check: the storage audit must attribute bytes to
+    // the legacy fp32 column vs the canonical q8 column per row
+    // shape, so a real-index audit (needs an embed backend + full
+    // corpus; not this fixture) can decide migrate-or-drop on
+    // measured numbers instead of guesses.
+    let db = GuidanceSearchDb::open_in_memory().expect("db");
+    let mut legacy = frag("legacy", None, "Legacy", "legacy code");
+    legacy.embedding = Some(vec![1.0, 0.0]);
+    let mut current = frag("current", None, "Current", "current code");
+    current.embedding = Some(vec![0.0, 1.0]);
+    db.upsert_fragments(&file_a(), &[legacy, current], &[])
+        .expect("upsert");
+    let fp32_blob = search_vector::math::vec_to_bytes(&[1.0f32, 0.0]);
+    db.docs
+        .sqlite_store()
+        .execute(
+            "UPDATE fragments SET embedding = ?1, embedding_q8 = NULL WHERE id = 'legacy'",
+            &[&fp32_blob],
+        )
+        .expect("legacy fp32 row");
+    let (fp32_bytes, q8_bytes, legacy_rows, q8_rows): (i64, i64, i64, i64) = db
+        .docs
+        .sqlite_store()
+        .query_row(
+            "SELECT COALESCE(SUM(LENGTH(embedding)), 0), COALESCE(SUM(LENGTH(embedding_q8)), 0), \
+             SUM(embedding IS NOT NULL), SUM(embedding_q8 IS NOT NULL) FROM fragments",
+            &[],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("audit")
+        .unwrap();
+    assert_eq!(legacy_rows, 1, "exactly the legacy row carries fp32");
+    assert_eq!(q8_rows, 1, "exactly the current row carries q8");
+    assert_eq!(fp32_bytes, 8, "2-dim fp32 blob");
+    assert!(q8_bytes > fp32_bytes, "q8 envelope carries dims+header");
+}
+
+#[test]
 fn fragment_freshness_none_for_unknown_file() {
     // No committed row → no fingerprint (caller must ingest).
     let db = GuidanceSearchDb::open_in_memory().expect("db");

@@ -1,5 +1,5 @@
 {
-  "reason": "wasm-plugin + wasm-llm-tools crates joined the make matrix (11 components)",
-  "date": "2026-11-21",
-  "components": ["common-core", "coral", "coral-router", "dag", "fluent-concurrency", "fluent-egui", "fluent-wvr", "guidance", "orator", "wasm-llm-tools", "wasm-plugin"]
+  "reason": "fluent-mcp crate joined the make matrix as its own component (12 components)",
+  "date": "2026-11-25",
+  "components": ["common-core", "coral", "coral-router", "dag", "fluent-concurrency", "fluent-egui", "fluent-mcp", "fluent-wvr", "guidance", "orator", "wasm-llm-tools", "wasm-plugin"]
 }

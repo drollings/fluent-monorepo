@@ -47,6 +47,155 @@ impl From<serde_json::Error> for JsonRpcError {
     }
 }
 
+/// Maximum line length on the wire (1 MiB, constant-with-revisit:
+/// legitimate MCP lines are KBs — three orders of headroom — while
+/// an unbounded `read_line` is a memory-exhaustion vector. Revisit
+/// trigger: legitimate traffic approaching the cap needs a framing
+/// upgrade, not a bigger number).
+pub const MAX_LINE_BYTES: usize = 1 << 20;
+
+/// Outcome of one bounded line read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LineRead {
+    /// A complete line within cap (newline stripped; may be empty).
+    Line(String),
+    /// Clean EOF (no bytes pending).
+    Eof,
+    /// Overlong line: the remainder was drained so the next read
+    /// starts clean; the caller skips it without dispatching.
+    Skipped,
+}
+
+/// Read one line bounded by `cap` content bytes (newline excluded):
+/// a complete line, clean EOF, or a drained-and-skipped overlong
+/// line. Invalid UTF-8 degrades lossy (a downstream parse error),
+/// never a fatal server exit.
+pub fn read_bounded_line(
+    reader: &mut impl BufRead,
+    cap: usize,
+) -> Result<LineRead, IoError> {
+    let mut content: Vec<u8> = Vec::new();
+    let mut overlong = false;
+    loop {
+        // Copy the window out before consuming: `fill_buf`'s borrow
+        // cannot overlap `consume`.
+        enum Step {
+            Eof,
+            NewlineAt(usize),
+            Bytes(Vec<u8>),
+        }
+        let step = {
+            let chunk = reader.fill_buf()?;
+            if chunk.is_empty() {
+                Step::Eof
+            } else if overlong {
+                match chunk.iter().position(|&b| b == b'\n') {
+                    Some(pos) => Step::NewlineAt(pos),
+                    None => Step::Bytes(Vec::new()),
+                }
+            } else {
+                // Invariant: `content.len() <= cap`, so `room >= 1` and
+                // every iteration consumes at least one byte.
+                let room = cap + 1 - content.len();
+                let window = &chunk[..chunk.len().min(room)];
+                match window.iter().position(|&b| b == b'\n') {
+                    Some(pos) => Step::NewlineAt(pos),
+                    None => Step::Bytes(window.to_vec()),
+                }
+            }
+        };
+        match step {
+            Step::Eof => {
+                if overlong {
+                    return Ok(LineRead::Skipped);
+                }
+                if content.is_empty() {
+                    return Ok(LineRead::Eof);
+                }
+                return Ok(LineRead::Line(String::from_utf8_lossy(&content).into_owned()));
+            }
+            Step::NewlineAt(pos) => {
+                if overlong {
+                    reader.consume(pos + 1);
+                    return Ok(LineRead::Skipped);
+                }
+                content.extend_from_slice(&{
+                    let chunk = reader.fill_buf()?;
+                    chunk[..pos].to_vec()
+                });
+                reader.consume(pos + 1);
+                return Ok(LineRead::Line(String::from_utf8_lossy(&content).into_owned()));
+            }
+            Step::Bytes(bytes) => {
+                if overlong {
+                    // Drain the overlong tail without storing it.
+                    let chunk = reader.fill_buf()?;
+                    let n = chunk.len();
+                    reader.consume(n);
+                    continue;
+                }
+                let n = bytes.len();
+                content.extend_from_slice(&bytes);
+                reader.consume(n);
+                if content.len() > cap {
+                    overlong = true;
+                    content.clear();
+                }
+            }
+        }
+    }
+}
+
+/// Drive a line-delimited JSON-RPC 2.0 session over any buffered
+/// streams: the hermetic core behind [`serve_stdio`]. Each line is
+/// independent — no cross-request state, so ordering is sequential
+/// and deterministic. Overlong lines are drained and skipped
+/// (never dispatched, never answered); empty lines are skipped;
+/// an empty `Ok` response is the notification channel (nothing is
+/// written); handler errors render with a null id.
+pub fn process_lines<H: JsonRpcHandler>(
+    reader: &mut impl BufRead,
+    writer: &mut impl Write,
+    handler: &H,
+    cap: usize,
+) -> Result<(), IoError> {
+    loop {
+        match read_bounded_line(reader, cap)? {
+            LineRead::Eof => return Ok(()),
+            LineRead::Skipped => {}
+            LineRead::Line(line) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                match handler.handle_request(trimmed) {
+                    Ok(response) => {
+                        if !response.is_empty() {
+                            writeln!(writer, "{response}")?;
+                            writer.flush()?;
+                        }
+                    }
+                    // Parse/deserialization errors — write a JSON-RPC error response
+                    // so the client gets something structured instead of silence.
+                    Err(e) => {
+                        let resp = JsonRpcResponse {
+                            jsonrpc: "2.0".into(),
+                            id: None,
+                            result: None,
+                            error: Some(e),
+                        };
+                        let json = serde_json::to_string(&resp).map_err(|_| {
+                            io::Error::new(io::ErrorKind::InvalidData, "failed to serialize error")
+                        })?;
+                        writeln!(writer, "{json}")?;
+                        writer.flush()?;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Standard JSON-RPC "method not found" error code.
 pub const METHOD_NOT_FOUND: i32 = -32601;
 
@@ -98,8 +247,9 @@ pub trait JsonRpcHandler: Send + Sync {
 
 /// Drive a line-delimited JSON-RPC 2.0 server over STDIO.
 ///
-/// Reads lines from stdin, calls `handler.handle_request` for each non-empty
-/// line, and writes the response to stdout. Returns when stdin is closed.
+/// Thin stdin/stdout shell over [`process_lines`] (which owns the
+/// line discipline: caps, skip-and-continue, empty-line and
+/// notification skipping). Returns when stdin is closed.
 ///
 /// # Examples
 ///
@@ -130,36 +280,7 @@ pub trait JsonRpcHandler: Send + Sync {
 pub fn serve_stdio<H: JsonRpcHandler>(handler: &H) -> Result<(), IoError> {
     let stdin = io::stdin();
     let stdout = io::stdout();
+    let mut stdin = stdin.lock();
     let mut stdout = stdout.lock();
-
-    for line in stdin.lock().lines() {
-        let line = line?;
-        let trimmed = line.trim().to_string();
-        if trimmed.is_empty() {
-            continue;
-        }
-        match handler.handle_request(&trimmed) {
-            Ok(response) => {
-                writeln!(stdout, "{response}")?;
-                stdout.flush()?;
-            }
-            // Parse/deserialization errors — write a JSON-RPC error response
-            // so the client gets something structured instead of silence.
-            Err(e) => {
-                let resp = JsonRpcResponse {
-                    jsonrpc: "2.0".into(),
-                    id: None,
-                    result: None,
-                    error: Some(e),
-                };
-                let json = serde_json::to_string(&resp).map_err(|_| {
-                    io::Error::new(io::ErrorKind::InvalidData, "failed to serialize error")
-                })?;
-                writeln!(stdout, "{json}")?;
-                stdout.flush()?;
-            }
-        }
-    }
-
-    Ok(())
+    process_lines(&mut stdin, &mut stdout, handler, MAX_LINE_BYTES)
 }

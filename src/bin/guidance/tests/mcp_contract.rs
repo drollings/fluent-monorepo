@@ -193,7 +193,9 @@ fn explain_hybrid_routes_accepted() {
     for arguments in [
         serde_json::json!({"query": "mcp_anchor_fn", "fuse": true}),
         serde_json::json!({"query": "mcp_anchor_fn", "fts": true}),
-        serde_json::json!({"query": "mcp_anchor_fn", "vector": true}),
+        // `vector: true` without a configured embedder is a named
+        // decline, not a result (covered by
+        // `vector_without_backend_declines_on_both_surfaces`).
         serde_json::json!({"queries": ["mcp_anchor_fn", "other"], "limit": 5}),
         serde_json::json!({"query": "mcp_anchor_fn", "freshness": "wait_for_fresh"}),
         serde_json::json!({"query": "mcp_anchor_fn", "globs": ["src/**"], "preferSymbol": true}),
@@ -353,4 +355,167 @@ fn status_reports_counts() {
     );
     let text = content_text(&response);
     assert!(text.contains("node_count"), "{text}");
+}
+
+/// Parity fixture: two files with disjoint distinctive symbols, so a
+/// single-symbol query has an unambiguous rank-1 on both surfaces.
+fn parity_workspace() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("lib.rs"),
+        "/// Adds one.\npub fn parity_alpha_fn() -> u64 {\n    1\n}\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.path().join("other.rs"),
+        "/// Subtracts one.\npub fn parity_beta_fn() -> u64 {\n    2\n}\n",
+    )
+    .expect("write");
+    dir
+}
+
+/// Ordered workspace-relative paths from CLI `### Citations` rows
+/// (`rel:start-end @ b3:hash`, rank order).
+fn cli_citation_paths(text: &str) -> Vec<String> {
+    let mut in_section = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.trim() == "### Citations" {
+            in_section = true;
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if line.trim().starts_with("### ") {
+            break;
+        }
+        let row = line.trim_start_matches("- ").trim();
+        if row.is_empty() || row == "unverified" {
+            continue;
+        }
+        let rel = row.split(" @").next().unwrap_or(row);
+        if let Some((path, _)) = rel.rsplit_once(':') {
+            out.push(path.to_string());
+        }
+    }
+    out
+}
+
+/// Ordered workspace-relative paths from the MCP envelope
+/// `citations` (`source:line`, rank order).
+fn mcp_citation_paths(response: &serde_json::Value) -> Vec<String> {
+    response["result"]["envelope"]["citations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|c| c.as_str())
+        .filter_map(|c| c.rsplit_once(':').map(|(path, _)| path.to_string()))
+        .collect()
+}
+
+#[test]
+fn explain_matches_cli_search_ordering_and_abstention() {
+    // M1 parity: one recall core + one policy mapping ⇒ identical
+    // fused top-10 order and identical abstention on both surfaces.
+    let dir = parity_workspace();
+    let dir_path = dir.path();
+    sync(dir_path, "mcp.db", false);
+    let root = dir_path.to_str().unwrap().to_string();
+    let db = dir_path.join("mcp.db").to_str().unwrap().to_string();
+    // Grounded identifier query, prefer-symbol on both shells so the
+    // plans agree exactly.
+    let out = run(
+        dir_path,
+        &[
+            "search",
+            "parity_alpha_fn",
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+            "--prefer-symbol",
+        ],
+    );
+    assert!(out.status.success(), "cli search: {out:?}");
+    let cli_paths = cli_citation_paths(&stdout(&out));
+    assert!(!cli_paths.is_empty(), "cli cites: {}", stdout(&out));
+    let mut client = McpClient::spawn(dir_path, "agent");
+    let response =
+        client.explain(serde_json::json!({"query": "parity_alpha_fn", "preferSymbol": true}));
+    assert!(response["result"].is_object(), "{response}");
+    assert_eq!(
+        cli_citation_paths(&stdout(&out)),
+        mcp_citation_paths(&response),
+        "identical ordering: cli vs {response}"
+    );
+    // Nonsense abstains on both surfaces, never confabulates.
+    let out = run(
+        dir_path,
+        &[
+            "search",
+            "xyzzy-nonexistent-symbol-qqq",
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+        ],
+    );
+    assert!(out.status.success(), "cli abstains zero-exit: {out:?}");
+    assert!(
+        stdout(&out).contains("No results found."),
+        "cli abstains: {}",
+        stdout(&out)
+    );
+    let response = client.explain(serde_json::json!({"query": "xyzzy-nonexistent-symbol-qqq"}));
+    assert!(response["result"].is_object(), "{response}");
+    assert!(
+        content_text(&response).contains("No results found."),
+        "mcp abstains: {response}"
+    );
+    assert!(
+        mcp_citation_paths(&response).is_empty(),
+        "abstention cites nothing: {response}"
+    );
+}
+
+#[test]
+fn vector_without_backend_declines_on_both_surfaces() {
+    // No embedder configured: explicit `vector` is a named decline on
+    // both surfaces (never a silent lemma fallback on MCP, never raw
+    // junk on CLI).
+    let dir = parity_workspace();
+    let dir_path = dir.path();
+    sync(dir_path, "mcp.db", false);
+    let mut client = McpClient::spawn(dir_path, "agent");
+    let response = client.explain(serde_json::json!({"query": "parity_alpha_fn", "vector": true}));
+    assert!(response["error"].is_object(), "{response}");
+    assert!(
+        response["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("needs an embedding backend"),
+        "{response}"
+    );
+    let root = dir_path.to_str().unwrap().to_string();
+    let db = dir_path.join("mcp.db").to_str().unwrap().to_string();
+    let out = run(
+        dir_path,
+        &[
+            "search",
+            "parity_alpha_fn",
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+            "--vector",
+        ],
+    );
+    assert!(!out.status.success(), "cli declines nonzero-exit: {out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        stderr.contains("needs an embedding backend"),
+        "cli declines named: {stderr}"
+    );
 }

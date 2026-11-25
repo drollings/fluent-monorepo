@@ -1058,3 +1058,7 @@ fn extract_script_blocks(
 #[cfg(test)]
 #[path = "../../tests/extract_code.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/extract_parity.rs"]
+mod parity_tests;

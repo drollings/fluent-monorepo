@@ -56,6 +56,11 @@ const ENTRIES: &[Entry] = &[
         component: Some("fluent-egui"),
     },
     Entry {
+        prefix: "src/fluent-mcp",
+        package: "fluent-mcp",
+        component: Some("fluent-mcp"),
+    },
+    Entry {
         prefix: "src/router",
         package: "fluent-router",
         component: Some("coral-router"),

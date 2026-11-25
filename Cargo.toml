@@ -11,6 +11,7 @@ members = [
     "src/guidance",
     "src/guidance-bench",
     "src/dag",
+    "src/fluent-mcp",
     "src/types",
     "src/common-core",
     "src/vector-math",

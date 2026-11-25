@@ -9,14 +9,22 @@ struct RecordingProvider {
     calls: std::sync::Mutex<Vec<String>>,
     batch_calls: std::sync::Mutex<usize>,
     dims: u32,
+    name: &'static str,
 }
 
 impl RecordingProvider {
     fn new(dims: u32) -> Self {
+        Self::named(dims, "recording")
+    }
+
+    /// Same recorder under a different model identity: the cache key
+    /// is `(model, adapter, text)`, so names scope isolation.
+    fn named(dims: u32, name: &'static str) -> Self {
         Self {
             calls: std::sync::Mutex::new(Vec::new()),
             batch_calls: std::sync::Mutex::new(0),
             dims,
+            name,
         }
     }
 
@@ -31,7 +39,7 @@ impl RecordingProvider {
 
 impl EmbeddingProvider for RecordingProvider {
     fn name(&self) -> &'static str {
-        "recording"
+        self.name
     }
 
     fn dimensions(&self) -> u32 {
@@ -191,6 +199,7 @@ fn embeddings_cache_default_namespace_key_unchanged() {
 
 #[test]
 fn cached_provider_evicts_when_full() {
+
     // Total capacity is shards × per-shard cap: inserting far more distinct
     // keys than the bound guarantees eviction deterministically (no hash
     // luck involved — `inserted - bound` entries must have been evicted).
@@ -213,5 +222,51 @@ fn cached_provider_evicts_when_full() {
     assert!(
         len < inserted,
         "eviction happened: {len} resident of {inserted} inserted"
+    );
+}
+
+/// M11.2 control (kill on any stale serve): the cache key is
+/// `(model, adapter, text)`, so a model-fingerprint change that
+/// renames the provider isolates — the new name misses and
+/// recomputes instead of serving the old name's vectors.
+#[test]
+fn embeddings_cache_isolates_model_names() {
+    let a =
+        CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
+    let b =
+        CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-b"), 16);
+    let from_a = a.embed("hello").unwrap();
+    // Same text, different model: a miss, never a's vector.
+    let from_b = b.embed("hello").unwrap();
+    assert_eq!(a.inner.calls(), vec!["hello".to_string()]);
+    assert_eq!(b.inner.calls(), vec!["hello".to_string()]);
+    assert_eq!(from_a, from_b, "same content encodes identically");
+    // Reuse stays inside the namespace on both sides.
+    let _ = a.embed("hello").unwrap();
+    let _ = b.embed("hello").unwrap();
+    assert_eq!(a.inner.calls().len(), 1);
+    assert_eq!(b.inner.calls().len(), 1);
+}
+
+/// M11.2 invalidation contract: caches are per-instance, so a
+/// re-embed generation (new provider, same model name) starts empty
+/// — a same-name model swap after reconstruction can never be served
+/// stale from the previous generation's cache. No TTL involved: the
+/// values are immutable per key, the instance is the epoch.
+#[test]
+fn embeddings_cache_dies_with_its_instance() {
+    let first =
+        CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
+    let _ = first.embed("hello").unwrap();
+    assert_eq!(first.inner.calls().len(), 1);
+    drop(first);
+    // Same model name, new generation: a miss, never a ghost hit.
+    let second =
+        CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
+    let _ = second.embed("hello").unwrap();
+    assert_eq!(
+        second.inner.calls(),
+        vec!["hello".to_string()],
+        "new instance shares no state with the dropped one"
     );
 }

@@ -88,3 +88,7 @@ pub mod sync {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/no_interlingua.rs"]
+mod no_interlingua_gate_tests;

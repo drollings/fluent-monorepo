@@ -1193,3 +1193,221 @@ fn term_gated_term_free_plan_stays_keep_all() {
         "no significant terms means no floor"
     );
 }
+
+fn gated_plan() -> SearchPlan {
+    SearchPlan {
+        routes: vec![SearchPlanRoute {
+            mode: SearchPlanRouteMode::Fts,
+            query: "swamps RRF error message".to_string(),
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn for_surface_matches_fuse_strictness() {
+    // Moved (not copied) from the search shell: Fuse runs the term
+    // floor strict — an all-junk set empties instead of citing junk.
+    use crate::query::recall::{RecallPolicy, SearchMode};
+    let plan = gated_plan();
+    let policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
+    let derived = RecallPolicy::term_gated(&plan);
+    assert_eq!(
+        policy.gate.min_matched_terms,
+        derived.gate.min_matched_terms
+    );
+    assert!(!policy.gate.fail_open);
+    assert!(!policy.gate.is_keep_all());
+}
+
+#[test]
+fn for_surface_grounds_fts_and_leaves_vector_raw() {
+    // Same floor derivation as Fuse, but strict only on FTS: junk-only
+    // FTS queries abstain, while Vector stays fail-open (a semantic
+    // hit is supposed to mention no query terms, and the mode doubles
+    // as the raw-ANN inspection path, so it never empties).
+    use crate::query::recall::{RecallPolicy, SearchMode};
+    let plan = gated_plan();
+    let derived = RecallPolicy::term_gated(&plan);
+    let fts = RecallPolicy::for_surface(&plan, SearchMode::Fts);
+    assert_eq!(fts.gate.min_matched_terms, derived.gate.min_matched_terms);
+    assert!(
+        (fts.gate.vector_margin - derived.gate.vector_margin).abs() < f64::EPSILON,
+        "margin unchanged by the move"
+    );
+    assert!(!fts.gate.fail_open);
+    let vector = RecallPolicy::for_surface(&plan, SearchMode::Vector);
+    assert_eq!(
+        vector.gate.min_matched_terms,
+        derived.gate.min_matched_terms
+    );
+    assert!(vector.gate.fail_open);
+    // Rg never fuses: the inspection shell stays keep-all.
+    assert!(RecallPolicy::for_surface(&plan, SearchMode::Rg)
+        .gate
+        .is_keep_all());
+}
+
+#[test]
+fn recall_reuses_cached_embeddings_across_calls() {
+    // M3.1 wiring proof: `run_recall` embeds through the provider, so
+    // a cached provider serves the second identical recall without
+    // touching the backend. No prod change — the test pins the wiring.
+    use fluent_llm::embeddings::{BatchEmbedding, CachedEmbeddingProvider, EmbeddingError};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct CountingInner {
+        calls: std::sync::Arc<AtomicUsize>,
+    }
+    impl fluent_llm::embeddings::EmbeddingProvider for CountingInner {
+        fn name(&self) -> &'static str {
+            "counting-m3"
+        }
+        fn dimensions(&self) -> u32 {
+            2
+        }
+        fn embed(&self, _text: &str) -> Result<Vec<f32>, fluent_llm::embeddings::EmbeddingError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![1.0, 0.0])
+        }
+        fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+            for _ in texts {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(BatchEmbedding {
+                flat: texts.iter().flat_map(|_| [1.0, 0.0]).collect(),
+                count: texts.len(),
+                dims: 2,
+            })
+        }
+    }
+    let calls = std::sync::Arc::new(AtomicUsize::new(0));
+    let inner = CountingInner {
+        calls: calls.clone(),
+    };
+    let cached = CachedEmbeddingProvider::new(inner);
+    let storage = FakeStorage::new();
+    let plan = SearchPlan {
+        routes: vec![
+            route(SearchPlanRouteMode::Vector, "semantic alpha"),
+            route(SearchPlanRouteMode::Vector, "semantic alpha"),
+        ],
+        ..Default::default()
+    };
+    run_recall(&plan, &storage, Some(&cached), None).expect("first recall");
+    let after_first = calls.load(Ordering::SeqCst);
+    assert_eq!(after_first, 1, "one backend call for the duplicated text");
+    run_recall(&plan, &storage, Some(&cached), None).expect("second recall");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        after_first,
+        "second identical recall is fully cached"
+    );
+}
+
+#[test]
+fn recall_stays_correct_under_concurrent_embedding() {
+    // M3.2: threads racing the same recall get identical results with
+    // no panic or deadlock. Duplicate backend compute under a race is
+    // a documented benign outcome (exact key-equality reuse, shared
+    // allocation), so this asserts correctness, never single-compute.
+    let plan = SearchPlan {
+        routes: vec![route(SearchPlanRouteMode::Vector, "semantic alpha")],
+        ..Default::default()
+    };
+    let storage = FakeStorage::new();
+    let embedder = FakeEmbedder;
+    let first = run_recall(&plan, &storage, Some(&embedder), None).expect("recall");
+    let first_ids: Vec<String> = first.hits.iter().map(|h| h.entity.id.clone()).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            let (plan_ref, storage_ref, embedder_ref, first_ref) =
+                (&plan, &storage, &embedder, &first_ids);
+            scope.spawn(move || {
+                let output = run_recall(plan_ref, storage_ref, Some(embedder_ref), None)
+                    .expect("concurrent recall");
+                let ids: Vec<String> = output.hits.iter().map(|h| h.entity.id.clone()).collect();
+                assert_eq!(ids, *first_ref, "identical hits under race");
+            });
+        }
+    });
+}
+
+#[test]
+fn recall_cache_on_matches_cache_off_with_fewer_backend_calls() {
+    // M11.1 A/A: the same plans through the raw backend (cache off)
+    // and the cached provider (cache on) must agree hit-for-hit,
+    // while the cached arm issues one backend call per distinct text.
+    // Backend call counts are the wall-clock proxy (this env is too
+    // noisy for timing asserts); the CALIBRATION line carries the
+    // numbers for the DECISIONS entry.
+    use fluent_llm::embeddings::{BatchEmbedding, CachedEmbeddingProvider, EmbeddingError};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct CountingInner {
+        calls: std::sync::Arc<AtomicUsize>,
+    }
+    impl fluent_llm::embeddings::EmbeddingProvider for CountingInner {
+        fn name(&self) -> &'static str {
+            "counting-m11"
+        }
+        fn dimensions(&self) -> u32 {
+            2
+        }
+        fn embed(&self, _text: &str) -> Result<Vec<f32>, fluent_llm::embeddings::EmbeddingError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![1.0, 0.0])
+        }
+        fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+            for _ in texts {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(BatchEmbedding {
+                flat: texts.iter().flat_map(|_| [1.0, 0.0]).collect(),
+                count: texts.len(),
+                dims: 2,
+            })
+        }
+    }
+    let plan = SearchPlan {
+        routes: vec![
+            route(SearchPlanRouteMode::Vector, "semantic alpha"),
+            route(SearchPlanRouteMode::Vector, "semantic alpha"),
+            route(SearchPlanRouteMode::Vector, "semantic beta"),
+        ],
+        ..Default::default()
+    };
+    let storage = FakeStorage::new();
+    let off_calls = std::sync::Arc::new(AtomicUsize::new(0));
+    let off_output = run_recall(
+        &plan,
+        &storage,
+        Some(&CountingInner {
+            calls: off_calls.clone(),
+        }),
+        None,
+    )
+    .expect("cache-off recall");
+    let on_calls = std::sync::Arc::new(AtomicUsize::new(0));
+    let cached = CachedEmbeddingProvider::new(CountingInner {
+        calls: on_calls.clone(),
+    });
+    let on_output = run_recall(&plan, &storage, Some(&cached), None).expect("cache-on recall");
+    let off_ids: Vec<String> = off_output
+        .hits
+        .iter()
+        .map(|h| h.entity.id.clone())
+        .collect();
+    let on_ids: Vec<String> = on_output
+        .hits
+        .iter()
+        .map(|h| h.entity.id.clone())
+        .collect();
+    // Recall agreement: identical hit sequences either way.
+    assert_eq!(on_ids, off_ids, "cache must not move recall");
+    let off = off_calls.load(Ordering::SeqCst);
+    let on = on_calls.load(Ordering::SeqCst);
+    eprintln!("CALIBRATION recall cache-off backend calls={off} cache-on={on}");
+    // Wall-clock proxy: the cached arm computes each distinct text
+    // once (2: alpha + beta); the raw arm recomputes every route.
+    assert_eq!(on, 2, "one backend call per distinct text, got {on}");
+    assert!(off > on, "cache-off must do strictly more work: {off} vs {on}");
+}

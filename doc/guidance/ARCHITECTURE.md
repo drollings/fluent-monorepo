@@ -166,7 +166,10 @@ wholesale load per query (deterministic, model-free);
 (`guidance_explain` always; `guidance_status` and `guidance_call_tool` under
 the `Full` toolset — the latter dispatches the process's own `SelectToolUnit`
 through a single-node `wasm-plugin` workspace and returns the result with
-its selection audit).
+its selection audit); `adapter.rs` is the single-node knowledge source
+(`GuidanceNode: KnowledgeSource`) plus the serving logic the MCP shell
+delegates to (recall, status counts, tool dispatch — the shell keeps
+transport, toolset gating, parsing, and presentation).
 
 Commands: `explain` (with `--no-llm`, `--freshen`, `--strict`,
 `--require-answer`, `--trace`, `--format md|json`), `search`

@@ -9,6 +9,7 @@
 //! seam, ledger-free unit-testable over the in-memory double.
 
 pub mod assembler;
+pub mod contrast;
 pub mod csr_graph;
 pub mod freq_table;
 pub mod index_header;

@@ -15,6 +15,7 @@ use guidance_core::runtime;
 use guidance_core::sync_engine::SyncEngine;
 use guidance_core::walk;
 
+mod adapter;
 mod benchmark;
 mod embed;
 mod freshen;

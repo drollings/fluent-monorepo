@@ -1151,7 +1151,7 @@ fn span_repo_sweep_classifies_unresolved() {
 }
 
 #[test]
-fn single_route_policy_grounds_fts_and_leaves_vector_raw() {
+fn for_surface_grounds_fts_and_leaves_vector_raw() {
     use guidance_core::query::recall::RecallPolicy;
     let plan = SearchPlan {
         routes: vec![SearchPlanRoute {
@@ -1160,7 +1160,7 @@ fn single_route_policy_grounds_fts_and_leaves_vector_raw() {
         }],
         ..Default::default()
     };
-    let fts = super::single_route_policy(&plan, SearchMode::Fts);
+    let fts = RecallPolicy::for_surface(&plan, SearchMode::Fts);
     // Same floor derivation as Fuse, but strict: junk-only FTS
     // queries abstain instead of citing junk.
     let derived = RecallPolicy::term_gated(&plan);
@@ -1171,7 +1171,7 @@ fn single_route_policy_grounds_fts_and_leaves_vector_raw() {
     // H-24: vector gets the same grounding floor but fail-open —
     // mixed sets narrow, pure-junk sets stay (raw-ANN inspection
     // contract preserved; never empties).
-    let vector = super::single_route_policy(&plan, SearchMode::Vector);
+    let vector = RecallPolicy::for_surface(&plan, SearchMode::Vector);
     assert_eq!(
         vector.gate.min_matched_terms,
         derived.gate.min_matched_terms
