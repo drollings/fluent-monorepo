@@ -78,7 +78,12 @@ fn seed() -> GuidanceSearchDb {
 }
 
 fn fused_plan(query: &str) -> SearchPlan {
-    plan_from_query(query, QueryIntent::GeneralSearch, 3)
+    use guidance_core::query::planner::PlannedQuery;
+    let planned = PlannedQuery {
+        intent: QueryIntent::GeneralSearch,
+        prefer_symbol: false,
+    };
+    plan_from_query(query, &planned, 3)
 }
 
 /// Pure lexical baseline (the zvec-lexical role): storage FTS directly,

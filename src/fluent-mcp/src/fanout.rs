@@ -47,6 +47,14 @@ pub const DEFAULT_MAX_CONCURRENCY: usize = 8;
 /// cap, and a worker cap. Overruns truncate to a marked abstention —
 /// the slow source is contained, never silent and never stalling the
 /// merge.
+///
+/// The wall-clock budget bounds the waiter, never the work: a timed-out
+/// `spawn_blocking` backend runs to completion detached (aborting the
+/// handle cannot stop the thread — it would report containment while
+/// the pool still leaks). The in-flight overrun gauge on the registry
+/// observes the leak instead: increment on timeout fire, decrement
+/// when the detached task completes. The count is a load signal only
+/// and never steers serving without a calibration entry authorizing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FanoutBudgets {
     /// Hits requested from each source (and the post-filter ceiling).
@@ -87,6 +95,41 @@ impl Default for FanoutBudgets {
             per_source_timeout: DEFAULT_PER_SOURCE_TIMEOUT,
             max_concurrency: DEFAULT_MAX_CONCURRENCY,
         }
+    }
+}
+
+/// In-flight overrun count: how many timed-out backends are still
+/// running detached. Cloned cheaply (one atomic behind one `Arc`);
+/// the waiter increments on timeout fire and a detached watcher
+/// decrements when that backend finally answers.
+#[derive(Debug, Clone, Default)]
+pub struct OverrunGauge {
+    inner: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl OverrunGauge {
+    /// Zero overruns observed.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        }
+    }
+
+    /// Current in-flight overrun count (advisory load signal).
+    #[must_use]
+    pub fn load(&self) -> usize {
+        self.inner.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Record one timeout fire.
+    pub(crate) fn inc(&self) {
+        self.inner.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Record one detached completion.
+    pub(crate) fn dec(&self) {
+        self.inner.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -141,6 +184,7 @@ pub async fn fan_out(
     let node_ids: Vec<NodeId> = sources.iter().map(|s| s.node_id().clone()).collect();
     let limit = budgets.per_source_limit;
     let timeout = budgets.per_source_timeout;
+    let gauge = registry.overrun_gauge();
     // The queue holds the whole submission (fail-fast push never
     // trips); only the worker count is capped, so excess sources wave.
     let workers = sources.len().min(budgets.max_concurrency.max(1));
@@ -153,46 +197,61 @@ pub async fn fan_out(
         move |source: Arc<dyn KnowledgeSource>| {
             let query = query.clone();
             let scope = scope.clone();
+            let gauge = gauge.clone();
             async move {
                 let node = source.node_id().clone();
-                let task = tokio::task::spawn_blocking(move || source.search(&query, limit));
-                let outcome = match tokio::time::timeout(timeout, task).await {
-                    Err(_) => SourceOutcome {
-                        node,
-                        hits: Vec::new(),
-                        abstained: true,
-                        truncated: true,
-                        error: Some(SourceError::Unavailable(
-                            "per-source wall-clock budget exceeded".to_string(),
-                        )),
+                let mut task = tokio::task::spawn_blocking(move || source.search(&query, limit));
+                // Biased toward completion: a backend that answered as
+                // the budget expired counts as answered, not overrun.
+                // Timeout bounds the wait only — the work continues
+                // detached and the gauge observes it till it lands.
+                let outcome = tokio::select! {
+                    biased;
+                    result = &mut task => match result {
+                        Err(_join) => SourceOutcome {
+                            node,
+                            hits: Vec::new(),
+                            abstained: true,
+                            truncated: true,
+                            error: Some(SourceError::Unavailable("source task failed".to_string())),
+                        },
+                        Ok(Err(error)) => SourceOutcome {
+                            node,
+                            hits: Vec::new(),
+                            abstained: true,
+                            truncated: false,
+                            error: Some(error),
+                        },
+                        Ok(Ok(found)) => {
+                            let hits: Vec<RankedHit> = found
+                                .into_iter()
+                                .filter(|hit| scope.covers(&node, &hit.path))
+                                .take(limit)
+                                .collect();
+                            let abstained = hits.is_empty();
+                            SourceOutcome {
+                                node,
+                                hits,
+                                abstained,
+                                truncated: false,
+                                error: None,
+                            }
+                        }
                     },
-                    Ok(Err(_join)) => SourceOutcome {
-                        node,
-                        hits: Vec::new(),
-                        abstained: true,
-                        truncated: true,
-                        error: Some(SourceError::Unavailable("source task failed".to_string())),
-                    },
-                    Ok(Ok(Err(error))) => SourceOutcome {
-                        node,
-                        hits: Vec::new(),
-                        abstained: true,
-                        truncated: false,
-                        error: Some(error),
-                    },
-                    Ok(Ok(Ok(found))) => {
-                        let hits: Vec<RankedHit> = found
-                            .into_iter()
-                            .filter(|hit| scope.covers(&node, &hit.path))
-                            .take(limit)
-                            .collect();
-                        let abstained = hits.is_empty();
+                    () = tokio::time::sleep(timeout) => {
+                        gauge.inc();
+                        tokio::spawn(async move {
+                            let _ = task.await;
+                            gauge.dec();
+                        });
                         SourceOutcome {
                             node,
-                            hits,
-                            abstained,
-                            truncated: false,
-                            error: None,
+                            hits: Vec::new(),
+                            abstained: true,
+                            truncated: true,
+                            error: Some(SourceError::Unavailable(
+                                "per-source wall-clock budget exceeded".to_string(),
+                            )),
                         }
                     }
                 };

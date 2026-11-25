@@ -430,9 +430,8 @@ impl QueryEngine {
         } else {
             query.to_string()
         };
-        let mut fsm = strategy::FsmEngine::new();
-        let intent = fsm.run(&expanded_query).intent;
-        let plan = plan_from_query(&expanded_query, intent, limit);
+        let planned = crate::query::planner::QueryPlanner::plan(&expanded_query, false);
+        let plan = plan_from_query(&expanded_query, &planned, limit);
         let output = run_recall_with_policy(&plan, storage, embedder, nlp, policy)
             .map_err(|error| QueryEngineError::Db(error.to_string()))?;
         if output.hits.is_empty() {

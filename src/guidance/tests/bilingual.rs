@@ -148,8 +148,7 @@ fn ingest(db: &GuidanceSearchDb, id: &str, relative: &str, format: &str, text: &
 fn baseline_hits(db: &GuidanceSearchDb, query: &str, golden_file: &str, nlp: &LazyNlp) -> bool {
     let storage = GuidanceDbStorage::new(db);
     let planned = QueryPlanner::plan(query, false);
-    let mut plan = plan_from_query(query, planned.intent, 10);
-    plan.prefer_symbol = Some(planned.prefer_symbol);
+    let plan = plan_from_query(query, &planned, 10);
     let policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
     let output = run_recall_with_policy(&plan, &storage, None, nlp.get(), policy)
         .expect("baseline recall runs");
@@ -297,8 +296,7 @@ fn parallel_explain_renders_provenance_tagged_contrast() {
 
     let storage = GuidanceDbStorage::new(&rust_db);
     let planned = QueryPlanner::plan("tally_items", false);
-    let mut plan = plan_from_query("tally_items", planned.intent, 5);
-    plan.prefer_symbol = Some(planned.prefer_symbol);
+    let plan = plan_from_query("tally_items", &planned, 5);
     let policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
     let rust_hits = run_recall_with_policy(&plan, &storage, None, nlp.get(), policy)
         .expect("rust explain")
@@ -306,8 +304,7 @@ fn parallel_explain_renders_provenance_tagged_contrast() {
 
     let storage = GuidanceDbStorage::new(&cpp_db);
     let planned = QueryPlanner::plan("tallyItems", false);
-    let mut plan = plan_from_query("tallyItems", planned.intent, 5);
-    plan.prefer_symbol = Some(planned.prefer_symbol);
+    let plan = plan_from_query("tallyItems", &planned, 5);
     let policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
     let cpp_hits = run_recall_with_policy(&plan, &storage, None, nlp.get(), policy)
         .expect("cpp explain")

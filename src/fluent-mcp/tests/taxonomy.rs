@@ -14,6 +14,23 @@ fn descriptors_reject_empty_roots() {
 }
 
 #[test]
+fn fallible_construction_refuses_empty_names() {
+    assert!(NodeId::try_new("").is_err(), "empty name must fail");
+    assert!(NodeId::try_new("n").is_ok(), "non-empty name must build");
+}
+
+#[test]
+fn descriptors_reject_empty_node_identity() {
+    let empty = NodeId(String::new());
+    let err = SourceDescriptor::new(empty, "src", vec!["code".to_string()])
+        .expect_err("empty node must fail");
+    assert!(
+        matches!(err, TaxonomyError::EmptyNode),
+        "fail-closed with a name: {err}"
+    );
+}
+
+#[test]
 fn scope_covers_subtree_prefix_only() {
     let node = NodeId::new("n");
     let scope = Scope::subtree(node.clone(), "src/guidance");

@@ -2,6 +2,7 @@
 //! conversion with trace provenance. The fused recall itself lives in
 //! `recall::run_recall`; this module is the thin shell around it.
 
+use crate::query::planner::PlannedQuery;
 use crate::query::strategy::QueryIntent;
 use crate::query::synthesize::{Stage, StageRecall, StageTrace};
 use crate::search_types::{
@@ -14,8 +15,10 @@ use crate::search_types::{
 /// symbol-filtered recall; Graph intent with one shaped symbol earns a
 /// call-graph route naming that symbol instead (definition-seeking
 /// would promote the definition over the caller — H-52).
+/// Takes the planner verdict whole: intent and symbol preference
+/// arrive together, never derived twice.
 #[must_use]
-pub fn plan_from_query(query: &str, intent: QueryIntent, limit: usize) -> SearchPlan {
+pub fn plan_from_query(query: &str, planned: &PlannedQuery, limit: usize) -> SearchPlan {
     use crate::search_types::SearchPlanRouteMode::{Fts, Graph, Vector};
     let mut routes = vec![
         SearchPlanRoute {
@@ -27,7 +30,7 @@ pub fn plan_from_query(query: &str, intent: QueryIntent, limit: usize) -> Search
             query: query.to_string(),
         },
     ];
-    if intent == QueryIntent::Graph {
+    if planned.intent == QueryIntent::Graph {
         let shaped: Vec<&str> = query
             .split(|c: char| !c.is_alphanumeric() && c != '_' && c != ':')
             .filter(|token| crate::query::tokens::is_identifier_shaped(token))
@@ -43,7 +46,7 @@ pub fn plan_from_query(query: &str, intent: QueryIntent, limit: usize) -> Search
         routes,
         limit: Some(limit),
         trace: true,
-        prefer_symbol: Some(intent == QueryIntent::SingleIdentifier),
+        prefer_symbol: Some(planned.prefer_symbol),
         ..Default::default()
     }
 }

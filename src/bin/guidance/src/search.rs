@@ -113,12 +113,8 @@ pub fn build_search_plan(
             // preference derive together (H-1/H-52 doctrine); the plan
             // below only translates the verdict into routes.
             let planned = QueryPlanner::plan(query, prefer_symbol);
-            let mut plan = plan_from_query(query, planned.intent, limit);
+            let mut plan = plan_from_query(query, &planned, limit);
             plan.trace = trace;
-            // Symbol preference arrives with the verdict (intent-decided,
-            // never flag-gated): the planner already applied the scope
-            // rule, so the shell only carries it into the plan.
-            plan.prefer_symbol = Some(planned.prefer_symbol);
             plan.globs = globs_opt;
             plan.symbol_types = symbol_types_opt;
             plan

@@ -21,12 +21,10 @@ use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
 use guidance_core::query::ingest::LazyNlp;
 use guidance_core::query::planner::QueryPlanner;
-use guidance_core::query::recall::{run_recall_with_policy, RecallPolicy, SearchMode};
-use guidance_core::query::resolve::{resolve_counterpart, ResolvableSymbol};
+use guidance_core::query::recall::{run_recall_with_policy, RecallError, RecallPolicy, SearchMode};
+use guidance_core::query::resolve::ResolvableSymbol;
 use guidance_core::query::search_db::GuidanceSearchDb;
-use guidance_core::search_types::{
-    CodeSymbolType, EntityMetadata, FragmentContent, SearchHit, SearchPlan,
-};
+use guidance_core::search_types::{EntityMetadata, SearchHit, SearchPlan};
 use guidance_core::sync_engine::absolute_or;
 
 /// Registration failures: fail closed, never a default node. A bad
@@ -100,14 +98,13 @@ impl GuidanceNode {
         workspace: Option<PathBuf>,
         node_name: &str,
     ) -> Result<Self, AdapterError> {
-        if node_name.trim().is_empty() {
-            return Err(AdapterError::EmptyNode);
-        }
+        // Fallible identity first: operator-supplied names map to the
+        // typed refusal, never a panic and never a silent default.
+        let node = NodeId::try_new(node_name).map_err(|_| AdapterError::EmptyNode)?;
         let root = workspace
             .as_deref()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|| node_name.to_string());
-        let node = NodeId::new(node_name);
         // One workspace, one language family today: the extractor
         // already parses C/C++ beside Rust, but node language
         // registration waits for the second node that proves it.
@@ -153,20 +150,6 @@ impl GuidanceNode {
         }
     }
 
-    /// Override the descriptor languages (default `rust`): the C++
-    /// node registers `cpp` so agents always tell sources apart.
-    /// Builder-style; validation already happened at `bound`.
-    /// Test-only today (the second production node arrives with the
-    /// cross-language serving path); kept, not deleted, because the
-    /// descriptor must name the language before agents compare
-    /// sources.
-    #[allow(dead_code)]
-    #[must_use]
-    pub fn with_languages(mut self, languages: Vec<String>) -> Self {
-        self.descriptor = self.descriptor.clone().with_languages(languages);
-        self
-    }
-
     /// Whether a vector backend is configured (the explicit
     /// `vector:true` decline reads this, never a silent fallback).
     #[must_use]
@@ -187,6 +170,12 @@ impl GuidanceNode {
                 ));
             }
             for other in registry.sources() {
+                // Unscoped nodes label their root with a bare name, not
+                // a path: relative roots never collide (comparing them
+                // would join different CWDs and invent overlap).
+                if PathBuf::from(&other.describe().root).is_relative() {
+                    continue;
+                }
                 let other_root = absolute_or(PathBuf::from(&other.describe().root));
                 if other.node_id() != &node.node && other_root == root {
                     return Err(AdapterError::DuplicateRoot(
@@ -200,15 +189,15 @@ impl GuidanceNode {
     }
 
     /// Run one recall plan through the shared core with the shared
-    /// policy mapping, then drop what cannot be confined. The `"No
-    /// results"` / `"no rows"` errors are the core's empty-recall
-    /// signal (callers map them to abstention, never to tool errors);
-    /// every other failure is a named string for the shell to render.
+    /// policy mapping, then drop what cannot be confined. Empty recall
+    /// is the typed `is_empty` signal (callers map it to abstention,
+    /// never to tool errors); every other failure travels typed for
+    /// the shell to render.
     pub fn recall_plan(
         &self,
         plan: &SearchPlan,
         mode: SearchMode,
-    ) -> Result<Vec<SearchHit>, String> {
+    ) -> Result<Vec<SearchHit>, RecallError> {
         let storage = GuidanceDbStorage::new(&self.db);
         let policy = RecallPolicy::for_surface(plan, mode);
         run_recall_with_policy(
@@ -219,7 +208,6 @@ impl GuidanceNode {
             policy,
         )
         .map(|output| self.confine_hits(output.hits))
-        .map_err(|error| error.to_string())
     }
 
     /// Run every query plan and merge best-wins per entity id, rank
@@ -229,7 +217,7 @@ impl GuidanceNode {
         &self,
         plans: &[SearchPlan],
         mode: SearchMode,
-    ) -> Result<Vec<SearchHit>, String> {
+    ) -> Result<Vec<SearchHit>, RecallError> {
         let mut merged: Vec<SearchHit> = Vec::new();
         for plan in plans {
             match self.recall_plan(plan, mode) {
@@ -248,10 +236,10 @@ impl GuidanceNode {
                     }
                 }
                 Err(error) => {
-                    // An empty recall (e.g. no FTS rows) is an empty
-                    // result, never a tool error — unless every query
-                    // failed loudly.
-                    if !error.contains("No results") && !error.contains("no rows") {
+                    // Empty recall is an empty result, never a tool
+                    // error — unless every query failed loudly. The
+                    // signal is the typed predicate, never prose.
+                    if !error.is_empty() {
                         return Err(error);
                     }
                 }
@@ -270,11 +258,64 @@ impl GuidanceNode {
     /// policy owns the routes. Mirrors the shell's fused plan arm
     /// exactly (no filters — the federation query language is one
     /// query string plus a limit; scoped filtering rides `Scope`).
-    pub fn recall_fused(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, String> {
+    pub fn recall_fused(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>, RecallError> {
         let planned = QueryPlanner::plan(query, false);
-        let mut plan = plan_from_query(query, planned.intent, limit);
-        plan.prefer_symbol = Some(planned.prefer_symbol);
+        let plan = plan_from_query(query, &planned, limit);
         self.recall_plan(&plan, SearchMode::Fuse)
+    }
+
+    /// Resolution vocabulary for these hits: kind + scope shape from
+    /// metadata with callee keys loaded from the persisted graph rows
+    /// for the hit files. One canonicalization home with the core
+    /// builder (`with_raw_calls`); unrecorded symbols make no call
+    /// claim (empty, never a veto), exactly as the core treats
+    /// missing harvest rows.
+    #[must_use]
+    pub fn contrast_vocab(&self, hits: &[SearchHit]) -> Vec<ResolvableSymbol> {
+        use std::collections::HashMap;
+        let mut calls_by_file_name: HashMap<(String, String), Vec<String>> = HashMap::new();
+        for row in self.db.graph_symbol_rows().unwrap_or_default() {
+            calls_by_file_name
+                .entry((row.file.clone(), row.name.clone()))
+                .or_default()
+                .extend(row.calls.iter().cloned());
+        }
+        let names_symbol = |metadata: &Option<EntityMetadata>, name: &str| {
+            matches!(
+                metadata,
+                Some(EntityMetadata::Code {
+                    symbol_name: Some(candidate),
+                    ..
+                }) if candidate == name
+            )
+        };
+        // Symbol set first (dedupe + order live in the listing): one
+        // entry per (name, kind, scope), calls unioned across the hit
+        // files that name the symbol — the serving mirror of the
+        // core's same-keyed union.
+        contrast_symbols_of(hits)
+            .into_iter()
+            .map(|(name, kind, scope)| {
+                let mut raw: Vec<String> = Vec::new();
+                for hit in hits {
+                    let carries = names_symbol(&hit.entity.metadata, &name)
+                        || hit
+                            .evidence
+                            .iter()
+                            .any(|evidence| names_symbol(&evidence.metadata, &name));
+                    if !carries {
+                        continue;
+                    }
+                    if let Some(stored) = calls_by_file_name.get(&(
+                        hit.file.absolute_path.clone(),
+                        name.clone(),
+                    )) {
+                        raw.extend(stored.iter().cloned());
+                    }
+                }
+                ResolvableSymbol::with_raw_calls(&name, kind, !scope.is_empty(), &raw)
+            })
+            .collect()
     }
 
     /// Fragment/embedding/HNSW counters for the status tool. Moved
@@ -301,7 +342,14 @@ impl GuidanceNode {
         let Some(workspace) = self.workspace.as_deref() else {
             return hits;
         };
-        let root = absolute_or(workspace.to_path_buf());
+        // One cleaned root for every comparison: an un-cleanable
+        // root refuses the whole set instead of comparing clean hits
+        // against a raw prefix.
+        let Some(clean_root) =
+            common_core::path::normalize_std_path(&absolute_or(workspace.to_path_buf()))
+        else {
+            return Vec::new();
+        };
         hits.into_iter()
             .filter(|hit| {
                 let absolute = absolute_or(PathBuf::from(&hit.file.absolute_path));
@@ -310,7 +358,9 @@ impl GuidanceNode {
                 let Some(clean) = common_core::path::normalize_std_path(&absolute) else {
                     return false;
                 };
-                !clean.is_dir() && clean.starts_with(&root)
+                // Directories never serve: a path swapped for a
+                // directory between index and serve stays unserved.
+                clean.starts_with(&clean_root) && !clean.is_dir()
             })
             .collect()
     }
@@ -403,14 +453,12 @@ impl KnowledgeSource for GuidanceNode {
                     )
                 })
                 .collect()),
-            // The core's empty-recall signal is an abstention (an
+            // The typed empty-recall signal is an abstention (an
             // emptied source contributes a marked abstention
             // downstream, never an error); anything else is a backend
             // failure the merge must see as such.
-            Err(error) if error.contains("No results") || error.contains("no rows") => {
-                Ok(Vec::new())
-            }
-            Err(error) => Err(SourceError::Unavailable(error)),
+            Err(error) if error.is_empty() => Ok(Vec::new()),
+            Err(error) => Err(SourceError::Unavailable(error.to_string())),
         }
     }
 }
@@ -431,183 +479,17 @@ mod federation_tests;
 #[path = "../tests/adapter_contrast.rs"]
 mod contrast_tests;
 
-// ── Cross-language contrast (parallel explain) ──
-//
-// Battery-served today: the bilingual battery (`adapter_contrast.rs`)
-// is the consumer. The MCP/CLI contrast tool wires `explain_contrast`
-// next; until then each entry carries a test-only allowance (same
-// shape as `with_languages` above), never a silent second renderer.
+#[cfg(test)]
+#[path = "../tests/adapter_serving_pins.rs"]
+mod serving_pins_tests;
 
-/// Every distinct `(name, kind, scope)` code symbol named by these
-/// hits, in first-seen order. Entity metadata and evidence metadata
-/// both speak; a symbol named twice is listed once.
+// Contrast helpers live in one module under one documented allow:
+// battery-served today, wired by the MCP/CLI contrast tool next —
+// never a silent second renderer and never scattered allows.
 #[allow(dead_code)]
-#[must_use]
-pub fn contrast_symbols_of(hits: &[SearchHit]) -> Vec<(String, CodeSymbolType, String)> {
-    let mut out: Vec<(String, CodeSymbolType, String)> = Vec::new();
-    let mut push_metadata = |metadata: &Option<EntityMetadata>| {
-        if let Some(EntityMetadata::Code {
-            symbol_name: Some(name),
-            scope,
-            symbol_type,
-            ..
-        }) = metadata
-        {
-            let scope = scope.clone().unwrap_or_default();
-            if !out.iter().any(|(known_name, known_kind, known_scope)| {
-                known_name == name && known_kind == symbol_type && known_scope == &scope
-            }) {
-                out.push((name.clone(), *symbol_type, scope));
-            }
-        }
-    };
-    for hit in hits {
-        push_metadata(&hit.entity.metadata);
-        for evidence in &hit.evidence {
-            push_metadata(&evidence.metadata);
-        }
-    }
-    out
-}
+#[path = "adapter_contrast.rs"]
+mod adapter_contrast;
+#[cfg(test)]
+pub use adapter_contrast::explain_contrast;
 
-/// The same symbols as resolution vocabulary: kind + scope shape
-/// from metadata, no callee claims (hits carry no call sets — the
-/// resolver treats empty as abstain, never veto).
-fn contrast_vocab_of(hits: &[SearchHit]) -> Vec<ResolvableSymbol> {
-    contrast_symbols_of(hits)
-        .into_iter()
-        .map(|(name, kind, scope)| ResolvableSymbol {
-            name,
-            kind,
-            scoped: !scope.is_empty(),
-            calls: std::collections::BTreeSet::new(),
-        })
-        .collect()
-}
-
-/// Display title for one hit. Same rule as the MCP shell's title
-/// (first declared code name in evidence, else the entity id): one
-/// title rule, two renderers.
-#[allow(dead_code)]
-fn contrast_label(hit: &SearchHit) -> String {
-    for evidence in &hit.evidence {
-        if let Some(EntityMetadata::Code {
-            symbol_name: Some(name),
-            ..
-        }) = &evidence.metadata
-        {
-            return name.clone();
-        }
-    }
-    hit.entity.id.clone()
-}
-
-/// First text payload of one hit: the first non-empty evidence text,
-/// else the entity text, else the label. Tiers stay single-full —
-/// the shared LOD rule picks the fallback, never a second copy.
-#[allow(dead_code)]
-fn contrast_body(hit: &SearchHit) -> String {
-    for evidence in &hit.evidence {
-        if let FragmentContent::Text { text } = &evidence.content {
-            if !text.trim().is_empty() {
-                return text.clone();
-            }
-        }
-    }
-    if let FragmentContent::Text { text } = &hit.entity.content {
-        if !text.trim().is_empty() {
-            return text.clone();
-        }
-    }
-    contrast_label(hit)
-}
-
-/// One contrast row per hit (up to `limit`), provenance-tagged at
-/// the serving node so agents always tell sources apart.
-#[allow(dead_code)]
-#[must_use]
-pub fn contrast_rows_for(
-    hits: &[SearchHit],
-    node: &NodeId,
-    limit: usize,
-) -> Vec<fluent_knowledge::contrast::ContrastRow> {
-    hits
-        .iter()
-        .take(limit)
-        .map(|hit| {
-            fluent_knowledge::contrast::ContrastRow::new(
-                &contrast_label(hit),
-                &contrast_body(hit),
-                &format!("[{}] {}", node.0, hit.file.relative_path),
-            )
-        })
-        .collect()
-}
-
-/// Parallel explain on two nodes: recall each side independently,
-/// pair established counterparts through canonical keys, render both
-/// sides juxtaposed with provenance. An empty side renders an
-/// explicit abstention marker, never silence; the mapping block lists
-/// only established key equalities, never comparison prose.
-#[allow(dead_code)]
-pub fn explain_contrast(
-    query: &str,
-    left: &GuidanceNode,
-    right: &GuidanceNode,
-    limit: usize,
-) -> Result<String, String> {
-    let recall = |node: &GuidanceNode| match node.recall_fused(query, limit) {
-        Ok(hits) => Ok(hits),
-        Err(error) if error.contains("No results") || error.contains("no rows") => {
-            Ok(Vec::new())
-        }
-        Err(error) => Err(error),
-    };
-    let left_hits = recall(left)?;
-    let right_hits = recall(right)?;
-    let left_rows = contrast_rows_for(&left_hits, left.node_id(), limit);
-    let right_rows = contrast_rows_for(&right_hits, right.node_id(), limit);
-    // Pairing composes the one resolver: each distinct left symbol
-    // resolved against the right vocabulary (fuzzy arm authorized —
-    // the battery gates it), first spelling wins per key, output
-    // sorted by key so repeats are byte-identical.
-    let right_vocab = contrast_vocab_of(&right_hits);
-    let mut mappings: Vec<(String, String, String)> = Vec::new();
-    for (name, kind, scope) in contrast_symbols_of(&left_hits) {
-        let query_symbol = ResolvableSymbol {
-            name: name.clone(),
-            kind,
-            scoped: !scope.is_empty(),
-            calls: std::collections::BTreeSet::new(),
-        };
-        if let Some(hit) = resolve_counterpart(&query_symbol, &right_vocab, true) {
-            let display = if scope.is_empty() {
-                name
-            } else {
-                format!("{scope}::{name}")
-            };
-            if !mappings.iter().any(|(key, _, _)| key == &hit.key) {
-                mappings.push((hit.key, display, hit.name));
-            }
-        }
-    }
-    mappings.sort();
-    let mut out = String::new();
-    if mappings.is_empty() {
-        out.push_str("## Mappings: none established — juxtaposition only.\n");
-    } else {
-        out.push_str("## Mappings (canonical → left ↔ right)\n");
-        for (key, left_display, right_name) in &mappings {
-            out.push_str(&format!("- `{key}`: {left_display} ↔ {right_name}\n"));
-        }
-    }
-    out.push_str(&fluent_knowledge::contrast::render_contrast(
-        query,
-        &left.node_id().0,
-        &left_rows,
-        &right.node_id().0,
-        &right_rows,
-        0,
-    ));
-    Ok(out)
-}
+use self::adapter_contrast::contrast_symbols_of;

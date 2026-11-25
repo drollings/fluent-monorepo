@@ -533,3 +533,118 @@ async fn sweep_cap_knee_over_slow_sources() {
         eprintln!("CALIBRATION sweep sources=16 sleep=50ms cap={cap} elapsed={elapsed:?}");
     }
 }
+
+#[tokio::test]
+async fn overrun_gauge_tracks_inflight_then_clears() {
+    // The budget bounds the waiter: the waiter returns before the
+    // backend answers, the gauge reads 1 while wedged, and the
+    // detached completion clears it — observed, not assumed.
+    let registry = SourceRegistry::new();
+    registry
+        .register(Arc::new(SlowSource {
+            descriptor: descriptor("hung"),
+            delay: Duration::from_secs(2),
+            hits: hits("hung", &[("h", "src/h.rs", 0.9)]),
+        }))
+        .expect("register hung");
+    registry
+        .register(Arc::new(InMemorySource::new(
+            descriptor("fast"),
+            hits("fast", &[("f1", "src/f.rs", 0.9)]),
+        )))
+        .expect("register fast");
+    assert_eq!(registry.inflight_overruns(), 0);
+    let budgets = FanoutBudgets::new(10, Duration::from_millis(100));
+
+    let start = Instant::now();
+    let outcomes = fan_out(&registry, &Scope::all(), "q", &budgets)
+        .await
+        .expect("fan-out");
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "waiter returned before the 2s backend answered: {elapsed:?}"
+    );
+    let hung = outcomes.iter().find(|o| o.node.0 == "hung").expect("hung");
+    assert!(hung.abstained && hung.truncated);
+    assert_eq!(
+        registry.inflight_overruns(),
+        1,
+        "one wedged backend observed in flight"
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if registry.inflight_overruns() == 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "gauge stuck above zero");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test]
+async fn clean_run_records_zero_overruns() {
+    let registry = SourceRegistry::new();
+    registry
+        .register(Arc::new(InMemorySource::new(
+            descriptor("a"),
+            hits("a", &[("a1", "src/a.rs", 0.9)]),
+        )))
+        .expect("register");
+    let outcomes = fan_out(&registry, &Scope::all(), "q", &budgets())
+        .await
+        .expect("fan-out");
+    assert_eq!(outcomes.len(), 1);
+    assert!(!outcomes[0].abstained);
+    assert_eq!(registry.inflight_overruns(), 0);
+}
+
+#[tokio::test]
+async fn overrun_count_never_gates_serving_order() {
+    // An in-flight overrun is a load signal only: a second wave run
+    // while the first overrun is still wedged serves the same order
+    // and the same hits as the settled baseline.
+    let registry = SourceRegistry::new();
+    registry
+        .register(Arc::new(InMemorySource::new(
+            descriptor("a"),
+            hits("a", &[("a1", "src/a.rs", 0.9)]),
+        )))
+        .expect("register a");
+    registry
+        .register(Arc::new(SlowSource {
+            descriptor: descriptor("b"),
+            delay: Duration::from_secs(3),
+            hits: hits("b", &[("b1", "src/b.rs", 0.9)]),
+        }))
+        .expect("register b");
+    let solo = fan_out(
+        &registry,
+        &Scope::node(NodeId::new("a")),
+        "q",
+        &FanoutBudgets::new(10, Duration::from_secs(5)),
+    )
+    .await
+    .expect("solo");
+    assert_eq!(solo.len(), 1);
+
+    let tight = FanoutBudgets::new(10, Duration::from_millis(100));
+    let first = fan_out(&registry, &Scope::all(), "q", &tight)
+        .await
+        .expect("first wave");
+    assert!(
+        registry.inflight_overruns() >= 1,
+        "overrun in flight during the second wave"
+    );
+    let second = fan_out(&registry, &Scope::all(), "q", &tight)
+        .await
+        .expect("second wave");
+    for outcomes in [&first, &second] {
+        let nodes: Vec<&str> = outcomes.iter().map(|o| o.node.0.as_str()).collect();
+        assert_eq!(nodes, vec!["a", "b"], "node-id order stands under overrun");
+        let a = outcomes.iter().find(|o| o.node.0 == "a").expect("a");
+        assert_eq!(a.hits, solo[0].hits, "fast hits identical under overrun");
+        let b = outcomes.iter().find(|o| o.node.0 == "b").expect("b");
+        assert!(b.abstained && b.truncated);
+    }
+}

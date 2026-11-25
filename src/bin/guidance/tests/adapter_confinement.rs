@@ -58,6 +58,7 @@ fn register_rejects_duplicate_root_under_different_id() {
     // nodes (the M9 isolation seed): the second fails closed.
     use fluent_mcp::registry::SourceRegistry;
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let registry = SourceRegistry::new();
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     let first = Arc::new(
@@ -76,6 +77,7 @@ fn search_filters_out_of_root_hits() {
     // A stale/copied DB row pointing outside the workspace is never
     // served, however it got into the index.
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     let inside = dir.path().join("inside.rs");
     let text = "pub fn confinement_canary_fn() -> u64 {\n    1\n}\n";
@@ -114,6 +116,7 @@ fn parent_escape_path_filters_match_nothing() {
     // `..` filters resolve against indexed rows only: they match
     // nothing, error or abstain — never an escape, never a panic.
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     let inside = dir.path().join("inside.rs");
     std::fs::write(&inside, "pub fn escape_probe_fn() {}\n").expect("write");
@@ -128,17 +131,15 @@ fn parent_escape_path_filters_match_nothing() {
     let node =
         GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "escape-node").expect("bound");
 
-    let mut plan = guidance_core::query::hybrid::plan_from_query(
-        "escape_probe_fn",
-        guidance_core::query::planner::QueryPlanner::plan("escape_probe_fn", false).intent,
-        10,
-    );
+    let planned = guidance_core::query::planner::QueryPlanner::plan("escape_probe_fn", false);
+    let mut plan =
+        guidance_core::query::hybrid::plan_from_query("escape_probe_fn", &planned, 10);
     plan.include_paths = Some(vec!["../evil".to_string()]);
     let result = node.recall_plan(&plan, guidance_core::query::recall::SearchMode::Fuse);
     match result {
         Ok(hits) => assert!(hits.is_empty(), "escape filter serves nothing"),
         Err(error) => assert!(
-            error.contains("No results") || error.contains("no rows") || error.contains("no files"),
+            error.is_empty(),
             "escape filter fails as empty recall, never a breakout: {error}"
         ),
     }
@@ -165,4 +166,48 @@ fn workspace_less_node_serves_unfiltered_like_today() {
 
     let hits = node.search("no_root_probe_fn", 10).expect("search");
     assert!(!hits.is_empty(), "workspace-less node still serves");
+}
+
+#[test]
+fn lexically_unclean_workspace_still_confines() {
+    // A workspace path carrying `..` cleans to the real root once:
+    // in-root hits serve, out-of-root rows stay filtered.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sub = dir.path().join("sub");
+    std::fs::create_dir_all(&sub).expect("mkdir");
+    std::fs::write(sub.join(".guidance-context.json"), "{}").expect("shadow config");
+    let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
+    let inside = sub.join("inside.rs");
+    let text = "pub fn unclean_root_probe_fn() -> u64 {\n    1\n}\n";
+    std::fs::write(&inside, text).expect("write");
+    ingest_text_file(db.as_ref(), &file_info("inside", &inside, "inside.rs"), text, None, None)
+        .expect("ingest");
+    let unclean = dir.path().join("sub").join("..").join("sub");
+    let node =
+        GuidanceNode::bound(db, Some(unclean), "unclean-node").expect("bound");
+    let hits = node.search("unclean_root_probe_fn", 10).expect("search");
+    assert!(!hits.is_empty(), "in-root hit serves through a cleaned root");
+    assert!(
+        hits.iter().all(|hit| hit.id == "inside"),
+        "out-of-root rows stay filtered: {:?}",
+        hits.iter().map(|hit| &hit.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn unscoped_name_labels_never_collide_with_paths() {
+    // Unscoped nodes label their root with a bare name: registering a
+    // scoped node beside one never reports a duplicate root.
+    use fluent_mcp::registry::SourceRegistry;
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
+    let registry = SourceRegistry::new();
+    let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
+    let lonely = Arc::new(GuidanceNode::unscoped(db.clone(), "lonely"));
+    GuidanceNode::register(&registry, lonely).expect("unscoped registers");
+    let scoped = Arc::new(
+        GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "scoped").expect("bound"),
+    );
+    GuidanceNode::register(&registry, scoped).expect("scoped registers beside unscoped");
+    assert_eq!(registry.len(), 2);
 }

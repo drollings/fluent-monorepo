@@ -50,6 +50,19 @@ fn is_forbidden_use(line: &str) -> Option<String> {
     }
 }
 
+/// Fully-qualified domain paths in bodies (`guidance_core::…` outside
+/// `use` heads and comments): the same boundary, one gate.
+fn is_forbidden_path(line: &str) -> Option<String> {
+    let t = line.trim_start();
+    if t.starts_with("//") || t.starts_with("///") || t.starts_with("//!") || t.starts_with('*') {
+        return None;
+    }
+    FORBIDDEN
+        .iter()
+        .find(|name| line.contains(&format!("{name}::")))
+        .map(ToString::to_string)
+}
+
 fn crate_src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
 }
@@ -69,6 +82,13 @@ fn no_domain_imports_in_fluent_mcp() {
                 for (index, line) in content.lines().enumerate() {
                     if let Some(head) = is_forbidden_use(line) {
                         hits.push(format!("{}:{} uses {head}", path.display(), index + 1));
+                    }
+                    if let Some(head) = is_forbidden_path(line) {
+                        hits.push(format!(
+                            "{}:{} references {head}::",
+                            path.display(),
+                            index + 1
+                        ));
                     }
                 }
             }

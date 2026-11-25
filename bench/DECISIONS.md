@@ -2564,3 +2564,387 @@ Format per entry: hypothesis → stack_spec → run_id → error-bucket delta �
   complete except M12 (start-gated on human agent-use evidence)
   and the standing filings (M7.5/M9.4/M10.5 await adjudication;
   full tune `run-live` needs the scratch index per M1).
+
+## 0081 — R0: serving-path baseline pins ("before")
+
+- hypothesis: every serving-vs-tested claim this roadmap fixes is
+  currently decided at the serving layer by prose or absence — empty
+  recall by English substrings that never fire, notification policy
+  by an unnamed divergence, callee cue 4 by dropped evidence. Pin
+  the three "before" vectors as failing-if-changed tests, then prove
+  "same" for everything else.
+- stack_spec: `src/bin/guidance/tests/adapter_serving_pins.rs`
+  (forwarded as `serving_pins_tests` in `adapter.rs`; mechanism
+  names only, no milestone labels in source): empty-recall
+  `Ok(empty)` on merged + federated paths; shell `id:null` echo vs
+  transport silence; serving vocabularies with empty call sets plus
+  the core-vs-serving callee-trap split.
+- run_id: `cargo test -p guidance --bin guidance serving_pins`
+  4/4 green; `make guidance-smoke` 1916 passed / 0 failed;
+  `make fluent-mcp-test` 56 passed / 0 failed.
+- error-bucket delta: none (measurement only). Findings: (1) empty
+  recall never produces a `Db` error — all three adapter substring
+  sites are dead branches over `Ok(empty)`; the corpus of distinct
+  `Db` texts observed is empty. (2) notification divergence
+  confirmed: shell echoes `id:null`, transport returns `None`
+  (silence). (3) callee cue gap confirmed: core rejects disjoint
+  callee sets, serving (empty sets) resolves the same pair; live
+  vocabularies carry no callee keys.
+- Hermeticity repairs required to reach green (test-only, no
+  production behavior change): (a) adapter tests that bind a
+  tempdir workspace shadowed `~/.config/guidance-context` (which
+  names an embed backend) via a workspace-local `{}` file — without
+  it two parity tests failed (one asserted no backend, one bridged
+  sync embeddings from async test context and panicked in
+  `common_core::runtime::block_on`). (b) deleted the unwired
+  `src/guidance/tests/query_plausibility.rs` (references removed
+  `query_plausibility`/`InterlinguaResolver`, never compiled, but
+  the `no_interlingua` source-grep gate scans the directory and
+  failed on it). Both are honesty fixes: hermetic tests must not
+  dial ambient config or a live model endpoint.
+- Pareto verdict: KEEP (record). No production change; pins are the
+  no-regression floor for R1–R9.
+- action: checklist R0.1–R0.5 checked. R1 may replace the dead
+  substring branches with the typed predicate; R3 will flip the
+  callee-trap pin from resolves to rejects with its own entry; R7
+  will verdict the notification divergence.
+
+## 0082 — R1: typed empty-recall signal (KEEP)
+
+- hypothesis: the adapter's three empty-recall branches key on
+  English substrings (`"No results"` / `"no rows"`) of a
+  stringified error — a rewording two crates away converts
+  abstentions into hard errors. A typed variant constructed where
+  emptiness is known removes the prose coupling.
+- trace (R1.1): every `RecallError::Db` producer mapped
+  (`db_storage.rs` `db_error` wrapper over all storage seams;
+  `recall.rs` generation-guard mismatch). Finding: zero producers
+  signal empty recall via `Db` — empty recall already travels as
+  `Ok(empty)` from every storage seam (`query_row` → `Ok(None)`,
+  `query_rows` → `Ok(vec![])`, FTS unindexable query → `Ok(vec![])`,
+  filtered-to-no-files → `Ok(vec![])`). The three adapter substring
+  sites are dead branches over `Ok(empty)`; the distinct-`Db`-text
+  corpus from R0 is empty, so no existing `Display` text moves.
+- stack_spec: `guidance-core::query::plan::RecallError` gains the
+  typed home (`Empty { context }`, `Display "empty recall:
+  {context}"`, `is_empty()` predicate, `empty()` constructor);
+  `adapter.rs` `recall_plan`/`recall_merged`/`recall_fused` return
+  `RecallError` (no `to_string` at the seam), and all three match
+  sites read `is_empty()`; `mcp.rs` stringifies once at the render
+  boundary. DRY removal: three prose-coupled match sites collapse
+  to one typed predicate. Producers mapped: none to change (trace
+  above); the variant is the home future producers construct, and
+  the adapter treats a hypothetical `Err(Empty)` as abstention
+  today (pinned by test).
+- run_id: new `query_plan.rs` taxonomy tests (empty marks only
+  empty, display carries context without prose, plan codes
+  untouched) 3/3 green; adapter `genuine_failures_surface_...`
+  (plan-validation errors propagate, never swallowed) green;
+  updated confinement escape-filter arm reads `is_empty()`;
+  `make guidance-smoke` 1924 passed / 0 failed.
+- error-bucket delta: abstention-vs-error confusion removed as a
+  class (typed, not redefined): `Ok(empty)` abstains on every
+  surface before and after; `Err(Empty)` would abstain; every other
+  `Err` surfaces. R0 corpus still green (`Display` of all
+  pre-existing variants byte-identical).
+- Pareto verdict: KEEP. No behavior change (dead branches typed);
+  the prose coupling is gone.
+- action: checklist R1.1–R1.7 checked. R3 touches the same adapter
+  error paths and must keep `is_empty()` semantics stable.
+
+## 0083 — R2: fail-closed node identity (KEEP)
+
+- hypothesis: `NodeId::new` enforces non-emptiness only under
+  `debug_assertions`, so release builds accept the empty registry
+  key the fail-closed doctrine forbids. Validation belongs at
+  construction (descriptor) with a registry backstop for
+  pre-validation descriptors — errors, never panics.
+- stack_spec: `fluent-mcp::taxonomy::NodeId::try_new` (rejects
+  empty/whitespace, `TaxonomyError::EmptyNode`); `new` kept for
+  provably-total sites (literals, pre-validated names);
+  `SourceDescriptor::new` rejects empty node identity (the single
+  validation home); `SourceRegistry::register` backstops empty
+  `node.0` with `RegistryError::EmptyNode` (unit, for descriptors
+  built before validation).
+- call-site audit: `adapter::bound` converted to `try_new`
+  (operator input → `AdapterError::EmptyNode`); `adapter::unscoped`
+  keeps `new` (fixed names only); `merge.rs` no longer
+  reconstructs identities (fuse map keys `NodeId` directly, one
+  construction removed); all test `new` sites are string literals
+  (total, unchanged). No `assert!`/panic added; the `deny`
+  doctrine holds.
+- run_id: new taxonomy tests (fallible refusal, descriptor
+  refusal) + registry backstop test (hand-built empty descriptor
+  refused, registry stays empty) green; duplicate/unknown behavior
+  byte-identical (existing tests green); `cargo doc -p fluent-mcp
+  --no-deps` zero warnings; `make fluent-mcp-smoke` 57 passed.
+- error-bucket delta: none (construction contract, no thresholds).
+  Release builds now refuse what debug builds asserted.
+- Pareto verdict: KEEP. Fail-closed at both layers, no panics.
+- action: checklist R2.1–R2.7 checked. Ownership: descriptor
+  validates, registry backstops (documented at each site).
+
+## 0084 — R3: serving-layer callee evidence (KEEP, trust deferred to R4)
+
+- hypothesis: serving resolution drops cue 4 because
+  `contrast_vocab_of` builds call-less vocabularies while the core
+  resolves over harvest-backed callee sets. Persisting callee keys
+  per symbol at ingest (writer-owned shape, no new store) and
+  loading them in the contrast path closes the gap with one
+  resolver and one vocabulary builder.
+- ingest owner: the batch pipeline's graph inputs
+  (`index_pipeline::commit_graph` → `graph_symbols(name, file,
+  calls_json)`). No schema change, no new store, no writer change:
+  the rows already exist; the serving path simply never read them.
+  Live-writer DBs (whole-file ingest, no harvest) carry no graph
+  rows and keep the empty fallback (no claim, never a veto) —
+  backcompatible by construction. Fallback check (R3.6): ingest
+  extension for the live writer judged disproportionate (it would
+  reunify the split live/batch writers); using the existing
+  writer-owned store is the proportionate arm, so no stop.
+- stack_spec: `ResolvableSymbol::with_raw_calls` (the shared
+  constructor core and serving compose; core `symbols_for_resolution`
+  refactored onto it, raw-union then single canonicalization);
+  `GuidanceNode::contrast_vocab` (kind + scope from hit metadata,
+  calls unioned across hit files naming the symbol, loaded from
+  `graph_symbol_rows`); `explain_contrast` resolves left-vocab
+  against right-vocab (both sides loaded — the prior code left the
+  query side empty too). DRY removal: `contrast_vocab_of`'s
+  parallel empty-set construction deleted; one resolver
+  (`resolve_counterpart`), one builder family, four cues.
+  `allow_fuzzy=true` unchanged (battery-gated).
+- run_id: new serving-battery tests (vocab carries persisted keys;
+  serving vocab == core vocab on parallel fixtures; resolver
+  agrees on counterpart-vs-trap across both) green; bilingual
+  battery + adapter suites green; `make guidance-smoke` 1926
+  passed / 0 failed.
+- error-bucket delta: vocabulary equality is structural (neither
+  axis); trust in the new cue is NOT granted here — R4 runs the
+  lift + must-not-fire controls end to end before any caller may
+  advertise serving-layer resolution.
+- Pareto verdict: KEEP (plumbing only). No production trust
+  claimed; no docs/tool descriptions change until R4 passes.
+- action: checklist R3.1–R3.7 checked. R4 is the calibration gate.
+
+## 0085 — R4: calibration — serving resolution lift + homonym controls (KEEP, trust granted)
+
+- hypothesis: the R3 cue earns production trust iff porting
+  queries resolve both directions with lift over the exact-only
+  baseline AND kind, scope-shape, and callee-only traps all refuse
+  — end to end through `explain_contrast`, with unrelated queries
+  ranking identically on/off. Any homonym fire kills (no tuning).
+- stack_spec: `adapter_contrast.rs` calibration rigs (parallel
+  bilingual nodes, symbol metadata + persisted graph calls; doc
+  sentences shared across renames so one natural query recalls
+  both spellings hermetically — no embedder, no network).
+- run_id: `cargo test -p guidance --bin guidance adapter::contrast`
+  11/11 green (tightened to exact mapping sets).
+- per-class table (all through `explain_contrast`, both node orders):
+  | class | runs | outcome |
+  | renamed counterparts (`tally_items`↔`tallyItems`, `add_items`↔`addItems`) | 4 | 4/4 establish exactly the golden key (recall 1.0, precision 1.0 over established mappings) |
+  | exact-only baseline on renames | 2 (resolver level) | 0/2 resolve — the lift is the key route's |
+  | kind trap (`sync_state` fn vs struct) | 2 | 0 fires, mappings exactly empty |
+  | scope-shape trap (`flush_cache` free vs method) | 2 | 0 fires, mappings exactly empty |
+  | callee-only trap (`prepare` disjoint calls) | 2 | 0 fires, mappings exactly empty |
+  | unrelated control (graph rows loaded vs absent) | 2 | byte-comparable abstention shape, no mappings either arm |
+- kill bar: held — zero homonym fires across 6 trap runs; nothing
+  tuned (fixture wording fixed before measuring, assertions
+  tightened after green, re-run green).
+- control: unrelated queries establish no mappings and render the
+  same abstention markers with resolution data loaded or absent —
+  resolution never perturbs unrelated ranking.
+- Pareto verdict: KEEP. The Axis-T bars pass (lift = T, must-not-fire
+  = T); the callee cue is now trusted in production. Callers may
+  advertise serving-layer resolution (docs, tool descriptions).
+- blocker (pre-existing, out of scope): `make guidance-test` is
+  20/21 in `explain_cli` — `explain_trace_prints_per_candidate_outcomes`
+  expects code candidates for "alpha helper" but the read engine
+  renders docs-only. Evidence of independence: the failing path
+  (`read/engine`, `read/planes/code`, `query/recall`) is untouched
+  by this roadmap's diff (adapter/mcp/plan/resolve/fluent-mcp
+  only; the resolver has no production callers in `guidance-core`
+  outside tests); the failure reproduces in the isolated
+  `--test explain_cli` binary. R4.6 stays unchecked until that
+  pre-existing breakage is adjudicated — it is not this roadmap's
+  to fix (R4 mandates no production change).
+- action: checklist R4.1–R4.5, R4.7 checked; R4.6 left red with this
+  finding. Serving-layer resolution cleared for advertising.
+
+## 0086 — R5: fan-out overrun accounting + chaos validation (KEEP)
+
+- hypothesis: `fan_out`'s wall-clock budget bounds the waiter
+  while the `spawn_blocking` work it wraps is uncancellable, so a
+  wedged source leaks blocking threads with no counter naming it.
+  Aborting the handle would report containment while the pool
+  still leaks (illusion of a bound); the honest fix observes the
+  leak with an in-flight gauge and documents the bound as
+  waiter-only.
+- stack_spec: `FanoutBudgets` documents the waiter-not-work bound
+  (naive abort named with its failure mode); `OverrunGauge`
+  (`Arc<AtomicUsize>`, no new dependency) increments on timeout
+  fire and a detached watcher decrements when that backend lands;
+  the wait is a biased `select!` (completion wins ties) so an
+  answer landing on the deadline never counts as overrun;
+  `SourceRegistry::inflight_overruns` + `Server::inflight_overruns`
+  expose the one count. Explicitly unchanged: `KnowledgeSource::search`
+  stays sync (an async migration re-opens registry, pool, and
+  adapter signatures for zero serving-path gain today — recorded
+  as the daemon prerequisite, not attempted); no retries in
+  fan-out (standing verdict, unchanged).
+- run_id: chaos `overrun_gauge_tracks_inflight_then_clears`
+  (waiter returns in ~100ms against a 2s wedge, gauge 1→0 on
+  landing), control `clean_run_records_zero_overruns` (zero
+  overruns, normal outcomes), `overrun_count_never_gates_serving_order`
+  (second wave under a live overrun serves identical order and
+  hits); pre-existing hung/slow/latency suites green;
+  `make fluent-mcp-smoke` 60 passed / 0 failed.
+- error-bucket delta: none (observation, not control). Axis P =
+  gauge (pinned non-gating by test); Axis T = hung containment +
+  marked abstention (forced chaos, green).
+- Pareto verdict: KEEP. The bound is stated honestly, the leak is
+  named by a number, serving never reads the number.
+- action: checklist R5.1–R5.7 checked. Revisit trigger: sustained
+  multi-query daemon load re-opens the async-trait migration;
+  gauge values never gate serving without a future calibration
+  entry.
+
+## 0087 — R6: presence-preserving JSON-RPC id (KEEP)
+
+- hypothesis: `JsonRpcRequest` folds absent-id and explicit-null
+  into one `None`, so `dispatch_raw` re-parses every line to tell
+  notifications from null-echoes — a type deficiency baked into
+  the hot path forever. Presence belongs in the shared type.
+- stack_spec: `common-core::jsonrpc::JsonRpcRequest` gains
+  `id_present: bool` via a manual map visitor (absent → false,
+  explicit null → true-with-None, values → true; unknown members
+  still ignored, missing method/version still errors). The flag is
+  parse-only — requests are never serialized by this type — so the
+  wire shape is untouched by construction. DRY removal:
+  `id_member_present` and its second parse deleted;
+  `dispatch_raw` reads `request.id_present` (one parse, stated in
+  its doc comment). No behavior change: absent routes to silence,
+  explicit null echoes null, values echo verbatim.
+- shell note: the guidance shell needed no change — it never
+  branched on presence (it echoes `id:None` as null for every
+  request, R0 pin intact). R7 gives the shell the shared
+  validators and the notification verdict.
+- run_id: new `request_id_presence_matrix` (absent vs null vs
+  string vs number vs invalid shapes; echo serialization
+  byte-identical); existing transport vectors green (silence,
+  null-echo, malformed matrix, overlong, round-trip);
+  `make common-core-smoke`, `make fluent-mcp-smoke` (60),
+  `make guidance-smoke` (1929) all green.
+- error-bucket delta: none (plumbing, neither axis). The
+  double-parse CPU on the M16 line-cap path is gone by
+  construction; the lint gate fails the build if the deleted
+  helper ever returns.
+- Pareto verdict: KEEP. One presence mechanism, one parse.
+- action: checklist R6.1–R6.5 checked. R7 builds on the flag.
+
+## 0088 — R7: shell strict-layer adoption + notification verdict (KEEP, silence adopted)
+
+- hypothesis: the shell answers every byte it can parse (ignoring
+  version, echoing un-echoable ids) while the transport enforces a
+  strict contract — an unnamed wire divergence beside the
+  notification one. The shareable half of the strict layer belongs
+  in `common-core`, called from both servers.
+- stack_spec: `common-core::jsonrpc` gains the pure validators
+  (`PARSE_ERROR`, `is_echoable_id`, version/method/id-shape/response-exclusivity
+  checks, combined `validate_request`); the transport refactors
+  onto them (messages and wire behavior byte-identical, second
+  envelope untouched); the shell validates every request before
+  dispatch and routes absent ids to silence. One validation home,
+  no new crate, no second envelope.
+- notification verdict: ADOPT SILENCE (stated wire change, logged
+  like the M1 decline). Rationale: MCP notifications must not be
+  answered; the transport already stays silent (M16); keeping the
+  shell's `id:null` echo would pin a spec-violating divergence
+  across the boundary the import gate polices. Conformance: updated
+  serving pin (silence) + shell malformed matrix + `mcp_contract`
+  (no absent-id frames — byte-identical).
+- run_id: new shell matrix (6 malformed frames → -32700 with zero
+  dispatches, notification → empty, explicit null → echo, control
+  dispatches); transport vectors green (refactor-only);
+  `make guidance-smoke` 1930 passed, `fluent-mcp-smoke` 60,
+  `common-core-smoke` green.
+- error-bucket delta: validators are plumbing; the malformed
+  matrix + contract vectors are T. Malformed input that the shell
+  previously dispatched (bad version, empty method, bool ids) now
+  fails closed — intended, pinned by the matrix.
+- Pareto verdict: KEEP. The divergence is named and closed by
+  convergence, not by accident.
+- action: checklist R7.1–R7.7 checked with the verdict and why.
+  R8 edits the same transport file next.
+
+## 0089 — R8: fail-closed method table (KEEP)
+
+- hypothesis: `MethodDispatcher::register` silently overwrites
+  while `SourceRegistry::register` fails closed — the same
+  operator-config shape with two doctrines. The table should
+  match the registry: duplicates are errors, the first handler
+  stands.
+- stack_spec: `DispatcherError::Duplicate` beside the dispatcher;
+  `register` returns `Result` (contains-key check, then insert).
+  No production path re-registers: the dispatcher has no
+  production callers today (tables are wired by embedders in
+  tests); startup owns construction, so legitimate overwrite
+  needs no carve-out and gets no pinning test.
+- run_id: new `duplicate_registration_fails_closed_first_handler_stands`
+  (second registration errors, first handler still serves);
+  unknown-method `-32601` unchanged (existing vectors green);
+  `make fluent-mcp-smoke` 61 passed / 0 failed.
+- error-bucket delta: none (construction contract, no
+  calibration). The C6 inconsistency is closed.
+- Pareto verdict: KEEP. One fail-closed doctrine for both tables.
+- action: checklist R8.1–R8.5 checked. R9 lands last on
+  `adapter.rs` next.
+
+## 0090 — R9: hygiene batch (KEEP, one entry)
+
+- hypothesis: five one-line cleanups with five different blast
+  radii need one gate, not zero — untested renames and "obvious"
+  fixes ride along unreviewed otherwise. Each subtask is
+  behavior-preserving; any deviation stops with its own entry
+  (none deviated).
+- (a) translator: `plan_from_query` takes `&PlannedQuery`
+  (intent + preference arrive together, never derived twice);
+  the dead `Some(intent == SingleIdentifier)` default dies with
+  its four overwrites (adapter, shell, CLI, tests). The legacy
+  `hybrid_explain` path unifies onto `QueryPlanner` (was raw FSM
+  intent); translator tests assert verdict preservation per
+  query, parity/ablation/harness suites pin byte-identity.
+- (b) contrast helpers live in `adapter_contrast` under one
+  documented module allow; the test-only `with_languages`
+  moves with them, `with_tool_dispatch` becomes `#[cfg(test)]`
+  (its only caller), and the stale `federation` allow is
+  deleted (the field is read). The binary now carries exactly
+  one `dead_code` allow.
+- (c) confinement cleans the root once with `normalize_std_path`
+  (un-cleanable root refuses the whole set); the per-hit
+  `is_dir` check stays with a TOCTOU justification comment.
+  Hostile cases re-run green plus a new `..`-in-workspace test.
+- (d) dup-root comparison skips relative other-roots
+  (name-labeled unscoped roots never collide; comparing them
+  would join different CWDs and invent overlap). New
+  coexistence test: unscoped + scoped register side by side.
+- (e) `no_domain_imports` scans fully-qualified `crate::` paths
+  on all non-comment lines, not just `use` heads. Green on a
+  clean tree (proves zero such paths today); the merge.rs
+  `search_vector::` mention sits in a doc comment and stays
+  out of scope by design.
+- (f) `no_interlingua.rs` gains the accepted-cost line
+  (comment matches fail loudly rather than drift silent).
+- run_id: `make guidance-smoke` 1933 passed, `guidance-lint` +
+  `fluent-mcp-lint` clean, `fluent-mcp-test` 63 passed,
+  `mcp_contract` 11/11, adapter suites 36/36,
+  `cargo doc -p fluent-mcp --no-deps` zero warnings. Full
+  `make guidance-test` shows only the known pre-existing
+  `explain_cli` trace failure (entry 0085 — read path untouched
+  by this roadmap; R4.6 still holds the ticket).
+- drive-bys absorbed by the batch gate (both required for green,
+  neither behavior): `select!` sleep arm spells `()` per
+  pedantic, gate-test closure becomes `ToString::to_string`.
+- Pareto verdict: KEEP. Five cleanups, one gate, zero behavior.
+- action: checklist R9.a–R9.h checked. The roadmap is complete
+  except R4.6 (pre-existing `explain_cli` failure) and the
+  standing M12 daemon prerequisite (recorded, not attempted).

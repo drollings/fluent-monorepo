@@ -56,7 +56,9 @@ fn envelope_rejects_wrong_version_and_bare_results() {
 #[test]
 fn dispatcher_routes_known_methods_and_names_unknown_ones() {
     let mut dispatcher = MethodDispatcher::new();
-    dispatcher.register("tools/list", |_params| json!({"tools": []}));
+    dispatcher
+        .register("tools/list", |_params| json!({"tools": []}))
+        .expect("register");
     let response = dispatcher
         .dispatch(&decode_request(&raw_request(Some(json!(7)), "tools/list")).expect("decode"));
     assert_eq!(response.result, Some(json!({"tools": []})));
@@ -99,10 +101,12 @@ fn malformed_frames_never_reach_handlers() {
     let mut dispatcher = MethodDispatcher::new();
     {
         let calls = Arc::clone(&calls);
-        dispatcher.register("tools/list", move |_params| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            json!([])
-        });
+        dispatcher
+            .register("tools/list", move |_params| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                json!([])
+            })
+            .expect("register");
     }
     // Each malformed line answers (or stays silent) with zero handler runs.
     let frames = [
@@ -150,7 +154,7 @@ fn malformed_frames_never_reach_handlers() {
 #[test]
 fn id_shapes_echo_or_silence_or_violate() {
     let mut dispatcher = MethodDispatcher::new();
-    dispatcher.register("m", |_| json!(true));
+    dispatcher.register("m", |_| json!(true)).expect("register");
     // Valid shapes echo.
     for id in [json!(1), json!("a"), json!(0)] {
         let response = dispatcher
@@ -197,7 +201,9 @@ fn handler_round_trip_serves_the_shared_loop() {
     // duplex-loop vector — framing now lives in the shared loop).
     use common_core::jsonrpc::JsonRpcHandler;
     let mut dispatcher = MethodDispatcher::new();
-    dispatcher.register("tools/list", |_params| json!([]));
+    dispatcher
+        .register("tools/list", |_params| json!([]))
+        .expect("register");
     let out = dispatcher
         .handle_request(&raw_request(Some(json!(1)), "tools/list"))
         .expect("handled");
@@ -217,4 +223,25 @@ fn handler_round_trip_serves_the_shared_loop() {
         .handle_request(r#"{"jsonrpc":"2.0","method":"tools/list"}"#)
         .expect("handled");
     assert!(out.is_empty(), "notification must stay silent");
+}
+
+#[test]
+fn duplicate_registration_fails_closed_first_handler_stands() {
+    let mut dispatcher = MethodDispatcher::new();
+    dispatcher
+        .register("m", |_| json!(1))
+        .expect("first registration stands");
+    let err = dispatcher
+        .register("m", |_| json!(2))
+        .expect_err("duplicate must fail closed");
+    assert!(
+        matches!(err, DispatcherError::Duplicate(_)),
+        "fail-closed with a name: {err}"
+    );
+    // The first handler stands: no silent overwrite.
+    let response = dispatcher.dispatch(
+        &decode_request(&raw_request(Some(json!(7)), "m")).expect("decode"),
+    );
+    assert_eq!(response.result, Some(json!(1)));
+    assert!(response.error.is_none());
 }

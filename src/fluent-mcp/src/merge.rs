@@ -104,11 +104,11 @@ pub fn merge_with_proximity(
     // bitwise-identically and ties never flap run to run. Duplicate
     // postings for one key sum, first payload wins — the kernel's
     // contract.
-    let mut fused: HashMap<(String, String), (f64, String, ProvenanceTag)> = HashMap::new();
+    let mut fused: HashMap<(NodeId, String), (f64, String, ProvenanceTag)> = HashMap::new();
     for outcome in outcomes {
         for (position, hit) in outcome.hits.iter().enumerate() {
             let entry = fused
-                .entry((outcome.node.0.clone(), hit.id.clone()))
+                .entry((outcome.node.clone(), hit.id.clone()))
                 .or_insert_with(|| {
                     (
                         0.0,
@@ -124,7 +124,7 @@ pub fn merge_with_proximity(
         .map(|((node, id), (score, path, provenance))| MergedHit {
             id,
             path,
-            score: score * proximity(&NodeId::new(&node)),
+            score: score * proximity(&node),
             rank: 0,
             provenance,
         })

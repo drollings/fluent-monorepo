@@ -11,6 +11,7 @@
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
+use guidance_core::query::planner::PlannedQuery;
 use guidance_core::query::recall::run_recall;
 use guidance_core::query::search_db::GuidanceSearchDb;
 use guidance_core::query::search_db::{FileRecord, FragmentRecord};
@@ -70,7 +71,11 @@ fn bench_recall_depth(criterion: &mut Criterion) {
     for size in [50usize, 500, 2000] {
         let db = seed(size);
         let storage = GuidanceDbStorage::new(&db);
-        let plan = plan_from_query("sweep_needle", QueryIntent::GeneralSearch, 7);
+        let planned = PlannedQuery {
+            intent: QueryIntent::GeneralSearch,
+            prefer_symbol: false,
+        };
+        let plan = plan_from_query("sweep_needle", &planned, 7);
         // Depth reached (computed once, printed for the record).
         let output = run_recall(&plan, &storage, None, None).expect("recall");
         println!(

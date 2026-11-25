@@ -60,6 +60,14 @@ impl Server {
         &self.budgets
     }
 
+    /// In-flight overrun count from the registry: timed-out backends
+    /// still running detached. Advisory for operators, never a
+    /// serving input.
+    #[must_use]
+    pub fn inflight_overruns(&self) -> usize {
+        self.registry.inflight_overruns()
+    }
+
     /// Query every in-scope source: one outcome per source, node-id
     /// order, emptied sources as marked abstentions.
     pub async fn search(

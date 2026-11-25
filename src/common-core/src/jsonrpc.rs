@@ -11,13 +11,72 @@ use serde::{Deserialize, Serialize};
 use crate::error::IoError;
 
 /// JSON-RPC 2.0 request object.
-#[derive(Debug, Deserialize)]
+///
+/// `id_present` records whether the wire member was there at all:
+/// absent and explicit-null both parse to `id: None`, but only the
+/// former is a notification. The flag is parse-only (requests are
+/// never serialized by this type), so the wire shape is untouched.
+#[derive(Debug)]
 pub struct JsonRpcRequest {
     #[allow(dead_code)]
     pub jsonrpc: String,
     pub method: String,
     pub id: Option<serde_json::Value>,
     pub params: Option<serde_json::Value>,
+    /// Whether the `id` member was present on the wire.
+    pub id_present: bool,
+}
+
+impl<'de> Deserialize<'de> for JsonRpcRequest {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct RequestVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for RequestVisitor {
+            type Value = JsonRpcRequest;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON-RPC 2.0 request object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<JsonRpcRequest, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                use serde::de::Error as _;
+                let mut jsonrpc: Option<String> = None;
+                let mut method: Option<String> = None;
+                let mut id: Option<serde_json::Value> = None;
+                let mut id_present = false;
+                let mut params: Option<serde_json::Value> = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "jsonrpc" => jsonrpc = Some(map.next_value()?),
+                        "method" => method = Some(map.next_value()?),
+                        "id" => {
+                            id_present = true;
+                            id = map.next_value::<Option<serde_json::Value>>()?;
+                        }
+                        "params" => params = Some(map.next_value()?),
+                        _ => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(JsonRpcRequest {
+                    jsonrpc: jsonrpc.ok_or_else(|| A::Error::missing_field("jsonrpc"))?,
+                    method: method.ok_or_else(|| A::Error::missing_field("method"))?,
+                    id,
+                    params,
+                    id_present,
+                })
+            }
+        }
+
+        deserializer.deserialize_map(RequestVisitor)
+    }
 }
 
 /// JSON-RPC 2.0 response object.
@@ -45,6 +104,82 @@ impl From<serde_json::Error> for JsonRpcError {
             message: format!("parse error: {e}"),
         }
     }
+}
+
+/// JSON-RPC error code for unparseable frames and protocol
+/// violations (version, method, id shape, exclusivity). The single
+/// home for the strict layer both wire servers compose.
+pub const PARSE_ERROR: i32 = -32700;
+
+/// Whether a request id echoes: JSON-RPC ids are strings, numbers,
+/// or null. Anything else (bool, array, object) is a violation —
+/// never dispatched, never echoed.
+#[must_use]
+pub fn is_echoable_id(id: Option<&serde_json::Value>) -> bool {
+    match id {
+        None => true,
+        Some(value) => value.is_null() || value.is_string() || value.is_u64() || value.is_i64(),
+    }
+}
+
+/// Version must be exactly `"2.0"`.
+pub fn validate_jsonrpc_version(version: &str) -> Result<(), JsonRpcError> {
+    if version == "2.0" {
+        Ok(())
+    } else {
+        Err(JsonRpcError {
+            code: PARSE_ERROR,
+            message: format!("bad version {version:?}"),
+        })
+    }
+}
+
+/// Method must be non-empty.
+pub fn validate_method(method: &str) -> Result<(), JsonRpcError> {
+    if method.is_empty() {
+        Err(JsonRpcError {
+            code: PARSE_ERROR,
+            message: "empty method".to_string(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// Id shape must be echoable (strings, numbers, null).
+pub fn validate_request_id(id: &Option<serde_json::Value>) -> Result<(), JsonRpcError> {
+    if is_echoable_id(id.as_ref()) {
+        Ok(())
+    } else {
+        Err(JsonRpcError {
+            code: PARSE_ERROR,
+            message: "bad id shape".to_string(),
+        })
+    }
+}
+
+/// Exactly one of `result`/`error` is required on responses.
+pub fn validate_response_parts(
+    result: &Option<serde_json::Value>,
+    error: &Option<JsonRpcError>,
+) -> Result<(), JsonRpcError> {
+    match (result, error) {
+        (Some(_), Some(_)) | (None, None) => Err(JsonRpcError {
+            code: PARSE_ERROR,
+            message: "exactly one of result/error is required".to_string(),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// Strict request validation: version, method, id shape. Presence
+/// itself is not validated here — absent ids are notifications,
+/// which callers route to silence via `id_present`.
+pub fn validate_request(request: &JsonRpcRequest) -> Result<(), JsonRpcError> {
+    validate_jsonrpc_version(&request.jsonrpc)?;
+    validate_method(&request.method)?;
+    validate_request_id(&request.id)?;
+    Ok(())
 }
 
 /// Maximum line length on the wire (1 MiB, constant-with-revisit:

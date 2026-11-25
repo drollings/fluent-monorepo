@@ -52,6 +52,8 @@ fn two_node_rig() -> (
     let cpp_root = dir.path().join("cpp-ws");
     std::fs::create_dir_all(&rust_root).expect("mkdir rust");
     std::fs::create_dir_all(&cpp_root).expect("mkdir cpp");
+    std::fs::write(rust_root.join(".guidance-context.json"), "{}").expect("shadow rust");
+    std::fs::write(cpp_root.join(".guidance-context.json"), "{}").expect("shadow cpp");
 
     let rust_file = rust_root.join("parity.rs");
     std::fs::write(&rust_file, RUST_LIB).expect("write rust");
@@ -184,6 +186,7 @@ fn each_node_confines_to_its_own_root() {
     let dir = tempfile::tempdir().expect("tempdir");
     let rust_root = dir.path().join("rust-ws");
     std::fs::create_dir_all(&rust_root).expect("mkdir");
+    std::fs::write(rust_root.join(".guidance-context.json"), "{}").expect("shadow config");
     let foreign = dir.path().join("cpp-ws").join("parity.cpp");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     ingest_text_file(

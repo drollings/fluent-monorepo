@@ -15,10 +15,23 @@ pub struct NodeId(pub String);
 
 impl NodeId {
     /// New node identity (must be non-empty; enforced at construction).
+    ///
+    /// Total only: callers pass names proven non-empty (literals, or
+    /// inputs validated just above). Fallible contexts use `try_new`.
     #[must_use]
     pub fn new(name: &str) -> Self {
         debug_assert!(!name.is_empty(), "node id must name the node");
         Self(name.to_string())
+    }
+
+    /// Fallible node identity: empty and whitespace-only names fail
+    /// closed instead of panicking, so operator-supplied input maps
+    /// to a typed error at the boundary.
+    pub fn try_new(name: &str) -> Result<Self, TaxonomyError> {
+        if name.trim().is_empty() {
+            return Err(TaxonomyError::EmptyNode);
+        }
+        Ok(Self(name.to_string()))
     }
 }
 
@@ -46,8 +59,13 @@ pub struct SourceDescriptor {
 }
 
 impl SourceDescriptor {
-    /// New descriptor; fails closed on an empty root or kind list.
+    /// New descriptor; fails closed on an empty root, kind list, or
+    /// node identity. The constructor is the single validation home:
+    /// the registry backstops descriptors built before this check.
     pub fn new(node: NodeId, root: &str, kinds: Vec<String>) -> Result<Self, TaxonomyError> {
+        if node.0.trim().is_empty() {
+            return Err(TaxonomyError::EmptyNode);
+        }
         if root.is_empty() {
             return Err(TaxonomyError::EmptyRoot);
         }
@@ -171,6 +189,9 @@ pub enum TaxonomyError {
     /// At least one KB kind is required.
     #[error("source must declare at least one kind")]
     NoKinds,
+    /// Node identity must name the node.
+    #[error("node identity must not be empty")]
+    EmptyNode,
 }
 
 #[cfg(test)]

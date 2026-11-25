@@ -8,6 +8,8 @@
 //! caller left): `InterlinguaResolver` (spacy bridge), `interlingua::`
 //! paths, `query_plausibility` (its sole guidance consumer), the
 //! spacy frame extractor, and `resolve_doc` (the stamping entry).
+//! Note: comment lines count as references (accepted cost — a comment
+//! naming the surface fails loudly here rather than drifting silent).
 //! Taxonomy (`ConceptStore`, `InterlinguaId` as registry keys,
 //! `grounded_first`, the term funnel) is NOT banned — it is a
 //! separate feature with its own calibration doctrine.

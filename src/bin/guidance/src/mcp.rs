@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use common_core::jsonrpc::{JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse};
+use common_core::jsonrpc::{
+    validate_request, JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse,
+};
 use common_core::string::truncate_chars;
 use guidance_core::query::hybrid::plan_from_query;
 use guidance_core::query::planner::QueryPlanner;
@@ -54,7 +56,6 @@ pub struct McpServer {
     /// single-node tool path serves through `node` directly (full
     /// fidelity — evidence never crosses the federation boundary);
     /// the server path starts serving multi-node queries from M9.
-    #[allow(dead_code)]
     federation: fluent_mcp::server::Server,
 }
 
@@ -328,8 +329,7 @@ pub fn build_explain_plans(params: &ExplainParams) -> Vec<SearchPlan> {
                 // flag (H-1 parity with the CLI); the flag only
                 // re-asserts what Symbol/Graph verdicts already earn.
                 let planned = QueryPlanner::plan(query, params.prefer_symbol);
-                let mut plan = plan_from_query(query, planned.intent, params.limit);
-                plan.prefer_symbol = Some(planned.prefer_symbol);
+                let mut plan = plan_from_query(query, &planned, params.limit);
                 plan.symbol_types =
                     (!params.symbol_types.is_empty()).then(|| params.symbol_types.clone());
                 plan.include_paths = (!params.paths.is_empty()).then(|| params.paths.clone());
@@ -499,7 +499,7 @@ impl McpServer {
     /// here never leaks into another process's recall index. Operator
     /// seam: production wiring lands with registry config; unit tests
     /// are the current callers.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn with_tool_dispatch(
         mut self,
         selector: wasm_llm_tools::execution::SelectToolUnit,
@@ -754,7 +754,7 @@ impl McpServer {
                     id: request.id.clone(),
                     error: Some(JsonRpcError {
                         code: -32000,
-                        message: error,
+                        message: error.to_string(),
                     }),
                     result: None,
                 };
@@ -967,6 +967,15 @@ impl McpServer {
 impl JsonRpcHandler for McpServer {
     fn handle_request(&self, raw: &str) -> Result<String, JsonRpcError> {
         let request: JsonRpcRequest = serde_json::from_str(raw)?;
+        // Strict layer, shared with the federation transport:
+        // malformed frames never reach dispatch.
+        validate_request(&request)?;
+        // Notification verdict: absent ids stay silent (converged
+        // with the transport — an answered notification is a wire
+        // error, never an echo). An explicit null still echoes.
+        if !request.id_present {
+            return Ok(String::new());
+        }
         let response = self.dispatch(&request);
         Ok(serde_json::to_string(&response)?)
     }
@@ -1027,6 +1036,48 @@ mod tests {
         let resp: JsonRpcResponse = serde_json::from_str(&response).expect("parse");
         assert!(resp.error.is_some());
         assert_eq!(resp.error.unwrap().code, -32601);
+    }
+
+    #[test]
+    fn malformed_frames_never_reach_tools() {
+        // Strict layer, shared with the federation transport: bad
+        // versions, methods, and id shapes answer -32700 without
+        // dispatching (tool errors are -32602/-32000, unknown methods
+        // -32601 — distinct codes prove no dispatch).
+        let server = make_server();
+        for raw in [
+            r#"{"jsonrpc":"1.0","id":1,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":1,"method":""}"#,
+            r#"{"jsonrpc":"2.0","id":true,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":[1],"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":{},"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":1.5,"method":"tools/list"}"#,
+        ] {
+            // Validation failures propagate as errors (rendered with
+            // a null id by the serve loop) — never a dispatch, so
+            // never a tool-shaped code like -32602/-32000.
+            let error = server.handle_request(raw).expect_err("malformed");
+            assert_eq!(error.code, -32700, "{raw}");
+        }
+        // Notifications are silence, never an echo (converged with
+        // the transport); explicit null still echoes null.
+        let silent = server
+            .handle_request(r#"{"jsonrpc":"2.0","method":"tools/list"}"#)
+            .expect("handled");
+        assert!(silent.is_empty(), "notification must stay silent");
+        let answered = server
+            .handle_request(r#"{"jsonrpc":"2.0","id":null,"method":"tools/list"}"#)
+            .expect("handled");
+        let value: serde_json::Value = serde_json::from_str(&answered).expect("json");
+        assert!(value["id"].is_null(), "explicit null echoes: {answered}");
+        assert!(value["result"].is_object(), "{answered}");
+        // The well-formed control still dispatches exactly once.
+        let response = server
+            .handle_request(r#"{"jsonrpc":"2.0","id":9,"method":"tools/list"}"#)
+            .expect("handled");
+        let value: serde_json::Value = serde_json::from_str(&response).expect("json");
+        assert!(value["result"]["tools"].is_array(), "{value}");
+        assert_eq!(value["id"], 9);
     }
 
     #[test]

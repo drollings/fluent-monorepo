@@ -223,11 +223,12 @@ pub fn measure_lemma_route(
     let storage = crate::query::db_storage::GuidanceDbStorage::new(&db);
     let mut cases = Vec::with_capacity(corpus.cases.len());
     for case in &corpus.cases {
-        let plan = crate::query::hybrid::plan_from_query(
-            &case.query,
-            crate::query::strategy::QueryIntent::GeneralSearch,
-            k,
-        );
+        let planned = crate::query::planner::PlannedQuery {
+            intent: crate::query::strategy::QueryIntent::GeneralSearch,
+            prefer_symbol: false,
+        };
+        let plan =
+            crate::query::hybrid::plan_from_query(&case.query, &planned, k);
         let output = crate::query::recall::run_recall(&plan, &storage, None, nlp)
             .map_err(|error| format!("recall {}: {error:?}", case.query))?;
         let on_topk: Vec<String> = output

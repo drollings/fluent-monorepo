@@ -43,6 +43,14 @@ pub enum RecallError {
     /// Database failure.
     #[error("database error: {0}")]
     Db(String),
+    /// Empty recall: the index answered with no rows. Abstention,
+    /// never a failure — callers serve nothing instead of erroring.
+    /// Constructed where emptiness is known; never parsed from text.
+    #[error("empty recall: {context}")]
+    Empty {
+        /// What was empty (route, surface, or probe name).
+        context: String,
+    },
     /// Query-embedding failure.
     #[error("query embedding failed: {0}")]
     Embed(String),
@@ -71,6 +79,22 @@ impl RecallError {
             Self::EmptyRouteQuery { .. } => Some(codes::EMPTY_ROUTE_QUERY),
             Self::InvalidModifiedTimeRange => Some(codes::INVALID_MODIFIED_TIME_RANGE),
             _ => None,
+        }
+    }
+
+    /// Whether this error signals empty recall (abstain) rather than a
+    /// genuine failure (surface). The single predicate every adapter
+    /// match site reads — never a message substring.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Empty { .. })
+    }
+
+    /// Construct the empty-recall signal where the emptiness is known.
+    #[must_use]
+    pub fn empty(context: impl Into<String>) -> Self {
+        Self::Empty {
+            context: context.into(),
         }
     }
 }
@@ -165,3 +189,7 @@ fn normalize_string_filters(patterns: Option<&[String]>) -> Option<Vec<String>> 
             .collect()
     })
 }
+
+#[cfg(test)]
+#[path = "../../tests/query_plan.rs"]
+mod tests;

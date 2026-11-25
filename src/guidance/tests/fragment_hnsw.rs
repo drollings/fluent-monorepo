@@ -1451,13 +1451,9 @@ fn fragment_hnsw_golden_parity_with_ann() {
                     .collect()
             })
             .unwrap_or_default();
-        let mut fsm = crate::query::strategy::FsmEngine::new();
-        let intent = fsm.run(&query).intent;
-        let mut plan = crate::query::hybrid::plan_from_query(&query, intent, 10);
+        let planned = crate::query::planner::QueryPlanner::plan(&query, false);
+        let mut plan = crate::query::hybrid::plan_from_query(&query, &planned, 10);
         plan.trace = false;
-        // Flag-off, matching run-live (no --prefer-symbol): the intent
-        // grant stands, the flag adds nothing.
-        plan.prefer_symbol = Some(plan.prefer_symbol.unwrap_or(false));
         let mut policy = crate::query::recall::RecallPolicy::term_gated(&plan);
         policy.gate.fail_open = false;
         let output = crate::query::recall::run_recall_with_policy(

@@ -35,11 +35,23 @@ impl ResolvableSymbol {
     /// Build from harvested parts: scope shape from the breadcrumb,
     /// callee keys canonicalized (empty sides make no claim).
     pub fn new(name: &str, kind: CodeSymbolType, scope: &[String], callees: &[String]) -> Self {
+        Self::with_raw_calls(name, kind, !scope.is_empty(), callees)
+    }
+
+    /// Build from resolved parts: the shared constructor the core
+    /// vocabulary builder and serving loaders compose, so both sides
+    /// canonicalize callee keys identically.
+    pub fn with_raw_calls(
+        name: &str,
+        kind: CodeSymbolType,
+        scoped: bool,
+        raw_calls: &[String],
+    ) -> Self {
         Self {
             name: name.to_string(),
             kind,
-            scoped: !scope.is_empty(),
-            calls: callee_keys(callees),
+            scoped,
+            calls: callee_keys(raw_calls),
         }
     }
 
@@ -94,28 +106,24 @@ pub fn symbols_for_resolution(
                 .or_insert(*symbol_type);
         }
     }
-    let mut calls_by_symbol: HashMap<(&str, bool), BTreeSet<String>> = HashMap::new();
+    let mut calls_by_symbol: HashMap<(&str, bool), Vec<String>> = HashMap::new();
     for symbol in &harvested.symbols {
         if let Some(name) = symbol.name.as_deref() {
             let scoped = !symbol.scope.is_empty();
             calls_by_symbol
                 .entry((name, scoped))
                 .or_default()
-                .extend(callee_keys(&symbol.calls));
+                .extend(symbol.calls.iter().cloned());
         }
     }
     let mut out = Vec::new();
     for ((name, scoped), kind) in kinds {
         // Union across same-keyed harvest rows; a side that declares
         // no callees makes no claim (the resolver treats empty as
-        // abstain, never as a veto).
-        let calls = calls_by_symbol.remove(&(name, scoped)).unwrap_or_default();
-        out.push(ResolvableSymbol {
-            name: name.to_string(),
-            kind,
-            scoped,
-            calls,
-        });
+        // abstain, never as a veto). One canonicalization home for
+        // core and serving alike.
+        let raw: Vec<String> = calls_by_symbol.remove(&(name, scoped)).unwrap_or_default();
+        out.push(ResolvableSymbol::with_raw_calls(name, kind, scoped, &raw));
     }
     out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.scoped.cmp(&b.scoped)));
     out

@@ -72,8 +72,13 @@ fn top_path(
     intent: QueryIntent,
     nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
 ) -> (String, f64, bool) {
+    use guidance_core::query::planner::PlannedQuery;
     let storage = GuidanceDbStorage::new(db);
-    let plan = plan_from_query(query, intent, 5);
+    let planned = PlannedQuery {
+        intent,
+        prefer_symbol: intent == QueryIntent::SingleIdentifier,
+    };
+    let plan = plan_from_query(query, &planned, 5);
     let started = Instant::now();
     let output = run_recall(&plan, &storage, None, nlp).expect("recall");
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;

@@ -106,19 +106,44 @@ fn uncitable_code_hits_never_reach_render() {
 
 #[test]
 fn plan_from_query_marks_identifier_intent_for_symbols() {
-    let plan = plan_from_query("AlphaSymbol", QueryIntent::SingleIdentifier, 7);
+    use crate::query::planner::QueryPlanner;
+    let planned = QueryPlanner::plan("AlphaSymbol", false);
+    assert_eq!(planned.intent, QueryIntent::SingleIdentifier);
+    let plan = plan_from_query("AlphaSymbol", &planned, 7);
     assert_eq!(plan.routes.len(), 2);
     assert_eq!(plan.prefer_symbol, Some(true));
-    let plan = plan_from_query("how do things work", QueryIntent::HowTo, 7);
+    let planned = QueryPlanner::plan("how do things work", false);
+    let plan = plan_from_query("how do things work", &planned, 7);
     assert_eq!(plan.prefer_symbol, Some(false));
 }
 
 #[test]
+fn translator_preserves_planner_verdict() {
+    // Every caller passes the verdict it already computed: the
+    // translator carries the verdict into the plan, byte-identical
+    // for the same verdict.
+    use crate::query::planner::QueryPlanner;
+    for (query, flag) in [
+        ("fuse_candidates", false),
+        ("fuse_candidates", true),
+        ("how does recall gate decide", false),
+        ("how does recall gate decide", true),
+        ("callers of fuse_candidates", false),
+    ] {
+        let planned = QueryPlanner::plan(query, flag);
+        let plan = plan_from_query(query, &planned, 10);
+        assert_eq!(plan.prefer_symbol, Some(planned.prefer_symbol), "{query:?}");
+    }
+}
+
+#[test]
 fn stages_carry_provenance_vocabulary() {
+    use crate::query::planner::QueryPlanner;
     let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
     seed_workflow_repo(&db);
     let storage = GuidanceDbStorage::new(&db);
-    let plan = plan_from_query("FirstWorkflowSymbol", QueryIntent::SingleIdentifier, 5);
+    let planned = QueryPlanner::plan("FirstWorkflowSymbol", false);
+    let plan = plan_from_query("FirstWorkflowSymbol", &planned, 5);
     let output = run_recall(&plan, &storage, None, None).expect("recall");
     assert!(!output.hits.is_empty(), "expected non-empty");
     let stages = stages_from_hits(&output.hits);
@@ -137,8 +162,10 @@ fn graph_intent_with_one_shaped_symbol_adds_graph_route() {
     // H-53: "callers of X" plans carry a graph route querying the
     // bare symbol; non-Graph intent earns no graph route.
     use crate::query::hybrid::plan_from_query;
+    use crate::query::planner::QueryPlanner;
     use crate::search_types::SearchPlanRouteMode;
-    let plan = plan_from_query("callers of fuse_candidates", QueryIntent::Graph, 10);
+    let planned = QueryPlanner::plan("callers of fuse_candidates", false);
+    let plan = plan_from_query("callers of fuse_candidates", &planned, 10);
     let graph: Vec<&crate::search_types::SearchPlanRoute> = plan
         .routes
         .iter()
@@ -146,7 +173,11 @@ fn graph_intent_with_one_shaped_symbol_adds_graph_route() {
         .collect();
     assert_eq!(graph.len(), 1, "one graph route: {:?}", plan.routes);
     assert_eq!(graph[0].query, "fuse_candidates");
-    let plain = plan_from_query("callers of fuse_candidates", QueryIntent::GeneralSearch, 10);
+    let unshaped = crate::query::planner::PlannedQuery {
+        intent: QueryIntent::GeneralSearch,
+        prefer_symbol: false,
+    };
+    let plain = plan_from_query("callers of fuse_candidates", &unshaped, 10);
     assert!(
         plain
             .routes
@@ -162,8 +193,17 @@ fn graph_intent_does_not_earn_symbol_preference() {
     // directions; the symbol route would promote the definition
     // over the caller (H-52 post-mortem).
     use crate::query::hybrid::plan_from_query;
-    let plan = plan_from_query("callers of fuse_candidates", QueryIntent::Graph, 10);
+    use crate::query::planner::PlannedQuery;
+    let graph_verdict = PlannedQuery {
+        intent: QueryIntent::Graph,
+        prefer_symbol: false,
+    };
+    let plan = plan_from_query("callers of fuse_candidates", &graph_verdict, 10);
     assert_eq!(plan.prefer_symbol, Some(false));
-    let single = plan_from_query("fuse_candidates", QueryIntent::SingleIdentifier, 10);
+    let single_verdict = PlannedQuery {
+        intent: QueryIntent::SingleIdentifier,
+        prefer_symbol: true,
+    };
+    let single = plan_from_query("fuse_candidates", &single_verdict, 10);
     assert_eq!(single.prefer_symbol, Some(true));
 }

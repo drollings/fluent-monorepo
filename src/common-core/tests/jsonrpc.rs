@@ -172,3 +172,59 @@ fn max_line_bytes_is_a_mib_with_headroom() {
     // memory-exhaustion vector.
     assert_eq!(MAX_LINE_BYTES, 1 << 20);
 }
+
+#[test]
+fn request_id_presence_matrix() {
+    // Presence-preserving id: absent and explicit null both parse to
+    // `id: None` but differ in `id_present`; every echoable shape
+    // keeps its exact value for verbatim echo.
+    let absent: JsonRpcRequest =
+        serde_json::from_str(r#"{"jsonrpc":"2.0","method":"m"}"#).expect("parse");
+    assert_eq!(absent.id, None);
+    assert!(!absent.id_present, "absent member must not read as present");
+
+    let null: JsonRpcRequest =
+        serde_json::from_str(r#"{"jsonrpc":"2.0","id":null,"method":"m"}"#).expect("parse");
+    assert_eq!(null.id, None);
+    assert!(null.id_present, "explicit null is present (echoes null)");
+
+    for (line, value) in [
+        (r#"{"jsonrpc":"2.0","id":1,"method":"m"}"#, serde_json::json!(1)),
+        (
+            r#"{"jsonrpc":"2.0","id":"a","method":"m"}"#,
+            serde_json::json!("a"),
+        ),
+        (r#"{"jsonrpc":"2.0","id":0,"method":"m"}"#, serde_json::json!(0)),
+    ] {
+        let request: JsonRpcRequest = serde_json::from_str(line).expect("parse");
+        assert_eq!(request.id, Some(value), "{line}");
+        assert!(request.id_present, "{line}");
+    }
+
+    // Non-echoable shapes still parse (validation rejects them, the
+    // type never invents a value): presence without a value to echo.
+    for line in [
+        r#"{"jsonrpc":"2.0","id":true,"method":"m"}"#,
+        r#"{"jsonrpc":"2.0","id":[1],"method":"m"}"#,
+        r#"{"jsonrpc":"2.0","id":{"k":1},"method":"m"}"#,
+        r#"{"jsonrpc":"2.0","id":1.5,"method":"m"}"#,
+    ] {
+        let request: JsonRpcRequest = serde_json::from_str(line).expect("parse {line}");
+        assert!(request.id_present, "{line}");
+    }
+
+    // Serialization is byte-identical for echo: the response envelope
+    // carries the parsed id verbatim (null stays null, values stay).
+    let echo = |id: Option<serde_json::Value>| {
+        serde_json::to_string(&JsonRpcResponse {
+            jsonrpc: "2.0".to_string(),
+            id,
+            result: Some(serde_json::json!({})),
+            error: None,
+        })
+        .expect("encode")
+    };
+    assert!(echo(null.id).contains("\"id\":null"));
+    assert!(echo(absent.id).contains("\"id\":null"));
+    assert!(echo(Some(serde_json::json!(1))).contains("\"id\":1"));
+}

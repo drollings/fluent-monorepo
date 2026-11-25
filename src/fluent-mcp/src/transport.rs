@@ -26,14 +26,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub use common_core::jsonrpc::{
-    method_not_found, serve_stdio, JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse,
-    METHOD_NOT_FOUND,
+    is_echoable_id, method_not_found, serve_stdio, validate_jsonrpc_version, validate_request,
+    validate_response_parts, JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse,
+    METHOD_NOT_FOUND, PARSE_ERROR,
 };
 use common_core::jsonrpc::MAX_LINE_BYTES;
-
-/// JSON-RPC error code for unparseable frames and protocol
-/// violations (version, method, id shape, exclusivity).
-pub const PARSE_ERROR: i32 = -32700;
 
 /// Strict-layer failures: unparseable frames and protocol
 /// violations. Both render as `PARSE_ERROR` with a null id — the
@@ -49,51 +46,19 @@ pub enum EnvelopeError {
     Violation(String),
 }
 
-/// Whether a request id echoes: JSON-RPC ids are strings, numbers,
-/// or null. Anything else (bool, array, object) is a violation —
-/// never dispatched, never echoed.
-fn is_echoable(id: Option<&serde_json::Value>) -> bool {
-    match id {
-        None => true,
-        Some(value) => value.is_null() || value.is_string() || value.is_u64() || value.is_i64(),
-    }
-}
-
-/// Whether the raw line carries an `id` member at all. Absence is
-/// the notification marker; an explicit `"id": null` still counts
-/// as present (it echoes `null`). Parsed separately because the
-/// shared shape folds both into `None`.
-fn id_member_present(line: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(line)
-        .ok()
-        .and_then(|value| value.get("id").cloned())
-        .is_some()
-}
-
 /// Strict-decode one wire line into a shared request: length first
 /// (overlong lines are rejected before parsing — same constant as
 /// the shared loop's streaming cap), then version `"2.0"`, non-empty
-/// method, and an echoable id. Absent ids flow through as `None`
-/// (the notification marker — `dispatch_raw` answers those with
-/// silence, never even a null echo).
+/// method, and an echoable id. Absent ids flow through as
+/// `id_present == false` (the notification marker — `dispatch_raw`
+/// answers those with silence, never even a null echo).
 pub fn decode_request(line: &str) -> Result<JsonRpcRequest, EnvelopeError> {
     if line.len() > MAX_LINE_BYTES {
         return Err(EnvelopeError::Unparseable("overlong line".to_string()));
     }
     let request: JsonRpcRequest =
         serde_json::from_str(line).map_err(|e| EnvelopeError::Unparseable(e.to_string()))?;
-    if request.jsonrpc != "2.0" {
-        return Err(EnvelopeError::Violation(format!(
-            "bad version {:?}",
-            request.jsonrpc
-        )));
-    }
-    if request.method.is_empty() {
-        return Err(EnvelopeError::Violation("empty method".to_string()));
-    }
-    if !is_echoable(request.id.as_ref()) {
-        return Err(EnvelopeError::Violation("bad id shape".to_string()));
-    }
+    validate_request(&request).map_err(|e| EnvelopeError::Violation(e.message))?;
     Ok(request)
 }
 
@@ -106,18 +71,20 @@ pub fn decode_response(line: &str) -> Result<JsonRpcResponse, EnvelopeError> {
     }
     let response: JsonRpcResponse =
         serde_json::from_str(line).map_err(|e| EnvelopeError::Unparseable(e.to_string()))?;
-    if response.jsonrpc != "2.0" {
-        return Err(EnvelopeError::Violation(format!(
-            "bad version {:?}",
-            response.jsonrpc
-        )));
-    }
-    match (&response.result, &response.error) {
-        (Some(_), Some(_)) | (None, None) => Err(EnvelopeError::Violation(
-            "exactly one of result/error is required".to_string(),
-        )),
-        _ => Ok(response),
-    }
+    validate_jsonrpc_version(&response.jsonrpc)
+        .map_err(|e| EnvelopeError::Violation(e.message))?;
+    validate_response_parts(&response.result, &response.error)
+        .map_err(|e| EnvelopeError::Violation(e.message))?;
+    Ok(response)
+}
+
+/// Method-table failures: explicit, never a silent overwrite.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DispatcherError {
+    /// Method already registered (table construction is startup-owned;
+    /// a second registration is a config error, not an update).
+    #[error("duplicate method registration: {0}")]
+    Duplicate(String),
 }
 
 /// Method table: name → handler. Handlers are pure functions over
@@ -136,13 +103,19 @@ impl MethodDispatcher {
         }
     }
 
-    /// Register one method. Later registrations win (last write is
-    /// the table; duplicates are config, not an error here).
-    pub fn register<F>(&mut self, method: &str, handler: F)
+    /// Register one method. A duplicate name fails closed with
+    /// `Duplicate` (doctrine match with `SourceRegistry::register`):
+    /// table construction is startup-owned, so re-registration is
+    /// never a legitimate update — the first handler stands.
+    pub fn register<F>(&mut self, method: &str, handler: F) -> Result<(), DispatcherError>
     where
         F: Fn(serde_json::Value) -> serde_json::Value + Send + Sync + 'static,
     {
+        if self.handlers.contains_key(method) {
+            return Err(DispatcherError::Duplicate(method.to_string()));
+        }
         self.handlers.insert(method.to_string(), Arc::new(handler));
+        Ok(())
     }
 
     /// Dispatch one validated request. Unknown methods get the shared
@@ -171,12 +144,13 @@ impl MethodDispatcher {
     /// silence, by the stated M16 change (an explicit `"id": null`
     /// still counts as present and echoes `null`). Silence is a wire
     /// decision, never a dispatch decision (`dispatch` still echoes
-    /// `None` as null for direct callers).
+    /// `None` as null for direct callers). Presence rides the shared
+    /// request type, so this path parses exactly once.
     #[must_use]
     pub fn dispatch_raw(&self, line: &str) -> Option<JsonRpcResponse> {
         match decode_request(line) {
             Ok(request) => {
-                if request.id.is_none() && !id_member_present(line) {
+                if !request.id_present {
                     return None;
                 }
                 Some(self.dispatch(&request))

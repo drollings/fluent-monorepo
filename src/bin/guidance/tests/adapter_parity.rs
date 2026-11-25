@@ -56,8 +56,7 @@ fn seed_pair(db: &GuidanceSearchDb, dir: &std::path::Path) {
 fn direct_ids(db: &GuidanceSearchDb, query: &str, limit: usize) -> Vec<String> {
     let storage = GuidanceDbStorage::new(db);
     let planned = QueryPlanner::plan(query, false);
-    let mut plan = plan_from_query(query, planned.intent, limit);
-    plan.prefer_symbol = Some(planned.prefer_symbol);
+    let plan = plan_from_query(query, &planned, limit);
     let policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
     run_recall_with_policy(&plan, &storage, None, None, policy)
         .map(|output| output.hits.into_iter().map(|hit| hit.entity.id).collect())
@@ -67,6 +66,7 @@ fn direct_ids(db: &GuidanceSearchDb, query: &str, limit: usize) -> Vec<String> {
 #[test]
 fn adapter_fused_search_matches_direct_recall_order() {
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     seed_pair(&db, dir.path());
     let node = GuidanceNode::bound(db.clone(), Some(dir.path().to_path_buf()), "parity-node")
@@ -87,6 +87,7 @@ fn adapter_fused_search_matches_direct_recall_order() {
 #[test]
 fn adapter_abstains_where_the_core_abstains() {
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     seed_pair(&db, dir.path());
     let node = GuidanceNode::bound(db.clone(), Some(dir.path().to_path_buf()), "parity-node")
@@ -117,6 +118,9 @@ fn fused_search_without_embedder_degrades_never_declines() {
     // Fused mode without a backend degrades (vector arm absent);
     // only the explicit `vector:true` route is a named decline.
     let dir = tempfile::tempdir().expect("tempdir");
+    // Hermeticity: shadow any ambient user config so this workspace
+    // resolves to no backend even when `~/.config` names one.
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     let node =
         GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "no-backend").expect("bound");
@@ -127,6 +131,7 @@ fn fused_search_without_embedder_degrades_never_declines() {
 #[test]
 fn adapter_hits_carry_provenance_and_positions() {
     let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     seed_pair(&db, dir.path());
     let node = GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "prov-node").expect("bound");
@@ -146,6 +151,8 @@ async fn server_plus_adapter_matches_direct_search() {
     use fluent_mcp::server::Server;
     use fluent_mcp::taxonomy::Scope;
     let dir = tempfile::tempdir().expect("tempdir");
+    // Hermeticity: shadow any ambient user config (no backend, no network).
+    std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     seed_pair(&db, dir.path());
     let node = Arc::new(

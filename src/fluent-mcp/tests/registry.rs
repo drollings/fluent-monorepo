@@ -49,3 +49,26 @@ fn registry_lists_every_source_once() {
     names.sort();
     assert_eq!(names, vec!["a".to_string(), "b".to_string()]);
 }
+
+#[test]
+fn registry_backstops_empty_node_identity() {
+    // A descriptor built before validation existed (struct literal,
+    // bypassing the constructor) still cannot register: the registry
+    // backstops the empty node id even from a hand-built descriptor.
+    let registry = SourceRegistry::new();
+    let bypassed = crate::taxonomy::SourceDescriptor {
+        node: NodeId(String::new()),
+        name: "src".to_string(),
+        root: "src".to_string(),
+        kinds: vec!["code".to_string()],
+        languages: Vec::new(),
+    };
+    let err = registry
+        .register(Arc::new(EmptySource::new(bypassed)))
+        .expect_err("empty node must fail");
+    assert!(
+        matches!(err, RegistryError::EmptyNode),
+        "backstop with a name: {err}"
+    );
+    assert!(registry.is_empty(), "refused registration leaves no row");
+}

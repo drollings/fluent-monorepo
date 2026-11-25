@@ -7,6 +7,7 @@
 //! the keyed/concurrent registries buy double-`Arc` ergonomics
 //! against a fail-closed API this size (M15 reuse verdict).
 
+use crate::fanout::OverrunGauge;
 use crate::source::KnowledgeSource;
 use crate::taxonomy::NodeId;
 use common_core::sync::{lock_read, lock_write};
@@ -22,6 +23,10 @@ pub enum RegistryError {
     /// No source under that node id.
     #[error("unknown source: {0}")]
     Unknown(String),
+    /// Empty node identity (backstop for descriptors built before
+    /// constructor validation; the constructor owns validation).
+    #[error("empty node identity: registration refused")]
+    EmptyNode,
 }
 
 /// Named knowledge sources for fan-out. Read-heavy: `RwLock<HashMap>`
@@ -29,6 +34,7 @@ pub enum RegistryError {
 #[derive(Default)]
 pub struct SourceRegistry {
     sources: RwLock<HashMap<String, Arc<dyn KnowledgeSource>>>,
+    overruns: OverrunGauge,
 }
 
 impl std::fmt::Debug for SourceRegistry {
@@ -48,13 +54,32 @@ impl SourceRegistry {
     pub fn new() -> Self {
         Self {
             sources: RwLock::new(HashMap::new()),
+            overruns: OverrunGauge::new(),
         }
+    }
+
+    /// In-flight overrun count: timed-out backends still running
+    /// detached. Advisory load signal for operators, never a
+    /// serving input (pinned non-gating by test).
+    #[must_use]
+    pub fn inflight_overruns(&self) -> usize {
+        self.overruns.load()
+    }
+
+    /// Gauge handle for fan-out waves over this registry.
+    pub(crate) fn overrun_gauge(&self) -> OverrunGauge {
+        self.overruns.clone()
     }
 
     /// Register a source under its node id. A duplicate name fails
     /// closed (the operator fixes the config); the first registration
-    /// stands.
+    /// stands. An empty node id fails closed too — the backstop for
+    /// descriptors built before constructor validation (the
+    /// constructor owns validation; this never lets one through).
     pub fn register(&self, source: Arc<dyn KnowledgeSource>) -> Result<(), RegistryError> {
+        if source.node_id().0.trim().is_empty() {
+            return Err(RegistryError::EmptyNode);
+        }
         let name = source.node_id().0.clone();
         let mut sources = lock_write(&self.sources);
         if sources.contains_key(&name) {
