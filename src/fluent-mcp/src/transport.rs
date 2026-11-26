@@ -25,12 +25,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use common_core::jsonrpc::MAX_LINE_BYTES;
 pub use common_core::jsonrpc::{
     is_echoable_id, method_not_found, serve_stdio, validate_jsonrpc_version, validate_request,
     validate_response_parts, JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse,
     METHOD_NOT_FOUND, PARSE_ERROR,
 };
-use common_core::jsonrpc::MAX_LINE_BYTES;
 
 /// Strict-layer failures: unparseable frames and protocol
 /// violations. Both render as `PARSE_ERROR` with a null id — the
@@ -71,8 +71,7 @@ pub fn decode_response(line: &str) -> Result<JsonRpcResponse, EnvelopeError> {
     }
     let response: JsonRpcResponse =
         serde_json::from_str(line).map_err(|e| EnvelopeError::Unparseable(e.to_string()))?;
-    validate_jsonrpc_version(&response.jsonrpc)
-        .map_err(|e| EnvelopeError::Violation(e.message))?;
+    validate_jsonrpc_version(&response.jsonrpc).map_err(|e| EnvelopeError::Violation(e.message))?;
     validate_response_parts(&response.result, &response.error)
         .map_err(|e| EnvelopeError::Violation(e.message))?;
     Ok(response)

@@ -201,3 +201,89 @@ fn callers_lookup_resolves_calling_files() {
     assert_eq!(callers, vec!["caller".to_string()]);
     assert!(db.files_calling("missing_sym").expect("lookup").is_empty());
 }
+
+#[test]
+fn callers_lookup_strips_dot_receivers() {
+    // Calls record receivers (`lock.assert_owned()`): the lookup
+    // must match the callee, never the receiver path.
+    let db = graph_db();
+    for (id, rel, text) in [
+        (
+            "caller",
+            "src/caller.rs",
+            "pub fn caller_fn() { lock.assert_owned() }\n",
+        ),
+        (
+            "other",
+            "src/other.rs",
+            "pub fn other_fn() { self.terminal_failure() }\n",
+        ),
+    ] {
+        db.upsert_fragments(
+            &crate::query::search_db::FileRecord {
+                id: id.to_string(),
+                absolute_path: format!("/repo/{rel}"),
+                relative_path: rel.to_string(),
+                root_path: "/repo".to_string(),
+                size_bytes: text.len() as u64,
+                last_modified_time: 100,
+                kind: Some("code".to_string()),
+                format: "rust".to_string(),
+                content_hash: None,
+                index_status: Some("indexed".to_string()),
+                fail_count: 0,
+                last_error: None,
+            },
+            &[crate::query::search_db::FragmentRecord {
+                id: format!("{id}-frag"),
+                group: None,
+                file_id: id.to_string(),
+                range_json: "{\"kind\":\"file\"}".to_string(),
+                content_kind: "text".to_string(),
+                content_text: Some(text.to_string()),
+                cjk_text: String::new(),
+                symbol_type: Some("function".to_string()),
+                symbol_name: Some(format!("{id}_fn")),
+                scope: None,
+                signature: None,
+                doc: None,
+                modifiers: String::new(),
+                heading: None,
+                heading_level: None,
+                embedding: None,
+            }],
+            &[],
+        )
+        .expect("upsert");
+    }
+    db.replace_file_graph(
+        "/repo/src/caller.rs",
+        &[],
+        &[(
+            "caller_fn".to_string(),
+            vec![
+                "lock.assert_owned()".to_string(),
+                "adapter.import_specifiers".to_string(),
+            ],
+        )],
+    )
+    .expect("caller graph");
+    db.replace_file_graph(
+        "/repo/src/other.rs",
+        &[],
+        &[(
+            "other_fn".to_string(),
+            vec!["self.terminal_failure()".to_string()],
+        )],
+    )
+    .expect("other graph");
+    assert_eq!(
+        db.files_calling("assert_owned").expect("lookup"),
+        vec!["caller".to_string()]
+    );
+    assert_eq!(
+        db.files_calling("import_specifiers").expect("lookup"),
+        vec!["caller".to_string()]
+    );
+    assert!(db.files_calling("terminal").expect("lookup").is_empty());
+}

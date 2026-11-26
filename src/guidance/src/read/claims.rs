@@ -201,21 +201,74 @@ fn evidence_tokens(sentence: &str) -> Vec<String> {
 /// the caller renders sections without an answer.
 #[must_use]
 pub fn gate_answer(claims: &[Claim]) -> Option<String> {
+    gate_answer_with_gaps(claims).0
+}
+
+/// Gate with narration: like [`gate_answer`], plus one gap line per
+/// cited drop (contradicted or insufficient). Uncited connective
+/// prose keeps silent dropping; gap lines name the reason only,
+/// never the dropped text.
+#[must_use]
+pub fn gate_answer_with_gaps(claims: &[Claim]) -> (Option<String>, Vec<String>) {
+    let mut gaps = Vec::new();
     let kept: Vec<String> = claims
         .iter()
-        .filter(|claim| claim.citation.is_some())
         .filter(|claim| {
-            claim.support != Support::Contradicted && claim.support != Support::Insufficient
+            let drop = claim.citation.is_none()
+                || claim.support == Support::Contradicted
+                || claim.support == Support::Insufficient;
+            if drop && claim.citation.is_some() {
+                let reason = if claim.support == Support::Contradicted {
+                    "contradicted"
+                } else {
+                    "insufficient"
+                };
+                gaps.push(format!("unsupported claim dropped ({reason})"));
+            }
+            !drop
         })
         .map(|claim| match claim.support {
             Support::Verified => claim.text.clone(),
             _ => format!("{} [unverified]", claim.text),
         })
         .collect();
-    if kept.is_empty() {
-        return None;
+    let answer = if kept.is_empty() {
+        None
+    } else {
+        Some(kept.join(" "))
+    };
+    (answer, gaps)
+}
+
+/// Coverage verdict over finalized claims: unknown with no cited
+/// claims, supported when every cited claim verified, otherwise
+/// unsupported with the verified fraction. Counts task-value
+/// outcome (how much of the answer is grounded), never any
+/// producer's confidence — without a calibrated judge the rate
+/// sits at 0/N, which is the honest baseline the judge later moves.
+#[must_use]
+pub fn coverage_support(claims: &[Claim]) -> crate::read::readiness::DecisionSupport {
+    use crate::read::readiness::DecisionSupport;
+    let mut cited = 0usize;
+    let mut verified = 0usize;
+    for claim in claims {
+        if claim.citation.is_none() {
+            continue;
+        }
+        cited += 1;
+        if claim.support == Support::Verified {
+            verified += 1;
+        }
     }
-    Some(kept.join(" "))
+    if cited == 0 {
+        return DecisionSupport::Unknown;
+    }
+    if verified == cited {
+        return DecisionSupport::Supported;
+    }
+    DecisionSupport::Unsupported {
+        reason: format!("{verified}/{cited} verified"),
+    }
 }
 
 /// Constrain a model answer to the displayed evidence: every

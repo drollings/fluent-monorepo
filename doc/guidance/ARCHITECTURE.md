@@ -38,7 +38,7 @@ Mtime is a cache over this layout; content hashes decide. The
 fragment index never reprocesses clean files (`reprocessed_clean`
 stays zero on converged passes), and the member-JSON path never
 rewrites identical bytes without a completion stamp. The generation
-marker (`index.generation`: index schema 9 plus sidecar schema 1)
+marker (`index.generation`: index schema 10 plus sidecar schema 1)
 refuses reads after any sidecar/schema change so callers rebuild
 instead of serving a mixed pair. Fragment rows carry the writer
 schema (v3); answers carry the envelope schema (v1). Decision specs
@@ -52,15 +52,16 @@ model, prompt, or question version returns the point to shadow.
 | Module | Responsibility |
 |---|---|
 | `read/engine.rs` (`ReadEngine`) | The shipping answer path: intent-routed assembly, per-plane retrieval, budgets, claims, v1 envelope. `explain --no-llm` is evidence-only with no model pipeline build |
+| `read/navigator.rs` | Single home for explain-time judgments: one paired decision client per call, rank demotes only, filtering still needs registry authorization |
 | `read/planes/{symbol,graph,code,docs,orientation}.rs` | The five retrieval planes. `symbol`: exact definitions via the `symbols` table (homonyms listed, unknown yields empty). `graph`: callers/callees/dependents/owners over the hydrated graph with resolution tiers; ownership reuses `component_map`, no second table. `code`: ordered-rung recall within code only (precise FTS, then phrase corroboration, then vector) plus rg normalization (no cross-route fusion). Code-recall hits carry rung provenance (`fts` precise, `corroborated`, `vector` approximate); abstentions name the attempted rungs. `docs`: capability cards over `capabilities_fts` plus lemma postings, live-section proof, drifted sections render as gaps. `orientation`: project/ownership/domain cards first — `Orientation` and `Ownership` queries start here, never in code recall |
 | `read/{intent,vocabulary,budget,claims,decide,calibration}.rs` | Rule-table intent (replaces the word-count ladder for the read route; the legacy `FsmEngine::classify` is untouched), one query vocabulary (significant-term rule shared with `query::funnel`), token budgets over `fluent_llm::tokens`, claim support, native `DecideBackend` judge (closed labels; everything stays `Considered` until the capability point calibrates), task-value bars |
 | `read/{admission,readiness,render}.rs`, `read/tree.rs` | Doc-admission measurement (reports only, promotion is an explicit `calibrate` run), readiness as coverage not confidence, card/section rendering over `query::formatter` with budget caps; the derived navigation tree (workspace → domain/crate → doc plus verified doc→doc links, 1–3 hops, unreachable reported) built on load from cards plus link edges, no third manifest |
 | `read/{doc_cards,project_map}.rs` | The single markdown chunker plus model-free capability-corpus import, deterministic workspace/crate/domain cards from `README.md` plus manifests plus gates plus jump terms; doc cards carry identifier-shaped symbols and wikilink aliases, crate cards fold in jump defines |
 | `read/evidence.rs`, `source_ref.rs`, `source_scope.rs` | One deduplicated evidence set (first-seen rank order) across producers; one workspace-relative source identity for findings, citations, globs, live reads; one scope classification (product/doc/capability/test/fixture/eval/data) shared by selection, read, and graph |
-| `query/strategy.rs` | Intent FSM (`Intake`/`Classify`/`Route`/`Validate`) plus the exact pre-check single home. Twelve intents with priority order: `SingleIdentifier` 0, `FilePath`/`Graph` 1, `CapabilityQuery` 2, `Ownership`/`Orientation` 3, `HowTo`/`Conceptual`/`Provenance` 4, `MultiKeyword` 5, `GeneralSearch` 6. `Graph`, `Ownership`, `Orientation`, `Provenance` are read-plane only |
+| `query/strategy.rs` | Intent FSM (`Intake`/`Classify`/`Route`/`Validate`) plus the exact pre-check single home. Eleven intents with priority order: `SingleIdentifier` 0, `FilePath`/`Graph` 1, `CapabilityQuery` 2, `Ownership`/`Orientation` 3, `HowTo`/`Conceptual`/`Provenance` 4, `MultiKeyword` 5, `GeneralSearch` 6. `Graph`, `Ownership`, `Orientation`, `Provenance` are read-plane only |
 | `query_engine.rs` | Retained for the `search` command surface only (`format_stages`, `summary_mode`); authorizes through the registry trio (`authorize`/`authorize_advisory`/`authorize_pinned`). No longer an answer path |
 | `query/envelope.rs` | Unified answer envelope: intent, axis-labeled confidence, citations, gaps, freshness summary, resolution with tiers |
-| `query/recall.rs`, `query/fusion.rs`, `query/hybrid.rs`, `query/gate.rs` | Fragment-index recall as ordered rungs (precise FTS, then phrase corroboration, then vector) with abstention flow; RRF survives only within the precise rung, pre-rung relevance gate (term grounding plus self-normalized vector margin; keep-all default, fail-open) |
+| `query/recall.rs`, `query/fusion.rs`, `query/hybrid.rs`, `query/gate.rs` | Fragment-index recall as ordered rungs (precise FTS, then phrase corroboration, then vector) with abstention flow; RRF survives only within the precise rung, pre-rung relevance gate (term grounding plus self-normalized vector margin; keep-all default, fail-open). Support homes: the RRF kernel in `query/rrf.rs` (`score_postings`, the one call site), rung 3 in `query/concept_vector.rs`, phrase confirmation in `query/corroboration.rs`, the intent verdict in `query/planner.rs`, shared tokenization in `query/tokens.rs` + `query/funnel.rs` |
 | `query/plan.rs` | Search-plan validation (closed-enum modes, filters) |
 | `query/search_backend.rs`, `query/fts_backend.rs`, `query/vector_backend.rs`, `query/lemma_backend.rs`, `query/rg_backend.rs` | Intent-dispatched search rungs; index-backed rungs decline without storage so legacy doc backends serve |
 | `query/identifier.rs`, `query/glob.rs` | Identifier patterns (reuses the shared string helpers); rg-style path matching |
@@ -70,7 +71,7 @@ model, prompt, or question version returns the point to shadow.
 | `query/snapshot.rs` | Frozen file-reading snapshot type |
 | `query/ingest.rs`, `query/writer.rs`, `query/db_storage.rs` | Fragment ingestion and the storage adapters: `FragmentWriter::write_items` is the single item-chunk commit (`VectorPolicy::Required` batch / `Optional` live, with `write_live` kept as the thin live shim); entity, lemma (integer dictionary keys via `lemma_terms`), symbol rows with interface/content hashes; writer schema version |
 | `query/context_pack.rs` | Token-budgeted task packs with manifests (citations, hashes, tiers, additive content-addressed handles), impact reports (dependents, owners, gates, tiers, tests); `tests_touching` token heuristic is the labelled fallback for callers without a hydrated graph |
-| `query/decision_points.rs` | Seven pinned decision specs (`intent` v2, `sufficiency`/`excerpt`/`staleness`/`summary_index`/`scope`/`rerank` v1), fail-closed authorization plus registry-taking `authorize_point_with*` companions, route/filter/eligibility helpers, decision metrics |
+| `query/decision_points.rs` | Eight pinned decision specs (`intent` v2, the rest v1: `sufficiency`, `excerpt`, `staleness`, `summary_index`, `scope`, `rerank`, `term_lead`), fail-closed authorization plus registry-taking `authorize_point_with*` companions, route/filter/eligibility helpers, decision metrics |
 | `query/shadow.rs` | Non-acting observation records (shadow agreement logging) |
 | `query/calibration.rs` | Decision-point corpora; citation heuristic calibration |
 | `summary.rs` | Comment summaries: fenced prompts (comment plus capped node-code snippet as inert data), strict validation, budget caps with truncation gaps, background `SummaryPass` on the background lane, sidecar plus `fragment_summaries` projection with comment-and-code-hash freshness |
@@ -128,7 +129,7 @@ model, prompt, or question version returns the point to shadow.
 | `search_types.rs`, `search_constants.rs` | Tested index/search contracts, budgets, and value types |
 | `eval.rs`, `jumps.rs` | Eval corpus loader (corpus lives in `doc/guidance/eval/`, outside every indexed root, never a retrieval input); doc→code jump records (validated defines, never file stems; crate attribution plus the funnel vocabulary, one scanner/table shared with capability ingest). Model-output parsing lives in `fluent-llm` (`parse::extract_first_json_span`/`extract_fence`, `decision::match_text_label`); guidance's `model_text.rs` shim was deleted after migration |
 | `link_edges.rs`, `misses.rs`, `handles.rs` | Doc→doc link graph (markdown-link plus wikilink/stem resolution with workspace confinement, live-anchor verification, versioned manifest with refuse-and-rebuild staleness, fail-open loads, synced beside jumps); durable miss log (append-only JSONL of unanswered queries feeding eval candidates with eval exclusion, capped, best-effort); content-addressed handles (pure id/digest/slice functions, no registry) |
-| `runtime.rs` | Shared AST/DB pools: per-call `ResultPool`s (`ast_pool`, index pools) over `fluent-concurrency` with backpressure; thread-local parser resources |
+| `runtime.rs` | Shared AST pool: the per-call `ast_pool` `ResultPool` over `fluent-concurrency` with backpressure; thread-local parser resources |
 | `source_ref.rs`, `source_scope.rs` | Covered under the read plane above; top-level so selection, read, and graph share them without depending on `read::engine` |
 
 The crate root `lib.rs` only declares this module tree. Behavior
@@ -170,10 +171,14 @@ its selection audit); `adapter.rs` is the single-node knowledge source
 (`GuidanceNode: KnowledgeSource`) plus the serving logic the MCP shell
 delegates to (recall, status counts, tool dispatch — the shell keeps
 transport, toolset gating, parsing, and presentation).
+`adapter_contrast.rs` renders cross-language juxtaposition over the
+shared resolver and vocabulary (battery-served, never synthesis).
 
 Commands: `explain` (with `--no-llm`, `--freshen`, `--strict`,
 `--require-answer`, `--trace`, `--format md|json`), `search`
-(`fts`/`vector`/`rg`/`fuse`, `--glob`, `--prefer-symbol`), `sync`
+(`fts`/`vector`/`rg`/`fuse`, `--glob`, `--prefer-symbol`),
+`search-batch` (id/query rows through the same per-query path, one
+JSON output line per row in input order), `sync`
 (`--watch`; `run` is the alias), `index`, `status`, `check`,
 `structure`, `commit` (removed: points at `check`/`status`), `clean`, `init`, `mcp`, `component-gate`,
 `scorecard` (fast tier; `--deep`, `--live` prints model-gated
@@ -191,7 +196,7 @@ non-fresh. A bare `guidance <query>` searches.
 
 Two layers, different trust. The query points (`intent`,
 `sufficiency`, `excerpt`, `staleness`, `summary_index`, `scope`,
-`rerank`) run rule, cache, model, fallback through the shared
+`rerank`, `term_lead`) run rule, cache, model, fallback through the shared
 ladder and stay shadow-only without a passing calibration entry
 in the loaded registry; a busy or unreachable backend surfaces
 `Unavailable`, which the lanes preserve so background items wait

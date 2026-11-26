@@ -329,3 +329,52 @@ fn old_fts_table_gains_doc_column_on_open() {
         "migrated index must find comment-only terms"
     );
 }
+
+#[test]
+fn concurrent_opens_share_one_file_without_migration_conflicts() {
+    // Parallel `search` workers open the same index file: the
+    // drop-then-create FTS trigger refresh must serialize on the
+    // write lock, never interleave into "trigger already exists".
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("concurrent.db");
+    drop(GuidanceSearchDb::open(&path).expect("prime open"));
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let (path, barrier) = (path.clone(), std::sync::Arc::clone(&barrier));
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            let db = GuidanceSearchDb::open(&path).expect("concurrent open serves");
+            let count: i64 = db
+                .docs
+                .sqlite_store()
+                .with_conn(|conn| {
+                    Ok::<i64, fluent_db::error::DbError>(
+                        conn.query_row("SELECT COUNT(*) FROM fragments_fts", [], |row| row.get(0))
+                            .expect("fts readable"),
+                    )
+                })
+                .expect("with_conn");
+            assert_eq!(count, 0);
+        }));
+    }
+    for handle in handles {
+        handle.join().expect("worker green");
+    }
+    let db = GuidanceSearchDb::open(&path).expect("reopen");
+    let triggers: Vec<String> = db
+        .docs
+        .sqlite_store()
+        .with_conn(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
+                .expect("prepare");
+            Ok(stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .expect("query")
+                .collect::<Result<Vec<_>, rusqlite::Error>>()
+                .expect("rows"))
+        })
+        .expect("with_conn");
+    assert_eq!(triggers.len(), 12, "one refresh wins cleanly: {triggers:?}");
+}

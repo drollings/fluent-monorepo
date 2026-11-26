@@ -291,7 +291,8 @@ enum BenchCmd {
         /// Goldens JSONL file.
         #[arg(long)]
         goldens: PathBuf,
-        /// `guidance` binary to drive (must support `search --compact`).
+        /// `guidance` binary to drive (must support `search --compact`
+        /// and `search-batch` for the default batch driver).
         #[arg(long)]
         search_bin: PathBuf,
         /// Workspace the binary indexes.
@@ -320,6 +321,26 @@ enum BenchCmd {
         /// Output run_result.json path.
         #[arg(long)]
         out: PathBuf,
+        /// Parallel driver shards (queries split across worker
+        /// threads; merged output is deterministically sorted, so
+        /// scores are identical at any width).
+        #[arg(long, default_value_t = 1)]
+        jobs: usize,
+        /// Shard transport: `batch` (default, one `search-batch`
+        /// process per shard) or `serial` (one `search` process per
+        /// query, the reference transport kept for A/B and fallback).
+        /// Both share the envelope parser and the eval gate, so only
+        /// the spawn count differs.
+        #[arg(long, default_value = "batch")]
+        driver: String,
+        /// Paraphrase retrieval mode: drive `{"id","source_id","query"}`
+        /// lines instead of goldens and write the retrieval JSONL
+        /// (score it later with `bench paraphrase`). `--out` names the
+        /// retrieval file directly in this mode; no run_result is
+        /// written. Replaces throwaway shell drivers, which silently
+        /// produced empty rows on parse failure.
+        #[arg(long)]
+        paraphrases: Option<PathBuf>,
     },
     /// Bidirectional ablation helper: list seam diffs between stacks.
     Ablate {
@@ -455,6 +476,9 @@ fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
             split,
             tier,
             out,
+            jobs,
+            driver,
+            paraphrases,
         } => bench_run_live(
             &stack,
             &goldens,
@@ -467,6 +491,9 @@ fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
             &split,
             &tier,
             &out,
+            jobs,
+            &driver,
+            paraphrases.as_deref(),
         ),
         BenchCmd::Pareto { results } => {
             let entries = read_results(&results)?;
@@ -878,14 +905,19 @@ fn drive_search(
         );
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let mut stream = serde_json::Deserializer::from_str(&text).into_iter::<serde_json::Value>();
-    // Abstaining searches print "No results found." instead of a JSON
-    // envelope (H-9b strict gate): no JSON value on zero-exit stdout
-    // reads as an empty ranked list, never a harness error. Genuine
-    // failures exit nonzero and bail out above.
+    Ok(ranked_paths_from_stdout(&text))
+}
+
+/// Ranked paths from one `search` stdout: the first JSON envelope's
+/// stages, deduped. Abstaining searches print "No results found."
+/// instead of an envelope (H-9b strict gate): no JSON value on
+/// zero-exit stdout reads as an empty ranked list, never a harness
+/// error. Genuine failures exit nonzero and bail out above.
+fn ranked_paths_from_stdout(text: &str) -> Vec<String> {
+    let mut stream = serde_json::Deserializer::from_str(text).into_iter::<serde_json::Value>();
     let envelope: serde_json::Value = match stream.next() {
-        None => return Ok(Vec::new()),
-        Some(Err(_)) => return Ok(Vec::new()),
+        None => return Vec::new(),
+        Some(Err(_)) => return Vec::new(),
         Some(Ok(value)) => value,
     };
     let mut paths = Vec::new();
@@ -898,9 +930,218 @@ fn drive_search(
             }
         }
     }
-    Ok(paths)
+    paths
 }
 
+/// Paraphrase cases as driver rows: id + verbatim query; grading
+/// stays with the source goldens, never the rewords. Rejects blank
+/// rows loudly: the shell drivers this replaces silently produced
+/// empty ids that scored as zeros.
+fn read_paraphrase_queries(
+    path: &std::path::Path,
+) -> anyhow::Result<Vec<guidance_bench::GoldenQuery>> {
+    let text = std::fs::read_to_string(path)?;
+    let mut out = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let v: serde_json::Value = serde_json::from_str(line)
+            .map_err(|error| anyhow::anyhow!("paraphrase line {}: {error}", index + 1))?;
+        let id = v
+            .get("id")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let query = v
+            .get("query")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        if id.is_empty() || query.is_empty() {
+            anyhow::bail!("paraphrase line {} names no id/query", index + 1);
+        }
+        out.push(guidance_bench::GoldenQuery {
+            id,
+            query,
+            class: "paraphrase".to_string(),
+            kb: "monorepo".to_string(),
+            kb_kind: "code".to_string(),
+            relevant: Vec::new(),
+            split: "tune".to_string(),
+            control: false,
+            tier: "diag".to_string(),
+        });
+    }
+    if out.is_empty() {
+        anyhow::bail!("no paraphrase cases in {}", path.display());
+    }
+    Ok(out)
+}
+
+/// Serial reference transport: one `search` process per query.
+/// Kept for A/B against the batch driver and as the fallback; shares
+/// the envelope parser and the eval gate, so only the spawn count
+/// differs from [`drive_shard_batch`].
+fn drive_shard_serial(
+    search_bin: &std::path::Path,
+    workspace: &std::path::Path,
+    db: &std::path::Path,
+    limit: usize,
+    queries: &[guidance_bench::GoldenQuery],
+    retrieval: &mut std::collections::HashMap<String, Vec<String>>,
+) -> anyhow::Result<()> {
+    for query in queries {
+        let mut paths = drive_search(search_bin, workspace, db, limit, &query.query)?;
+        filter_eval_leaks(&mut paths);
+        retrieval.insert(query.id.clone(), paths);
+    }
+    Ok(())
+}
+/// Unique batch input files for shard drivers (pid + sequence;
+/// no two shards share a path, concurrent or sequential).
+static BATCH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Drive one shard through a single batch-binary invocation. The
+/// queries ride one input JSONL file (`{"id","query"}` per line,
+/// shard order); the binary answers one output JSONL line per id
+/// carrying the exact stdout a serial `search` would have printed.
+/// Every line parses through the shared extractor plus the shared
+/// eval gate, so one spawn per shard replaces one per query with
+/// byte-identical retrieval. Missing ids fail loudly (never silent
+/// zeros); unrequested ids never enter the map.
+fn drive_shard_batch(
+    search_bin: &std::path::Path,
+    workspace: &std::path::Path,
+    db: &std::path::Path,
+    limit: usize,
+    queries: &[guidance_bench::GoldenQuery],
+    retrieval: &mut std::collections::HashMap<String, Vec<String>>,
+) -> anyhow::Result<()> {
+    if queries.is_empty() {
+        return Ok(());
+    }
+    let input_path = std::env::temp_dir().join(format!(
+        "xtask-batch-{}-{}-{}.jsonl",
+        std::process::id(),
+        BATCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+        queries.len()
+    ));
+    let mut input_text = String::new();
+    for query in queries {
+        input_text.push_str(&serde_json::to_string(
+            &serde_json::json!({"id": query.id, "query": query.query}),
+        )?);
+        input_text.push('\n');
+    }
+    std::fs::write(&input_path, input_text)?;
+    let output = std::process::Command::new(search_bin)
+        .args([
+            "search-batch",
+            "--input",
+            &input_path.to_string_lossy(),
+            "-w",
+            &workspace.to_string_lossy(),
+            "-o",
+            &db.to_string_lossy(),
+            "-l",
+            &limit.to_string(),
+            "--compact",
+        ])
+        .output()?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "batch search failed (input {:?}): {}",
+            input_path,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let _ = std::fs::remove_file(&input_path);
+    let text = String::from_utf8_lossy(&output.stdout);
+    let wanted: std::collections::HashSet<&str> =
+        queries.iter().map(|query| query.id.as_str()).collect();
+    let mut seen = std::collections::HashSet::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let row: serde_json::Value = serde_json::from_str(line)
+            .map_err(|error| anyhow::anyhow!("batch output line {}: {error}", index + 1))?;
+        let id = row
+            .get("id")
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| anyhow::anyhow!("batch output line {} names no id", index + 1))?;
+        let rendered = row
+            .get("output")
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| anyhow::anyhow!("batch output line {} names no output", index + 1))?;
+        if !wanted.contains(id) {
+            continue;
+        }
+        let mut paths = ranked_paths_from_stdout(rendered);
+        filter_eval_leaks(&mut paths);
+        retrieval.insert(id.to_string(), paths);
+        seen.insert(id.to_string());
+    }
+    for query in queries {
+        if !seen.contains(query.id.as_str()) {
+            anyhow::bail!("batch binary omitted id {:?}", query.id);
+        }
+    }
+    Ok(())
+}
+/// Drive one shard of golden queries into the retrieval map.
+/// Extracted so every lane and parallel shard shares one driver
+/// entry point (never a second merge). The batch transport is the
+/// default: one process per shard running the serial `search`
+/// verbatim per query (pinned by the binary e2e parity test), so
+/// the merge stays sorted by id and scores are identical at any
+/// width. The serial transport keeps the reference path for A/B.
+fn drive_shard(
+    search_bin: &std::path::Path,
+    workspace: &std::path::Path,
+    db: &std::path::Path,
+    limit: usize,
+    queries: &[guidance_bench::GoldenQuery],
+    batch: bool,
+    retrieval: &mut std::collections::HashMap<String, Vec<String>>,
+) -> anyhow::Result<()> {
+    if batch {
+        drive_shard_batch(search_bin, workspace, db, limit, queries, retrieval)
+    } else {
+        drive_shard_serial(search_bin, workspace, db, limit, queries, retrieval)
+    }
+}
+
+/// Drop eval and fixture paths from a retrieval row. The gate lives
+/// here alone so serial and batch drivers enforce it identically.
+fn filter_eval_leaks(paths: &mut Vec<String>) {
+    paths.retain(|p| !p.contains("doc/guidance/eval") && !p.contains("src/guidance/corpora"));
+}
+
+/// Split golden queries into at most `jobs` contiguous shards that
+/// cover every query exactly once. Pure: shard boundaries are
+/// content-independent, so any width scores identically.
+fn shard_queries(
+    queries: &[guidance_bench::GoldenQuery],
+    jobs: usize,
+) -> Vec<&[guidance_bench::GoldenQuery]> {
+    let width = jobs.max(1);
+    if queries.is_empty() {
+        return Vec::new();
+    }
+    let chunk = queries.len().div_ceil(width);
+    queries.chunks(chunk).collect()
+}
+
+/// End-to-end golden scoring through a real `guidance search`
+/// binary: runs every golden query, parses ranked paths from the
+/// JSON envelope, scores, and writes run_result.json plus the
+/// retrieval JSONL beside it.
+#[allow(clippy::too_many_arguments)]
 fn bench_run_live(
     stack: &std::path::Path,
     goldens: &std::path::Path,
@@ -913,20 +1154,81 @@ fn bench_run_live(
     split: &str,
     tier: &str,
     out: &std::path::Path,
+    jobs: usize,
+    driver: &str,
+    paraphrases: Option<&std::path::Path>,
 ) -> anyhow::Result<()> {
+    let batch = match driver {
+        "batch" => true,
+        "serial" => false,
+        _ => anyhow::bail!("run-live driver must be `batch` or `serial`, got {driver:?}"),
+    };
     let spec = guidance_bench::StackSpec::load(stack).map_err(anyhow::Error::msg)?;
     spec.validate().map_err(anyhow::Error::msg)?;
-    let goldens = guidance_bench::GoldenQuery::load_jsonl(goldens).map_err(anyhow::Error::msg)?;
+    // Paraphrase mode: drive reword probes, write retrieval only.
+    // Golden queries when absent.
+    let queries: Vec<guidance_bench::GoldenQuery> = match paraphrases {
+        Some(path) => read_paraphrase_queries(path)?,
+        None => {
+            let goldens =
+                guidance_bench::GoldenQuery::load_jsonl(goldens).map_err(anyhow::Error::msg)?;
+            guidance_bench::filter_goldens(&goldens, split, tier)
+        }
+    };
+    // Preflight: drive the first query before the battery, so a dead
+    // binary, missing index, or stale tree fails fast with one clear
+    // error instead of dying on query N with a shard error.
+    if let Some(first) = queries.first() {
+        drive_search(search_bin, workspace, db, limit, &first.query).map_err(|error| {
+            anyhow::anyhow!(
+                "run-live preflight failed (binary {:?}, workspace {:?}, db {:?}): {error}",
+                search_bin,
+                workspace,
+                db
+            )
+        })?;
+    }
+    // Shard across worker threads; each shard drives its queries
+    // serially and the merge sorts by id, so output (and scores)
+    // are identical at any width. Reads are concurrent against a
+    // read-mostly index; a shard failure aborts the run loudly.
+    let width = jobs.max(1);
     let mut retrieval: std::collections::HashMap<String, Vec<String>> =
         std::collections::HashMap::new();
-    for query in guidance_bench::filter_goldens(&goldens, split, tier) {
-        // Eval and fixture paths never enter retrieval: the harness
-        // enforces the exclusion gate even when the backend leaks it.
-        let mut paths = drive_search(search_bin, workspace, db, limit, &query.query)?;
-        paths.retain(|p| !p.contains("doc/guidance/eval") && !p.contains("src/guidance/corpora"));
-        retrieval.insert(query.id.clone(), paths);
+    if width == 1 || queries.len() < 2 {
+        drive_shard(
+            search_bin,
+            workspace,
+            db,
+            limit,
+            &queries,
+            batch,
+            &mut retrieval,
+        )?;
+    } else {
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for shard in shard_queries(&queries, width) {
+                handles.push(scope.spawn(move || {
+                    let mut partial: std::collections::HashMap<String, Vec<String>> =
+                        std::collections::HashMap::new();
+                    drive_shard(search_bin, workspace, db, limit, shard, batch, &mut partial)?;
+                    Ok::<_, anyhow::Error>(partial)
+                }));
+            }
+            for handle in handles {
+                for (id, paths) in handle.join().expect("shard panicked")? {
+                    retrieval.insert(id, paths);
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        })?;
     }
-    let retrieval_out = out.with_extension("retrieval.jsonl");
+    let retrieval_path = if paraphrases.is_some() {
+        out.to_path_buf()
+    } else {
+        out.with_extension("retrieval.jsonl")
+    };
     {
         let mut text = String::new();
         let mut ids: Vec<&String> = retrieval.keys().collect();
@@ -938,9 +1240,16 @@ fn bench_run_live(
             }))?);
             text.push('\n');
         }
-        std::fs::write(&retrieval_out, text)?;
+        std::fs::write(&retrieval_path, text)?;
     }
-    println!("wrote {}", retrieval_out.display());
+    println!("wrote {}", retrieval_path.display());
+    if paraphrases.is_some() {
+        println!("paraphrase retrieval only: score with `bench paraphrase`");
+        return Ok(());
+    }
+    // Golden runs reload for scoring (kept separate so retrieval-only
+    // runs never touch the golden tiers).
+    let goldens = guidance_bench::GoldenQuery::load_jsonl(goldens).map_err(anyhow::Error::msg)?;
     bench_score_to_out(
         &spec, stack, goldens, &retrieval, lane, corpus, split, tier, out,
     )
@@ -980,6 +1289,33 @@ fn bench_paraphrase(
         });
     }
     let retrieval = load_retrieval(retrieval)?;
+    // Retrieval hygiene: shell drivers once produced empty or
+    // id-mismatched rows that scored as zeros without a peep.
+    // Fail loudly on a fully empty file; warn otherwise.
+    let missing: Vec<&str> = cases
+        .iter()
+        .map(|case| case.id.as_str())
+        .filter(|id| !retrieval.contains_key(*id))
+        .collect();
+    if !missing.is_empty() {
+        eprintln!(
+            "warning: retrieval misses {} paraphrase ids (showing 5): {:?}",
+            missing.len(),
+            &missing[..missing.len().min(5)]
+        );
+    }
+    let empty = retrieval.values().filter(|paths| paths.is_empty()).count();
+    if empty == retrieval.len() && !retrieval.is_empty() {
+        anyhow::bail!(
+            "refusing to score: every retrieval row is empty ({} ids) — the driver failed",
+            retrieval.len()
+        );
+    } else if empty > 0 {
+        eprintln!(
+            "warning: {empty}/{} retrieval rows are empty",
+            retrieval.len()
+        );
+    }
     let reports = guidance_bench::score_paraphrases(&goldens, &cases, &retrieval);
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
@@ -1018,4 +1354,253 @@ fn diagnose_trace(trace: &serde_json::Value) -> String {
         return "fusion-overridden: target recalled but fused out of top-10 (check fusion weights/prior)".to_string();
     }
     "tie-break-noise or budget-truncated: target near the cutoff".to_string()
+}
+
+#[cfg(test)]
+mod harness_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SCRATCH: AtomicU64 = AtomicU64::new(0);
+
+    fn scratch_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "xtask-harness-{}-{}",
+            std::process::id(),
+            SCRATCH.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).expect("scratch");
+        dir
+    }
+
+    fn fixture_queries(n: usize) -> Vec<guidance_bench::GoldenQuery> {
+        (0..n)
+            .map(|i| guidance_bench::GoldenQuery {
+                id: format!("q-{i:03}"),
+                query: format!("query number {i}"),
+                class: "c".to_string(),
+                kb: "monorepo".to_string(),
+                kb_kind: "code".to_string(),
+                relevant: Vec::new(),
+                split: "tune".to_string(),
+                control: false,
+                tier: "diag".to_string(),
+            })
+            .collect()
+    }
+
+    /// Fixture search binary: constant canned envelope, ignores
+    /// argv. Deterministic by construction; any merge difference
+    /// across widths is the harness's fault, never the backend's.
+    /// Speaks both verbs: `search` echoes the envelope, and
+    /// `search-batch` echoes one `{"id","output"}` line per fixture
+    /// id carrying that same envelope. The binary e2e parity test
+    /// (real index) owns backend equivalence; these fakes pin the
+    /// harness merge and hygiene only.
+    fn fixture_search_bin(dir: &std::path::Path) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let bin = dir.join("fake-search");
+        let mut script = String::from("#!/bin/sh\nif [ \"$1\" = \"search-batch\" ]; then\n");
+        for i in 0..9 {
+            script.push_str(&format!(
+                "echo '{{\"id\":\"q-{i:03}\",\"output\":\"{{\\\"count\\\":1,\\\"stages\\\":[{{\\\"source\\\":\\\"src/a.rs\\\"}}]}}\"}}'\n"
+            ));
+        }
+        script.push_str("else\necho '{\"count\":1,\"stages\":[{\"source\":\"src/a.rs\"}]}'\nfi\n");
+        std::fs::write(&bin, script).expect("fixture bin");
+        let mut perms = std::fs::metadata(&bin).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&bin, perms).expect("chmod");
+        bin
+    }
+
+    #[test]
+    fn shards_cover_every_query_exactly_once() {
+        let queries = fixture_queries(10);
+        for jobs in [0, 1, 2, 3, 7, 100] {
+            let mut seen: Vec<&str> = Vec::new();
+            for shard in shard_queries(&queries, jobs) {
+                assert!(!shard.is_empty(), "no empty shard at width {jobs}");
+                seen.extend(shard.iter().map(|q| q.id.as_str()));
+            }
+            seen.sort_unstable();
+            let mut expected: Vec<&str> =
+                queries.iter().map(|q| q.id.as_str()).collect();
+            expected.sort_unstable();
+            assert_eq!(seen, expected, "exact cover at width {jobs}");
+        }
+    }
+
+    #[test]
+    fn parallel_merge_matches_serial_output() {
+        let dir = scratch_dir();
+        let bin = fixture_search_bin(&dir);
+        let queries = fixture_queries(9);
+        // Both transports merge identically: the fakes answer the
+        // same canned rows over either verb (backend equivalence is
+        // owned by the binary e2e parity test, never by fakes).
+        for batch in [true, false] {
+            let mut serial = std::collections::HashMap::new();
+            drive_shard(
+                &bin,
+                std::path::Path::new("/ws"),
+                std::path::Path::new("/db"),
+                10,
+                &queries,
+                batch,
+                &mut serial,
+            )
+            .expect("serial drive");
+            assert_eq!(serial.len(), 9);
+            // Same merge the parallel lane runs, over the same shards.
+            let mut merged = std::collections::HashMap::new();
+            for shard in shard_queries(&queries, 4) {
+                let mut partial = std::collections::HashMap::new();
+                drive_shard(
+                    &bin,
+                    std::path::Path::new("/ws"),
+                    std::path::Path::new("/db"),
+                    10,
+                    shard,
+                    batch,
+                    &mut partial,
+                )
+                .expect("shard drive");
+                for (id, paths) in partial {
+                    merged.insert(id, paths);
+                }
+            }
+            assert_eq!(serial, merged, "width must not move output (batch={batch})");
+        }
+    }
+
+    #[test]
+    fn stdout_envelope_yields_deduped_ranked_paths() {
+        let text = "{\"count\":2,\"stages\":[{\"source\":\"src/a.rs\"},{\"source\":\"src/b.rs\"},{\"source\":\"src/a.rs\"}]}";
+        assert_eq!(
+            ranked_paths_from_stdout(text),
+            vec!["src/a.rs".to_string(), "src/b.rs".to_string()]
+        );
+        assert!(ranked_paths_from_stdout("{\"count\":0}").is_empty());
+    }
+
+    #[test]
+    fn stdout_prose_reads_as_empty() {
+        assert!(ranked_paths_from_stdout("No results found.\n(precise)\n").is_empty());
+        assert!(ranked_paths_from_stdout("").is_empty());
+    }
+
+    #[test]
+    fn eval_gate_drops_leak_paths() {
+        let mut paths = vec![
+            "src/a.rs".to_string(),
+            "doc/guidance/eval/q.jsonl".to_string(),
+            "src/guidance/corpora/x.jsonl".to_string(),
+        ];
+        filter_eval_leaks(&mut paths);
+        assert_eq!(paths, vec!["src/a.rs".to_string()]);
+    }
+
+    /// Fixture batch binary: fixed canned JSONL, ignores argv. Each
+    /// line carries one id plus the exact stdout a serial `search`
+    /// would have printed for it.
+    fn fixture_batch_bin(dir: &std::path::Path) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let bin = dir.join("fake-batch");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\n\
+             echo '{\"id\":\"q-000\",\"output\":\"{\\\"count\\\":1,\\\"stages\\\":[{\\\"source\\\":\\\"src/a.rs\\\"}]}\"}'\n\
+             echo '{\"id\":\"q-001\",\"output\":\"No results found.\\n(precise)\\n\"}'\n\
+             echo '{\"id\":\"q-002\",\"output\":\"{\\\"count\\\":1,\\\"stages\\\":[{\\\"source\\\":\\\"src/a.rs\\\"}]}\"}'\n",
+        )
+        .expect("fixture bin");
+        let mut perms = std::fs::metadata(&bin).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&bin, perms).expect("chmod");
+        bin
+    }
+
+    #[test]
+    fn batch_shard_matches_serial_contract() {
+        let dir = scratch_dir();
+        let bin = fixture_batch_bin(&dir);
+        let queries = fixture_queries(3);
+        let mut retrieval = std::collections::HashMap::new();
+        drive_shard_batch(
+            &bin,
+            std::path::Path::new("/ws"),
+            std::path::Path::new("/db"),
+            10,
+            &queries,
+            &mut retrieval,
+        )
+        .expect("batch drive");
+        assert_eq!(retrieval.len(), 3);
+        assert_eq!(retrieval["q-000"], vec!["src/a.rs".to_string()]);
+        assert!(retrieval["q-001"].is_empty(), "abstention reads as empty");
+        assert_eq!(retrieval["q-002"], vec!["src/a.rs".to_string()]);
+    }
+
+    #[test]
+    fn serial_and_batch_transports_agree() {
+        // Same fakes, same queries, both transports: the merge inputs
+        // must agree exactly (backend equivalence itself is owned by
+        // the binary e2e parity test on a real index).
+        let dir = scratch_dir();
+        let bin = fixture_search_bin(&dir);
+        let queries = fixture_queries(9);
+        let mut serial = std::collections::HashMap::new();
+        drive_shard(
+            &bin,
+            std::path::Path::new("/ws"),
+            std::path::Path::new("/db"),
+            10,
+            &queries,
+            false,
+            &mut serial,
+        )
+        .expect("serial drive");
+        let mut batched = std::collections::HashMap::new();
+        drive_shard(
+            &bin,
+            std::path::Path::new("/ws"),
+            std::path::Path::new("/db"),
+            10,
+            &queries,
+            true,
+            &mut batched,
+        )
+        .expect("batch drive");
+        assert_eq!(serial, batched, "transport must not move output");
+    }
+
+    #[test]
+    fn batch_drive_fails_loudly_on_short_output() {
+        // A backend that drops an id aborts the shard naming it:
+        // never a silent zero.
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch_dir();
+        let bin = dir.join("fake-short-batch");
+        std::fs::write(
+            &bin,
+            "#!/bin/sh\necho '{\"id\":\"q-000\",\"output\":\"\"}'\n",
+        )
+        .expect("fixture bin");
+        let mut perms = std::fs::metadata(&bin).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&bin, perms).expect("chmod");
+        let queries = fixture_queries(3);
+        let mut retrieval = std::collections::HashMap::new();
+        let error = drive_shard_batch(
+            &bin,
+            std::path::Path::new("/ws"),
+            std::path::Path::new("/db"),
+            10,
+            &queries,
+            &mut retrieval,
+        )
+        .expect_err("short output must fail");
+        assert!(error.to_string().contains("q-001"), "{error}");
+    }
 }

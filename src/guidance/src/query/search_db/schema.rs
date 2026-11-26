@@ -231,17 +231,24 @@ fn ensure_file_status_columns(conn: &rusqlite::Connection) -> Result<(), DbError
     Ok(())
 }
 
-/// Comment recall: `doc` joins the FTS index so comment-only terms stay
-/// lexically reachable after code-body lemmas moved to comments. FTS5
-/// tables cannot be altered, so old databases rebuild the index from the
-/// content table on open.
+/// FTS column set: `doc` joined the index so comment-only terms stay
+/// lexically reachable. FTS5 tables cannot be altered, so databases
+/// whose committed DDL differs (missing `doc`, or carrying the
+/// reverted `signature`/`heading` columns) rebuild the index from
+/// the content table on open. Current databases pay one
+/// sqlite_master read and nothing else.
 fn ensure_fts_doc_column(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     let sql: String = conn.query_row(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'fragments_fts'",
         [],
         |row| row.get(0),
     )?;
-    if sql.contains("doc,") || sql.contains("(doc") {
+    let fold = sql.to_lowercase();
+    let has_four = ["content_text", "symbol_name", "doc", "cjk_text"]
+        .iter()
+        .all(|column| fold.contains(column));
+    let has_reverted = fold.contains("signature") || fold.contains("heading");
+    if has_four && !has_reverted {
         return Ok(());
     }
     conn.execute_batch(
@@ -256,77 +263,112 @@ fn ensure_fts_doc_column(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
 
 /// FTS trigger bodies live here alone: drop-then-create keeps old
 /// databases in sync without a second definition site.
+///
+/// Steady-state opens do zero writes: each trigger is recreated
+/// only when its committed definition drifts from the pinned body
+/// below (whitespace-insensitive). Unconditional refresh used to
+/// bump the schema cookie on every open, invalidating every peer's
+/// prepared statements mid-flight — parallel `search` workers died
+/// on `vtable constructor failed: fragments_fts` with no write
+/// anywhere in the workload. Genuine refreshes (first open after
+/// a body change) still run in one immediate transaction so
+/// concurrent upgraders serialize instead of interleaving DROP and
+/// CREATE.
 fn ensure_fts_triggers(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "DROP TRIGGER IF EXISTS fragments_ai;
-         DROP TRIGGER IF EXISTS fragments_ad;
-         DROP TRIGGER IF EXISTS fragments_au;
-         CREATE TRIGGER fragments_ai AFTER INSERT ON fragments BEGIN
-             INSERT INTO fragments_fts(rowid, content_text, symbol_name, doc, cjk_text)
-             VALUES (new.rowid, new.content_text, new.symbol_name, new.doc, new.cjk_text);
-         END;
-         CREATE TRIGGER fragments_ad AFTER DELETE ON fragments BEGIN
-             INSERT INTO fragments_fts(fragments_fts, rowid, content_text, symbol_name, doc, cjk_text)
-             VALUES ('delete', old.rowid, old.content_text, old.symbol_name, old.doc, old.cjk_text);
-         END;
-         CREATE TRIGGER fragments_au AFTER UPDATE ON fragments BEGIN
-             INSERT INTO fragments_fts(fragments_fts, rowid, content_text, symbol_name, doc, cjk_text)
-             VALUES ('delete', old.rowid, old.content_text, old.symbol_name, old.doc, old.cjk_text);
-             INSERT INTO fragments_fts(rowid, content_text, symbol_name, doc, cjk_text)
-             VALUES (new.rowid, new.content_text, new.symbol_name, new.doc, new.cjk_text);
-         END;
-         DROP TRIGGER IF EXISTS fragment_summaries_ai;
-         DROP TRIGGER IF EXISTS fragment_summaries_ad;
-         DROP TRIGGER IF EXISTS fragment_summaries_au;
-         CREATE TRIGGER fragment_summaries_ai AFTER INSERT ON fragment_summaries BEGIN
-             INSERT INTO fragment_summaries_fts(rowid, summary)
-             VALUES (new.rowid, new.summary);
-         END;
-         CREATE TRIGGER fragment_summaries_ad AFTER DELETE ON fragment_summaries BEGIN
-             INSERT INTO fragment_summaries_fts(fragment_summaries_fts, rowid, summary)
-             VALUES ('delete', old.rowid, old.summary);
-         END;
-         CREATE TRIGGER fragment_summaries_au AFTER UPDATE ON fragment_summaries BEGIN
-             INSERT INTO fragment_summaries_fts(fragment_summaries_fts, rowid, summary)
-             VALUES ('delete', old.rowid, old.summary);
-             INSERT INTO fragment_summaries_fts(rowid, summary)
-             VALUES (new.rowid, new.summary);
-         END;
-         DROP TRIGGER IF EXISTS capabilities_ai;
-         DROP TRIGGER IF EXISTS capabilities_ad;
-         DROP TRIGGER IF EXISTS capabilities_au;
-         CREATE TRIGGER capabilities_ai AFTER INSERT ON capabilities BEGIN
-             INSERT INTO capabilities_fts(rowid, title, purpose, predicate, keywords_json)
-             VALUES (new.rowid, new.title, new.purpose, new.predicate, new.keywords_json);
-         END;
-         CREATE TRIGGER capabilities_ad AFTER DELETE ON capabilities BEGIN
-             INSERT INTO capabilities_fts(capabilities_fts, rowid, title, purpose, predicate, keywords_json)
-             VALUES ('delete', old.rowid, old.title, old.purpose, old.predicate, old.keywords_json);
-         END;
-         CREATE TRIGGER capabilities_au AFTER UPDATE ON capabilities BEGIN
-             INSERT INTO capabilities_fts(capabilities_fts, rowid, title, purpose, predicate, keywords_json)
-             VALUES ('delete', old.rowid, old.title, old.purpose, old.predicate, old.keywords_json);
-             INSERT INTO capabilities_fts(rowid, title, purpose, predicate, keywords_json)
-             VALUES (new.rowid, new.title, new.purpose, new.predicate, new.keywords_json);
-         END;
-         DROP TRIGGER IF EXISTS project_cards_ai;
-         DROP TRIGGER IF EXISTS project_cards_ad;
-         DROP TRIGGER IF EXISTS project_cards_au;
-         CREATE TRIGGER project_cards_ai AFTER INSERT ON project_cards BEGIN
-             INSERT INTO project_cards_fts(rowid, title, body, aliases_json)
-             VALUES (new.rowid, new.title, new.body, new.aliases_json);
-         END;
-         CREATE TRIGGER project_cards_ad AFTER DELETE ON project_cards BEGIN
-             INSERT INTO project_cards_fts(project_cards_fts, rowid, title, body, aliases_json)
-             VALUES ('delete', old.rowid, old.title, old.body, old.aliases_json);
-         END;
-         CREATE TRIGGER project_cards_au AFTER UPDATE ON project_cards BEGIN
-             INSERT INTO project_cards_fts(project_cards_fts, rowid, title, body, aliases_json)
-             VALUES ('delete', old.rowid, old.title, old.body, old.aliases_json);
-             INSERT INTO project_cards_fts(rowid, title, body, aliases_json)
-             VALUES (new.rowid, new.title, new.body, new.aliases_json);
-         END;",
-    )
+    const TRIGGERS: &[(&str, &str)] = &[
+        ("fragments_ai", "CREATE TRIGGER fragments_ai AFTER INSERT ON fragments BEGIN
+            INSERT INTO fragments_fts(rowid, content_text, symbol_name, doc, cjk_text)
+            VALUES (new.rowid, new.content_text, new.symbol_name, new.doc, new.cjk_text);
+        END"),
+        ("fragments_ad", "CREATE TRIGGER fragments_ad AFTER DELETE ON fragments BEGIN
+            INSERT INTO fragments_fts(fragments_fts, rowid, content_text, symbol_name, doc, cjk_text)
+            VALUES ('delete', old.rowid, old.content_text, old.symbol_name, old.doc, old.cjk_text);
+        END"),
+        ("fragments_au", "CREATE TRIGGER fragments_au AFTER UPDATE ON fragments BEGIN
+            INSERT INTO fragments_fts(fragments_fts, rowid, content_text, symbol_name, doc, cjk_text)
+            VALUES ('delete', old.rowid, old.content_text, old.symbol_name, old.doc, old.cjk_text);
+            INSERT INTO fragments_fts(rowid, content_text, symbol_name, doc, cjk_text)
+            VALUES (new.rowid, new.content_text, new.symbol_name, new.doc, new.cjk_text);
+        END"),
+        ("fragment_summaries_ai", "CREATE TRIGGER fragment_summaries_ai AFTER INSERT ON fragment_summaries BEGIN
+            INSERT INTO fragment_summaries_fts(rowid, summary)
+            VALUES (new.rowid, new.summary);
+        END"),
+        ("fragment_summaries_ad", "CREATE TRIGGER fragment_summaries_ad AFTER DELETE ON fragment_summaries BEGIN
+            INSERT INTO fragment_summaries_fts(fragment_summaries_fts, rowid, summary)
+            VALUES ('delete', old.rowid, old.summary);
+        END"),
+        ("fragment_summaries_au", "CREATE TRIGGER fragment_summaries_au AFTER UPDATE ON fragment_summaries BEGIN
+            INSERT INTO fragment_summaries_fts(fragment_summaries_fts, rowid, summary)
+            VALUES ('delete', old.rowid, old.summary);
+            INSERT INTO fragment_summaries_fts(rowid, summary)
+            VALUES (new.rowid, new.summary);
+        END"),
+        ("capabilities_ai", "CREATE TRIGGER capabilities_ai AFTER INSERT ON capabilities BEGIN
+            INSERT INTO capabilities_fts(rowid, title, purpose, predicate, keywords_json)
+            VALUES (new.rowid, new.title, new.purpose, new.predicate, new.keywords_json);
+        END"),
+        ("capabilities_ad", "CREATE TRIGGER capabilities_ad AFTER DELETE ON capabilities BEGIN
+            INSERT INTO capabilities_fts(capabilities_fts, rowid, title, purpose, predicate, keywords_json)
+            VALUES ('delete', old.rowid, old.title, old.purpose, old.predicate, old.keywords_json);
+        END"),
+        ("capabilities_au", "CREATE TRIGGER capabilities_au AFTER UPDATE ON capabilities BEGIN
+            INSERT INTO capabilities_fts(capabilities_fts, rowid, title, purpose, predicate, keywords_json)
+            VALUES ('delete', old.rowid, old.title, old.purpose, old.predicate, old.keywords_json);
+            INSERT INTO capabilities_fts(rowid, title, purpose, predicate, keywords_json)
+            VALUES (new.rowid, new.title, new.purpose, new.predicate, new.keywords_json);
+        END"),
+        ("project_cards_ai", "CREATE TRIGGER project_cards_ai AFTER INSERT ON project_cards BEGIN
+            INSERT INTO project_cards_fts(rowid, title, body, aliases_json)
+            VALUES (new.rowid, new.title, new.body, new.aliases_json);
+        END"),
+        ("project_cards_ad", "CREATE TRIGGER project_cards_ad AFTER DELETE ON project_cards BEGIN
+            INSERT INTO project_cards_fts(project_cards_fts, rowid, title, body, aliases_json)
+            VALUES ('delete', old.rowid, old.title, old.body, old.aliases_json);
+        END"),
+        ("project_cards_au", "CREATE TRIGGER project_cards_au AFTER UPDATE ON project_cards BEGIN
+            INSERT INTO project_cards_fts(project_cards_fts, rowid, title, body, aliases_json)
+            VALUES ('delete', old.rowid, old.title, old.body, old.aliases_json);
+            INSERT INTO project_cards_fts(rowid, title, body, aliases_json)
+            VALUES (new.rowid, new.title, new.body, new.aliases_json);
+        END"),
+    ];
+    fn squashed(sql: &str) -> String {
+        sql.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+    let mut stale: Vec<(&str, &str)> = Vec::new();
+    for (name, desired) in TRIGGERS {
+        // Missing or drifted definitions refresh; steady state is
+        // read-only, so parallel opens never touch the schema.
+        let current: Option<String> = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?1",
+                rusqlite::params![name],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap_or(None);
+        if current.as_deref().map(squashed) != Some(squashed(desired)) {
+            stale.push((name, desired));
+        }
+    }
+    if stale.is_empty() {
+        return Ok(());
+    }
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let refreshed = (|| -> rusqlite::Result<()> {
+        for (name, desired) in &stale {
+            conn.execute_batch(&format!("DROP TRIGGER IF EXISTS {name};"))?;
+            conn.execute_batch(desired)?;
+        }
+        Ok(())
+    })();
+    match refreshed {
+        Ok(()) => conn.execute_batch("COMMIT"),
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(error)
+        }
+    }
 }
 
 /// Schema 7 capability import: new card columns on old databases, and

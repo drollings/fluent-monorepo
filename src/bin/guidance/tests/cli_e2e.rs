@@ -666,3 +666,149 @@ fn search_json_dir_overrides_configured_mirror() {
         "freshen must not write the configured location"
     );
 }
+
+#[test]
+fn search_batch_matches_serial_searches() {
+    // One process per shard must answer exactly what one process per
+    // query answers: same stdout per id, including abstentions.
+    let dir = workspace();
+    std::fs::write(
+        dir.path().join(".guidance-context.json"),
+        r#"{"guidance_dir": ".guidance"}"#,
+    )
+    .expect("write cfg");
+    let root = dir.path().to_str().unwrap().to_string();
+    let json_dir = dir.path().join(".guidance");
+    let json_dir = json_dir.to_str().unwrap().to_string();
+    let db = dir.path().join("batch.db");
+    let db = db.to_str().unwrap().to_string();
+    let out = run(
+        dir.path(),
+        &["index", ".", "--workspace", &root, "--json-dir", &json_dir],
+    );
+    assert!(out.status.success(), "index: {out:?}");
+    let out = run(
+        dir.path(),
+        &[
+            "sync",
+            "--workspace",
+            &root,
+            "--json-dir",
+            &json_dir,
+            "--db",
+            &db,
+            "--verbose",
+        ],
+    );
+    assert!(out.status.success(), "sync: {out:?}");
+    let queries = ["e2e_anchor_fn", "adds one", "zzzy_nonexistent_thing"];
+    let mut serial = Vec::new();
+    for query in queries {
+        let out = run(
+            dir.path(),
+            &[
+                "search",
+                query,
+                "--workspace",
+                &root,
+                "--db",
+                &db,
+                "--compact",
+            ],
+        );
+        assert!(out.status.success(), "search {query}: {out:?}");
+        serial.push(stdout(&out));
+    }
+    let input = dir.path().join("batch.jsonl");
+    let mut text = String::new();
+    for (index, query) in queries.iter().enumerate() {
+        text.push_str(&format!("{{\"id\":\"q-{index}\",\"query\":\"{query}\"}}\n"));
+    }
+    std::fs::write(&input, text).expect("write batch input");
+    let input = input.to_str().unwrap().to_string();
+    let out = run(
+        dir.path(),
+        &[
+            "search-batch",
+            "--input",
+            &input,
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+            "--compact",
+        ],
+    );
+    assert!(out.status.success(), "search-batch: {out:?}");
+    let mut rows = std::collections::BTreeMap::new();
+    for line in stdout(&out).lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let row: serde_json::Value = serde_json::from_str(line).expect("batch line is JSON");
+        rows.insert(
+            row.get("id")
+                .and_then(serde_json::Value::as_str)
+                .expect("row id")
+                .to_string(),
+            row.get("output")
+                .and_then(serde_json::Value::as_str)
+                .expect("row output")
+                .to_string(),
+        );
+    }
+    assert_eq!(rows.len(), queries.len(), "one row per query");
+    for (index, expected) in serial.iter().enumerate() {
+        assert_eq!(
+            rows[&format!("q-{index}")],
+            *expected,
+            "batch output matches serial"
+        );
+    }
+    // Mode flags flow into the same per-query path: one --fts pair
+    // pins the mapping (a mode swap would reorder or loudly decline
+    // without a backend).
+    let out = run(
+        dir.path(),
+        &[
+            "search",
+            "e2e_anchor_fn",
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+            "--compact",
+            "--fts",
+        ],
+    );
+    assert!(out.status.success(), "search --fts: {out:?}");
+    let expected = stdout(&out);
+    let input = dir.path().join("batch-fts.jsonl");
+    std::fs::write(&input, "{\"id\":\"f-0\",\"query\":\"e2e_anchor_fn\"}\n")
+        .expect("write fts batch input");
+    let input = input.to_str().unwrap().to_string();
+    let out = run(
+        dir.path(),
+        &[
+            "search-batch",
+            "--input",
+            &input,
+            "--workspace",
+            &root,
+            "--db",
+            &db,
+            "--compact",
+            "--fts",
+        ],
+    );
+    assert!(out.status.success(), "search-batch --fts: {out:?}");
+    let text = stdout(&out);
+    let line = text.lines().next().expect("one row");
+    let row: serde_json::Value = serde_json::from_str(line.trim()).expect("row is JSON");
+    assert_eq!(
+        row.get("output").and_then(serde_json::Value::as_str),
+        Some(expected.as_str()),
+        "batch --fts output matches serial"
+    );
+}

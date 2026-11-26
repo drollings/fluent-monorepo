@@ -632,3 +632,137 @@ fn fragment_ingestion_indexes_markdown_docs() {
         .expect("fts");
     assert!(!hits.is_empty(), "doc text must be FTS-visible");
 }
+
+#[test]
+fn index_only_converges_incrementally_per_file() {
+    // The index-only path re-ingests exactly the fingerprint-changed
+    // files; a converged tree is a stat-only no-op. Same gate the
+    // full sync rides — one implementation, two callers. Sources live
+    // under `src/` with the db beside the roots (the db's own file
+    // must never be a selection candidate).
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("src");
+    std::fs::create_dir(&src).expect("mkdir src");
+    std::fs::write(src.join("a.rs"), "pub fn a_fn() {}\n").expect("write");
+    std::fs::write(src.join("b.rs"), "pub fn b_fn() {}\n").expect("write");
+    let db_path = dir.path().join("idx.db");
+    let roots = vec![src.clone()];
+    let first = ingest_workspace_fragments(&db_path, dir.path(), &roots).expect("first ingest");
+    assert_eq!(first.files, 2, "{first:?}");
+    assert_eq!(first.skipped_unchanged, 0, "{first:?}");
+    let second = ingest_workspace_fragments(&db_path, dir.path(), &roots).expect("second ingest");
+    assert_eq!(second.files, 0, "converged tree re-ingests nothing");
+    assert_eq!(second.skipped_unchanged, 2, "{second:?}");
+    // Touch one file: only it re-ingests (size+mtime gate).
+    std::fs::write(src.join("a.rs"), "pub fn a_fn() {}\n// touch\n").expect("touch");
+    let third = ingest_workspace_fragments(&db_path, dir.path(), &roots).expect("third ingest");
+    assert_eq!(third.files, 1, "{third:?}");
+    assert_eq!(third.skipped_unchanged, 1, "{third:?}");
+    assert_eq!(third.changed.len(), 1, "{third:?}");
+}
+
+#[test]
+fn index_only_marks_generation_after_ingest() {
+    // The index-only entry point stamps the generation marker over
+    // the freshly ingested index, so reads never observe a
+    // half-committed pair.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let src = dir.path().join("src");
+    std::fs::create_dir(&src).expect("mkdir src");
+    std::fs::write(src.join("a.rs"), "pub fn a_fn() {}\n").expect("write");
+    std::fs::write(
+        dir.path().join(".guidance-context.json"),
+        r#"{"src_dirs": ["src"]}"#,
+    )
+    .expect("config");
+    let db_path = dir.path().join("idx.db");
+    let db_path = db_path.to_str().unwrap().to_string();
+    let json_dir = dir.path().join(".guidance");
+    let json_dir = json_dir.to_str().unwrap().to_string();
+    let workspace = dir.path().to_str().unwrap().to_string();
+    cmd_sync_index_only(&workspace, &json_dir, &db_path, false).expect("index-only");
+    let json_src = std::path::Path::new(&json_dir).join("src");
+    let generation = guidance_core::index_generation::generation_of(&json_src);
+    assert!(!generation.is_empty(), "marker computed");
+    let index_dir = guidance_core::index_generation::resolve_index_dir(
+        &std::path::PathBuf::from(&json_dir),
+        dir.path(),
+    );
+    let stored = guidance_core::index_generation::read_generation(&index_dir).unwrap_or_default();
+    assert_eq!(stored, generation, "marker committed");
+    // Second run stays converged: same marker, no work.
+    cmd_sync_index_only(&workspace, &json_dir, &db_path, false).expect("index-only again");
+    let stored2 = guidance_core::index_generation::read_generation(&index_dir).unwrap_or_default();
+    assert_eq!(stored2, generation, "converged marker is stable");
+}
+
+#[test]
+fn parallel_prepare_matches_serial_prepare() {
+    // Varied fixtures (code with docs, markdown, prose) parsed one
+    // parser at a time must equal the parallel driver exactly:
+    // same fragments, same harvest, same blocks, same order.
+    let files = [
+        (
+            "a.rs",
+            "/// Adds one.\npub fn alpha(x: u32) -> u32 {\n    x + 1\n}\n",
+            "rust",
+            guidance_core::search_types::FileKind::Code,
+        ),
+        (
+            "b.md",
+            "# Guide\n\nSome prose about beta.\n",
+            "markdown",
+            guidance_core::search_types::FileKind::Text,
+        ),
+        (
+            "c.txt",
+            "Just plain text here.\n",
+            "text",
+            guidance_core::search_types::FileKind::Text,
+        ),
+    ];
+    let jobs: Vec<ParseJob> = files
+        .iter()
+        .map(|(name, text, format, kind)| {
+            let source = guidance_core::extractor::ExtractSource {
+                file_id: name.to_string(),
+                text: text.to_string(),
+                format: format.to_string(),
+                kind: *kind,
+            };
+            ParseJob {
+                file_id: name.to_string(),
+                relative_path: name.to_string(),
+                source,
+                chunk_options: guidance_core::extractor::ChunkOptions::resolve(None, None)
+                    .expect("options"),
+            }
+        })
+        .collect();
+    let mut parser = guidance_core::ast_parser::AstParser::new();
+    let mut serial = Vec::new();
+    for job in &jobs {
+        let (mut fragments, harvest, blocks) = guidance_core::index_pipeline::prepare_fragments(
+            &mut parser,
+            &job.source,
+            job.chunk_options,
+        )
+        .expect("serial prepare");
+        if let Some(module) = guidance_core::extractor::code::module_fragment_for(
+            &job.file_id,
+            &job.relative_path,
+            &blocks,
+        ) {
+            fragments.push(module);
+        }
+        serial.push((fragments, format!("{harvest:?}"), format!("{blocks:?}")));
+    }
+    let parallel = parse_files_parallel(jobs);
+    assert_eq!(parallel.len(), serial.len(), "one result per job");
+    for (got, want) in parallel.iter().zip(serial.iter()) {
+        let got = got.as_ref().expect("parallel job ok");
+        assert_eq!(got.fragments, want.0, "fragments match");
+        assert_eq!(format!("{:?}", got.harvest), want.1, "harvest matches");
+        assert_eq!(format!("{:?}", got.blocks), want.2, "blocks match");
+    }
+}

@@ -227,8 +227,7 @@ pub fn measure_lemma_route(
             intent: crate::query::strategy::QueryIntent::GeneralSearch,
             prefer_symbol: false,
         };
-        let plan =
-            crate::query::hybrid::plan_from_query(&case.query, &planned, k);
+        let plan = crate::query::hybrid::plan_from_query(&case.query, &planned, k);
         let output = crate::query::recall::run_recall(&plan, &storage, None, nlp)
             .map_err(|error| format!("recall {}: {error:?}", case.query))?;
         let on_topk: Vec<String> = output

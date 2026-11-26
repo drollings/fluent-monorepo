@@ -726,6 +726,7 @@ fn summary_route_shadow_does_not_fuse() {
         RecallPolicy {
             summary: SummaryMode::Shadow,
             gate: crate::query::gate::RecallGate::default(),
+            file_cap: None,
         },
     )
     .expect("recall");
@@ -754,6 +755,7 @@ fn summary_route_act_adds_candidates() {
         RecallPolicy {
             summary: SummaryMode::Act,
             gate: crate::query::gate::RecallGate::default(),
+            file_cap: None,
         },
     )
     .expect("recall");
@@ -786,6 +788,7 @@ fn summary_route_citations_stay_source_only() {
         RecallPolicy {
             summary: SummaryMode::Act,
             gate: crate::query::gate::RecallGate::default(),
+            file_cap: None,
         },
     )
     .expect("recall");
@@ -836,6 +839,7 @@ fn summary_route_control_identifier_only_stays_deterministic() {
         RecallPolicy {
             summary: SummaryMode::Act,
             gate: crate::query::gate::RecallGate::default(),
+            file_cap: None,
         },
     )
     .expect("recall");
@@ -1005,6 +1009,7 @@ fn gate_narrows_grounded_hits_and_fails_open_off_topic() {
             vector_margin: 1.0,
             fail_open: true,
         },
+        file_cap: None,
     };
     let output = run_recall_with_policy(&plan, &storage, None, None, policy).expect("recall");
     assert_eq!(
@@ -1031,6 +1036,7 @@ fn gate_narrows_grounded_hits_and_fails_open_off_topic() {
             vector_margin: 0.1,
             fail_open: true,
         },
+        file_cap: None,
     };
     let output = run_recall_with_policy(&plan, &storage, None, None, policy).expect("recall");
     assert_eq!(
@@ -1122,6 +1128,7 @@ fn floored_gate_narrows_fused_hits_without_empties() {
                 vector_margin: 1.0,
                 fail_open: true,
             },
+            file_cap: None,
         },
     )
     .expect("recall");
@@ -1142,6 +1149,7 @@ fn floored_gate_narrows_fused_hits_without_empties() {
                 vector_margin: 1.0,
                 fail_open: true,
             },
+            file_cap: None,
         },
     )
     .expect("recall");
@@ -1414,4 +1422,18 @@ fn recall_cache_on_matches_cache_off_with_fewer_backend_calls() {
     // once (2: alpha + beta); the raw arm recomputes every route.
     assert_eq!(on, 2, "one backend call per distinct text, got {on}");
     assert!(off > on, "cache-off must do strictly more work: {off} vs {on}");
+}
+
+#[test]
+fn for_surface_fuse_caps_files_at_one_per_file() {
+    use crate::query::recall::{RecallPolicy, SearchMode};
+    // M2 calibration pins K=1 on the serving Fuse path: best row per
+    // file, backfilled; hermetic Default stays uncapped.
+    let plan = SearchPlan {
+        routes: vec![route(SearchPlanRouteMode::Fts, "alpha")],
+        ..Default::default()
+    };
+    let policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
+    assert_eq!(policy.file_cap, Some(1));
+    assert_eq!(RecallPolicy::default().file_cap, None);
 }

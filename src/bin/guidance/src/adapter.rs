@@ -306,10 +306,9 @@ impl GuidanceNode {
                     if !carries {
                         continue;
                     }
-                    if let Some(stored) = calls_by_file_name.get(&(
-                        hit.file.absolute_path.clone(),
-                        name.clone(),
-                    )) {
+                    if let Some(stored) =
+                        calls_by_file_name.get(&(hit.file.absolute_path.clone(), name.clone()))
+                    {
                         raw.extend(stored.iter().cloned());
                     }
                 }

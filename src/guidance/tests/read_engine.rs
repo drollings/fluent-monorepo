@@ -2144,3 +2144,166 @@ fn wired_composed_path_goldens_resolve_controls_silent() {
     assert_eq!(reports.len(), 1);
     assert!(gate_for_point(&cases, 0.9), "{reports:?}");
 }
+
+#[test]
+fn hostile_verdicts_keep_authoritative_definition_and_name_every_drop() {
+    use crate::read::decide::{FindingLabel, FindingVerdict};
+    use crate::read::engine::{ExplainContext, JudgeCtx, ReadEngine};
+    use fluent_llm::decision::{
+        CalibrationRegistry, Decision, RegistryEntry, ScriptedDecideBackend, ThresholdSet,
+    };
+    let (dir, db) = explain_fixture();
+    // Symbol-table row for the definition: without it the symbol
+    // plane yields no authoritative finding and the hostile path
+    // stays vacuous (fragments alone only feed recall).
+    db.replace_symbols(&[crate::query::search_db::SymbolRecord {
+        symbol_id: "/repo/src/a.rs#alpha_fn".to_string(),
+        file_id: "/repo/src/a.rs".to_string(),
+        name: Some("alpha_fn".to_string()),
+        scope: None,
+        interface_hash: "test".to_string(),
+    }])
+    .expect("seed symbols");
+    // A real source file gives the rg arm a non-AST (Ripgrep)
+    // finding to drop: without it every finding is authoritative
+    // and the hostile path stays vacuous.
+    std::fs::create_dir_all(dir.path().join("src")).expect("mkdir src");
+    std::fs::write(
+        dir.path().join("src/a.rs"),
+        "pub fn alpha_fn() {}\n",
+    )
+    .expect("write source");
+    // Authorize finding filtering for a test fingerprint, mirroring
+    // the authorized-filtering pin above.
+    let registry_path = dir.path().join(".guidance/state/calibration.json");
+    std::fs::create_dir_all(registry_path.parent().expect("parent")).expect("mkdir");
+    let rows = crate::read::calibration::load_labeled_findings(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../doc/guidance/eval/findings.jsonl")
+            .as_path(),
+    )
+    .expect("corpus");
+    let cases = crate::read::calibration::score_findings(&rows, |row| {
+        if row.expected_relevant {
+            1.0
+        } else {
+            0.0
+        }
+    });
+    let corpus =
+        crate::read::calibration::finding_corpus(cases, "m8-test-fp", "hash", "findings.jsonl");
+    let entry = RegistryEntry::calibrate_with(
+        crate::read::calibration::FINDING_POINT,
+        "m8-test-fp",
+        crate::read::calibration::FINDING_QUESTION_VERSION,
+        &corpus,
+        crate::read::calibration::FINDING_THRESHOLD,
+        Some(ThresholdSet {
+            act: 1.0,
+            review: 1.0,
+        }),
+    )
+    .expect("entry");
+    let mut registry = CalibrationRegistry::empty();
+    registry.upsert(entry);
+    registry.save(&registry_path).expect("save");
+    let engine = ReadEngine::new();
+    let ctx = ExplainContext {
+        workspace: dir.path(),
+        db: &db,
+        nlp: None,
+        embedder: None,
+        coverage: None,
+        calibration_registry: Some(".guidance/state/calibration.json".into()),
+    };
+    // Hostile judge: every verdict irrelevant with high confidence.
+    let backend = ScriptedDecideBackend::new(vec![
+        Ok(Decision::from_distribution(
+            "irrelevant",
+            vec![("irrelevant".to_string(), 0.9)],
+            "d".to_string(),
+            1,
+            1,
+            false,
+        )
+        .expect("d")),
+        Ok(Decision::from_distribution(
+            "irrelevant",
+            vec![("irrelevant".to_string(), 0.9)],
+            "d".to_string(),
+            1,
+            1,
+            false,
+        )
+        .expect("d")),
+        Ok(Decision::from_distribution(
+            "irrelevant",
+            vec![("irrelevant".to_string(), 0.9)],
+            "d".to_string(),
+            1,
+            1,
+            false,
+        )
+        .expect("d")),
+        Ok(Decision::from_distribution(
+            "irrelevant",
+            vec![("irrelevant".to_string(), 0.9)],
+            "d".to_string(),
+            1,
+            1,
+            false,
+        )
+        .expect("d")),
+    ]);
+    let judge = JudgeCtx {
+        backend: std::sync::Arc::new(backend),
+        model: "d".to_string(),
+        timeout: std::time::Duration::from_secs(2),
+        fingerprint: Some("m8-test-fp".to_string()),
+        endpoint: "http://127.0.0.1".to_string(),
+    };
+    let answer =
+        engine.explain_with_judge(&explain_request("alpha_fn", true), &ctx, None, Some(&judge));
+    // The authoritative definition survives any verdict: the
+    // symbol-plane finding renders with an irrelevant label
+    // instead of dropping. Symbol findings carry `symbol:` ids.
+    let survived = answer.trace.iter().any(|row| {
+        row.candidate.starts_with("symbol:")
+            && row.judge == "irrelevant"
+            && (row.outcome == "rendered" || row.outcome == "extractive")
+    });
+    assert!(
+        survived,
+        "definition survives hostile verdicts: {:?}",
+        answer.trace
+    );
+    assert!(
+        !answer.citations.is_empty(),
+        "answer still answers: {:?}",
+        answer.gaps
+    );
+    // Every non-rendered drop names its label: no silent filtering.
+    // (The rg finding above must drop under hostile verdicts, so at
+    // least one irrelevant drop is narrated.)
+    assert!(
+        answer.gaps.iter().any(|gap| gap.contains("irrelevant")),
+        "drops are narrated: {:?}",
+        answer.gaps
+    );
+    for (id, label) in answer
+        .trace
+        .iter()
+        .filter(|row| row.outcome.starts_with("dropped:"))
+        .map(|row| (row.candidate.clone(), row.outcome.clone()))
+    {
+        assert!(
+            label.contains("irrelevant") || label.contains("insufficient"),
+            "drop {id} names its label: {label}"
+        );
+    }
+    let _ = FindingVerdict {
+        id: "x".to_string(),
+        label: FindingLabel::Relevant,
+        confidence: 1.0,
+    };
+}

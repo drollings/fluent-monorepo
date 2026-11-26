@@ -165,6 +165,13 @@ enum Commands {
         #[arg(long)]
         trace: bool,
 
+        /// Request decision-model judging for this run: verdicts
+        /// demote only, never filter; unavailable keeps prior order
+        /// with a gap. Default off; declined loudly when the
+        /// decision role is unconfigured or the mode is model-free.
+        #[arg(long)]
+        judge: bool,
+
         #[arg(long, default_value = "auto")]
         filter: String,
     },
@@ -249,6 +256,14 @@ enum Commands {
         /// disabled and this flag is a no-op.
         #[arg(long)]
         no_llm: bool,
+
+        /// Refresh only the fragment index (ingest + generation
+        /// stamp): no sidecar member-gen, no fix waves, no dependent
+        /// propagation, no summaries, no embed backfill. A converged
+        /// tree is a stat-only no-op in seconds; use a full sync to
+        /// reconverge sidecars and vectors.
+        #[arg(long)]
+        index_only: bool,
     },
     Status {
         /// Metadata dir (overrides the config file and the built-in default).
@@ -389,6 +404,63 @@ enum Commands {
         /// Sidecars plus index only; live-byte `--rg` ignores this.
         #[arg(long)]
         freshen: bool,
+    },
+    /// Batch search for harness shards: one process answers many
+    /// queries against one index open. Flags mirror `Search` for the
+    /// index modes (same names, same meaning — `Search` stays the
+    /// source of truth); `--rg` and `--freshen` are absent by design
+    /// (live-byte reads and per-query convergence writes break the
+    /// one-open contract, so those stay on single `search`).
+    SearchBatch {
+        /// Batch input: JSONL with `{"id","query"}` per line.
+        #[arg(long)]
+        input: String,
+
+        #[arg(short = 'w', long, default_value = ".")]
+        workspace: String,
+
+        /// Index database path (overrides the config file and the built-in default).
+        #[arg(short = 'o', long)]
+        db: Option<String>,
+
+        /// Metadata dir (overrides the config file and the built-in default).
+        #[arg(long)]
+        json_dir: Option<String>,
+
+        /// Result limit per query. Absent = recall default; present values clamp to [1, 50].
+        #[arg(short = 'l', long)]
+        limit: Option<usize>,
+
+        #[arg(long)]
+        fts: bool,
+
+        #[arg(long)]
+        vector: bool,
+
+        #[arg(long)]
+        fuse: bool,
+
+        #[arg(long)]
+        trace: bool,
+
+        #[arg(long)]
+        compact: bool,
+
+        #[arg(long)]
+        prefer_symbol: bool,
+
+        #[arg(long)]
+        glob: Vec<String>,
+
+        #[arg(long)]
+        symbol_type: Vec<String>,
+
+        #[arg(long)]
+        allow_degraded: bool,
+
+        /// Include fixture-scope rows (default excludes them).
+        #[arg(long)]
+        include_fixtures: bool,
     },
     Index {
         #[arg(default_value = ".")]
@@ -710,6 +782,7 @@ async fn main() {
             answer_mode,
             trace,
             filter: _,
+            judge,
         }) => {
             if cli.strict && strict_refuse(workspace) {
                 std::process::exit(2);
@@ -761,6 +834,7 @@ async fn main() {
                 *require_answer,
                 answer_mode,
                 *trace,
+                *judge,
             );
         }
         Some(Commands::Test) => cmd_test(),
@@ -786,6 +860,7 @@ async fn main() {
             summarize,
             embed,
             no_llm,
+            index_only,
         }) => {
             let workspace_path = std::path::PathBuf::from(workspace.as_str());
             let cfg = load_project_config(&workspace_path);
@@ -802,33 +877,45 @@ async fn main() {
                 guidance_core::config::DEFAULT_DB_PATH,
             );
             let (json_dir, db) = (resolved_guidance.as_str(), resolved_db.as_str());
-            // `--no-llm` wins over `--autonomy`: model drafts are
-            // model calls, so the cap drops to mechanical-only.
-            let mut autonomy = resolve_autonomy(workspace, autonomy.as_deref());
-            if *no_llm && autonomy == "L3" {
-                autonomy = "L2".to_string();
-            }
-            let code = cmd_sync(
-                file.as_deref(),
-                scan.as_deref(),
-                workspace,
-                json_dir,
-                db,
-                *force,
-                *no_db,
-                *dry_run,
-                *verbose,
-                *watch,
-                *watch_debounce_ms,
-                &autonomy,
-                *max_waves,
-                *summarize,
-                *embed,
-                *no_llm,
-            )
-            .await;
-            if code != 0 && !watch {
-                std::process::exit(code);
+            if *index_only {
+                // Fast path: fragment-index refresh only. The full
+                // sync below keeps its contract byte-identically.
+                match crate::index_cmd::cmd_sync_index_only(workspace, json_dir, db, *verbose) {
+                    Ok(()) => {}
+                    Err(message) => {
+                        eprintln!("error: {message}");
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                // `--no-llm` wins over `--autonomy`: model drafts are
+                // model calls, so the cap drops to mechanical-only.
+                let mut autonomy = resolve_autonomy(workspace, autonomy.as_deref());
+                if *no_llm && autonomy == "L3" {
+                    autonomy = "L2".to_string();
+                }
+                let code = cmd_sync(
+                    file.as_deref(),
+                    scan.as_deref(),
+                    workspace,
+                    json_dir,
+                    db,
+                    *force,
+                    *no_db,
+                    *dry_run,
+                    *verbose,
+                    *watch,
+                    *watch_debounce_ms,
+                    &autonomy,
+                    *max_waves,
+                    *summarize,
+                    *embed,
+                    *no_llm,
+                )
+                .await;
+                if code != 0 && !watch {
+                    std::process::exit(code);
+                }
             }
         }
         Some(Commands::Status {
@@ -985,6 +1072,64 @@ async fn main() {
                 &rg_options,
                 *include_fixtures,
                 *freshen,
+                json_dir.as_deref(),
+            );
+        }
+        Some(Commands::SearchBatch {
+            input,
+            workspace,
+            db,
+            json_dir,
+            limit,
+            fts,
+            vector,
+            fuse,
+            trace,
+            compact,
+            prefer_symbol,
+            glob,
+            symbol_type,
+            allow_degraded,
+            include_fixtures,
+        }) => {
+            if cli.strict && strict_refuse(workspace) {
+                std::process::exit(2);
+            }
+            // Batch serves index modes only (no rg/freshen flags exist
+            // by construction), so readiness always runs: one check
+            // per shard, not one per query.
+            let workspace_path = std::path::PathBuf::from(workspace.as_str());
+            let cfg = load_project_config(&workspace_path);
+            let resolved_db = resolve_cli_or_config(
+                db.as_deref(),
+                cfg.db_path.as_ref(),
+                &workspace_path,
+                guidance_core::config::DEFAULT_DB_PATH,
+            );
+            let db: &str = resolved_db.as_str();
+            let resolved_guidance = resolve_cli_or_config(
+                json_dir.as_deref(),
+                Some(&cfg.guidance_dir),
+                &workspace_path,
+                guidance_core::config::DEFAULT_GUIDANCE_DIR,
+            );
+            readiness_preflight(workspace, &resolved_guidance, db, *allow_degraded);
+            let rg_options = search::RgDisplayOptions::default();
+            search::cmd_search_batch(
+                input,
+                workspace,
+                db,
+                *limit,
+                *fts,
+                *vector,
+                *fuse,
+                *trace,
+                *compact,
+                *prefer_symbol,
+                glob,
+                symbol_type,
+                &rg_options,
+                *include_fixtures,
                 json_dir.as_deref(),
             );
         }
@@ -1296,6 +1441,35 @@ fn resolve_cli_or_config(
     path.to_string_lossy().into_owned()
 }
 
+/// Explicit `--judge` resolution: flag-on requires a configured
+/// decision role and a model-allowed mode, and overrides the
+/// role's default-off for this run; flag-off preserves the
+/// config-driven path byte-identically. Errors name the missing
+/// piece instead of degrading silently to unjudged.
+fn resolve_judge_request(
+    flag: bool,
+    role_configured: bool,
+    models_allowed: bool,
+) -> Result<bool, String> {
+    if !flag {
+        return Ok(false);
+    }
+    if !role_configured {
+        return Err(
+            "explain --judge needs a decision backend: set decision.base_url and decision.model \
+             (SystemOne transport) in .guidance-context.json"
+                .to_string(),
+        );
+    }
+    if !models_allowed {
+        return Err(
+            "explain --judge needs a model-allowed mode: not with --no-llm or evidence-only"
+                .to_string(),
+        );
+    }
+    Ok(true)
+}
+
 #[allow(clippy::too_many_arguments)]
 /// `explain`: thin adapter over `ReadEngine`. Assembly, budgets,
 /// claims, and the envelope live in the engine; this only injects
@@ -1347,6 +1521,7 @@ fn cmd_explain(
     require_answer: bool,
     answer_mode: &str,
     trace: bool,
+    judge_flag: bool,
 ) {
     let _explain = profile::Phase::new("explain.total");
     use guidance_core::read::engine::{AnswerMode, ExplainContext, ReadEngine, Synthesizer};
@@ -1444,17 +1619,35 @@ fn cmd_explain(
     // Evidence mode never builds a model client: no generative
     // synthesis and no judge backend on any path.
     let evidence_only = mode == AnswerMode::Evidence;
-    let judge_backend: Option<fluent_llm::decision::SystemOneBackend> = if evidence_only
-        || no_llm
-        || !cfg.decision.enabled
-        || cfg.decision.transport != guidance_core::config::ModelTransport::SystemOne
+    // Explicit per-run opt-in: `--judge` constructs the backend from
+    // the decision role's endpoint and model wherever configured,
+    // overriding the role's default-off for this run. Unconfigured
+    // roles and model-free modes decline loudly instead of serving
+    // silently unjudged. Flag off keeps the config-driven path
+    // byte-identically.
+    let role_configured = !cfg.decision.base_url.trim().is_empty()
+        && !cfg.decision.model.trim().is_empty()
+        && cfg.decision.transport == guidance_core::config::ModelTransport::SystemOne;
+    let forced = match resolve_judge_request(judge_flag, role_configured, !evidence_only && !no_llm)
     {
-        None
-    } else {
+        Ok(forced) => forced,
+        Err(message) => {
+            eprintln!("error: {message}");
+            std::process::exit(2);
+        }
+    };
+    let judge_backend: Option<fluent_llm::decision::SystemOneBackend> = if forced
+        || (!evidence_only
+            && !no_llm
+            && cfg.decision.enabled
+            && cfg.decision.transport == guidance_core::config::ModelTransport::SystemOne)
+    {
         Some(fluent_llm::decision::SystemOneBackend::new(
             cfg.decision.base_url.clone(),
             fluent_llm::decision::DecisionTransport::local_only(),
         ))
+    } else {
+        None
     };
     let judge = judge_backend.map(|backend| {
         let backend: std::sync::Arc<dyn fluent_llm::decision::DecideBackend> =
@@ -5944,3 +6137,7 @@ mod tests {
         assert!(super::find_source_dir(&elsewhere, std::slice::from_ref(&src)).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/explain_judge_flag.rs"]
+mod explain_judge_flag_tests;

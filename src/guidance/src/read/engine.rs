@@ -547,6 +547,7 @@ impl ReadEngine {
                 // by the budget-capped evidence sections.
                 (plan.budgets.evidence.max(8) / 32) as usize,
                 enforced.as_ref(),
+                crate::read::planes::docs::DocAnchorPolicy::default(),
             );
             doc_hits = hits;
             anchor_excluded = excluded;
@@ -1137,9 +1138,12 @@ impl ReadEngine {
                         FindingLabel::Irrelevant => {
                             // Deterministic exact evidence is never dropped:
                             // symbol/graph structure is authoritative.
+                            // Other drops narrate like every other
+                            // admission: silent filtering is a bug.
                             if finding.producer == FindingProducer::Ast {
                                 filtered.push(finding);
                             } else {
+                                gaps.push(format!("dropped {} (irrelevant)", finding.id));
                                 dropped_code.push((finding.id.clone(), "irrelevant".to_string()));
                             }
                         }
@@ -1515,7 +1519,10 @@ impl ReadEngine {
                                     }
                                 }
                             }
-                            match crate::read::claims::gate_answer(&claims) {
+                            let (gated_answer, drop_gaps) =
+                                crate::read::claims::gate_answer_with_gaps(&claims);
+                            gaps.extend(drop_gaps);
+                            match gated_answer {
                                 Some(gated) => {
                                     let bound = claims.iter().any(|claim| claim.citation.is_some());
                                     if claims_name_subject(&request.query, &claims, &evidence_texts)
@@ -1699,12 +1706,22 @@ impl ReadEngine {
                 outcome,
             });
         }
+        // Verified rate over finalized claims: unknown with no
+        // cited claims, supported only when a calibrated judge
+        // verified every one, otherwise the honest fraction. The
+        // rate counts outcome groundedness, never producer
+        // confidence — it sits at 0/N until the support point
+        // calibrates, which is the baseline the judge later moves.
+        let mut coverage = ctx.coverage.clone();
+        if let Some(snapshot) = coverage.as_mut() {
+            snapshot.support = crate::read::claims::coverage_support(&claims);
+        }
         ReadAnswer {
             query: request.query.clone(),
             intent: plan.intent,
             route: plan.route.clone(),
             sections: ordered,
-            coverage: ctx.coverage.clone(),
+            coverage,
             claims,
             citations: citations.clone(),
             gaps: gaps.clone(),

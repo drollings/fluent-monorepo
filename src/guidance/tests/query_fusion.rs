@@ -1,4 +1,5 @@
 use super::*;
+use crate::query::recall::RecallPolicy;
 use crate::search_types::{public_entity_id, RecallPath, SearchMatchedBy};
 
 // Fusion unit pins: score sums, lexicographic ties, forced flags,
@@ -541,4 +542,59 @@ fn graph_vote_weight_leaves_lexical_only_candidates_untouched() {
     let before = fused[0].score.value();
     let weighted = apply_graph_vote_weight(fused, true);
     assert_eq!(weighted[0].score.value().to_bits(), before.to_bits());
+}
+
+fn file_candidate(id: &str, file: &str, rank: usize) -> RecallCandidate {
+    let mut out = candidate(id);
+    out.file.id = file.to_string();
+    out.rank = rank;
+    out
+}
+
+#[test]
+fn cap_files_keep_best_per_file_preserves_order() {
+    // Three rows from one file plus one elsewhere: cap 1 keeps the
+    // best-ranked row per file and preserves fused order.
+    let rows = vec![
+        file_candidate("a1", "file-a", 1),
+        file_candidate("a2", "file-a", 2),
+        file_candidate("b1", "file-b", 3),
+        file_candidate("a3", "file-a", 4),
+    ];
+    let capped = cap_files_keep_best(rows, 1);
+    let ids: Vec<&str> = capped.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, vec!["a1", "b1"]);
+}
+
+#[test]
+fn cap_files_backfills_from_deeper_ranks() {
+    // Cap 2 over 3+2 rows: both files contribute two rows, order kept.
+    let rows = vec![
+        file_candidate("a1", "file-a", 1),
+        file_candidate("a2", "file-a", 2),
+        file_candidate("a3", "file-a", 3),
+        file_candidate("b1", "file-b", 4),
+        file_candidate("b2", "file-b", 5),
+    ];
+    let capped = cap_files_keep_best(rows, 2);
+    let ids: Vec<&str> = capped.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, vec!["a1", "a2", "b1", "b2"]);
+}
+
+#[test]
+fn cap_files_exempts_forced_rows() {
+    // Force-tracked rows survive even past the per-file cap.
+    let mut forced = file_candidate("a9", "file-a", 9);
+    forced.forced = true;
+    let rows = vec![file_candidate("a1", "file-a", 1), forced];
+    let capped = cap_files_keep_best(rows, 1);
+    let ids: Vec<&str> = capped.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, vec!["a1", "a9"]);
+}
+
+#[test]
+fn file_cap_defaults_off() {
+    // The cap engages only on an explicit `Some`: default policies
+    // serve byte-identical output (existing recall tests pin it).
+    assert_eq!(RecallPolicy::default().file_cap, None);
 }

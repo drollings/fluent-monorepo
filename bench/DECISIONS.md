@@ -3496,3 +3496,578 @@ nDCG 0.6294, R@10 0.81, MRR 0.72.
 - Advertising: cleared only what the G4/G5 bars granted —
   ARCHITECTURE states the ladder and its labels as shipped
   behavior; everything else stays unclaimed.
+
+## 0099 addendum 2 — apples-to-apples verification (close-out audit)
+
+Question: do the FTS/vector/HNSW/lemma changes hold on larger,
+more diverse syncs and queries? Answer in parts, all measured:
+
+- Lemma removal (G1→G3, same battery+index family): 0.6294 →
+  0.6180 dev; concept -0.14 honest cost (scaffolding-laden prose
+  lost fuzzy rescue), rung-2 phrase rescue recovered +0.026
+  (0.536→0.562, con-003 verified live via trace: phrase route).
+- Fusion→ladder (G3→G4, same index): 0.6180 → 0.6233 (+0.005,
+  no class regression). Rung-2 isolation (ladder vs rung-1-only):
+  +0.0013, one rescue, zero new fires.
+- Paraphrase battery (268/134, pre-ladder G3 vs post-ladder G6):
+  identical block behavior (87 zero-spread both, median 0.0
+  both, mean 0.586→0.583 noise). Blocks move together.
+- Controls: abstain pattern byte-identical across G1/G4/G6
+  (dev 0.692, confirm 1.0); live probes confirm nonsense
+  abstains with reasons, nonsense+common-word junk serves
+  exactly as baseline did (pre-existing gate floor behavior,
+  not a regression).
+- Rung 3 (concept vectors): ZERO dev-battery fires — only 20/188
+  queries are Conceptual, all ground earlier. Fixture proof
+  stands (determinism, q8 agreement, HNSW fixture + random
+  control, 2k-row DB scale test, floor separates 0.4 vs 0.7+).
+  Floor 0.5 has no live above/below contrast yet.
+- HNSW ANN on a real index: never exercised (exact fallback
+  serves rung 3; corpus agreement stays ignored/soak-gated).
+  Fixture ANN agrees with exact top-1.
+- FTS matching itself never changed (AND-first + OR fallback
+  verbatim); the AND-first doctrine was adjudicated by fixture,
+  not by an FTS-behavior A/B arm.
+- Sync diversity: single corpus throughout (monorepo src,
+  ~730 files / 15k fragments / 73k phrases / 15k concept
+  rows across three index builds). No second corpus exists in
+  this environment with transferable goldens; doc-store surface
+  unmeasured by design (doc-prose 0.0 structural). Fixture
+  suites (in-memory, synthetic) cover mechanism, not scale.
+- Limits, stated plainly: rung-3 serving quality and ANN-vs-exact
+  at corpus scale are the two unmeasured claims; both ride
+  fixture proof + ignored soak tests, neither blocks what
+  shipped (rung 3 simply never fires where it must not).
+
+## 0099 addendum 3 — rung-fire census, full dev battery (188 queries)
+
+Live trace census on the concept-populated index: 107 FTS-only,
+53 FTS+prefer-symbol, 14 FTS+graph, 12 abstain (9 controls +
+2 doc-prose structural + 1 literal), 1 phrase (con-003),
+1 graph-only. Zero concept/vector rung-3 fires: only 20/188
+queries carry Conceptual intent and all ground earlier. Rung 3
+is fixture-proven code with no live traffic — correct posture
+is last-resort rarely firing, but its serving quality on real
+data remains the open measurement (needs conceptual-abstention
+queries the battery does not contain).
+
+## 0100 — Improvement M2: file-diversity cap K=1 (KEEP, calibrated)
+
+Mechanism: post-fusion, pre-limit best-row-per-file keep with
+deeper-rank backfill (`fusion::cap_files_keep_best`), forced rows
+exempt, behind `RecallPolicy.file_cap` (default off; serving Fuse
+arm now `Some(1)`; hermetic `Default` stays `None`).
+
+Calibration (in-process sweep over the live index, tune/diag 175 +
+13 controls; official harness confirms transport-equivalence to 4
+decimals on every class):
+
+- K=None → K=1: concept 0.5581→0.5622, identifier 0.8194→0.8310,
+  literal 0.4459→0.4547, relational 0.6301→0.6533, doc-prose
+  0.0→0.0. K=2/3 decay toward baseline. All deltas sub-MDE
+  (noise individually), direction uniform, zero class
+  regressions. Official post-flip run-live: dev 0.6315,
+  controls 9/13 invariant (junk-serving controls serve identically
+  — cap can neither un-abstain nor empty a set, asserted).
+- Confirm lane (sealed, one peek, heldout/confirm n=43): 0.6005,
+  controls 1.0. No tuning; logged only.
+- Paraphrase (268/134): spread 0.1198→0.1272 mean, median 0.0
+  both, zero-spread 87→78, block ndcg 0.5833→0.5975. Stability
+  holds; movement is reorder noise, no collapse.
+
+Verdict: KEEP at K=1 on the serving Fuse path only (single-route
+arms uncapped — unmeasured). Decision driven by no-harm plus the
+diversity goal (one file occupied up to 6/10 slots pre-cap), not
+by a claimed lift. Gates: smoke 1975/0, lint clean, test 2116/0,
+scorecard clean. Baseline caveat: pre-flip official run-live was
+killed by the 120s tool cap, so K=None baseline is the in-process
+sweep (same ranking code/DB/limit); post-flip official numbers
+reproduce it to 4 decimals, closing the loop.
+
+## 0101 — Improvement M4: doc-anchor gate strict by default (KEEP, calibrated)
+
+Mechanism: `DocAnchorPolicy::default()` is now strict —
+free-term-anchored doc sections admit on >=2 anchor-term hits or
+one term plus a code-path overlap
+(`planes::docs::free_term_admits_hit`), fail-open preserved.
+Counting topicality only, never confidence.
+
+Calibration (doc-prose tune n=14 on the live index, limit 10):
+
+- Strict off → on: queries_hit 13/14 both, precision 0.269→0.435
+  (36/134 → 30/69 sections), admissions nearly halved with six
+  fewer golden-matching sections (doc-009/doc-014 each lose one
+  single-term match). Query-level recall unchanged; doc-001
+  misses both ways (golden outside the cards plane).
+- Control group: hermetic cross-crate near-miss test
+  (guidance/dag/memory-plugin cards) drops the two distractors,
+  keeps the topical card, fails open when all exclude; plus the
+  pre-existing shadow/fail-open pins now on explicit permissive.
+
+Serving impact: post-flip official run-live dev 0.6315 with
+per-class numbers identical to M2 (recall untouched — the gate
+lives in the read plane). Gates: smoke 1975/0, lint clean, test
+2116/0, scorecard clean on re-run (an initial
+speed.explain_p99_us +1393us ratchet did not reproduce on the
+idle machine; recorded as noise, not a regression).
+Verdict: KEEP. Residual: generic anchors ("table cover") still
+over-admit — the gate cannot help term-poor queries; judge
+demotion (M7/M8) is the remaining lever there.
+
+
+## 0102 — Improvement M6: ANN tie-break stays shadow (DO NOT REORDER)
+
+Mechanism under test: shadow ANN text-vector scores for
+lexically-tied exact-name groups (`tie_group` + `score_tie_break`,
+served-set scope, limit 50, one embed per tied query max;
+fail-open to empty scores).
+
+Calibration (identifier/literal tune/diag n=95 on the live index,
+llama embed backend): ties fire on 2/95 queries (2%).
+ANN-top matches the golden file on 0/2 — flat wrong both times,
+deltas 0.0181 and partial coverage on the other. The serving
+question this reorder would answer barely exists, and where it
+does the signal points the wrong way.
+
+Verdict: DO NOT REORDER. Shadow logging stays (costs one embed
+only when a tie fires; gives the future precision question a
+measurement channel); `RecallStats.tie_break` carries the scores,
+ranking untouched. Controls: ambiguous-name groups keep stable
+order (pinned); HNSW-down fail-open pinned. Gates: test 2120/0
++ 4 tie tests + 1 calibration test, scorecard clean, run-live
+dev 0.6315 identical, paraphrase 0.1272/median-0.0/78/0.5975
+identical (no ranking delta by construction). Confirm lane not
+scored: no ranking change to confirm. The `run_ladder`
+spacy-vs-guidance tie that motivated this work is not resolved
+by ANN similarity — it needs the judge (M7/M8) or the
+camel-tokenization experiments, not vectors.
+
+## 0103 — Improvement M8: judge drops stay HELD (calibrate, do not authorize)
+
+Mechanism under test: hard drops behind `CalibrationRegistry`
+entries + fingerprint (`admission_authorized` /
+finding-authorized paths); verdicts demote-only otherwise.
+
+Measurement (hermetic, scripted judge — no live decision
+backend exists in this environment to calibrate against):
+- Hostile-verdict pin (`hostile_verdicts_...`): all-irrelevant
+  verdicts against an authorized registry — the AST definition
+  still renders with its irrelevant label, every non-authoritative
+  drop narrated as a gap (new `dropped {id} (irrelevant)` line,
+  closing the silent-drop hole the insufficient/admission paths
+  never had).
+- `rerank.rs` demote/admit mechanics already pinned in
+  `rerank_seam.rs` + `doc_admission.rs`; no duplication added.
+- Live authorization: HELD. Calibrating drop precision requires
+  a real judge and graded outcomes; the scripted harness proves
+  the machinery honors its contracts, not that any backend earns
+  filtering. No registry entries written, no fingerprint minted,
+  default path byte-identical (filtering unreachable without
+  entries).
+
+Verdict: HELD — demote-only stands; drops remain unauthorized.
+Gates: smoke 1984/0, lint clean, test 2126/0 + hostile pin,
+scorecard clean on re-run (one `read.p95` box-load ratchet did
+not reproduce), run-live 0.6315 and paraphrase
+0.1272/median-0.0/78/0.5975 identical (judge never runs in the
+search path). Residual: the `fn run_ladder` tie and term-poor
+anchors still await the judge (unblocked by --judge, M7) or
+camel-tokenization (M11-adjacent).
+
+## 0104 — Improvement M9: claim drops narrated, support counted (KEEP, judge still held)
+
+Mechanism: `gate_answer_with_gaps` (cited drops carry a reason,
+never dropped text; uncited connective prose stays silent) wired
+into the synthesis path; `coverage_support` maps finalized claims
+to Unknown (none cited) / Supported (all verified — judge future
+only) / Unsupported {v/n verified}. No judge changes;
+demote-only posture untouched. The verified rate counts
+citation groundedness (the cited evidence EXISTS), explicitly
+not semantic entailment — filler WITH a valid citation is caught
+by the deterministic prefilter (no shared identifier), not by
+the rate. Do not mistake the rate for a correctness verdict.
+
+Calibration: filler-with-valid-citation flagged + gapped;
+fully-supported answers render verbatim; gap goldens pin the
+wording; uncited-silence preserved. Judge-dependent behavior
+(all-Verified, drops authorized) unchanged and still gated
+behind calibration entries + fingerprint (M8 HELD).
+
+Gates: smoke green + lint clean + test green (incl. 3 new pins)
++ scorecard clean post-change. Search ranking untouched
+(synthesis path only); no battery re-score (search CLI never
+constructs claims; identical code path, verified by suite).
+Live check: synthesized answers now carry drop gaps and
+`support: unsupported (0/N verified)` instead of silent drops
+and blanket unknown.
+
+## 0105 — Improvement M12: stop building NLP on the search path (KEEP, ~2.3x faster)
+
+Mechanism: removed the `LazyNlp` holder + `get()` calls from the
+search CLI (`recall_on_index` + single-route path pass `None`).
+The 649ms pipeline build was pure waste: `build_recall_routes`
+drops it (`let _ = nlp`), the lemma route it once fed was
+removed, and `LemmaBackend` is unreferenced in serving recall.
+Capability/MCP planes keep their own holders; ingest-time
+lemmatization untouched. The M14.4 pin (rg/fully-skipped paths
+never pay) now extends to the whole search path.
+
+Calibration (behavior must be flat — the claim is "nothing
+consumed it"): full hermetic suite green (every recall test
+already passes `None`), plus official battery on the live index:
+dev 0.6315 with per-class numbers identical, retrieval
+byte-identical 188/188 vs the pre-change serial run, paraphrase
+0.1272/median-0.0/78/0.5975 identical. Latency: ~1100ms →
+~400-480ms per query (3 timed samples each, same box), the
+profiled `recall.nlp_build` phase gone entirely. Remaining
+per-query cost is process spawn + DB open + FTS + citation
+hashing — the parallel harness (entry 0106) amortizes the rest
+across workers.
+
+## 0106 — Harness triage: parallel run-live, preflight, paraphrase retrieval in-harness, schema race fix
+
+The battery harness was the bottleneck and a correctness risk:
+serial per-process queries (~1.1s each, 60% of it a needlessly
+rebuilt NLP pipeline — see 0105), no parallelism, paraphrase
+retrieval via throwaway shell that twice produced silently-wrong
+output (trailing-newline ids scoring 0.0 with no warning), no
+preflight (dead binary/stale index/dirty tree killed runs on
+query N), and a real concurrency bug the parallel run exposed.
+
+Changes (all in `src/xtask`, plus one `guidance-core` fix):
+
+- `run-live --jobs N` (default 1): shard queries across worker
+  threads, deterministic merge (sorted ids), shared `drive_shard`
+  (no second driver). Proof: jobs=8 output byte-identical to
+  serial (188/188 paths), same 0.6315. ~4 min vs ~15-20 min.
+- `run-live --paraphrases <jsonl>`: in-harness paraphrase
+  retrieval (validates ids/queries up front, skips scoring);
+  replaces the shell loops.
+- Preflight: first query runs before the battery; dead binary,
+  missing DB, or schema failure aborts immediately naming all
+  three paths instead of dying mid-run.
+- `bench paraphrase` validation: warns on missing ids/empty
+  rows; refuses to score an all-empty retrieval (the exact
+  silent failure observed twice).
+- Hermetic sharding tests: exact-cover at widths 0/1/2/3/7/100
+  plus serial-vs-parallel merge identity on a fixture binary.
+- Schema race fix (`search_db/schema.rs`): trigger
+  drop-then-create now runs only on drift (whitespace-insensitive
+  compare; steady-state opens are read-only) and inside one
+  immediate transaction. Parallel opens used to interleave DROP
+  and CREATE ("trigger already exists") and invalidate peers'
+  prepared FTS statements mid-flight (`vtable constructor
+  failed`). Proven: new test fails 3/3 without the fix, passes
+  with it; 8-way live battery clean.
+
+Remaining harness debt (noted, not started): per-query spawn
+overhead is still ~400ms (process + DB open + citations);
+a persistent server mode for batteries would cut it further.
+Battery discipline unchanged: identical outputs at any width,
+sealed lanes as before.
+
+## 0107 — Improvement M10: index-only sync + vector-less commit rule (KEEP)
+
+Two changes, one shared theme (fast, honest incremental updates):
+
+`sync --index-only`: fragment-index refresh (fingerprint-gated
+ingest + purge + fingerprint/generation stamps + HNSW ensure)
+without member-gen, fix waves, dependent regen, summaries, or
+embed backfill. Reuses `ingest_workspace_fragments` and the
+generation helpers verbatim — no second ingest path.
+Measurement on the live tree (100 fingerprint-changed files
+after this session's edits): 17.8s wall vs 12m25s for a full
+sync (42x; the full run is fix-loop dominated, unchanged).
+Converged re-runs are stat-only. Dependent sidecars reconverge
+on the next full sync; the generation marker stays truthful
+because it covers sidecars, which index-only never touches.
+
+Vector-less commit rule: `files_with_stale_ready_vectors`
+names files whose status rows claim `ready` while their fragment
+rows carry no vector. The ingest path warns with the file list
+and a `run sync --embed` pointer instead of serving stale
+coverage numbers. The backfill's Changed-skip now additionally
+requires a stored vector (`embed_unchanged` gains `has_vector`),
+closing the permanent-loss hole where a re-ingest without
+embeddings kept its `ready` receipt and was skipped forever.
+Verified live: the warning fired for exactly the file this
+session re-ingested embed-less
+(`src/guidance/src/query/recall.rs`).
+
+Calibration: one-file-touch re-ingests one file
+(`changed.len() == 1`, 1 file / 1 skipped); converged tree
+re-ingests zero; generation marker converges and stays stable;
+`--index-only` leaves full-sync behavior and contracts
+untouched. Gates: smoke 1984/0 + lint clean + test 2129/0
+(incl. 2 ingest tests + stale-ready + unchanged fixtures) +
+scorecard clean.
+
+## 0108 — Improvement M11: FTS signature/heading columns (REVERT, no class improves)
+
+Mechanism: index `signature` and `heading` in FTS with weights
+`[1.0,2.0,1.0,1.0,1.5,1.0]`, in-place content-sniffed rebuild on
+open, trigger bodies extended. Bars (roadmap): keep iff no class
+regresses AND identifier/literal improve beyond noise (MDE 0.05
+at n=188); otherwise revert.
+
+Calibration (live index, tune/diag n=188, `--jobs 8`; preflight
+first required a missing `index.generation` repair via
+`sync --index-only`, 0.3s stat-only, no rebuild):
+
+- M11 (6-col): dev 0.6329; per-class identifier 0.836,
+  concept 0.567, relational 0.646, literal 0.454, doc-prose 0.0
+  structural, controls abstain 0.6923 (9/13, identical pattern).
+- Baseline (historical 4-col): dev 0.6315 (identifier 0.831,
+  concept 0.562, relational 0.653, literal 0.455, controls 9/13).
+- Deltas: overall +0.0014, identifier +0.005, concept +0.005,
+  literal -0.001, relational -0.008 — all far inside MDE noise.
+  No class regresses beyond noise, but identifier/literal do
+  NOT improve beyond noise. Improvement clause fails.
+- Paraphrase (268/134, M11 arm): median spread 0.0, 83
+  zero-spread blocks, mean spread 0.1313, mean block 0.6030 —
+  tripwire green (blocks move together, no collapse); 4/268
+  empty rows warned, not scored.
+- Confirm lane not scored (sealed; no ranking change to confirm
+  beyond the killed columns).
+
+Defect found during revert (correctness, not tuning): the M11
+trigger refactor dropped `old.title` from the `project_cards_ad`
+and `project_cards_au` delete branches (4 values for 5 columns) —
+every project-card delete/update would have failed at runtime.
+The live DB already carried the broken triggers. The revert
+restores the titles and keeps the proven concurrency structure
+(drift-compared refresh in one immediate transaction, zero-write
+steady state).
+
+Verdict: REVERT (kill). The unit-level mechanism (signature-only
+and heading-only recall) is real but the battery carries no
+queries exercising it, so the class means cannot move; keeping
+unproven columns plus index size for zero measured benefit fails
+the bars, per the H-34/H-42 precedent (mechanism without battery
+movement dies). Downgrade path proven live: the reverted ensure
+rebuilds 6-col FTS to 4-col in-DB on next open (same
+content-sniffed mechanism, symmetric direction); the live index
+downgraded cleanly during the post-revert battery with zero
+manual steps.
+
+Action: reverted (fragments.rs weights/match/bm25 to 4-col,
+schema.rs DDL + symmetric ensure + 4-col triggers with titles
+restored, 4 M11 tests deleted, concurrency test kept).
+Post-revert: dev 0.6324 (identifier 0.830, concept 0.567,
+relational 0.653, literal 0.455, doc-prose 0.0, controls
+0.6923) — reproduces baseline within noise (Δ +0.0009) and M11
+within noise (Δ -0.0005). Gates: smoke 1993/0 + lint clean +
+test 2135/0 (17 ignored) + scorecard 48/48 (one box-load timing
+ratchet, clean on quiet re-run). Paraphrase re-score waived
+post-revert (ranking delta is noise; M11 arm already proved
+stability). Roadmap + checklist closed with this verdict.
+
+## 0109 — Harness: batch shard driver (KEEP, faster batteries, identical retrieval)
+
+Mechanism: one `search-batch` process per shard instead of one
+`search` process per query. The binary answers every input row
+through the exact per-query `run_search` path (same flags for
+every row; `rg` hard-refused, `--rg`/`--freshen` absent by
+design since live-byte reads and per-query convergence writes
+break the one-open contract). The harness parses every output
+line with the shared envelope extractor plus the shared eval
+gate, so only the spawn count differs.
+
+Calibration (live index, tune/diag n=188, `--jobs 8`, same
+binary+DB both arms; preflight still drives serial `search`,
+so the user path stays exercised every run):
+
+- Serial: 7.45s wall (user 35.2s). Batch: 4.89s wall (-34%,
+  user 25.7s). Retrieval byte-identical (diff empty, 188/188
+  paths); scores identical (ndcg 0.6324 both, mrr/r1/per-class/
+  queries/controls 0.6923 equal). `--jobs 1` shape unchanged
+  (sorted merge, same code).
+- Paraphrase A/B (268 queries, both drivers): retrieval
+  byte-identical. Scored batch arm: median spread 0.0, 80
+  zero-spread blocks, mean spread 0.1315, mean block 0.5941 —
+  tripwire green (blocks move together; noise vs the 83/0.1313/
+  0.6030 M11 arm and the 78/0.1272/0.5975 baseline; 4/268 empty
+  rows warned in every arm, never scored).
+- Confirm lane not scored (no ranking change to confirm; the
+  driver moves bytes, never ranks).
+
+Pareto verdict: KEEP. Default driver is batch
+(`--driver batch`); serial stays as the reference/fallback
+(`--driver serial`). Kill bars held: no ranking movement
+(byte-identical), paraphrase stable, preflight untouched.
+Naive batch keeps per-query DB opens (3ms measured —
+negligible); hoisting the open into shared recall was refused
+as invasive for ~1% (recorded, not attempted).
+
+Action: landed (binary `search-batch` additive command, no
+existing call path touched; harness batch driver + `--driver`
+flag; shared `ranked_paths_from_stdout` + `filter_eval_leaks`;
+8 xtask tests incl. short-output and transport-agreement pins;
+3 parser unit tests; 1 binary e2e parity test incl. an `--fts`
+flag-mapping pair and the abstention row). Gates: smoke 1996/0
+(+3 parser tests) + lint clean + test 2139/0 (17 ignored, incl.
+the e2e parity test) + scorecard 48/48 + xtask 8/8.
+Standing notes (not this slice): xtask clippy carries 4
+pre-existing errors in untouched fns (enum size, arg counts,
+needless borrow — no component gate covers xtask, slice lint
+proof is guidance-scoped); one ETXTBSY spawn flake in a new
+xtask test (green on every re-run; same write→chmod→exec shape
+as the pre-existing fakes) — watch, not ledgered.
+
+## 0110 — Ingest: parallelize live-writer parse behind the single committing writer (KEEP, 1.4x bulk ingest)
+
+Mechanism: chunk the `ingest_workspace_fragments` per-file loop
+into parse waves (tree-sitter parse + chunk per file on worker
+threads, one fresh parser per thread) with the SQLite commit,
+graph persist, stats, and sig gate serial in file order behind
+it. Chunk size follows the pipeline wave bound (64), so one bulk
+pass never holds the whole tree parsed. No second parser, no
+second commit path: the commit tail moved verbatim (only
+mechanical renames), the serial `prepare_fragments` is the same
+call through a thin per-thread driver.
+
+Calibration (scratch bulk ingest, 744 files, fresh DBs, same
+bytes both arms; embedder absent in both, so parse+commit only):
+
+- Serial: 31.2s wall, per-file ingest total 29.4s.
+- Parallel: 21.3s wall (-32%, 1.44x, inside the Amdahl
+  near-2x band for a ~half-parse phase), parse phase 2.3s wall,
+  per-file totals 32.5s (parse CPU up ~3s on thread/parser
+  construction — the price of bounded waves, recorded not hidden).
+  Counts identical both arms (744 files, 15253 fragments, 0 failed).
+- Determinism: two parallel bulk ingests of identical bytes give
+  byte-identical content projections (files sans mtime,
+  fragments, graph, symbols) — no scheduling leakage into rows.
+- Recall: live index (4 files re-ingested through the new path,
+  rest serial) scores dev 0.6324 with per-class numbers identical
+  to the recorded serial baseline (0.8304/0.5673/0.6533/0.4547/
+  0.0, controls 0.6923) — no ranking movement; any single-query
+  rank change would move a class mean at the reported precision.
+- Kill bars held: unit parse-parity (serial vs parallel on
+  code/doc/prose fixtures, incl. module append) green;
+  file/graph/symbol content byte-identical across parallel runs;
+  no class regresses.
+
+Pareto verdict: KEEP. The wall win is real on bulk re-ingests
+and costs nothing on converged trees (gated before any thread
+spawns; single-file scopes never parallelize meaningfully).
+Out of scope by design: hoisting thread-local parsers into a
+persistent pool (would shave the ~3s construction tax; the
+ResultPool pattern owns that if anyone wants it), the P2
+`index_pipeline` wave loop (same treatment applies when its
+profile earns it), and commit parallelism (SQLite serializes
+writers — never fought, batched around).
+
+Action: landed (`ParseJob`/`ParseOutput` + `parse_files_parallel`
+in `index_cmd.rs`, chunked 3-phase loop with order-preserving
+slots, per-file parse times feeding the unchanged slow-file
+line, new `index.ingest.parse` profile line alongside the
+unchanged `lemma_db` total). Gates: smoke 1997/0 (+1 parity
+test) + lint clean + test 2140/0 (17 ignored, incl. the e2e
+sync flows that exercise the new loop) + scorecard 48/48, all
+on the final tree. One stderr-ordering note: within one chunk,
+all gate/read failures print before all parse/commit failures;
+stats and DB effects are order-identical to the serial loop.
+
+## 0111 — Gate sees grouped-member evidence (KILL with evidence: rung-flip suppresses phrase discovery)
+
+- hypothesis: the grounding gate judges the group head while FTS
+  matches member evidence (lit-011 abstains with its golden in
+  hand — the H-14 doctrine violation in reverse). Counting
+  evidence text+metadata in `candidate_tokens` rescues grouped
+  goldens with zero movement elsewhere. Bars (pre-registered):
+  TDD red/green; KEEP iff lit-011 rescued (0→top-10) AND no
+  class mean drops more than 0.01 AND controls unchanged AND
+  paraphrase stable; kill on any regression or unpredicted move.
+- stack_spec: product code (`query/gate.rs` grounding only),
+  not a StackSpec variant — same class as H-8/H-58.
+- run_id: dev/diag post-change n=188 ndcg=0.6400 (+0.0076,
+  noise) vs baseline 0.6324. Per-class: literal 0.4547→0.4955
+  (+0.041), concept 0.5673→0.5583 (-0.009), identifier +0.005,
+  relational +0.005, doc-prose 0.0, controls 0.6923 both. Diff:
+  10 moved / 178 unchanged — lit-011 0.0→1.0 and lit-036 0→0.39
+  as predicted, PLUS 5 unpredicted ups (con-029, ident-026/072,
+  rel-012, ident-054) and 3 downs, worst con-003 0.86→0.38.
+- TDD: 2 tests red pre-fix (strict gate emptied the grouped set),
+  green post-fix; all 16 pre-existing gate tests green
+  throughout. Both tests reverted with the slice.
+- Mechanism, pinned by live trace + probe (eprintln probe added,
+  measured, fully removed — tree verified clean after):
+  con-003's precise rung recalls exactly 1 candidate (main.rs)
+  both arms. Old gate drops it (head-only, 0 terms) → rung
+  abstains → phrase rung fires → BOTH goldens served (0.86).
+  New gate keeps it (evidence: 1 term) → ladder stops at precise
+  → phrase never runs → runtime.rs never discovered (0.38).
+  The ladder's precise-abstain signal is load-bearing for phrase
+  discovery; firing it on weak single-term evidence suppresses
+  the richer rung. Same shape explains the scattered ups (newly
+  kept candidates fusing) — movement everywhere except only
+  where predicted.
+- Pareto verdict: KILL — reverted byte-clean (gate.rs + tests
+  diff-empty vs HEAD; post-revert run-live diff 0 moved / 188
+  unchanged vs baseline; smoke 1997/0 + lint clean on the
+  reverted tree). Fails the narrow-keep precedent (H-7/H-30):
+  one load-bearing regression with a known mechanism, below-MDE
+  net wash (+0.008), class deltas all below MDE (nothing to
+  claim). H-48 parallel (recall-side change demoting a served
+  golden dies with a post-mortem).
+- Post-mortem (specified follow-up, not started): any retry
+  belongs behind per-rung acting thresholds with per-class bars
+  first (the G4-recorded revisit), or the >=50-label audit with
+  learned weights (H-58 trigger). A quorum constant tuned to
+  split lit-011 from con-003 would be overfitting to two queries
+  by construction — refused here for that reason.
+- action: reverted; no code kept. Confirm lane untouched
+  (sealed). Paraphrase re-score waived on the killed arm
+  (nothing ships; the kept state carries the recorded green
+  paraphrase: median spread 0.0).
+
+## 0112 — Graph caller lookup strips dot receivers (KEEP, narrow: 2 relational rescues, zero class regressions)
+
+- hypothesis: `files_calling` misses every method-style call —
+  `callee_name` strips only `::` segments, so `lock.assert_owned()`
+  never equals `assert_owned` while the LIKE prefilter finds the
+  row. The graph route returns empty, the ladder serves FTS junk
+  instead of recorded callers. Stripping the `.` receiver rescues
+  caller-seeking goldens with movement confined to Graph-intent
+  plans (the only callers of `search_callers`).
+- stack_spec: product code (`query/search_db/graph_rows.rs`
+  `callee_name` only), not a StackSpec variant — same class as
+  H-8/H-58. Blast radius is caller-seeking plans by construction
+  (no graph route = no behavior change).
+- H0 (no code): `callers of assert_owned` serves 1 junk hit
+  (CacheKeyInput) with both goldens absent; the calls table holds
+  both goldens' call sites (`lock.assert_owned().map_err`,
+  `adapter.import_specifiers`) but exact matching rejects them.
+  Same dot shape on rel-016 (`adapter.import_specifiers`).
+- TDD: 1 test red pre-fix (dot receivers found nothing),
+  green post-fix; all 6 pre-existing graph tests green
+  throughout. Stem protection pinned in the same test
+  (`self.terminal_failure()` must not match `terminal`).
+- run_id: dev/diag post-change n=188 ndcg=0.6394 (+0.0076,
+  noise — no aggregate lift claimed) vs baseline 0.6324.
+  Per-class: relational 0.6533→0.7021 (+0.049, just under MDE);
+  identifier/concept/literal/doc-prose byte-identical (0.000);
+  controls 0.6923 with the identical 9-query abstain pattern.
+  Diff: 4 moved / 184 unchanged — rel-006 0.0→1.0 (both goldens
+  #1/#2), rel-016 0.0→0.38 (code.rs #1), rel-005 −0.015
+  (golden-golden #1/#2 swap, both served), rel-017 −0.048.
+- rel-017 audit (the H-7 rel-001 precedent): `flags.is_alpha()`
+  in arc_eager.rs:1637 and pipeline.rs:2008/2080 are genuine
+  callers the fix newly surfaces; the demoted lex_attrs.rs is the
+  definition site, not a caller — the golden under-labels true
+  callers. Product serves the asked question; flagged for the
+  ≥50-label audit, not relabeled here.
+- Pareto verdict: KEEP (narrowly, H-7 doctrine): unsoundness
+  removed at the graph plane's core contract, unit-pinned,
+  movement where predicted, zero class regressions, tripwires
+  green. Bars held: TDD red/green; no class regresses; controls
+  identical; paraphrase stable (median spread 0.0, identical
+  blocks 82/134 vs recorded 78/134, mean block 0.5951 vs 0.5975).
+- action: landed (2-line `callee_name` + doc comment, 1 test).
+  Gates: smoke 1998/0 (+1) + lint clean + test 2141/0
+  (17 ignored) + scorecard green (one timing-flake re-run:
+  read.p95_ms tripped under load, green quiet). Follow-up (not
+  started): rel-016's adapter.rs definition still unrecalled for
+  its own caller-seeking query — the FTS+gate axis question for a
+  definition that never self-calls.

@@ -26,6 +26,7 @@ fn explain_help_lists_stable_flags() {
         "--answer-mode",
         "--trace",
         "--full-map",
+        "--judge",
     ] {
         assert!(text.contains(flag), "missing {flag}:\n{text}");
     }
@@ -1015,5 +1016,38 @@ fn explain_trace_json_carries_trace_array() {
     assert!(
         envelope.get("trace").is_none(),
         "default envelope stays trace-free: {envelope}"
+    );
+}
+
+#[test]
+fn judge_flag_declines_loudly_without_a_decision_role() {
+    // Fixture workspaces configure no decision role: `--judge` must
+    // name the missing backend, never serve silently unjudged.
+    let dir = workspace();
+    sync(dir.path(), ".explain.db", false);
+    let root = dir.path().to_str().unwrap().to_string();
+    let json_dir = dir.path().join(".guidance");
+    let json_dir = json_dir.to_str().unwrap().to_string();
+    let db = dir.path().join(".explain.db");
+    let db = db.to_str().unwrap().to_string();
+    let out = run(
+        dir.path(),
+        &[
+            "explain",
+            "what does e2e_anchor_fn do",
+            "--workspace",
+            &root,
+            "--guidance",
+            &json_dir,
+            "--db",
+            &db,
+            "--judge",
+        ],
+    );
+    assert!(!out.status.success(), "undeclared judge must decline: {out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("decision backend"),
+        "names the missing piece: {}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }

@@ -1,0 +1,268 @@
+{"id": "para-identifier-001", "source_id": "ident-004", "query": "define ACTION_PILL_PX"}
+{"id": "para-identifier-002", "source_id": "ident-004", "query": "ACTION_PILL_PX definition"}
+{"id": "para-identifier-003", "source_id": "ident-005", "query": "define ArcLoadCache"}
+{"id": "para-identifier-004", "source_id": "ident-005", "query": "ArcLoadCache definition"}
+{"id": "para-identifier-005", "source_id": "ident-006", "query": "define Bindings"}
+{"id": "para-identifier-006", "source_id": "ident-006", "query": "Bindings definition"}
+{"id": "para-identifier-007", "source_id": "ident-007", "query": "define CLOSURE_ANCHOR_FILES"}
+{"id": "para-identifier-008", "source_id": "ident-007", "query": "CLOSURE_ANCHOR_FILES definition"}
+{"id": "para-identifier-009", "source_id": "ident-009", "query": "define ContrastRow"}
+{"id": "para-identifier-010", "source_id": "ident-009", "query": "ContrastRow definition"}
+{"id": "para-identifier-011", "source_id": "ident-010", "query": "define DEFAULT_REMOTE_TIMEOUT_MS"}
+{"id": "para-identifier-012", "source_id": "ident-010", "query": "DEFAULT_REMOTE_TIMEOUT_MS definition"}
+{"id": "para-identifier-013", "source_id": "ident-011", "query": "define DispatchBackend"}
+{"id": "para-identifier-014", "source_id": "ident-011", "query": "DispatchBackend definition"}
+{"id": "para-identifier-015", "source_id": "ident-012", "query": "define ExtismWasmRuntime"}
+{"id": "para-identifier-016", "source_id": "ident-012", "query": "ExtismWasmRuntime definition"}
+{"id": "para-identifier-017", "source_id": "ident-014", "query": "define GgufContextOptions"}
+{"id": "para-identifier-018", "source_id": "ident-014", "query": "GgufContextOptions definition"}
+{"id": "para-identifier-019", "source_id": "ident-015", "query": "define HistoryOp"}
+{"id": "para-identifier-020", "source_id": "ident-015", "query": "HistoryOp definition"}
+{"id": "para-identifier-021", "source_id": "ident-016", "query": "define KIND_WIRING"}
+{"id": "para-identifier-022", "source_id": "ident-016", "query": "KIND_WIRING definition"}
+{"id": "para-identifier-023", "source_id": "ident-017", "query": "define LemmaAblationCase"}
+{"id": "para-identifier-024", "source_id": "ident-017", "query": "LemmaAblationCase definition"}
+{"id": "para-identifier-025", "source_id": "ident-019", "query": "define MappingError"}
+{"id": "para-identifier-026", "source_id": "ident-019", "query": "MappingError definition"}
+{"id": "para-identifier-027", "source_id": "ident-020", "query": "define OnnxConfigView"}
+{"id": "para-identifier-028", "source_id": "ident-020", "query": "OnnxConfigView definition"}
+{"id": "para-identifier-029", "source_id": "ident-021", "query": "define PRESS_FRAC"}
+{"id": "para-identifier-030", "source_id": "ident-021", "query": "PRESS_FRAC definition"}
+{"id": "para-identifier-031", "source_id": "ident-022", "query": "define PipelineState"}
+{"id": "para-identifier-032", "source_id": "ident-022", "query": "PipelineState definition"}
+{"id": "para-identifier-033", "source_id": "ident-024", "query": "define ResolvableSymbol"}
+{"id": "para-identifier-034", "source_id": "ident-024", "query": "ResolvableSymbol definition"}
+{"id": "para-identifier-035", "source_id": "ident-025", "query": "define RouteRow"}
+{"id": "para-identifier-036", "source_id": "ident-025", "query": "RouteRow definition"}
+{"id": "para-identifier-037", "source_id": "ident-026", "query": "define SUBORD_COMPLEMENT"}
+{"id": "para-identifier-038", "source_id": "ident-026", "query": "SUBORD_COMPLEMENT definition"}
+{"id": "para-identifier-039", "source_id": "ident-027", "query": "define SelectedFile"}
+{"id": "para-identifier-040", "source_id": "ident-027", "query": "SelectedFile definition"}
+{"id": "para-identifier-041", "source_id": "ident-029", "query": "define TWO_TOWER_PROMPT_VERSION"}
+{"id": "para-identifier-042", "source_id": "ident-029", "query": "TWO_TOWER_PROMPT_VERSION definition"}
+{"id": "para-identifier-043", "source_id": "ident-030", "query": "define TracingSink"}
+{"id": "para-identifier-044", "source_id": "ident-030", "query": "TracingSink definition"}
+{"id": "para-identifier-045", "source_id": "ident-031", "query": "define VerifyVerdict"}
+{"id": "para-identifier-046", "source_id": "ident-031", "query": "VerifyVerdict definition"}
+{"id": "para-identifier-047", "source_id": "ident-032", "query": "define adopted_pid"}
+{"id": "para-identifier-048", "source_id": "ident-032", "query": "adopted_pid definition"}
+{"id": "para-identifier-049", "source_id": "ident-034", "query": "define authorize_point_pinned"}
+{"id": "para-identifier-050", "source_id": "ident-034", "query": "authorize_point_pinned definition"}
+{"id": "para-identifier-051", "source_id": "ident-035", "query": "define build_all_pipelines_with_deps"}
+{"id": "para-identifier-052", "source_id": "ident-035", "query": "build_all_pipelines_with_deps definition"}
+{"id": "para-identifier-053", "source_id": "ident-036", "query": "define cascade"}
+{"id": "para-identifier-054", "source_id": "ident-036", "query": "cascade definition"}
+{"id": "para-identifier-055", "source_id": "ident-037", "query": "define claims"}
+{"id": "para-identifier-056", "source_id": "ident-037", "query": "claims definition"}
+{"id": "para-identifier-057", "source_id": "ident-039", "query": "define content_hash_with_model"}
+{"id": "para-identifier-058", "source_id": "ident-039", "query": "content_hash_with_model definition"}
+{"id": "para-identifier-059", "source_id": "ident-040", "query": "define delete_file"}
+{"id": "para-identifier-060", "source_id": "ident-040", "query": "delete_file definition"}
+{"id": "para-identifier-061", "source_id": "ident-041", "query": "define dispatch_raw"}
+{"id": "para-identifier-062", "source_id": "ident-041", "query": "dispatch_raw definition"}
+{"id": "para-identifier-063", "source_id": "ident-042", "query": "define empty_response"}
+{"id": "para-identifier-064", "source_id": "ident-042", "query": "empty_response definition"}
+{"id": "para-identifier-065", "source_id": "ident-044", "query": "define filtered_content"}
+{"id": "para-identifier-066", "source_id": "ident-044", "query": "filtered_content definition"}
+{"id": "para-identifier-067", "source_id": "ident-045", "query": "define format_relative_time"}
+{"id": "para-identifier-068", "source_id": "ident-045", "query": "format_relative_time definition"}
+{"id": "para-identifier-069", "source_id": "ident-046", "query": "define from_output"}
+{"id": "para-identifier-070", "source_id": "ident-046", "query": "from_output definition"}
+{"id": "para-identifier-071", "source_id": "ident-047", "query": "define get_mut"}
+{"id": "para-identifier-072", "source_id": "ident-047", "query": "get_mut definition"}
+{"id": "para-identifier-073", "source_id": "ident-049", "query": "define intent_shadow"}
+{"id": "para-identifier-074", "source_id": "ident-049", "query": "intent_shadow definition"}
+{"id": "para-identifier-075", "source_id": "ident-050", "query": "define is_demoted"}
+{"id": "para-identifier-076", "source_id": "ident-050", "query": "is_demoted definition"}
+{"id": "para-identifier-077", "source_id": "ident-051", "query": "define is_route"}
+{"id": "para-identifier-078", "source_id": "ident-051", "query": "is_route definition"}
+{"id": "para-identifier-079", "source_id": "ident-052", "query": "define line_width"}
+{"id": "para-identifier-080", "source_id": "ident-052", "query": "line_width definition"}
+{"id": "para-identifier-081", "source_id": "ident-054", "query": "define mark_file_failed"}
+{"id": "para-identifier-082", "source_id": "ident-054", "query": "mark_file_failed definition"}
+{"id": "para-identifier-083", "source_id": "ident-055", "query": "define metadata_only"}
+{"id": "para-identifier-084", "source_id": "ident-055", "query": "metadata_only definition"}
+{"id": "para-identifier-085", "source_id": "ident-056", "query": "define not_found"}
+{"id": "para-identifier-086", "source_id": "ident-056", "query": "not_found definition"}
+{"id": "para-identifier-087", "source_id": "ident-057", "query": "define outbox"}
+{"id": "para-identifier-088", "source_id": "ident-057", "query": "outbox definition"}
+{"id": "para-identifier-089", "source_id": "ident-059", "query": "define past"}
+{"id": "para-identifier-090", "source_id": "ident-059", "query": "past definition"}
+{"id": "para-identifier-091", "source_id": "ident-060", "query": "define push_with_producer"}
+{"id": "para-identifier-092", "source_id": "ident-060", "query": "push_with_producer definition"}
+{"id": "para-identifier-093", "source_id": "ident-061", "query": "define recency"}
+{"id": "para-identifier-094", "source_id": "ident-061", "query": "recency definition"}
+{"id": "para-identifier-095", "source_id": "ident-062", "query": "define render_aichat_config"}
+{"id": "para-identifier-096", "source_id": "ident-062", "query": "render_aichat_config definition"}
+{"id": "para-identifier-097", "source_id": "ident-064", "query": "define route_pipeline_names"}
+{"id": "para-identifier-098", "source_id": "ident-064", "query": "route_pipeline_names definition"}
+{"id": "para-identifier-099", "source_id": "ident-065", "query": "define sanitize_entity_value"}
+{"id": "para-identifier-100", "source_id": "ident-065", "query": "sanitize_entity_value definition"}
+{"id": "para-identifier-101", "source_id": "ident-066", "query": "define search_capabilities"}
+{"id": "para-identifier-102", "source_id": "ident-066", "query": "search_capabilities definition"}
+{"id": "para-identifier-103", "source_id": "ident-067", "query": "define set_column_width"}
+{"id": "para-identifier-104", "source_id": "ident-067", "query": "set_column_width definition"}
+{"id": "para-identifier-105", "source_id": "ident-069", "query": "define store_fragment_vectors"}
+{"id": "para-identifier-106", "source_id": "ident-069", "query": "store_fragment_vectors definition"}
+{"id": "para-identifier-107", "source_id": "ident-070", "query": "define supervisor"}
+{"id": "para-identifier-108", "source_id": "ident-070", "query": "supervisor definition"}
+{"id": "para-identifier-109", "source_id": "ident-071", "query": "define term_lead_spec"}
+{"id": "para-identifier-110", "source_id": "ident-071", "query": "term_lead_spec definition"}
+{"id": "para-identifier-111", "source_id": "ident-072", "query": "define try_set_structured"}
+{"id": "para-identifier-112", "source_id": "ident-072", "query": "try_set_structured definition"}
+{"id": "para-identifier-113", "source_id": "ident-074", "query": "define with_aliases"}
+{"id": "para-identifier-114", "source_id": "ident-074", "query": "with_aliases definition"}
+{"id": "para-identifier-115", "source_id": "ident-075", "query": "define with_ledger"}
+{"id": "para-identifier-116", "source_id": "ident-075", "query": "with_ledger definition"}
+{"id": "para-concept-001", "source_id": "con-002", "query": "how does EntitySimilarityIndex work"}
+{"id": "para-concept-002", "source_id": "con-002", "query": "explain EntitySimilarityIndex"}
+{"id": "para-concept-003", "source_id": "con-003", "query": "how does AstGenPayload work"}
+{"id": "para-concept-004", "source_id": "con-003", "query": "explain AstGenPayload"}
+{"id": "para-concept-005", "source_id": "con-004", "query": "how does query_row work"}
+{"id": "para-concept-006", "source_id": "con-004", "query": "explain query_row"}
+{"id": "para-concept-007", "source_id": "con-005", "query": "how does acquire work"}
+{"id": "para-concept-008", "source_id": "con-005", "query": "explain acquire"}
+{"id": "para-concept-009", "source_id": "con-007", "query": "how does inner work"}
+{"id": "para-concept-010", "source_id": "con-007", "query": "explain inner"}
+{"id": "para-concept-011", "source_id": "con-008", "query": "how does from_edges work"}
+{"id": "para-concept-012", "source_id": "con-008", "query": "explain from_edges"}
+{"id": "para-concept-013", "source_id": "con-009", "query": "how does FTS_CJK_STRATEGY work"}
+{"id": "para-concept-014", "source_id": "con-009", "query": "explain FTS_CJK_STRATEGY"}
+{"id": "para-concept-015", "source_id": "con-010", "query": "how does transaction work"}
+{"id": "para-concept-016", "source_id": "con-010", "query": "explain transaction"}
+{"id": "para-concept-017", "source_id": "con-012", "query": "how does now_ms work"}
+{"id": "para-concept-018", "source_id": "con-012", "query": "explain now_ms"}
+{"id": "para-concept-019", "source_id": "con-013", "query": "how does DEFAULT_LIMIT work"}
+{"id": "para-concept-020", "source_id": "con-013", "query": "explain DEFAULT_LIMIT"}
+{"id": "para-concept-021", "source_id": "con-014", "query": "how does upsert_idempotent work"}
+{"id": "para-concept-022", "source_id": "con-014", "query": "explain upsert_idempotent"}
+{"id": "para-concept-023", "source_id": "con-015", "query": "how does escape_control_chars work"}
+{"id": "para-concept-024", "source_id": "con-015", "query": "explain escape_control_chars"}
+{"id": "para-concept-025", "source_id": "con-017", "query": "how does validate work"}
+{"id": "para-concept-026", "source_id": "con-017", "query": "explain validate"}
+{"id": "para-concept-027", "source_id": "con-018", "query": "how does argmax work"}
+{"id": "para-concept-028", "source_id": "con-018", "query": "explain argmax"}
+{"id": "para-concept-029", "source_id": "con-019", "query": "how does hydrate work"}
+{"id": "para-concept-030", "source_id": "con-019", "query": "explain hydrate"}
+{"id": "para-concept-031", "source_id": "con-020", "query": "how does ResolveEmbeddingReferenceOptions work"}
+{"id": "para-concept-032", "source_id": "con-020", "query": "explain ResolveEmbeddingReferenceOptions"}
+{"id": "para-concept-033", "source_id": "con-022", "query": "how does get_or_load work"}
+{"id": "para-concept-034", "source_id": "con-022", "query": "explain get_or_load"}
+{"id": "para-concept-035", "source_id": "con-023", "query": "how does map_server_err work"}
+{"id": "para-concept-036", "source_id": "con-023", "query": "explain map_server_err"}
+{"id": "para-concept-037", "source_id": "con-024", "query": "how does ComponentCascade work"}
+{"id": "para-concept-038", "source_id": "con-024", "query": "explain ComponentCascade"}
+{"id": "para-concept-039", "source_id": "con-025", "query": "how does EscalationContext work"}
+{"id": "para-concept-040", "source_id": "con-025", "query": "explain EscalationContext"}
+{"id": "para-concept-041", "source_id": "con-027", "query": "how does root_panes work"}
+{"id": "para-concept-042", "source_id": "con-027", "query": "explain root_panes"}
+{"id": "para-concept-043", "source_id": "con-028", "query": "how does parse_sufficiency_cases work"}
+{"id": "para-concept-044", "source_id": "con-028", "query": "explain parse_sufficiency_cases"}
+{"id": "para-concept-045", "source_id": "con-029", "query": "how does BE_CLITIC_S work"}
+{"id": "para-concept-046", "source_id": "con-029", "query": "explain BE_CLITIC_S"}
+{"id": "para-concept-047", "source_id": "con-030", "query": "how does rebuild_hnsw work"}
+{"id": "para-concept-048", "source_id": "con-030", "query": "explain rebuild_hnsw"}
+{"id": "para-concept-049", "source_id": "con-032", "query": "how does render_litellm_yaml work"}
+{"id": "para-concept-050", "source_id": "con-032", "query": "explain render_litellm_yaml"}
+{"id": "para-concept-051", "source_id": "con-033", "query": "how does from_name work"}
+{"id": "para-concept-052", "source_id": "con-033", "query": "explain from_name"}
+{"id": "para-concept-053", "source_id": "con-034", "query": "how does rewind_to work"}
+{"id": "para-concept-054", "source_id": "con-034", "query": "explain rewind_to"}
+{"id": "para-concept-055", "source_id": "con-035", "query": "how does MILLIS work"}
+{"id": "para-concept-056", "source_id": "con-035", "query": "explain MILLIS"}
+{"id": "para-concept-057", "source_id": "con-037", "query": "how does RemoteEmbeddingAuthorizationStore work"}
+{"id": "para-concept-058", "source_id": "con-037", "query": "explain RemoteEmbeddingAuthorizationStore"}
+{"id": "para-concept-059", "source_id": "con-038", "query": "how does save_sync work"}
+{"id": "para-concept-060", "source_id": "con-038", "query": "explain save_sync"}
+{"id": "para-concept-061", "source_id": "con-039", "query": "how does LlamaContext work"}
+{"id": "para-concept-062", "source_id": "con-039", "query": "explain LlamaContext"}
+{"id": "para-concept-063", "source_id": "con-040", "query": "how does HotSlot work"}
+{"id": "para-concept-064", "source_id": "con-040", "query": "explain HotSlot"}
+{"id": "para-concept-065", "source_id": "con-042", "query": "how does residency_rows work"}
+{"id": "para-concept-066", "source_id": "con-042", "query": "explain residency_rows"}
+{"id": "para-concept-067", "source_id": "con-043", "query": "how does StubHandler work"}
+{"id": "para-concept-068", "source_id": "con-043", "query": "explain StubHandler"}
+{"id": "para-concept-069", "source_id": "con-044", "query": "how does CANDLE_GAP_THRESHOLD_PX work"}
+{"id": "para-concept-070", "source_id": "con-044", "query": "explain CANDLE_GAP_THRESHOLD_PX"}
+{"id": "para-concept-071", "source_id": "con-045", "query": "how does MAX_CODE_FILE_SIZE_BYTES work"}
+{"id": "para-concept-072", "source_id": "con-045", "query": "explain MAX_CODE_FILE_SIZE_BYTES"}
+{"id": "para-concept-073", "source_id": "con-047", "query": "how does resume work"}
+{"id": "para-concept-074", "source_id": "con-047", "query": "explain resume"}
+{"id": "para-concept-075", "source_id": "con-048", "query": "how does instrumented_shadow work"}
+{"id": "para-concept-076", "source_id": "con-048", "query": "explain instrumented_shadow"}
+{"id": "para-concept-077", "source_id": "con-049", "query": "how does EMPTY_ROUTE_QUERY work"}
+{"id": "para-concept-078", "source_id": "con-049", "query": "explain EMPTY_ROUTE_QUERY"}
+{"id": "para-relational-001", "source_id": "rel-004", "query": "what calls abort"}
+{"id": "para-relational-002", "source_id": "rel-004", "query": "who calls abort"}
+{"id": "para-relational-003", "source_id": "rel-005", "query": "what calls answer_cache_get"}
+{"id": "para-relational-004", "source_id": "rel-005", "query": "who calls answer_cache_get"}
+{"id": "para-relational-005", "source_id": "rel-006", "query": "what calls assert_owned"}
+{"id": "para-relational-006", "source_id": "rel-006", "query": "who calls assert_owned"}
+{"id": "para-relational-007", "source_id": "rel-007", "query": "what calls build_all_pipelines"}
+{"id": "para-relational-008", "source_id": "rel-007", "query": "who calls build_all_pipelines"}
+{"id": "para-relational-009", "source_id": "rel-009", "query": "what calls completion_touch"}
+{"id": "para-relational-010", "source_id": "rel-009", "query": "who calls completion_touch"}
+{"id": "para-relational-011", "source_id": "rel-010", "query": "what calls create_embedding_model"}
+{"id": "para-relational-012", "source_id": "rel-010", "query": "who calls create_embedding_model"}
+{"id": "para-relational-013", "source_id": "rel-011", "query": "what calls dims"}
+{"id": "para-relational-014", "source_id": "rel-011", "query": "who calls dims"}
+{"id": "para-relational-015", "source_id": "rel-012", "query": "what calls entity_link_jobs_from_signals"}
+{"id": "para-relational-016", "source_id": "rel-012", "query": "who calls entity_link_jobs_from_signals"}
+{"id": "para-relational-017", "source_id": "rel-014", "query": "what calls from_f32"}
+{"id": "para-relational-018", "source_id": "rel-014", "query": "who calls from_f32"}
+{"id": "para-relational-019", "source_id": "rel-015", "query": "what calls grounded_names"}
+{"id": "para-relational-020", "source_id": "rel-015", "query": "who calls grounded_names"}
+{"id": "para-relational-021", "source_id": "rel-016", "query": "what calls import_specifiers"}
+{"id": "para-relational-022", "source_id": "rel-016", "query": "who calls import_specifiers"}
+{"id": "para-relational-023", "source_id": "rel-017", "query": "what calls is_alpha"}
+{"id": "para-relational-024", "source_id": "rel-017", "query": "who calls is_alpha"}
+{"id": "para-relational-025", "source_id": "rel-019", "query": "what calls local_hostname"}
+{"id": "para-relational-026", "source_id": "rel-019", "query": "who calls local_hostname"}
+{"id": "para-relational-027", "source_id": "rel-020", "query": "what calls matches_lexicon"}
+{"id": "para-relational-028", "source_id": "rel-020", "query": "who calls matches_lexicon"}
+{"id": "para-relational-029", "source_id": "rel-021", "query": "what calls normalize_signature_text"}
+{"id": "para-relational-030", "source_id": "rel-021", "query": "who calls normalize_signature_text"}
+{"id": "para-relational-031", "source_id": "rel-022", "query": "what calls overlap_lines_back_inclusive"}
+{"id": "para-relational-032", "source_id": "rel-022", "query": "who calls overlap_lines_back_inclusive"}
+{"id": "para-relational-033", "source_id": "rel-024", "query": "what calls predict"}
+{"id": "para-relational-034", "source_id": "rel-024", "query": "who calls predict"}
+{"id": "para-relational-035", "source_id": "rel-025", "query": "what calls receipt_reusable"}
+{"id": "para-relational-036", "source_id": "rel-025", "query": "who calls receipt_reusable"}
+{"id": "para-relational-037", "source_id": "rel-026", "query": "what calls render_available_routes"}
+{"id": "para-relational-038", "source_id": "rel-026", "query": "who calls render_available_routes"}
+{"id": "para-relational-039", "source_id": "rel-027", "query": "what calls resolve_filtered_file_ids"}
+{"id": "para-relational-040", "source_id": "rel-027", "query": "who calls resolve_filtered_file_ids"}
+{"id": "para-relational-041", "source_id": "rel-029", "query": "what calls search_hits_to_findings"}
+{"id": "para-relational-042", "source_id": "rel-029", "query": "who calls search_hits_to_findings"}
+{"id": "para-relational-043", "source_id": "rel-030", "query": "what calls show"}
+{"id": "para-relational-044", "source_id": "rel-030", "query": "who calls show"}
+{"id": "para-relational-045", "source_id": "rel-031", "query": "what calls terminal"}
+{"id": "para-relational-046", "source_id": "rel-031", "query": "who calls terminal"}
+{"id": "para-relational-047", "source_id": "rel-032", "query": "what calls validate_jsonrpc_version"}
+{"id": "para-relational-048", "source_id": "rel-032", "query": "who calls validate_jsonrpc_version"}
+{"id": "para-doc-prose-001", "source_id": "doc-002", "query": "describe 1. Build a WvrComponent in 30 seconds"}
+{"id": "para-doc-prose-002", "source_id": "doc-002", "query": "1. Build a WvrComponent in 30 seconds overview"}
+{"id": "para-doc-prose-003", "source_id": "doc-003", "query": "describe 2. Local Model Semantic Judge ($\\le\\text{35B}$) (`coral-router`)"}
+{"id": "para-doc-prose-004", "source_id": "doc-003", "query": "2. Local Model Semantic Judge ($\\le\\text{35B}$) (`coral-router`) overview"}
+{"id": "para-doc-prose-005", "source_id": "doc-004", "query": "describe 3. Shared test infrastructure (DRY, SOLID)"}
+{"id": "para-doc-prose-006", "source_id": "doc-004", "query": "3. Shared test infrastructure (DRY, SOLID) overview"}
+{"id": "para-doc-prose-007", "source_id": "doc-005", "query": "describe 4. Proposed types"}
+{"id": "para-doc-prose-008", "source_id": "doc-005", "query": "4. Proposed types overview"}
+{"id": "para-doc-prose-009", "source_id": "doc-007", "query": "describe 9. Integration with Guidance"}
+{"id": "para-doc-prose-010", "source_id": "doc-007", "query": "9. Integration with Guidance overview"}
+{"id": "para-doc-prose-011", "source_id": "doc-008", "query": "describe Composite and legacy targets"}
+{"id": "para-doc-prose-012", "source_id": "doc-008", "query": "Composite and legacy targets overview"}
+{"id": "para-doc-prose-013", "source_id": "doc-009", "query": "describe Design principles"}
+{"id": "para-doc-prose-014", "source_id": "doc-009", "query": "Design principles overview"}
+{"id": "para-doc-prose-015", "source_id": "doc-010", "query": "describe Frame extraction (`frame.rs`)"}
+{"id": "para-doc-prose-016", "source_id": "doc-010", "query": "Frame extraction (`frame.rs`) overview"}
+{"id": "para-doc-prose-017", "source_id": "doc-012", "query": "describe Module table"}
+{"id": "para-doc-prose-018", "source_id": "doc-012", "query": "Module table overview"}
+{"id": "para-doc-prose-019", "source_id": "doc-013", "query": "describe Pattern 4 \u2014 Trait Objects"}
+{"id": "para-doc-prose-020", "source_id": "doc-013", "query": "Pattern 4 \u2014 Trait Objects overview"}
+{"id": "para-doc-prose-021", "source_id": "doc-014", "query": "describe Rigor levels (per component and repo-wide)"}
+{"id": "para-doc-prose-022", "source_id": "doc-014", "query": "Rigor levels (per component and repo-wide) overview"}
+{"id": "para-doc-prose-023", "source_id": "doc-015", "query": "describe The registry and residency"}
+{"id": "para-doc-prose-024", "source_id": "doc-015", "query": "The registry and residency overview"}
+{"id": "para-doc-prose-025", "source_id": "doc-017", "query": "describe async fn example() {"}
+{"id": "para-doc-prose-026", "source_id": "doc-017", "query": "async fn example() { overview"}

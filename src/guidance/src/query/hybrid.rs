@@ -20,12 +20,10 @@ use crate::search_types::{
 #[must_use]
 pub fn plan_from_query(query: &str, planned: &PlannedQuery, limit: usize) -> SearchPlan {
     use crate::search_types::SearchPlanRouteMode::{Fts, Graph, Vector};
-    let mut routes = vec![
-        SearchPlanRoute {
-            mode: Fts,
-            query: query.to_string(),
-        },
-    ];
+    let mut routes = vec![SearchPlanRoute {
+        mode: Fts,
+        query: query.to_string(),
+    }];
     // Concept vectors serve rung 3 on abstraction failure; only
     // conceptual intent earns the route (other intents abstain
     // honestly instead of approximate-matching everything).

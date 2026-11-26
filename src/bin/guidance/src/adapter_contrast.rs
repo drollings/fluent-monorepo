@@ -96,8 +96,7 @@ pub fn contrast_rows_for(
     node: &NodeId,
     limit: usize,
 ) -> Vec<fluent_knowledge::contrast::ContrastRow> {
-    hits
-        .iter()
+    hits.iter()
         .take(limit)
         .map(|hit| {
             fluent_knowledge::contrast::ContrastRow::new(

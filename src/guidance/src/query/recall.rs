@@ -203,6 +203,9 @@ pub struct RecallOutput {
     pub tracked_hit: Option<SearchHit>,
     /// Stage timings (`search_total` last).
     pub timings: Vec<TimingEntry>,
+    /// Per-stage counters (rung fired, candidate flow). Collection
+    /// only: never rendered, so serving output stays identical.
+    pub stats: crate::stage_stats::RecallStats,
 }
 
 struct RecallRoute {
@@ -254,6 +257,10 @@ pub struct RecallPolicy {
     pub summary: SummaryMode,
     /// Relevance gate within each rung (keep-all default).
     pub gate: super::gate::RecallGate,
+    /// File-diversity cap: best-ranked rows kept per file (`None`
+    /// disables). A task-value/diversity knob, calibrated before
+    /// production enable — never a confidence signal.
+    pub file_cap: Option<usize>,
 }
 
 impl RecallPolicy {
@@ -280,6 +287,9 @@ impl RecallPolicy {
                 vector_margin: 1.0,
                 fail_open: true,
             },
+            // Diversity cap engages only via explicit calibration;
+            // gated policies stay uncapped until then.
+            file_cap: None,
         }
     }
 
@@ -290,12 +300,21 @@ impl RecallPolicy {
     /// fail-open: mixed sets narrow, pure-junk sets stay, because a
     /// semantic hit is supposed to mention no query terms and the
     /// mode doubles as the raw-ANN inspection path. Rg never fuses.
+    /// The Fuse arm caps files at one best row each (uniform
+    /// sub-MDE gains, zero class regressions, invariant controls);
+    /// the single-route arms stay uncapped.
     #[must_use]
     pub fn for_surface(plan: &SearchPlan, mode: SearchMode) -> Self {
         match mode {
             // Fuse and FTS run the term floor strict: junk-only sets
             // empty instead of citing junk.
-            SearchMode::Fuse | SearchMode::Fts => {
+            SearchMode::Fuse => {
+                let mut policy = Self::term_gated(plan);
+                policy.gate.fail_open = false;
+                policy.file_cap = Some(1);
+                policy
+            }
+            SearchMode::Fts => {
                 let mut policy = Self::term_gated(plan);
                 policy.gate.fail_open = false;
                 policy
@@ -385,7 +404,20 @@ pub fn run_recall_with_policy(
             &mut timings,
         )?
     };
-    let (mut candidates, recall_depth, vector_by_route) = outcome.unwrap_or_default();
+    // Counters ride the single construction site: what the ladder
+    // fired and how many candidates each cut kept. Never rendered.
+    let mut stats = match &outcome {
+        Some(firing) => crate::stage_stats::RecallStats {
+            rung: Some(firing.rung.clone()),
+            candidates: firing.outcome.0.len(),
+            gated: firing.gated,
+            kept: 0,
+            tie_break: Vec::new(),
+        },
+        None => crate::stage_stats::RecallStats::abstained(),
+    };
+    let (mut candidates, recall_depth, vector_by_route) =
+        outcome.map(|firing| firing.outcome).unwrap_or_default();
     if let Some(tracked) = normalized.track_entity_id.clone() {
         force_track_entity(
             &tracked,
@@ -409,6 +441,12 @@ pub fn run_recall_with_policy(
         .any(|route| route.mode == crate::search_types::SearchPlanRouteMode::Graph);
     let fused = crate::query::fusion::apply_graph_vote_weight(fused, has_graph_route);
     timings.record("fusion");
+    // Diversity cap (off by default): best per file, backfilled, so
+    // one file cannot crowd the limit cut. Forced rows are exempt.
+    let fused = match policy.file_cap {
+        Some(per_file) => crate::query::fusion::cap_files_keep_best(fused, per_file),
+        None => fused,
+    };
     let visible = apply_limit_and_track(fused, limit, normalized.track_entity_id.as_deref());
     let hits: Vec<SearchHit> = visible
         .iter()
@@ -419,12 +457,99 @@ pub fn run_recall_with_policy(
         .as_deref()
         .and_then(|tracked| hits.iter().find(|hit| hit.entity.id == *tracked).cloned());
     timings.record("materialize");
+    stats.kept = hits.len();
+    // Shadow tie-break: score only, never reorder. Runs after the
+    // served set is fixed so the probe stays proportional to what
+    // the user sees; skipped entirely without a tie or embedder.
+    stats.tie_break = match (
+        embedder,
+        normalized
+            .routes
+            .first()
+            .and_then(|route| tie_group(&route.query, &hits)),
+    ) {
+        (Some(embedder), Some((query_text, ids))) => {
+            let scores = score_tie_break(embedder, storage, &filter, &query_text, &ids);
+            tracing::info!(
+                target: "recall_tie_break",
+                tied = ids.len(),
+                scored = scores.len(),
+                "shadow ANN scores for a lexical tie",
+            );
+            scores
+        }
+        _ => Vec::new(),
+    };
     Ok(RecallOutput {
         plan: normalized,
         hits,
         tracked_hit,
         timings: timings.finish(),
+        stats,
     })
+}
+
+/// ANN probe breadth for one tie group: bounded and constant, so a
+/// many-way tie cannot turn the shadow probe into a full scan.
+const TIE_BREAK_PROBE_LIMIT: usize = 50;
+
+/// One lexically-tied exact-name group among the served hits: the
+/// query names an identifier and two or more served hits share it as
+/// their symbol (case-insensitive). Returns the query text plus the
+/// tied entity ids in served order. Name matching is task-value
+/// grouping (which rows the tie-break may one day reorder), never a
+/// relevance verdict on the rows themselves.
+pub(crate) fn tie_group(query: &str, hits: &[SearchHit]) -> Option<(String, Vec<String>)> {
+    let names: Vec<String> = crate::query::tokens::symbol_names(query)
+        .into_iter()
+        .filter(|name| crate::query::tokens::is_identifier_shaped(name))
+        .collect();
+    for name in &names {
+        let ids: Vec<String> = hits
+            .iter()
+            .filter(|hit| {
+                matches!(
+                    &hit.entity.metadata,
+                    Some(crate::search_types::EntityMetadata::Code {
+                        symbol_name: Some(symbol),
+                        ..
+                    }) if symbol.eq_ignore_ascii_case(name)
+                )
+            })
+            .map(|hit| hit.entity.id.clone())
+            .collect();
+        if ids.len() >= 2 {
+            return Some((query.to_string(), ids));
+        }
+    }
+    None
+}
+
+/// Shadow ANN scores for one tie group: embed the query once, probe
+/// the vector index, keep the scores for tied ids in served order.
+/// Any failure (no embedder output, probe error, partial coverage)
+/// degrades to fewer scores or none — fail-open, never an error.
+pub(crate) fn score_tie_break(
+    embedder: &dyn fluent_llm::embeddings::EmbeddingProvider,
+    storage: &dyn RecallStorage,
+    filter: &StorageFilter,
+    query_text: &str,
+    ids: &[String],
+) -> Vec<(String, f64)> {
+    let embedding = match embedder.embed(query_text) {
+        Ok(embedding) if !embedding.is_empty() => embedding,
+        _ => return Vec::new(),
+    };
+    let Ok(probed) = storage.search_vector(&embedding, TIE_BREAK_PROBE_LIMIT, filter) else {
+        return Vec::new();
+    };
+    let scores: HashMap<String, f64> = probed
+        .into_iter()
+        .map(|hit| (hit.fragment.id, hit.score))
+        .collect();
+    ids.iter()
+        .filter_map(|id| scores.get(id).map(|score| (id.clone(), *score)))
+        .collect()
 }
 
 /// One rung's result: its candidate set, the depth it ran at,
@@ -434,6 +559,17 @@ type RungOutcome = (
     usize,
     HashMap<String, Vec<f32>>,
 );
+
+/// One fired rung: its name plus how many candidates the rung
+/// gate removed. Names the winning arm the combinator accepted.
+struct RungFiring {
+    /// Fired rung (`precise`/`phrase`/`vector`/`single`).
+    rung: String,
+    /// Candidates removed by the rung gate.
+    gated: usize,
+    /// The accepted candidate set with depth and embeddings.
+    outcome: RungOutcome,
+}
 
 /// Ladder for fused-shape plans: precise → phrase → vector.
 /// First non-empty set wins via one combinator (no hand chain).
@@ -448,10 +584,10 @@ fn run_ladder(
     nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
     policy: RecallPolicy,
     timings: &mut TimingCollector,
-) -> Result<Option<RungOutcome>, RecallError> {
+) -> Result<Option<RungFiring>, RecallError> {
     let outcome = fluent_concurrency::ladder::first_accept_in_order_sync(
         ["precise", "phrase", "vector"],
-        |rung: &str| -> Result<Option<RungOutcome>, RecallError> {
+        |rung: &str| -> Result<Option<RungFiring>, RecallError> {
             match rung {
                 "precise" => run_precise_rung(
                     normalized,
@@ -494,7 +630,7 @@ fn run_single_rung(
     nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
     policy: RecallPolicy,
     timings: &mut TimingCollector,
-) -> Result<Option<RungOutcome>, RecallError> {
+) -> Result<Option<RungFiring>, RecallError> {
     let vector_by_route = {
         let _embed_phase = crate::profile::Phase::new("recall.query_embed");
         if has_searchable_files && plan_uses_vector(normalized) {
@@ -520,11 +656,16 @@ fn run_single_rung(
     }
     timings.record("recall");
     log_corroboration(&normalized.routes, &candidates, storage);
+    let pre_gate = candidates.len();
     apply_gate_policy(&normalized.routes, &mut candidates, &policy);
     if candidates.is_empty() {
         return Ok(None);
     }
-    Ok(Some((candidates, recall_depth, vector_by_route)))
+    Ok(Some(RungFiring {
+        rung: "single".to_string(),
+        gated: pre_gate.saturating_sub(candidates.len()),
+        outcome: (candidates, recall_depth, vector_by_route),
+    }))
 }
 
 /// Rung 1: precise routes (everything but vector) through the
@@ -538,7 +679,7 @@ fn run_precise_rung(
     storage: &dyn RecallStorage,
     nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
     policy: RecallPolicy,
-) -> Result<Option<RungOutcome>, RecallError> {
+) -> Result<Option<RungFiring>, RecallError> {
     if !has_searchable_files {
         return Ok(None);
     }
@@ -561,11 +702,16 @@ fn run_precise_rung(
         policy,
     )?;
     log_corroboration(&precise.routes, &candidates, storage);
+    let pre_gate = candidates.len();
     apply_gate_policy(&precise.routes, &mut candidates, &policy);
     if candidates.is_empty() {
         return Ok(None);
     }
-    Ok(Some((candidates, depth, HashMap::new())))
+    Ok(Some(RungFiring {
+        rung: "precise".to_string(),
+        gated: pre_gate.saturating_sub(candidates.len()),
+        outcome: (candidates, depth, HashMap::new()),
+    }))
 }
 
 /// Rung 2: phrase-identity discovery on precise abstention. Query
@@ -577,7 +723,7 @@ fn run_phrase_rung(
     filter: &StorageFilter,
     limit: usize,
     storage: &dyn RecallStorage,
-) -> Result<Option<RungOutcome>, RecallError> {
+) -> Result<Option<RungFiring>, RecallError> {
     let Some(query) = normalized.routes.first().map(|route| route.query.clone()) else {
         return Ok(None);
     };
@@ -602,7 +748,11 @@ fn run_phrase_rung(
     if candidates.is_empty() {
         return Ok(None);
     }
-    Ok(Some((candidates, limit, HashMap::new())))
+    Ok(Some(RungFiring {
+        rung: "phrase".to_string(),
+        gated: 0,
+        outcome: (candidates, limit, HashMap::new()),
+    }))
 }
 
 /// Rung 3: concept-vector last resort for conceptual intent.
@@ -618,7 +768,7 @@ fn run_vector_rung(
     _embedder: Option<&dyn fluent_llm::embeddings::EmbeddingProvider>,
     _nlp: Option<&spacy_rs::pipeline::NlpPipeline>,
     _policy: RecallPolicy,
-) -> Result<Option<RungOutcome>, RecallError> {
+) -> Result<Option<RungFiring>, RecallError> {
     if !has_searchable_files {
         return Ok(None);
     }
@@ -639,6 +789,7 @@ fn run_vector_rung(
     let hits = storage.search_concepts(&vector, limit, filter)?;
     // Similarity floor keeps controls dark: nearest-junk never
     // serves, however empty the earlier rungs are.
+    let pre_floor = hits.len();
     let hits: Vec<StorageHit> = hits
         .into_iter()
         .filter(|hit| {
@@ -661,7 +812,11 @@ fn run_vector_rung(
     if candidates.is_empty() {
         return Ok(None);
     }
-    Ok(Some((candidates, limit, HashMap::new())))
+    Ok(Some(RungFiring {
+        rung: "vector".to_string(),
+        gated: pre_floor.saturating_sub(hits.len()),
+        outcome: (candidates, limit, HashMap::new()),
+    }))
 }
 
 /// Gate the candidate set under the policy (strict drops junk-only
@@ -683,8 +838,7 @@ fn apply_gate_policy(
             }
         }
     }
-    let report =
-        crate::query::gate::apply_recall_gate(candidates, &gate_terms, &policy.gate);
+    let report = crate::query::gate::apply_recall_gate(candidates, &gate_terms, &policy.gate);
     tracing::info!(
         target: "recall_gate",
         kept = report.kept,
@@ -1372,3 +1526,12 @@ mod ladder_tests;
 #[cfg(test)]
 #[path = "../../tests/query_vector_lift.rs"]
 mod vector_lift_tests;
+
+#[cfg(test)]
+#[path = "../../tests/recall_tie_break.rs"]
+mod tie_break_tests;
+
+#[cfg(test)]
+#[path = "../../tests/tie_break_calibration.rs"]
+mod tie_break_calibration_tests;
+// touch

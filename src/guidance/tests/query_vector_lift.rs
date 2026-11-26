@@ -257,6 +257,7 @@ fn paraphrase_lifts_recall_without_control_lift() {
     let off = RecallPolicy {
         summary: SummaryMode::Disabled,
         gate: RecallGate::default(),
+        file_cap: None,
     };
     let storage = LiftStorage::new();
     let off_paraphrase =
@@ -302,6 +303,7 @@ fn exact_queries_keep_working_with_vectors_on() {
     let on = RecallPolicy {
         summary: SummaryMode::Disabled,
         gate: RecallGate::default(),
+        file_cap: None,
     };
     let storage = LiftStorage::new();
     let output = run_recall_with_policy(
@@ -327,6 +329,7 @@ fn competing_control_vector_does_not_lift_without_grounding() {
     let off = RecallPolicy {
         summary: SummaryMode::Disabled,
         gate: RecallGate::default(),
+        file_cap: None,
     };
     let storage = LiftStorage::new();
     let off_control =

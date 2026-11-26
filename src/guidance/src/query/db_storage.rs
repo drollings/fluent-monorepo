@@ -623,8 +623,7 @@ fn split_sentences(text: &str) -> Vec<String> {
             continue;
         }
         current.push(ch);
-        if matches!(ch, '.' | '!' | '?')
-            && chars.peek().is_none_or(|next| !next.is_alphanumeric())
+        if matches!(ch, '.' | '!' | '?') && chars.peek().is_none_or(|next| !next.is_alphanumeric())
         {
             push_sentence(&mut out, &mut current);
         }

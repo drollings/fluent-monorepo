@@ -288,6 +288,34 @@ fn path_order(path: RecallPath) -> u8 {
     }
 }
 
+/// File-diversity cap: keep the best-ranked rows per file,
+/// backfill from deeper ranks so the count stays stable. Input is
+/// fused rank order (best first); output preserves it. Forced rows
+/// are exempt so force-track survives the cap. This is the
+/// score-ordered counterpart to the read-plane excerpt union in
+/// `read::evidence::EvidenceSet` (unioning text is wrong here:
+/// recall must keep rank order plus a stable count, never merge
+/// excerpts), so it lives beside fusion, not behind that helper.
+#[must_use]
+pub fn cap_files_keep_best(
+    candidates: Vec<RecallCandidate>,
+    per_file: usize,
+) -> Vec<RecallCandidate> {
+    let per_file = per_file.max(1);
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    candidates
+        .into_iter()
+        .filter(|candidate| {
+            if candidate.forced {
+                return true;
+            }
+            let count = seen.entry(candidate.file.id.clone()).or_insert(0);
+            *count += 1;
+            *count <= per_file
+        })
+        .collect()
+}
+
 /// Final cut: first `limit` fused candidates plus the force-tracked one when
 /// it fell outside. Source: the visible/track slice.
 #[must_use]
@@ -411,3 +439,8 @@ impl Default for TimingCollector {
 #[cfg(test)]
 #[path = "../../tests/query_fusion.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/file_cap_calibration.rs"]
+mod file_cap_calibration_tests;
+// touch

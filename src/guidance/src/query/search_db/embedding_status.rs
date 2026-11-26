@@ -142,4 +142,30 @@ impl super::GuidanceSearchDb {
             )
             .map_err(super::VectorDbError::from)
     }
+
+    /// Files whose status rows claim `ready` while their fragment rows
+    /// carry no vector (neither f32 nor q8): the vector-less commit
+    /// shape. Orphaned status rows (fragment purged) cannot match the
+    /// join and never report. The ingest warning and the embed
+    /// re-selection both key off this set.
+    pub fn files_with_stale_ready_vectors(&self) -> Result<Vec<String>, super::VectorDbError> {
+        self.docs
+            .sqlite_store()
+            .query_rows(
+                "SELECT DISTINCT f.file_id
+                 FROM fragment_embedding_status s
+                 JOIN fragments f ON f.id = s.fragment_id
+                 WHERE s.status = 'ready'
+                   AND f.embedding IS NULL
+                   AND f.embedding_q8 IS NULL
+                 ORDER BY f.file_id",
+                &[],
+                |row| row.get::<_, String>(0),
+            )
+            .map_err(super::VectorDbError::from)
+    }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/embed_status.rs"]
+mod embed_status_tests;

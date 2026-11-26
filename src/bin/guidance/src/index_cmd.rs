@@ -156,6 +156,91 @@ pub struct FragmentIngestStats {
     pub macro_moved: Vec<String>,
 }
 
+/// Index-only sync: fragment-index refresh without member-gen,
+/// fix waves, or dependent sidecar regen. Reuses the exact
+/// incremental ingest plus the generation/fingerprint stamp, so a
+/// converged tree is a stat-only no-op in seconds. Skips: sidecar
+/// member generation, the fix loop, dependent propagation (their
+/// sidecars reconverge on the next full sync), summaries, and the
+/// embed backfill. `--embed` callers and vector coverage still go
+/// through a full sync; the vector-less warning below names files
+/// that need it.
+pub fn cmd_sync_index_only(
+    workspace: &str,
+    json_dir: &str,
+    db_path: &str,
+    verbose: bool,
+) -> Result<(), String> {
+    use std::time::Instant;
+    let started = Instant::now();
+    let workspace_path = PathBuf::from(workspace);
+    let guidance_path = PathBuf::from(json_dir);
+    let db_file = if Path::new(db_path).is_absolute() {
+        PathBuf::from(db_path)
+    } else {
+        workspace_path.join(db_path)
+    };
+    let src_dirs: Vec<PathBuf> = {
+        let cfg = crate::load_project_config(&workspace_path);
+        if cfg.src_dirs.is_empty() {
+            guidance_core::read::project_map::default_source_roots(&workspace_path)
+        } else {
+            crate::src_dirs_from_config_with(&workspace_path, &cfg)
+        }
+    };
+    let existing_dirs: Vec<PathBuf> = src_dirs.into_iter().filter(|dir| dir.exists()).collect();
+    if existing_dirs.is_empty() {
+        return Err("no configured source roots exist".to_string());
+    }
+    // One incremental ingest: fingerprint-gated files only, purge
+    // for files missing on disk, FTS merge on bulk passes.
+    let stats = ingest_workspace_fragments(&db_file, &workspace_path, &existing_dirs)?;
+    // Tree fingerprint over the post-ingest tree; a converged tree
+    // spends one fingerprint comparison here and nothing else.
+    let tree_fingerprint = GuidanceSearchDb::open(&db_file)
+        .map(|db| guidance_core::index_generation::tree_fingerprint(&db))
+        .unwrap_or_default();
+    let legacy_dir = db_file
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let index_dir = guidance_core::index_generation::resolve_index_dir(&guidance_path, &legacy_dir);
+    if !tree_fingerprint.is_empty() {
+        guidance_core::index_generation::write_fingerprint(&index_dir, &tree_fingerprint)
+            .map_err(|error| format!("fingerprint marker not written: {error}"))?;
+    }
+    // Fragment vector ANN stays converged: rebuild when missing,
+    // otherwise serve. Never fails the run.
+    match GuidanceSearchDb::open(&db_file).and_then(|db| {
+        db.ensure_fragment_hnsw_built()
+            .map(|built| (built, db.fragment_hnsw_len()))
+    }) {
+        Ok((true, points)) if verbose => {
+            println!("sync: fragment HNSW ready ({points} points)");
+        }
+        Err(error) => {
+            eprintln!("warning: fragment HNSW build skipped: {error}");
+        }
+        Ok(_) => {}
+    }
+    // Index-final stamp: generation covers sidecar headers plus
+    // schema versions, so the next read refuses a mixed pair
+    // instead of serving it. Unchanged sidecars re-stamp the same
+    // value, keeping the marker truthful at zero cost.
+    let json_src = guidance_path.join("src");
+    let generation = guidance_core::index_generation::generation_of(&json_src);
+    guidance_core::index_generation::write_generation(&index_dir, &generation)
+        .map_err(|error| format!("generation marker not written: {error}"))?;
+    println!(
+        "Indexed {} files ({} fragments, {} unchanged skipped, {} failed) in {:.1}s",
+        stats.files,
+        stats.fragments,
+        stats.skipped_unchanged,
+        stats.failed,
+        started.elapsed().as_secs_f64(),
+    );
+    Ok(())
+}
+
 /// Absolute paths the selection yielded (every kind, including skipped
 /// images — presence on disk is what matters, not ingestibility).
 fn selected_paths(files: &[SelectedFile]) -> std::collections::HashSet<String> {
@@ -163,6 +248,111 @@ fn selected_paths(files: &[SelectedFile]) -> std::collections::HashSet<String> {
         .iter()
         .map(|f| f.path.to_string_lossy().into_owned())
         .collect()
+}
+
+/// One file's commit inputs: everything the serial commit consumes
+/// after the parallel parse (records stay on the calling thread).
+struct PendingFile {
+    /// File kind for the writer and the prose lemmatizer gate.
+    kind: FileKind,
+    /// Stored file record for the writer and graph persist.
+    record: guidance_core::query::search_db::FileRecord,
+    /// Whether the file defines macros (dependent expansion).
+    defines_macros: bool,
+}
+
+/// One file's parse input: everything the tree-sitter parse needs,
+/// nothing the commit needs (records stay on the calling thread).
+pub struct ParseJob {
+    /// Stable file id (also the error identity).
+    pub file_id: String,
+    /// Workspace-relative path (module-fragment attribution).
+    pub relative_path: String,
+    /// Owned source text plus format/kind routing.
+    pub source: guidance_core::extractor::ExtractSource,
+    /// Chunking widths (resolved once per file, like the serial loop).
+    pub chunk_options: guidance_core::extractor::ChunkOptions,
+}
+
+/// One file's parse output: fragments with the module fragment
+/// appended, plus the harvest and blocks the commit consumes.
+pub struct ParseOutput {
+    /// Item chunks with the module fragment appended (serial order).
+    pub fragments: Vec<guidance_core::extractor::PreparedFragment>,
+    /// Graph inputs from the same parse (no second parse downstream).
+    pub harvest: guidance_core::extractor::code::HarvestedFile,
+    /// Comment scopes mapped to fragments at commit.
+    pub blocks: Vec<guidance_core::ast_parser::CommentBlock>,
+    /// Wall time of this file's parse (feeds the per-file slow line).
+    pub parse_ms: u128,
+}
+
+/// Parse every job on worker threads, commit nothing. Output order
+/// matches input order, so the serial commit loop stays untouched;
+/// per-file failures carry `(file_id, reason)` for the caller's
+/// existing per-file handling. One parser per thread (tree-sitter
+/// parsers are single-threaded); the SQLite commit stays on the
+/// calling thread, which alone writes.
+pub fn parse_files_parallel(jobs: Vec<ParseJob>) -> Vec<Result<ParseOutput, (String, String)>> {
+    if jobs.is_empty() {
+        return Vec::new();
+    }
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(4)
+        .max(1);
+    let chunk = jobs.len().div_ceil(workers).max(1);
+    // Pre-sized slots keep input order regardless of finish order.
+    let slots: Vec<_> = (0..jobs.len())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    std::thread::scope(|scope| {
+        for (chunk_index, piece) in jobs.chunks(chunk).enumerate() {
+            let base = chunk_index * chunk;
+            let slots = &slots;
+            scope.spawn(move || {
+                let mut parser = guidance_core::ast_parser::AstParser::new();
+                for (offset, job) in piece.iter().enumerate() {
+                    let job_start = std::time::Instant::now();
+                    let mut output = parse_one_job(&mut parser, job);
+                    if let Ok(parsed) = output.as_mut() {
+                        parsed.parse_ms = job_start.elapsed().as_millis();
+                    }
+                    *slots[base + offset].lock().expect("slot") = Some(output);
+                }
+            });
+        }
+    });
+    slots
+        .into_iter()
+        .map(|slot| slot.into_inner().expect("slot").expect("filled"))
+        .collect()
+}
+
+/// Single-file parse through the shared extractor (the serial loop's
+/// exact parse half: one extract pass plus the module fragment).
+fn parse_one_job(
+    parser: &mut guidance_core::ast_parser::AstParser,
+    job: &ParseJob,
+) -> Result<ParseOutput, (String, String)> {
+    let fail = |reason: String| (job.file_id.clone(), reason);
+    let (mut fragments, harvest, blocks) =
+        guidance_core::index_pipeline::prepare_fragments(parser, &job.source, job.chunk_options)
+            .map_err(|error| fail(error.to_string()))?;
+    if let Some(module) = guidance_core::extractor::code::module_fragment_for(
+        &job.file_id,
+        &job.relative_path,
+        &blocks,
+    ) {
+        fragments.push(module);
+    }
+    Ok(ParseOutput {
+        fragments,
+        harvest,
+        blocks,
+        // Timed by the driver around this call (one worker per file).
+        parse_ms: 0,
+    })
 }
 
 /// Ingest selected files into the fragment index (FTS5 + lemmas; L3
@@ -186,11 +376,11 @@ pub fn ingest_workspace_fragments(
     let mut t_freshness = 0u128;
     let mut t_read = 0u128;
     let mut t_ingest = 0u128;
+    let mut t_parse = 0u128;
     let mut t_graph = 0u128;
-    // One parser for the whole sync: fragments, comment blocks, and
-    // graph inputs share one parse per file (never a second parser,
-    // never per-file parser construction).
-    let mut parser = guidance_core::ast_parser::AstParser::new();
+    // Parse runs on worker threads behind the single committing
+    // writer (see `parse_files_parallel`): no shared parser lives
+    // here, and only this thread touches the database.
     // Every path selection yields, across all src dirs: presence on disk
     // is what the deleted purge below diffs against (images included —
     // they exist even though they never ingest). A root may be a single
@@ -227,211 +417,244 @@ pub fn ingest_workspace_fragments(
             .map_err(|error| format!("selection failed: {error}"))?;
         t_select += select_start.elapsed().as_millis();
         present.extend(selected_paths(&files));
-        for selected in files {
-            // Index markers are never content: the generation and
-            // fingerprint markers live in the guidance directory by
-            // design, and ingesting them would re-index a bookkeeping
-            // write on every run.
-            if selected
-                .path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| {
-                    name == guidance_core::index_generation::GENERATION_FILE
-                        || name == guidance_core::index_generation::FINGERPRINT_FILE
-                })
-            {
-                continue;
-            }
-            if selected.kind == FileKind::Image {
-                stats.skipped_images += 1;
-                continue;
-            }
-            // Change gate: an unchanged file keeps its committed row —
-            // skip the read + lemmatize + upsert entirely. Fingerprints
-            // load once per pass (one scan, not one probe per file).
-            let file_id = selected.path.to_string_lossy().into_owned();
-            let freshness_start = Instant::now();
-            let unchanged = match fingerprints.get(&file_id) {
-                Some(fresh) => {
-                    fresh.size_bytes == selected.size_bytes
-                        && fresh.last_modified_time == selected.modified_ms
-                }
-                None => false,
-            };
-            t_freshness += freshness_start.elapsed().as_millis();
-            if unchanged {
-                stats.skipped_unchanged += 1;
-                continue;
-            }
-            let read_start = Instant::now();
-            let text = match std::fs::read_to_string(&selected.path) {
-                Ok(text) => text,
-                Err(_) => {
-                    t_read += read_start.elapsed().as_millis();
-                    stats.failed += 1;
+        // Bounded parse waves behind the single committing writer:
+        // each chunk parses files on worker threads, then commits
+        // them serially in file order. Chunk size follows the
+        // pipeline wave bound, so one bulk pass never holds the whole
+        // tree parsed at once.
+        for file_chunk in files.chunks(guidance_core::index_pipeline::INDEX_WAVE_FILES.max(1)) {
+            // Phase A (serial): gate + read + record per file, collect
+            // parse jobs. Skips and failures behave exactly like the
+            // old inline loop (same counters, same messages).
+            let mut pending: Vec<PendingFile> = Vec::new();
+            let mut jobs: Vec<ParseJob> = Vec::new();
+            for selected in file_chunk {
+                // Index markers are never content: the generation and
+                // fingerprint markers live in the guidance directory by
+                // design, and ingesting them would re-index a bookkeeping
+                // write on every run.
+                if selected
+                    .path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        name == guidance_core::index_generation::GENERATION_FILE
+                            || name == guidance_core::index_generation::FINGERPRINT_FILE
+                    })
+                {
                     continue;
                 }
-            };
-            let format = selected
-                .path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .unwrap_or("")
-                .to_string();
-            let absolute_path = selected.path.to_string_lossy().into_owned();
-            let defines_macros = guidance_core::invalidation::defines_macros(&text);
-            let record = guidance_core::query::search_db::FileRecord {
-                id: file_id,
-                absolute_path: absolute_path.clone(),
-                relative_path: selected.relative.clone(),
-                root_path: workspace.to_string_lossy().into_owned(),
-                size_bytes: selected.size_bytes,
-                last_modified_time: selected.modified_ms,
-                // Stored source hash for the member-JSON clock gate (the
-                // ambiguity-window tiebreak reads it back next sync).
-                // Free: the bytes are already in hand — no extra read.
-                content_hash: Some(common_core::hash::sha256_hex(text.as_bytes())),
-                kind: Some(selected.kind.as_str().to_string()),
-                format,
-                index_status: Some("indexed".to_string()),
-                fail_count: 0,
-                last_error: None,
-            };
-            t_read += read_start.elapsed().as_millis();
-            let ingest_start = Instant::now();
-            // One extract pass per file: item chunks, comment blocks, and
-            // graph inputs share a single parse (never a second parser).
-            let source_format = tree_sitter_format(&record.format)
-                .unwrap_or(record.format.as_str())
-                .to_string();
-            let source = guidance_core::extractor::ExtractSource {
-                file_id: record.id.clone(),
-                text,
-                format: source_format,
-                kind: selected.kind,
-            };
-            let chunk_options = match guidance_core::extractor::ChunkOptions::resolve(None, None) {
-                Ok(options) => options,
-                Err(error) => {
-                    eprintln!("prepare failed for {}: {error}", record.absolute_path);
-                    t_ingest += ingest_start.elapsed().as_millis();
-                    stats.failed += 1;
+                if selected.kind == FileKind::Image {
+                    stats.skipped_images += 1;
                     continue;
                 }
-            };
-            let (mut fragments, harvest, blocks) =
-                match guidance_core::index_pipeline::prepare_fragments(
-                    &mut parser,
-                    &source,
-                    chunk_options,
-                ) {
-                    Ok(prepared) => prepared,
-                    Err(error) => {
-                        eprintln!("prepare failed for {}: {error}", record.absolute_path);
-                        t_ingest += ingest_start.elapsed().as_millis();
+                // Change gate: an unchanged file keeps its committed row —
+                // skip the read + lemmatize + upsert entirely. Fingerprints
+                // load once per pass (one scan, not one probe per file).
+                let file_id = selected.path.to_string_lossy().into_owned();
+                let freshness_start = Instant::now();
+                let unchanged = match fingerprints.get(&file_id) {
+                    Some(fresh) => {
+                        fresh.size_bytes == selected.size_bytes
+                            && fresh.last_modified_time == selected.modified_ms
+                    }
+                    None => false,
+                };
+                t_freshness += freshness_start.elapsed().as_millis();
+                if unchanged {
+                    stats.skipped_unchanged += 1;
+                    continue;
+                }
+                let read_start = Instant::now();
+                let text = match std::fs::read_to_string(&selected.path) {
+                    Ok(text) => text,
+                    Err(_) => {
+                        t_read += read_start.elapsed().as_millis();
                         stats.failed += 1;
                         continue;
                     }
                 };
-            if let Some(module) = guidance_core::extractor::code::module_fragment_for(
-                &record.id,
-                &record.relative_path,
-                &blocks,
-            ) {
-                fragments.push(module);
+                let format = selected
+                    .path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .unwrap_or("")
+                    .to_string();
+                let absolute_path = selected.path.to_string_lossy().into_owned();
+                let defines_macros = guidance_core::invalidation::defines_macros(&text);
+                let record = guidance_core::query::search_db::FileRecord {
+                    id: file_id,
+                    absolute_path: absolute_path.clone(),
+                    relative_path: selected.relative.clone(),
+                    root_path: workspace.to_string_lossy().into_owned(),
+                    size_bytes: selected.size_bytes,
+                    last_modified_time: selected.modified_ms,
+                    // Stored source hash for the member-JSON clock gate (the
+                    // ambiguity-window tiebreak reads it back next sync).
+                    // Free: the bytes are already in hand — no extra read.
+                    content_hash: Some(common_core::hash::sha256_hex(text.as_bytes())),
+                    kind: Some(selected.kind.as_str().to_string()),
+                    format,
+                    index_status: Some("indexed".to_string()),
+                    fail_count: 0,
+                    last_error: None,
+                };
+                t_read += read_start.elapsed().as_millis();
+                // One extract pass per file: item chunks, comment blocks, and
+                // graph inputs share a single parse (never a second parser).
+                let source_format = tree_sitter_format(&record.format)
+                    .unwrap_or(record.format.as_str())
+                    .to_string();
+                let source = guidance_core::extractor::ExtractSource {
+                    file_id: record.id.clone(),
+                    text,
+                    format: source_format,
+                    kind: selected.kind,
+                };
+                let chunk_options =
+                    match guidance_core::extractor::ChunkOptions::resolve(None, None) {
+                        Ok(options) => options,
+                        Err(error) => {
+                            eprintln!("prepare failed for {}: {error}", record.absolute_path);
+                            stats.failed += 1;
+                            continue;
+                        }
+                    };
+                jobs.push(ParseJob {
+                    file_id: record.id.clone(),
+                    relative_path: record.relative_path.clone(),
+                    source,
+                    chunk_options,
+                });
+                pending.push(PendingFile {
+                    kind: selected.kind,
+                    record,
+                    defines_macros,
+                });
             }
-            // Spacy pays off on prose, not code: whole-file lemmatization
-            // cost seconds per source file and only added punctuation.
-            let nlp_for_file = if selected.kind == FileKind::Text {
-                nlp.get()
-            } else {
-                None
-            };
-            let before: Vec<(String, String)> = db
-                .symbols_for_file(&record.id)
-                .map(|rows| {
-                    rows.into_iter()
-                        // Module fragments carry comments, not interfaces:
-                        // their appearance must not expand dependents.
-                        .filter(|row| !row.symbol_id.ends_with("#$file"))
-                        .map(|row| (row.symbol_id, row.interface_hash))
-                        .collect()
-                })
-                .unwrap_or_default();
-            match guidance_core::query::writer::FragmentWriter::write_items(
-                &db,
-                &record,
-                selected.kind,
-                &fragments,
-                &blocks,
-                &[],
-                nlp_for_file,
-                guidance_core::query::writer::VectorPolicy::Optional,
-            ) {
-                Ok(count) => {
-                    let file_ms = ingest_start.elapsed().as_millis();
-                    t_ingest += file_ms;
-                    if crate::profile::enabled() && file_ms >= 50 {
-                        eprintln!(
-                            "[profile] slow ingest {}: {} ms ({} bytes, {:?}, {} fragments)",
-                            selected.relative, file_ms, selected.size_bytes, selected.kind, count
-                        );
-                    }
-                    let graph_start = Instant::now();
-                    // Persist the file's graph inputs from the same pass
-                    // (changed files only — unchanged files keep their
-                    // committed rows via the gate above). A graph-write
-                    // failure rolls the fragment rows back so the next
-                    // sync re-ingests the file instead of going stale.
-                    let symbols: Vec<(String, Vec<String>)> = harvest
-                        .symbols
-                        .iter()
-                        .map(|symbol| {
-                            (
-                                symbol.name.clone().unwrap_or_default(),
-                                symbol.calls.clone(),
-                            )
-                        })
-                        .collect();
-                    if let Err(error) =
-                        db.replace_file_graph(&record.absolute_path, &harvest.imports, &symbols)
-                    {
-                        eprintln!("graph persist failed for {}: {error}", record.absolute_path);
-                        let _ = db.delete_file(&record.id);
-                        t_graph += graph_start.elapsed().as_millis();
+            // Phase B (parallel): tree-sitter parse + chunk per file.
+            // Chunk wall time lands on the new parse line; per-file
+            // parse times ride the unchanged ingest total below, so the
+            // old sum keeps its meaning (parse + commit per file).
+            let parse_start = Instant::now();
+            let parsed = parse_files_parallel(jobs);
+            let parse_ms = parse_start.elapsed().as_millis();
+            t_parse += parse_ms;
+            // Phase C (serial, in file order): the old commit tail
+            // verbatim — per-file replace scope, graph persist with
+            // rollback, stats, and the sig gate.
+            for (pending, result) in pending.into_iter().zip(parsed) {
+                let PendingFile {
+                    kind,
+                    record,
+                    defines_macros,
+                } = pending;
+                let (fragments, harvest, blocks, file_parse_ms) = match result {
+                    Ok(output) => (
+                        output.fragments,
+                        output.harvest,
+                        output.blocks,
+                        output.parse_ms,
+                    ),
+                    Err((_, reason)) => {
+                        eprintln!("prepare failed for {}: {reason}", record.absolute_path);
                         stats.failed += 1;
                         continue;
                     }
-                    t_graph += graph_start.elapsed().as_millis();
-                    stats.files += 1;
-                    stats.fragments += count;
-                    stats.changed.push(record.absolute_path.clone());
-                    let after: Vec<(String, String)> = db
-                        .symbols_for_file(&record.id)
-                        .map(|rows| {
-                            rows.into_iter()
-                                .filter(|row| !row.symbol_id.ends_with("#$file"))
-                                .map(|row| (row.symbol_id, row.interface_hash))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    // Sig gate: only interface moves expand to dependents.
-                    // Missing stored rows (new or legacy files) fail open
-                    // toward regeneration, never toward a silent skip.
-                    if before.is_empty()
-                        || guidance_core::invalidation::file_sig_changed(&before, &after)
-                    {
-                        stats.sig_moved.push(record.absolute_path.clone());
+                };
+                let commit_start = Instant::now();
+                // Spacy pays off on prose, not code: whole-file lemmatization
+                // cost seconds per source file and only added punctuation.
+                let nlp_for_file = if kind == FileKind::Text {
+                    nlp.get()
+                } else {
+                    None
+                };
+                let before: Vec<(String, String)> = db
+                    .symbols_for_file(&record.id)
+                    .map(|rows| {
+                        rows.into_iter()
+                            // Module fragments carry comments, not interfaces:
+                            // their appearance must not expand dependents.
+                            .filter(|row| !row.symbol_id.ends_with("#$file"))
+                            .map(|row| (row.symbol_id, row.interface_hash))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match guidance_core::query::writer::FragmentWriter::write_items(
+                    &db,
+                    &record,
+                    kind,
+                    &fragments,
+                    &blocks,
+                    &[],
+                    nlp_for_file,
+                    guidance_core::query::writer::VectorPolicy::Optional,
+                ) {
+                    Ok(count) => {
+                        let file_ms = file_parse_ms + commit_start.elapsed().as_millis();
+                        t_ingest += file_ms;
+                        if crate::profile::enabled() && file_ms >= 50 {
+                            eprintln!(
+                                "[profile] slow ingest {}: {} ms ({} bytes, {:?}, {} fragments)",
+                                record.relative_path, file_ms, record.size_bytes, kind, count
+                            );
+                        }
+                        let graph_start = Instant::now();
+                        // Persist the file's graph inputs from the same pass
+                        // (changed files only — unchanged files keep their
+                        // committed rows via the gate above). A graph-write
+                        // failure rolls the fragment rows back so the next
+                        // sync re-ingests the file instead of going stale.
+                        let symbols: Vec<(String, Vec<String>)> = harvest
+                            .symbols
+                            .iter()
+                            .map(|symbol| {
+                                (
+                                    symbol.name.clone().unwrap_or_default(),
+                                    symbol.calls.clone(),
+                                )
+                            })
+                            .collect();
+                        if let Err(error) =
+                            db.replace_file_graph(&record.absolute_path, &harvest.imports, &symbols)
+                        {
+                            eprintln!("graph persist failed for {}: {error}", record.absolute_path);
+                            let _ = db.delete_file(&record.id);
+                            t_graph += graph_start.elapsed().as_millis();
+                            stats.failed += 1;
+                            continue;
+                        }
+                        t_graph += graph_start.elapsed().as_millis();
+                        stats.files += 1;
+                        stats.fragments += count;
+                        stats.changed.push(record.absolute_path.clone());
+                        let after: Vec<(String, String)> = db
+                            .symbols_for_file(&record.id)
+                            .map(|rows| {
+                                rows.into_iter()
+                                    .filter(|row| !row.symbol_id.ends_with("#$file"))
+                                    .map(|row| (row.symbol_id, row.interface_hash))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        // Sig gate: only interface moves expand to dependents.
+                        // Missing stored rows (new or legacy files) fail open
+                        // toward regeneration, never toward a silent skip.
+                        if before.is_empty()
+                            || guidance_core::invalidation::file_sig_changed(&before, &after)
+                        {
+                            stats.sig_moved.push(record.absolute_path.clone());
+                        }
+                        if defines_macros {
+                            stats.macro_moved.push(record.absolute_path.clone());
+                        }
                     }
-                    if defines_macros {
-                        stats.macro_moved.push(record.absolute_path.clone());
+                    Err(error) => {
+                        eprintln!("commit failed for {}: {error}", record.absolute_path);
+                        t_ingest += file_parse_ms + commit_start.elapsed().as_millis();
+                        stats.failed += 1;
                     }
-                }
-                Err(error) => {
-                    eprintln!("commit failed for {}: {error}", record.absolute_path);
-                    t_ingest += ingest_start.elapsed().as_millis();
-                    stats.failed += 1;
                 }
             }
         }
@@ -490,9 +713,31 @@ pub fn ingest_workspace_fragments(
             eprintln!("warning: fts optimize failed: {error}");
         }
     }
+    // Vector-less commit tripwire: status rows claiming `ready`
+    // while their fragment rows carry no vector. Re-ingesting
+    // without an embedding backend (or any writer bug) lands here;
+    // the embed backfill re-selects these files, but the coverage
+    // numbers lie until it runs — so name them loudly instead.
+    // Fail-open: a scan failure never fails the ingest itself.
+    match db.files_with_stale_ready_vectors() {
+        Ok(stale) if !stale.is_empty() => {
+            let shown: Vec<&str> = stale.iter().take(10).map(String::as_str).collect();
+            eprintln!(
+                "warning: {} file(s) report ready embeddings with no stored vectors ({}); \
+                 run `guidance sync --embed` to re-embed",
+                stale.len(),
+                shown.join(", ")
+            );
+        }
+        Err(error) => {
+            eprintln!("warning: stale vector scan failed: {error}");
+        }
+        Ok(_) => {}
+    }
     crate::profile::report("index.ingest.select", t_select);
     crate::profile::report("index.ingest.freshness", t_freshness);
     crate::profile::report("index.ingest.read", t_read);
+    crate::profile::report("index.ingest.parse", t_parse);
     crate::profile::report("index.ingest.lemma_db", t_ingest);
     crate::profile::report("index.ingest.graph", t_graph);
     crate::profile::report("index.ingest.purge", t_purge);

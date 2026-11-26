@@ -158,10 +158,7 @@ pub fn brute_top1(query: &[f32], phrases: &[&str]) -> (usize, f32) {
 /// HNSW top-1 mapped back to phrase position (ANN arm). Distance
 /// is cosine distance, so similarity is its complement.
 #[must_use]
-pub fn hnsw_top1(
-    index: &search_vector::hnsw::HnswIndex,
-    query: &[f32],
-) -> Option<(usize, f32)> {
+pub fn hnsw_top1(index: &search_vector::hnsw::HnswIndex, query: &[f32]) -> Option<(usize, f32)> {
     // External ids are insertion positions by construction.
     index
         .search(query, 1)
@@ -183,10 +180,7 @@ pub struct ConceptAgreementReport {
 /// vectors: sample fragments as queries, compare HNSW top-1 to
 /// exact top-1, plus random controls. Soak-gated harness entry.
 #[must_use]
-pub fn corpus_agreement(
-    _db_path: &std::path::Path,
-    _samples: usize,
-) -> ConceptAgreementReport {
+pub fn corpus_agreement(_db_path: &std::path::Path, _samples: usize) -> ConceptAgreementReport {
     // Wired when the concept HNSW sidecar lands; the fixture arm
     // above carries smoke until then.
     ConceptAgreementReport {

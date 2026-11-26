@@ -47,8 +47,7 @@ impl super::GuidanceSearchDb {
                     "DELETE FROM concept_vectors WHERE file_id = ?1",
                     rusqlite::params![file_id],
                 )?;
-                let mut seen: std::collections::HashSet<&str> =
-                    std::collections::HashSet::new();
+                let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
                 let mut inserted = 0_usize;
                 for row in rows {
                     if !seen.insert(row.fragment_id.as_str()) {
@@ -122,3 +121,7 @@ impl super::GuidanceSearchDb {
             .map_err(VectorDbError::from)
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/query_concepts.rs"]
+mod concept_tests;

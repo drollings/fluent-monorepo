@@ -205,10 +205,7 @@ pub enum LineRead {
 /// a complete line, clean EOF, or a drained-and-skipped overlong
 /// line. Invalid UTF-8 degrades lossy (a downstream parse error),
 /// never a fatal server exit.
-pub fn read_bounded_line(
-    reader: &mut impl BufRead,
-    cap: usize,
-) -> Result<LineRead, IoError> {
+pub fn read_bounded_line(reader: &mut impl BufRead, cap: usize) -> Result<LineRead, IoError> {
     let mut content: Vec<u8> = Vec::new();
     let mut overlong = false;
     loop {
@@ -247,7 +244,9 @@ pub fn read_bounded_line(
                 if content.is_empty() {
                     return Ok(LineRead::Eof);
                 }
-                return Ok(LineRead::Line(String::from_utf8_lossy(&content).into_owned()));
+                return Ok(LineRead::Line(
+                    String::from_utf8_lossy(&content).into_owned(),
+                ));
             }
             Step::NewlineAt(pos) => {
                 if overlong {
@@ -259,7 +258,9 @@ pub fn read_bounded_line(
                     chunk[..pos].to_vec()
                 });
                 reader.consume(pos + 1);
-                return Ok(LineRead::Line(String::from_utf8_lossy(&content).into_owned()));
+                return Ok(LineRead::Line(
+                    String::from_utf8_lossy(&content).into_owned(),
+                ));
             }
             Step::Bytes(bytes) => {
                 if overlong {

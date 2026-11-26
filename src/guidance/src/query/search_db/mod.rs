@@ -24,6 +24,7 @@ pub use capabilities::{
     build_capability_fts_match, CapabilityLemma, CapabilityRecord, ProjectCard, ScoredCapability,
     CAPABILITY_SCHEMA_VERSION,
 };
+pub use concepts::ConceptVectorRow;
 pub use embedding_status::EmbeddingStatusRecord;
 pub use fragments::{
     build_fts_match, build_fts_match_and, FileRecord, FragmentFilter, FragmentFreshness,
@@ -31,7 +32,6 @@ pub use fragments::{
 };
 pub use graph_rows::{GraphEdgeRow, GraphSymbolRow};
 pub use phrases::PhraseRecord;
-pub use concepts::ConceptVectorRow;
 pub use search_vector::vector_store::{SearchResult, VectorDbError, VectorDocStore};
 pub use summaries::{build_summary_fts_match, SummaryRecord};
 

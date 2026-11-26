@@ -192,8 +192,52 @@ pub struct DocHit {
     pub code_paths: Vec<String>,
 }
 
-/// Resolve a live doc section and compare its hash with the stored one.
-/// The one verifier shared by capability cards and doc cards.
+/// Anchor admission policy for free-term (shadow) doc sections.
+/// Strict is the default: a section is admitted only on topicality
+/// evidence (see `free_term_admits_hit`). Permissive preserves the
+/// pre-calibration shadow behavior for tests and special callers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocAnchorPolicy {
+    /// Gate free-term sections on anchor-term hits and code-path
+    /// overlap. `false` restores shadow behavior.
+    pub strict_free_terms: bool,
+}
+
+impl Default for DocAnchorPolicy {
+    /// Calibrated default: strict. The doc-prose battery measured
+    /// precision 0.27→0.44 with query-level recall unchanged.
+    fn default() -> Self {
+        Self {
+            strict_free_terms: true,
+        }
+    }
+}
+
+/// Whether one free-term-anchored hit earns admission under the
+/// strict gate: two anchor terms in its text, or one term in prose
+/// plus another in its code scopes. Counts topicality
+/// (**task-value**: does the section name the asked subject), never
+/// confidence — a low score here says off-topic, not uncertain.
+#[must_use]
+pub fn free_term_admits_hit(terms: &[String], hit: &DocHit) -> bool {
+    let prose = format!(
+        "{} {} {} {}",
+        hit.source_path,
+        hit.anchor,
+        hit.title,
+        hit.body.clone().unwrap_or_default()
+    )
+    .to_lowercase();
+    let codes = hit.code_paths.join(" ").to_lowercase();
+    let prose_hits = terms
+        .iter()
+        .filter(|term| prose.contains(term.as_str()))
+        .count();
+    if prose_hits >= 2 {
+        return true;
+    }
+    prose_hits >= 1 && terms.iter().any(|term| codes.contains(term.as_str()))
+}
 #[must_use]
 pub fn resolve_and_verify_section(
     workspace: Option<&Path>,
@@ -227,15 +271,25 @@ pub fn retrieve_doc_sections(
     db: &GuidanceSearchDb,
     limit: usize,
 ) -> Vec<DocHit> {
-    retrieve_doc_sections_anchored(query, workspace, db, limit, None).0
+    retrieve_doc_sections_anchored(
+        query,
+        workspace,
+        db,
+        limit,
+        None,
+        DocAnchorPolicy::default(),
+    )
+    .0
 }
 
 /// Anchor-scoped doc sections plus the exclusion count: keeps the
 /// candidates mentioning any anchor term (path, anchor, title, body,
 /// or code scope), fail-open to the full set when the anchor would
-/// remove everything. `None` anchors and shadow identifier anchors
-/// pass through unchanged; only exact-crate anchors filter before
-/// their calibration. The count rides `--trace`.
+/// remove everything. `None` anchors pass through unchanged;
+/// exact-crate anchors filter by any-term match; shadow identifier
+/// anchors filter only under `DocAnchorPolicy::strict_free_terms`
+/// (two anchor terms, or one plus a code-path overlap), fail-open
+/// the same way. The count rides `--trace`.
 #[must_use]
 pub fn retrieve_doc_sections_anchored(
     query: &str,
@@ -243,13 +297,26 @@ pub fn retrieve_doc_sections_anchored(
     db: &GuidanceSearchDb,
     limit: usize,
     anchor: Option<&crate::read::vocabulary::SubjectAnchor>,
+    policy: DocAnchorPolicy,
 ) -> (Vec<DocHit>, usize) {
     let hits = retrieve_doc_sections_unscoped(query, workspace, db, limit);
     let Some(anchor) = anchor else {
         return (hits, 0);
     };
     if anchor.source != crate::read::vocabulary::AnchorSource::Crate {
-        return (hits, 0);
+        if !policy.strict_free_terms {
+            return (hits, 0);
+        }
+        let kept: Vec<DocHit> = hits
+            .iter()
+            .filter(|hit| free_term_admits_hit(&anchor.terms, hit))
+            .cloned()
+            .collect();
+        if kept.is_empty() {
+            return (hits, 0);
+        }
+        let excluded = hits.len() - kept.len();
+        return (kept, excluded);
     }
     let kept: Vec<DocHit> = hits
         .iter()
@@ -425,3 +492,7 @@ pub fn ranked_briefs_for_legacy(hits: &[DocCardHit]) -> Vec<RankedBrief> {
 #[cfg(test)]
 #[path = "../../../tests/doc_plane.rs"]
 mod doc_plane_tests;
+
+#[cfg(test)]
+#[path = "../../../tests/doc_anchor_calibration.rs"]
+mod doc_anchor_calibration_tests;

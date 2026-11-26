@@ -960,7 +960,6 @@ fn dual_indexed_db_rows_fuse_to_single_hit() {
         &ws,
         db_path.to_str().unwrap(),
         &plan,
-        &LazyNlp::new(),
         guidance_core::query::recall::RecallPolicy::default(),
     )
     .expect("recall");
@@ -1209,4 +1208,41 @@ fn abstention_reason_names_attempted_rungs() {
         "(no approximate concept match)"
     );
     assert!(abstention_reason(&[]).contains("no indexed routes"));
+}
+
+#[test]
+fn batch_input_parses_rows_in_order() {
+    let rows = parse_batch_input(
+        "{\"id\":\"a\",\"query\":\"alpha\"}\n{\"id\":\"b\",\"query\":\"beta\"}\n",
+    )
+    .expect("valid rows parse");
+    assert_eq!(
+        rows,
+        vec![
+            BatchQuery {
+                id: "a".to_string(),
+                query: "alpha".to_string()
+            },
+            BatchQuery {
+                id: "b".to_string(),
+                query: "beta".to_string()
+            },
+        ]
+    );
+}
+
+#[test]
+fn batch_input_skips_blank_lines() {
+    let rows =
+        parse_batch_input("\n{\"id\":\"a\",\"query\":\"alpha\"}\n  \n").expect("blanks skip");
+    assert_eq!(rows.len(), 1);
+}
+
+#[test]
+fn batch_input_rejects_blanks_loudly() {
+    assert!(parse_batch_input("{\"id\":\"\",\"query\":\"alpha\"}\n").is_err());
+    assert!(parse_batch_input("{\"id\":\"a\",\"query\":\"\"}\n").is_err());
+    assert!(parse_batch_input("{\"id\":\"a\"}\n").is_err());
+    let error = parse_batch_input("{\"id\":\"a\",\"query\":\"ok\"}\nnot json\n").unwrap_err();
+    assert!(error.contains("line 2"), "{error}");
 }

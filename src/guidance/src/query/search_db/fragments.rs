@@ -610,6 +610,44 @@ impl super::GuidanceSearchDb {
             .map_err(VectorDbError::from)
     }
 
+    /// Subset of `ids` whose fragment rows actually store a vector.
+    /// Chunked past the host-parameter cap; empty input short-circuits.
+    /// Lets the embed backfill tell "embedded with these bytes" apart
+    /// from "receipt says ready but the vector row is gone".
+    pub fn fragment_ids_with_vectors(
+        &self,
+        ids: &[String],
+    ) -> Result<std::collections::HashSet<String>, VectorDbError> {
+        let mut out = std::collections::HashSet::new();
+        for chunk in ids.chunks(500) {
+            if chunk.is_empty() {
+                continue;
+            }
+            let values: Vec<rusqlite::types::Value> = chunk
+                .iter()
+                .map(|id| rusqlite::types::Value::Text(id.clone()))
+                .collect();
+            let found: Vec<String> = self
+                .docs
+                .sqlite_store()
+                .with_conn(|conn| {
+                    fluent_db::query::query_rows_from_iter(
+                        conn,
+                        &format!(
+                            "SELECT id FROM fragments WHERE id IN ({}) \
+                             AND (embedding IS NOT NULL OR embedding_q8 IS NOT NULL)",
+                            fluent_db::sqlite::in_clause_or_null(chunk.len())
+                        ),
+                        values,
+                        |row| row.get::<_, String>(0),
+                    )
+                })
+                .map_err(VectorDbError::from)?;
+            out.extend(found);
+        }
+        Ok(out)
+    }
+
     /// Store backfill vectors: quantized bytes only (the same convention
     /// as the ingest writer), FP32 cleared. One transaction; ids are
     /// unique so exactly one row updates per input.

@@ -56,6 +56,7 @@ fn anchored_retrieval_scopes_to_the_named_crate_and_fails_open() {
         &db,
         5,
         None,
+        crate::read::planes::docs::DocAnchorPolicy::default(),
     );
     assert_eq!(passthrough, baseline, "None anchors read byte-identically");
     assert_eq!(excluded, 0);
@@ -70,6 +71,7 @@ fn anchored_retrieval_scopes_to_the_named_crate_and_fails_open() {
         &db,
         5,
         Some(&anchor),
+        crate::read::planes::docs::DocAnchorPolicy::default(),
     );
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0].source_path, "router.md");
@@ -85,6 +87,8 @@ fn anchored_retrieval_scopes_to_the_named_crate_and_fails_open() {
         &db,
         5,
         Some(&shadow),
+        // Explicit permissive: the default is the calibrated strict gate.
+        crate::read::planes::docs::DocAnchorPolicy { strict_free_terms: false },
     );
     assert_eq!(hits, baseline, "free terms stay shadow");
     assert_eq!(excluded, 0);
@@ -99,6 +103,7 @@ fn anchored_retrieval_scopes_to_the_named_crate_and_fails_open() {
         &db,
         5,
         Some(&stray),
+        crate::read::planes::docs::DocAnchorPolicy::default(),
     );
     assert_eq!(hits, baseline, "fail-open keeps every candidate");
     assert_eq!(excluded, 0);
@@ -153,4 +158,213 @@ fn drifted_doc_section_is_unverified() {
     let hits =
         crate::read::planes::docs::retrieve_doc_sections("original", Some(dir.path()), &db, 5);
     assert!(hits.iter().any(|hit| !hit.verified), "{hits:?}");
+}
+
+fn seed_card(
+    workspace: &std::path::Path,
+    db: &crate::query::search_db::GuidanceSearchDb,
+    key: &str,
+    source: &str,
+    anchor: &str,
+    text: &str,
+    codes: &[&str],
+) {
+    std::fs::write(workspace.join(source), text).expect("write");
+    let (chunks, _) = crate::read::doc_cards::chunk_markdown_sections(source, text);
+    let chunk = chunks
+        .iter()
+        .find(|chunk| chunk.anchor == anchor)
+        .expect("anchor chunks");
+    db.replace_project_cards(&[crate::query::search_db::ProjectCard {
+        key: key.to_string(),
+        kind: "doc".to_string(),
+        title: key.to_string(),
+        body: chunk.text.clone(),
+        source_path: source.to_string(),
+        anchor: anchor.to_string(),
+        aliases_json: "[]".to_string(),
+        code_paths_json: serde_json::to_string(codes).expect("codes json"),
+        symbols_json: "[]".to_string(),
+        content_hash: chunk.content_hash.clone(),
+        generated_at: 0,
+    }])
+    .expect("cards seed");
+}
+
+use crate::read::planes::docs::DocAnchorPolicy;
+use crate::read::vocabulary::{AnchorSource, SubjectAnchor};
+
+fn identifier_anchor(terms: &[&str]) -> SubjectAnchor {
+    SubjectAnchor {
+        terms: terms.iter().map(ToString::to_string).collect(),
+        source: AnchorSource::Identifier,
+    }
+}
+
+#[test]
+fn strict_free_terms_excludes_single_term_matches() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
+    seed_card(
+        dir.path(),
+        &db,
+        "doc:arch.md#ladder",
+        "arch.md",
+        "ladder",
+        "# Ladder\n\nRecall ladder runs precise phrase vector.\n",
+        &["src/guidance/src/query/recall.rs"],
+    );
+    seed_card(
+        dir.path(),
+        &db,
+        "doc:dag.md#workflows",
+        "dag.md",
+        "workflows",
+        "# Workflows\n\nLadder scheduling for batch jobs.\n",
+        &["src/dag/src/schedule.rs"],
+    );
+    let anchor = identifier_anchor(&["recall", "ladder"]);
+    // Flag off: both cards serve (today's shadow behavior).
+    let (loose, _) = crate::read::planes::docs::retrieve_doc_sections_anchored(
+        "recall ladder",
+        Some(dir.path()),
+        &db,
+        5,
+        Some(&anchor),
+        // Explicit permissive: pins pre-calibration shadow behavior.
+        crate::read::planes::docs::DocAnchorPolicy { strict_free_terms: false },
+    );
+    assert_eq!(loose.len(), 2, "{loose:?}");
+    // Flag on: the dag card names one term and no code path, so it drops.
+    let strict = DocAnchorPolicy { strict_free_terms: true };
+    let (kept, excluded) = crate::read::planes::docs::retrieve_doc_sections_anchored(
+        "recall ladder",
+        Some(dir.path()),
+        &db,
+        5,
+        Some(&anchor),
+        strict,
+    );
+    assert_eq!(excluded, 1, "{kept:?}");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].source_path, "arch.md");
+}
+
+#[test]
+fn strict_free_terms_keeps_code_path_overlap() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
+    seed_card(
+        dir.path(),
+        &db,
+        "doc:recall.md#overview",
+        "recall.md",
+        "overview",
+        "# Overview\n\nLadder overview notes.\n",
+        &["src/guidance/src/query/recall.rs"],
+    );
+    let strict = DocAnchorPolicy { strict_free_terms: true };
+    // One anchor term in prose, but the code path names the query's
+    // other term: overlap admits the card.
+    let (kept, _) = crate::read::planes::docs::retrieve_doc_sections_anchored(
+        "recall ladder",
+        Some(dir.path()),
+        &db,
+        5,
+        Some(&identifier_anchor(&["recall", "ladder"])),
+        strict,
+    );
+    assert_eq!(kept.len(), 1, "{kept:?}");
+}
+
+#[test]
+fn strict_free_terms_fails_open_when_all_excluded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
+    seed_card(
+        dir.path(),
+        &db,
+        "doc:dag.md#workflows",
+        "dag.md",
+        "workflows",
+        "# Workflows\n\nLadder scheduling for batch jobs.\n",
+        &["src/dag/src/schedule.rs"],
+    );
+    let strict = DocAnchorPolicy { strict_free_terms: true };
+    let (kept, excluded) = crate::read::planes::docs::retrieve_doc_sections_anchored(
+        "recall ladder",
+        Some(dir.path()),
+        &db,
+        5,
+        Some(&identifier_anchor(&["recall", "ladder"])),
+        strict,
+    );
+    assert_eq!((kept.len(), excluded), (1, 0), "fail open keeps the set");
+}
+
+#[test]
+fn anchor_policy_defaults_strict() {
+    // Calibrated default admits only topical sections; tests that
+    // pin shadow behavior construct the permissive variant explicitly.
+    assert!(DocAnchorPolicy::default().strict_free_terms);
+    assert!(!DocAnchorPolicy { strict_free_terms: false }.strict_free_terms);
+}
+
+#[test]
+fn strict_free_terms_drops_cross_crate_near_misses() {
+    // Hermetic near-miss control: a guidance question must not admit
+    // dag/memory-plugin sections that share only one query word.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db");
+    seed_card(
+        dir.path(),
+        &db,
+        "doc:guidance.md#ladder",
+        "guidance.md",
+        "ladder",
+        "# Ladder\n\nRecall ladder runs precise phrase vector passes.\n",
+        &["src/guidance/src/query/recall.rs"],
+    );
+    seed_card(
+        dir.path(),
+        &db,
+        "doc:dag.md#scheduling",
+        "dag.md",
+        "scheduling",
+        "# Scheduling\n\nLadder scheduling distributes batch jobs.\n",
+        &["src/dag/src/schedule.rs"],
+    );
+    seed_card(
+        dir.path(),
+        &db,
+        "doc:memory.md#queue",
+        "memory.md",
+        "queue",
+        "# Queue\n\nWork queue for embeddings.\n",
+        &["src/memory-plugin/src/queue.rs"],
+    );
+    let anchor = identifier_anchor(&["recall", "ladder"]);
+    let strict = DocAnchorPolicy { strict_free_terms: true };
+    let (kept, excluded) = crate::read::planes::docs::retrieve_doc_sections_anchored(
+        "recall ladder work",
+        Some(dir.path()),
+        &db,
+        5,
+        Some(&anchor),
+        strict,
+    );
+    assert_eq!(excluded, 2, "{kept:?}");
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].source_path, "guidance.md");
+    // Flag off keeps today's shadow behavior byte-identically.
+    let (loose, _) = crate::read::planes::docs::retrieve_doc_sections_anchored(
+        "recall ladder work",
+        Some(dir.path()),
+        &db,
+        5,
+        Some(&anchor),
+        // Explicit permissive: pins pre-calibration shadow behavior.
+        crate::read::planes::docs::DocAnchorPolicy { strict_free_terms: false },
+    );
+    assert_eq!(loose.len(), 3, "{loose:?}");
 }

@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use guidance_core::graph_index::{ContextDirection, ContextEdge, ContextFamily, ResolutionMethod};
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::{plan_from_query, stages_from_hits};
-use guidance_core::query::ingest::LazyNlp;
 use guidance_core::query::planner::QueryPlanner;
 use guidance_core::query::recall::{run_recall_with_policy, RecallPolicy};
 use guidance_core::query::rg_backend::{RgBackend, RgHit, RgOptions};
@@ -318,6 +317,166 @@ pub fn cmd_search(
     }
 }
 
+/// One batch row: the harness id plus the verbatim query text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchQuery {
+    /// Caller id, echoed verbatim on the output line.
+    pub id: String,
+    /// Verbatim query text (same spelling a serial `search` takes).
+    pub query: String,
+}
+
+/// Parse batch input JSONL into id/query rows in file order.
+/// Blank ids/queries and malformed lines fail with the line number:
+/// a truncated input file aborts loudly instead of scoring zeros.
+pub fn parse_batch_input(text: &str) -> Result<Vec<BatchQuery>, String> {
+    let mut rows = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let row: serde_json::Value = serde_json::from_str(line)
+            .map_err(|error| format!("batch input line {}: {error}", index + 1))?;
+        let id = row
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let query = row
+            .get("query")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if id.is_empty() || query.is_empty() {
+            return Err(format!("batch input line {} names no id/query", index + 1));
+        }
+        rows.push(BatchQuery { id, query });
+    }
+    Ok(rows)
+}
+
+/// Run the `search-batch` command: answer every input row through
+/// the exact per-query [`run_search`] path (same flags for every
+/// row), printing one `{"id","output"}` JSON line per row in input
+/// order. A per-query error aborts the batch naming the id, like a
+/// serial shard aborting on a nonzero exit. Thin exit-wrapper over
+/// [`run_search_batch`].
+#[allow(clippy::too_many_arguments)]
+pub fn cmd_search_batch(
+    input: &str,
+    workspace: &str,
+    db_path: &str,
+    limit: Option<usize>,
+    fts: bool,
+    vector: bool,
+    fuse: bool,
+    trace: bool,
+    compact: bool,
+    prefer_symbol: bool,
+    globs: &[String],
+    symbol_type_names: &[String],
+    rg_options: &RgDisplayOptions,
+    include_fixtures: bool,
+    json_dir: Option<&str>,
+) {
+    let text = match std::fs::read_to_string(input) {
+        Ok(text) => text,
+        Err(error) => {
+            eprintln!("error: cannot read batch input at {input}: {error}");
+            std::process::exit(1);
+        }
+    };
+    let rows = match parse_batch_input(&text) {
+        Ok(rows) => rows,
+        Err(message) => {
+            eprintln!("error: {message}");
+            std::process::exit(1);
+        }
+    };
+    match run_search_batch(
+        &rows,
+        workspace,
+        db_path,
+        limit,
+        fts,
+        vector,
+        fuse,
+        trace,
+        compact,
+        prefer_symbol,
+        globs,
+        symbol_type_names,
+        rg_options,
+        include_fixtures,
+        json_dir,
+    ) {
+        Ok(lines) => {
+            for line in lines {
+                println!("{line}");
+            }
+        }
+        Err(message) => {
+            eprintln!("error: {message}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Batch core (testable, no process exit): one rendered-output JSON
+/// line per input row, buffered so a mid-batch failure prints no
+/// partial stdout. Errors name the failing id.
+#[allow(clippy::too_many_arguments)]
+pub fn run_search_batch(
+    rows: &[BatchQuery],
+    workspace: &str,
+    db_path: &str,
+    limit: Option<usize>,
+    fts: bool,
+    vector: bool,
+    fuse: bool,
+    trace: bool,
+    compact: bool,
+    prefer_symbol: bool,
+    globs: &[String],
+    symbol_type_names: &[String],
+    rg_options: &RgDisplayOptions,
+    include_fixtures: bool,
+    json_dir: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut lines = Vec::with_capacity(rows.len());
+    for row in rows {
+        // The serial path verbatim: one `search` per row through the
+        // same builder, recall, and renderer — batching changes how
+        // many processes open the index, never what each query runs.
+        let rendered = run_search(
+            &row.query,
+            workspace,
+            db_path,
+            limit,
+            fts,
+            vector,
+            false,
+            fuse,
+            trace,
+            compact,
+            prefer_symbol,
+            globs,
+            symbol_type_names,
+            rg_options,
+            include_fixtures,
+            json_dir,
+        )
+        .map_err(|message| format!("batch id {:?}: {message}", row.id))?;
+        let line = serde_json::to_string(&serde_json::json!({"id": row.id, "output": rendered}))
+            .map_err(|error| format!("batch id {:?}: {error}", row.id))?;
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
 /// Execute a search and return the rendered output (testable; no process exit
 /// except on conflicting mode flags, which is a CLI contract violation).
 #[allow(clippy::too_many_arguments)]
@@ -456,9 +615,10 @@ fn run_search_impl(
     );
     // The Fuse route runs the shared recall assembly below; single-route
     // modes keep their explicit embedder wiring (Fts: none, Vector: required).
-    // One holder per command: Fuse, single-route, and capability-branch
-    // recall share a single pipeline build, on first lemma need.
-    let nlp_holder = LazyNlp::new();
+    // No NLP pipeline is built on this path: recall dropped its only
+    // consumer when lemma discovery was removed, and the route builder
+    // discards the pipeline outright — so building it billed ~650ms
+    // per command for nothing.
     if mode == SearchMode::Fuse {
         // H-8: term-floor gate on the grounding axis (vector-margin
         // axis stays keep-all); forced hits exempt.
@@ -469,12 +629,15 @@ fn run_search_impl(
         // home shared with MCP), not inline here.
         let policy =
             guidance_core::query::recall::RecallPolicy::for_surface(&plan, SearchMode::Fuse);
-        return match recall_on_index(workspace, db_path, &plan, &nlp_holder, policy) {
+        return match recall_on_index(workspace, db_path, &plan, policy) {
             Ok(hits) => {
                 if hits.is_empty() {
                     let modes: Vec<SearchPlanRouteMode> =
                         plan.routes.iter().map(|route| route.mode).collect();
-                    return Ok(format!("No results found.\n{}\n", abstention_reason(&modes)));
+                    return Ok(format!(
+                        "No results found.\n{}\n",
+                        abstention_reason(&modes)
+                    ));
                 }
                 if freshen {
                     match freshen_hit_files(workspace, db_path, &hits, json_dir) {
@@ -550,11 +713,10 @@ fn run_search_impl(
         &normalized_globs,
         &symbol_types,
     );
-    // Rule-lemmatizer pipeline (no model): the L2 route collapses
-    // inflections at zero embedding cost; `None` degrades to L1-only.
-    // Built lazily on lemma need — recall always needs it here.
-    // Shares the command holder created above.
-    let nlp = nlp_holder.get();
+    // No NLP pipeline here either: single-route recall, like fused
+    // recall, never consumes it (the route builder drops it).
+    // `None` keeps the L1-only path the hermetic suite already pins.
+    let nlp = None;
     // H-22: single-route parity with Fuse. FTS is lexically grounded
     // (term floor, strict: junk-only queries abstain); Vector stays
     // keep-all — a semantic hit is supposed to mention no query
@@ -582,7 +744,10 @@ fn run_search_impl(
             if hits.is_empty() {
                 let modes: Vec<SearchPlanRouteMode> =
                     plan.routes.iter().map(|route| route.mode).collect();
-                return Ok(format!("No results found.\n{}\n", abstention_reason(&modes)));
+                return Ok(format!(
+                    "No results found.\n{}\n",
+                    abstention_reason(&modes)
+                ));
             }
             if freshen {
                 match freshen_hit_files(workspace, db_path, &hits, json_dir) {
@@ -731,7 +896,6 @@ fn recall_on_index(
     workspace: &str,
     db_path: &str,
     plan: &SearchPlan,
-    nlp: &LazyNlp,
     policy: guidance_core::query::recall::RecallPolicy,
 ) -> Result<Vec<SearchHit>, String> {
     let db_file = PathBuf::from(db_path);
@@ -765,15 +929,12 @@ fn recall_on_index(
     plan.insensitive_globs = plan
         .insensitive_globs
         .map(|globs| normalize_globs_for_workspace(&globs, workspace));
-    // Rule-lemmatizer pipeline (no model): the L2 route collapses
-    // inflections at zero embedding cost; `None` degrades to L1-only.
-    // Built lazily on lemma need by the caller's holder — recall always
-    // needs it here. The holder is owned by the command entry so fused
-    // recall, single-route recall, and the capability branch share one
-    // pipeline build per command.
-    let nlp_phase = crate::profile::Phase::new("recall.nlp_build");
-    let nlp_ref = nlp.get();
-    drop(nlp_phase);
+    // No NLP construction on this path: no recall route consumes
+    // the pipeline (lemma discovery is gone and the route builder
+    // drops it), so building it billed ~650ms per command for
+    // nothing. Callers needing lemmas (capability/MCP planes) own
+    // their own holder.
+    let nlp_ref = None;
     let _recall_phase = crate::profile::Phase::new("recall.run");
     match run_recall_with_policy(&plan, &storage, embedder.as_deref(), nlp_ref, policy) {
         Ok(output) => Ok(dedupe_dual_hits(
@@ -1194,3 +1355,4 @@ mod roadmap_pins_tests;
 #[cfg(test)]
 #[path = "../tests/audit_baseline.rs"]
 mod audit_baseline_tests;
+// touch

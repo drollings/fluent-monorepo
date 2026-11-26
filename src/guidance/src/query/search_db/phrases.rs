@@ -144,12 +144,9 @@ impl super::GuidanceSearchDb {
             .docs
             .sqlite_store()
             .with_conn(|conn| {
-                fluent_db::query::query_rows_from_iter(
-                    conn,
-                    &sql,
-                    values,
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
+                fluent_db::query::query_rows_from_iter(conn, &sql, values, |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })
             })
             .map_err(VectorDbError::from)?;
         let wanted: std::collections::HashSet<&str> =

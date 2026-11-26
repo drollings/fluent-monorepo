@@ -68,6 +68,7 @@ pub mod selection;
 pub mod shadow;
 pub mod source_ref;
 pub mod source_scope;
+pub mod stage_stats;
 pub mod sync_engine;
 pub mod triage;
 pub mod watcher;

@@ -194,3 +194,61 @@ fn prefilter_marks_identifier_free_claims_insufficient() {
         "prefiltered claims never render"
     );
 }
+
+#[test]
+fn filler_with_valid_citation_is_flagged_and_gapped() {
+    // A cited sentence sharing no identifier with its excerpt is
+    // insufficient: dropped with a narrated gap, never silently.
+    let manifest = vec![("[C1]".to_string(), "src/a.rs:1-3".to_string())];
+    let mut claims = bind_claims("Quantum baking syndicates flux [C1].", &manifest);
+    assert_eq!(claims.len(), 1);
+    assert!(claims[0].citation.is_some());
+    let evidence = vec![("src/a.rs:1-3".to_string(), "pub fn alpha_fn() {}".to_string())];
+    prefilter_support(&mut claims, &evidence);
+    assert_eq!(claims[0].support, Support::Insufficient);
+    let (answer, gaps) = gate_answer_with_gaps(&claims);
+    assert!(answer.is_none(), "filler never renders");
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert!(gaps[0].contains("insufficient"), "names the reason: {gaps:?}");
+    assert!(
+        !gaps[0].contains("Quantum"),
+        "gaps never re-render dropped text: {gaps:?}"
+    );
+}
+
+#[test]
+fn fully_supported_answers_render_verbatim_without_gaps() {
+    let claims = vec![
+        Claim {
+            text: "Alpha adds one.".to_string(),
+            citation: Some("src/a.rs:1-3".to_string()),
+            support: Support::Verified,
+        },
+        Claim {
+            text: "Beta removes two.".to_string(),
+            citation: Some("src/b.rs:4-6".to_string()),
+            support: Support::Verified,
+        },
+    ];
+    let (answer, gaps) = gate_answer_with_gaps(&claims);
+    assert_eq!(
+        answer.as_deref(),
+        Some("Alpha adds one. Beta removes two.")
+    );
+    assert!(gaps.is_empty(), "{gaps:?}");
+}
+
+#[test]
+fn uncited_prose_stays_silent_while_cited_drops_are_gapped() {
+    // Connective tissue without citations keeps today's silent
+    // behavior; only cited drops narrate.
+    let manifest = vec![("[C1]".to_string(), "src/a.rs:1-3".to_string())];
+    let mut claims = bind_claims("Here is what I found. Alpha adds one [C1].", &manifest);
+    let evidence = vec![("src/a.rs:1-3".to_string(), "pub fn alpha_fn() {}".to_string())];
+    prefilter_support(&mut claims, &evidence);
+    let (_, gaps) = gate_answer_with_gaps(&claims);
+    assert!(
+        gaps.iter().all(|gap| !gap.contains("no citation")),
+        "uncited connective tissue stays silent: {gaps:?}"
+    );
+}

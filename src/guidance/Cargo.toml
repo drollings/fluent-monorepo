@@ -44,6 +44,7 @@ dirs = { workspace = true }
 rusqlite = { workspace = true }
 
 [dev-dependencies]
+guidance-bench = { path = "../guidance-bench" }
 httpmock = { workspace = true }
 fluent-wvr-testutil = { path = "../fluent-wvr-testutil" }
 tempfile = { workspace = true }

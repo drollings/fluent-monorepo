@@ -55,10 +55,14 @@ impl GraphSymbolRow {
 }
 
 /// Callee name of one recorded call expression: the last `::`
-/// segment before any argument list (`path::to::sym(args)` -> `sym`).
+/// or `.` segment before any argument list (`path::to::sym(args)`
+/// -> `sym`, `lock.assert_owned()` -> `assert_owned`). Receivers
+/// ride the expression; the lookup matches the callee exactly so
+/// longer stems sharing the suffix never hit.
 fn callee_name(call: &str) -> &str {
     let bare = call.split('(').next().unwrap_or(call);
-    bare.rsplit("::").next().unwrap_or(bare)
+    let bare = bare.rsplit("::").next().unwrap_or(bare);
+    bare.rsplit('.').next().unwrap_or(bare)
 }
 
 impl super::GuidanceSearchDb {

@@ -1714,6 +1714,37 @@ pub fn backfill_fragment_embeddings(
 /// disabled phase), `Changed` skips status-matching inputs, `All`
 /// re-embeds every due unit. Filtered rows (non-embeddable content)
 /// stay skipped under every policy.
+///
+/// Changed-policy skip verdict: re-embed unless the receipt matches
+/// these bytes with this embedder and the status is terminal.
+/// `ready` additionally requires a stored vector (a `ready` receipt
+/// with no vector is the silent-loss shape: re-embed). `failed`
+/// and `skipped` keep their existing skip semantics — their retry
+/// policy is a separate question. Task-value bookkeeping (what
+/// still needs embedding), never a relevance judgment.
+#[must_use]
+pub(crate) fn embed_unchanged(
+    row: Option<&EmbeddingStatusRecord>,
+    input_hash: &str,
+    embedder: &str,
+    rescope_all: bool,
+    has_vector: bool,
+) -> bool {
+    if rescope_all {
+        return false;
+    }
+    let Some(row) = row else {
+        return false;
+    };
+    if row.input_hash != input_hash || row.embedder != embedder {
+        return false;
+    }
+    match row.status.as_str() {
+        "ready" => has_vector,
+        "failed" | "skipped" => true,
+        _ => false,
+    }
+}
 pub fn backfill_fragment_embeddings_with_policy(
     db: &GuidanceSearchDb,
     provider: Option<&dyn EmbeddingProvider>,
@@ -1755,17 +1786,24 @@ pub fn backfill_fragment_embeddings_with_policy(
         .map(|row| (row.fragment_id.clone(), row))
         .collect();
     let mut due = Vec::new();
+    // Stored-vector presence per candidate: a `ready` receipt with
+    // matching bytes still means "re-embed me" when the vector row
+    // itself is gone (vector-less commit). Chunked past the
+    // host-parameter cap; failure here fails the backfill loudly
+    // rather than silently skipping everything.
+    let has_vector = {
+        let ids: Vec<String> = units.iter().map(|unit| unit.id.clone()).collect();
+        db.fragment_ids_with_vectors(&ids)
+            .map_err(|error| format!("embed vectors: {error}"))?
+    };
     for unit in units {
-        // `All` re-embeds every due unit (embedder rotations, dim
-        // changes); `Changed` skips status-matching inputs. The check
-        // is producer bookkeeping (what was already embedded with
-        // these bytes), never a relevance judgment.
-        let unchanged = !rescope_all
-            && status_of.get(&unit.id).is_some_and(|row| {
-                row.input_hash == unit.input_hash
-                    && row.embedder == embedder
-                    && (row.status == "ready" || row.status == "failed" || row.status == "skipped")
-            });
+        let unchanged = embed_unchanged(
+            status_of.get(&unit.id),
+            &unit.input_hash,
+            &embedder,
+            rescope_all,
+            has_vector.contains(&unit.id),
+        );
         if unchanged {
             stats.skipped_unchanged += 1;
         } else {
