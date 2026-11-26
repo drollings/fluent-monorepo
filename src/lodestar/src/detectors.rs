@@ -20,6 +20,21 @@ pub struct DocComment {
     pub text: String,
 }
 
+/// Index doc text by (symbol, start line): one home for the
+/// attach rule so receipts (`doc_hash`) and the index (`doc`
+/// column) can never disagree about which prose documents what.
+/// First definition wins on duplicate spans, mirroring lookup.
+#[must_use]
+pub fn docs_by_symbol(docs: &[DocComment]) -> BTreeMap<(&str, u32), &str> {
+    let mut by_symbol = BTreeMap::new();
+    for doc in docs {
+        by_symbol
+            .entry((doc.symbol.as_str(), doc.start_line))
+            .or_insert(doc.text.as_str());
+    }
+    by_symbol
+}
+
 /// Content hash of one doc text: the receipt-grade fingerprint the
 /// drift detector compares. Whitespace-normalized, never a verdict.
 #[must_use]

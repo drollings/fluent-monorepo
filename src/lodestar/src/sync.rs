@@ -3,7 +3,7 @@
 //! only: no fixes, no inference, no summaries in this path (a read
 //! never mutates, and freshness never depends on toolchain state).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -51,7 +51,7 @@ impl SyncConfig {
     #[must_use]
     pub fn default_languages() -> Self {
         Self {
-            extensions: vec!["rs".to_string(), "py".to_string()],
+            extensions: vec!["rs".to_string(), "py".to_string(), "md".to_string()],
         }
     }
 }
@@ -400,6 +400,7 @@ pub(crate) fn receipt_kind(kind: crate::extract::SymbolKind) -> &'static str {
         crate::extract::SymbolKind::Function => "function",
         crate::extract::SymbolKind::Class => "class",
         crate::extract::SymbolKind::Method => "method",
+        crate::extract::SymbolKind::Section => "section",
     }
 }
 
@@ -423,10 +424,7 @@ pub(crate) fn interface_hash(
 /// hashes per symbol, never per file.
 fn receipt_rows(table: &crate::extract::FileSymbols, text: &str) -> Vec<String> {
     let docs = crate::detectors::extract_doc_comments(&table.path, text, &table.symbols);
-    let by_symbol: BTreeMap<(&str, u32), &str> = docs
-        .iter()
-        .map(|doc| ((doc.symbol.as_str(), doc.start_line), doc.text.as_str()))
-        .collect();
+    let by_symbol = crate::detectors::docs_by_symbol(&docs);
     table
         .symbols
         .iter()
@@ -507,12 +505,51 @@ pub async fn run_sync_with(
     let mut changed = 0usize;
     if !decision.stale.is_empty() {
         let (parsed, tables, _) =
-            crate::pipeline::parse_files(root, &decision.stale, rt, caps).await?;
+            crate::pipeline::parse_files(root, &decision.stale, rt.clone(), caps).await?;
         for fragment in parsed {
             fragments.insert(fragment.path.clone(), fragment);
         }
         for table in tables {
             fresh_tables.insert(table.path.clone(), table);
+        }
+    }
+    // Graph-aware invalidation: a new or removed call edge changes
+    // the related names embedded in the endpoint symbols' defining
+    // files, even when those files are byte-identical. Re-parse
+    // exactly those files now, so staged syncs converge with fresh
+    // builds instead of leaving stale caller names behind.
+    let mut stale_set: BTreeSet<String> = decision.stale.iter().cloned().collect();
+    // Deletions count: a removed file's old edges still name live
+    // fragments, so an empty stale set with pending deletes still
+    // invalidates.
+    if !decision.stale.is_empty() || !decision.deleted.is_empty() {
+        let db_path = state_dir.join(crate::index::INDEX_FILE);
+        if db_path.exists() {
+            let mut batch: Vec<(String, crate::extract::FileSymbols)> = fresh_tables
+                .iter()
+                .map(|(path, table)| (path.clone(), table.clone()))
+                .collect();
+            batch.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+            let new_calls = crate::index::normalized_calls(&batch);
+            let deleted_set: BTreeSet<String> = decision.deleted.iter().cloned().collect();
+            let conn = crate::index::open_readonly(&db_path)?;
+            let extra =
+                crate::index::edge_affected_files(&conn, &new_calls, &stale_set, &deleted_set)?;
+            if !extra.is_empty() {
+                let (parsed, tables, _) =
+                    crate::pipeline::parse_files(root, &extra, rt, caps).await?;
+                for fragment in parsed {
+                    fragments.insert(fragment.path.clone(), fragment);
+                }
+                for table in tables {
+                    fresh_tables.insert(table.path.clone(), table);
+                }
+                for path in &extra {
+                    stale_set.insert(path.clone());
+                }
+                decision.unchanged.retain(|path| !stale_set.contains(path));
+                decision.stale = stale_set.iter().cloned().collect();
+            }
         }
     }
     let mut manifest_rows: BTreeMap<String, String> = BTreeMap::new();

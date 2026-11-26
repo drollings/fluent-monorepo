@@ -1,0 +1,93 @@
+{
+ "battery": "bench/goldens/lodestar-dev.jsonl",
+ "index": {
+  "files_seen": 1714,
+  "note": "M31 index reused (M32 is query-side only); current binary with intent routing"
+ },
+ "overall": {
+  "ndcg_at_10": 0.41583752586612416,
+  "mrr": 0.5074280753968254,
+  "recall_at_1": 0.46875,
+  "recall_at_5": 0.5625,
+  "recall_at_10": 0.5729166666666666,
+  "control_abstain_rate": 0.0,
+  "queries": 192
+ },
+ "per_class": {
+  "concept": {
+   "n": 39,
+   "ndcg_at_10": 0.11046102024736158,
+   "recall_at_1": 0.1282051282051282,
+   "recall_at_10": 0.20512820512820512,
+   "mrr": 0.15750915750915753
+  },
+  "doc-prose": {
+   "n": 14,
+   "ndcg_at_10": 0.3941273257718571,
+   "recall_at_1": 0.2857142857142857,
+   "recall_at_10": 0.5,
+   "mrr": 0.3595238095238095
+  },
+  "identifier": {
+   "n": 62,
+   "ndcg_at_10": 0.5134448076307699,
+   "recall_at_1": 0.6612903225806451,
+   "recall_at_10": 0.6935483870967742,
+   "mrr": 0.6774193548387096
+  },
+  "literal": {
+   "n": 34,
+   "ndcg_at_10": 0.364092225792729,
+   "recall_at_1": 0.29411764705882354,
+   "recall_at_10": 0.4411764705882353,
+   "mrr": 0.34803921568627455
+  },
+  "negative": {
+   "n": 13,
+   "ndcg_at_10": 1.0,
+   "recall_at_1": 1.0,
+   "recall_at_10": 1.0,
+   "mrr": 1.0
+  },
+  "relational": {
+   "n": 30,
+   "ndcg_at_10": 0.4267442955260739,
+   "recall_at_1": 0.5666666666666667,
+   "recall_at_10": 0.8,
+   "mrr": 0.6472222222222223
+  }
+ },
+ "routing": {
+  "steered_and_served": 66,
+  "steered_total_queries": 192,
+  "misroutes": 2,
+  "misroute_rate": 0.03,
+  "misroute_ids": [
+   "rel-007",
+   "rel-017"
+  ],
+  "blind_intent": {
+   "CallerSeeking": [
+    20,
+    20,
+    20
+   ],
+   "DefinitionSeeking": [
+    22,
+    22,
+    22
+   ],
+   "Conceptual": [
+    15,
+    15,
+    15
+   ],
+   "Unknown": [
+    18,
+    18,
+    18
+   ]
+  },
+  "note": "per-intent [truth,predicted,correct]; bars 0.8/0.8; controls silent"
+ }
+}

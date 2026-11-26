@@ -25,6 +25,8 @@ pub enum Rung {
     Phrase,
     /// Cosine over stored vectors.
     Vector,
+    /// Verbs path (symbol lookup or callers), served without fusion.
+    Verbs,
 }
 
 /// One recall route's ranked id list (rank = position + 1).
@@ -45,6 +47,8 @@ pub enum Route {
     Lexical,
     /// Vector route.
     Vector,
+    /// Verbs route (exact symbol or caller lookup, never fused).
+    Verbs,
 }
 
 /// One fused hit: fragment id, ordinal score, 1-based rank, and the
@@ -61,11 +65,65 @@ pub struct RecallHit {
     pub routes: Vec<Route>,
 }
 
+/// Ablation switchboard: which rungs run, how the phrase rung
+/// tokenizes, whether the first non-empty rung suppresses the rest.
+/// `Full` is the shipped ladder byte-for-byte; the rest is
+/// measurement harness, never serving.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecallConfig {
+    /// Shipped ladder: precise → phrase (lemma) → vector,
+    /// first non-empty rung wins.
+    Full,
+    /// Precise rung only.
+    PreciseOnly,
+    /// Phrase rung only, lemma-expanded.
+    PhraseOnly,
+    /// Precise + phrase with suppression, phrase rung on surface
+    /// forms only. The index is untouched in every run, so this
+    /// isolates query-side expansion.
+    LemmaOff,
+    /// Every rung runs and all posted routes fuse once — no
+    /// suppression. The attempted trail names what the ladder
+    /// would have skipped.
+    FuseAll,
+}
+
+impl RecallConfig {
+    /// Rungs this config runs, in ladder order.
+    fn rungs(self) -> Vec<Rung> {
+        match self {
+            RecallConfig::Full | RecallConfig::LemmaOff | RecallConfig::FuseAll => {
+                vec![Rung::Precise, Rung::Phrase]
+            }
+            RecallConfig::PreciseOnly => vec![Rung::Precise],
+            RecallConfig::PhraseOnly => vec![Rung::Phrase],
+        }
+    }
+
+    /// Whether the vector rung joins when a query vector exists.
+    /// Lemma-off excludes it: cosine needs no query terms, so a
+    /// vector vote would confound the surface-only comparison.
+    fn uses_vector(self) -> bool {
+        matches!(self, RecallConfig::Full | RecallConfig::FuseAll)
+    }
+
+    /// Whether the first non-empty rung wins (ladder) or every rung
+    /// runs and fuses (audit).
+    fn suppresses(self) -> bool {
+        !matches!(self, RecallConfig::FuseAll)
+    }
+
+    /// Whether the phrase rung expands through the lemma engine.
+    fn lemma_phrase(self) -> bool {
+        !matches!(self, RecallConfig::LemmaOff)
+    }
+}
+
 /// One ladder rung: the tag plus its route closure. First
 /// non-empty result wins; later rungs never run.
 type RungRoute<'a> = (
     Rung,
-    Box<dyn Fn() -> Result<Option<Vec<RecallHit>>, RecallError> + 'a>,
+    Box<dyn Fn() -> Result<Option<RouteHits>, RecallError> + 'a>,
 );
 
 /// What the ladder did: firing rung (if any), attempted rungs, hits.
@@ -152,15 +210,31 @@ pub fn fuse(routes: &[RouteHits], k: f64) -> Vec<RecallHit> {
         .collect()
 }
 
-/// Run the ordered ladder: precise, then phrase, then vector (only
-/// with a query vector). First non-empty rung wins; later rungs never
-/// run. Empty queries abstain everywhere without touching the index.
+/// Run the shipped ladder: precise, then phrase, then vector (only
+/// with a query vector). First non-empty rung wins; later rungs
+/// never run. Empty queries abstain everywhere.
 pub fn recall(
     conn: &rusqlite::Connection,
     staged: &super::vectors::Memtable,
     query: &str,
     query_vector: Option<&[f32]>,
     limit: usize,
+) -> Result<RecallOutput, RecallError> {
+    recall_with(conn, staged, query, query_vector, limit, RecallConfig::Full)
+}
+
+/// The configured ladder: rung subset, phrase tokenization, and the
+/// suppression switch come from `config`. `Full` is `recall()`
+/// byte-for-byte; every other variant is measurement harness. The
+/// attempted trail always names what ran, so suppression (never ran)
+/// stays distinguishable from abstention (ran dry).
+pub fn recall_with(
+    conn: &rusqlite::Connection,
+    staged: &super::vectors::Memtable,
+    query: &str,
+    query_vector: Option<&[f32]>,
+    limit: usize,
+    config: RecallConfig,
 ) -> Result<RecallOutput, RecallError> {
     if query.trim().is_empty() {
         return Ok(RecallOutput {
@@ -169,28 +243,37 @@ pub fn recall(
             hits: Vec::new(),
         });
     }
-    let mut rungs: Vec<RungRoute<'_>> = vec![
-        (
+    let surface_only = !config.lemma_phrase();
+    let mut rungs: Vec<RungRoute<'_>> = Vec::new();
+    if config.rungs().contains(&Rung::Precise) {
+        rungs.push((
             Rung::Precise,
             Box::new(|| {
                 let symbols = super::verbs::symbol(conn, query.trim())?;
                 if symbols.is_empty() {
                     return Ok(None);
                 }
-                let routes = vec![RouteHits {
+                Ok(Some(RouteHits {
                     route: Route::Precise,
                     ids: symbols.into_iter().map(|hit| hit.id).collect(),
-                }];
-                Ok(Some(fuse(&routes, RRF_K)))
+                }))
             }),
-        ),
-        (
+        ));
+    }
+    if config.rungs().contains(&Rung::Phrase) {
+        rungs.push((
             Rung::Phrase,
             Box::new(|| {
                 // Both sides share the lemma normalizer: the index
                 // carries appended lemma tokens, the query expands the
-                // same way — grouped AND, flat OR fallback.
-                let groups = super::lemma::lemma_groups(query);
+                // same way — grouped AND, flat OR fallback. The
+                // surface-only ablation keeps this structure and drops
+                // only the engine variants.
+                let groups = if surface_only {
+                    super::lemma::surface_groups(query)
+                } else {
+                    super::lemma::lemma_groups(query)
+                };
                 let cjk = common_core::string::cjk_bigrams(query);
                 let hits = super::index::search_expanded(
                     conn,
@@ -202,18 +285,18 @@ pub fn recall(
                 if hits.is_empty() {
                     return Ok(None);
                 }
-                let routes = vec![RouteHits {
+                Ok(Some(RouteHits {
                     route: Route::Lexical,
                     ids: hits.into_iter().map(|hit| hit.id).collect(),
-                }];
-                Ok(Some(fuse(&routes, RRF_K)))
+                }))
             }),
-        ),
-    ];
+        ));
+    }
     // The vector rung declines without running when no query vector
-    // is provided — declined is not attempted, and the audit below
-    // proves the suppression.
-    if query_vector.is_some() {
+    // is provided — declined is not attempted, and the ablation
+    // configs that exclude vectors never add it: cosine needs no
+    // query terms, so a vector vote would confound those comparisons.
+    if query_vector.is_some() && config.uses_vector() {
         rungs.push((
             Rung::Vector,
             Box::new(|| {
@@ -230,32 +313,52 @@ pub fn recall(
                 if hits.is_empty() {
                     return Ok(None);
                 }
-                let routes = vec![RouteHits {
+                Ok(Some(RouteHits {
                     route: Route::Vector,
                     ids: hits.into_iter().map(|hit| hit.id).collect(),
-                }];
-                Ok(Some(fuse(&routes, RRF_K)))
+                }))
             }),
         ));
     }
     let mut attempted = Vec::new();
-    // The shared ordered-fallback combinator: first non-empty rung
-    // wins, later rungs never run, errors abort. The attempted log
-    // beside it tells suppression apart from abstention.
-    let outcome = fluent_wvr::ladder::first_accept_in_order_sync(
-        rungs,
-        |(rung, route): RungRoute<'_>| {
+    let mut first_nonempty: Option<Rung> = None;
+    let mut routes: Vec<RouteHits> = Vec::new();
+    if config.suppresses() {
+        // The shared ordered-fallback combinator: first non-empty rung
+        // wins, later rungs never run, errors abort. The attempted log
+        // beside it tells suppression apart from abstention.
+        let outcome = fluent_wvr::ladder::first_accept_in_order_sync(
+            rungs,
+            |(rung, route): RungRoute<'_>| {
+                attempted.push(rung);
+                route()
+            },
+            |_: &RecallError| true,
+        )?;
+        if let Some(route) = outcome {
+            first_nonempty = attempted.last().copied();
+            routes.push(route);
+        }
+    } else {
+        // Audit mode: every rung runs win or lose, one fusion over
+        // the union. Errors abort like the ladder — a fault is never
+        // a silent empty.
+        for (rung, route) in rungs {
             attempted.push(rung);
-            route()
-        },
-        |_: &RecallError| true,
-    )?;
-    let mut hits = outcome.unwrap_or_default();
+            if let Some(found) = route()? {
+                if first_nonempty.is_none() {
+                    first_nonempty = Some(rung);
+                }
+                routes.push(found);
+            }
+        }
+    }
+    let mut hits = fuse(&routes, RRF_K);
     hits.truncate(limit);
     let rung = if hits.is_empty() {
         None
     } else {
-        attempted.last().copied()
+        first_nonempty
     };
     Ok(RecallOutput {
         rung,

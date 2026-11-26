@@ -253,3 +253,168 @@ fn bulk_corpus_indexes_and_recalls_deterministically() {
     }
     assert_eq!(dumps["first"], dumps["second"]);
 }
+
+fn fragment_texts(conn: &rusqlite::Connection) -> Vec<(String, String, String)> {
+    let mut statement = conn
+        .prepare("SELECT id, content_text, doc FROM fragments ORDER BY id")
+        .expect("prepare");
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .expect("query")
+        .map(|row| row.expect("row"))
+        .collect()
+}
+
+#[test]
+fn doc_column_carries_extracted_prose() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("a.rs"),
+        "/// Loads the thing.\nfn alpha() -> u64 {\n    1\n}\nfn bare() -> u64 {\n    2\n}\n",
+    )
+    .expect("write");
+    let db = dir.path().join("index.db");
+    build(dir.path(), &db, &["a.rs"], &[]);
+    let conn = open_readonly(&db).expect("open");
+    let rows = fragment_texts(&conn);
+    let documented: Vec<&(String, String, String)> = rows
+        .iter()
+        .filter(|(id, _, _)| id.contains("alpha"))
+        .collect();
+    assert_eq!(documented.len(), 1);
+    assert!(
+        documented[0].2.contains("Loads the thing"),
+        "documented symbol carries its prose, got: {}",
+        documented[0].2
+    );
+    let plain: Vec<&(String, String, String)> = rows
+        .iter()
+        .filter(|(id, _, _)| id.contains("bare"))
+        .collect();
+    assert_eq!(plain.len(), 1);
+    assert!(
+        plain[0].2.is_empty(),
+        "undocumented symbols keep the column empty"
+    );
+}
+
+#[test]
+fn caller_names_are_reachable_from_callee_fragments() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("a.rs"), "fn alpha() -> u64 {\n    1\n}\n").expect("write");
+    std::fs::write(
+        dir.path().join("b.rs"),
+        "fn beta() -> u64 {\n    alpha()\n}\n",
+    )
+    .expect("write");
+    let db = dir.path().join("index.db");
+    build(dir.path(), &db, &["a.rs", "b.rs"], &[]);
+    let conn = open_readonly(&db).expect("open");
+    // Cross-file caller name lands on the callee fragment: the raw
+    // source never mentions "beta", so only denormalization can.
+    let rows = fragment_texts(&conn);
+    let alpha: Vec<&(String, String, String)> = rows
+        .iter()
+        .filter(|(id, _, _)| id.contains("alpha"))
+        .collect();
+    assert_eq!(alpha.len(), 1);
+    assert!(
+        alpha[0].1.split_whitespace().any(|token| token == "beta"),
+        "callee fragment names its cross-file caller: {}",
+        alpha[0].1
+    );
+    // FTS reachability, both directions: the tokenizer splits
+    // call-site punctuation, so assertions run at the match layer.
+    let mut b_stmt = conn
+        .prepare(
+            "SELECT f.id FROM fragments f JOIN fragments_fts AS ft ON f.rowid = ft.rowid WHERE fragments_fts MATCH 'beta'",
+        )
+        .expect("prepare");
+    let beta_hits: Vec<String> = b_stmt
+        .query_map([], |row| row.get(0))
+        .expect("query")
+        .map(|row| row.expect("row"))
+        .collect();
+    assert!(
+        beta_hits.iter().any(|id| id.contains("a.rs")),
+        "caller name resolves to the callee file: {beta_hits:?}"
+    );
+    let mut a_stmt = conn
+        .prepare(
+            "SELECT f.id FROM fragments f JOIN fragments_fts AS ft ON f.rowid = ft.rowid WHERE fragments_fts MATCH 'alpha'",
+        )
+        .expect("prepare");
+    let alpha_hits: Vec<String> = a_stmt
+        .query_map([], |row| row.get(0))
+        .expect("query")
+        .map(|row| row.expect("row"))
+        .collect();
+    assert!(
+        alpha_hits.iter().any(|id| id.contains("b.rs")),
+        "callee name resolves to the caller file: {alpha_hits:?}"
+    );
+}
+
+#[test]
+fn edge_change_names_its_defining_files() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("a.rs"), "fn alpha() -> u64 {\n    1\n}\n").expect("write");
+    std::fs::write(
+        dir.path().join("b.rs"),
+        "fn beta() -> u64 {\n    alpha()\n}\n",
+    )
+    .expect("write");
+    let db = dir.path().join("index.db");
+    // Only the callee is indexed: the caller's edge is new, so the
+    // callee's defining file is affected although never stale.
+    build(dir.path(), &db, &["a.rs"], &[]);
+    let conn = open_readonly(&db).expect("open");
+    let batch = tables_for(dir.path(), &["b.rs"]);
+    let new_calls = super::index::normalized_calls(&batch);
+    let stale: std::collections::BTreeSet<String> =
+        ["b.rs".to_string()].into_iter().collect();
+    let affected = super::index::edge_affected_files(
+        &conn,
+        &new_calls,
+        &stale,
+        &std::collections::BTreeSet::new(),
+    )
+    .expect("affected");
+    assert_eq!(affected, vec!["a.rs".to_string()]);
+}
+
+#[test]
+fn match_and_keeps_all_or_drops_filler() {
+    // Flood control budgets the OR fallback, never the precision
+    // arm: AND-served queries replay byte-identically, and only
+    // the fallback swaps filler breadth for content words. The
+    // reverse (budgeting AND) starved prose goldens whose rank
+    // legitimately grounds question phrasing.
+    let groups = vec![
+        vec!["where".to_string()],
+        vec!["is".to_string()],
+        vec!["cascade".to_string()],
+        vec!["defined".to_string()],
+    ];
+    let (and_expr, or_expr) =
+        super::index::build_fts_match_groups(&groups, &[]).expect("match");
+    for filler in ["\"where\"", "\"is\"", "\"defined\""] {
+        assert!(
+            and_expr.contains(filler),
+            "precision arm keeps {filler}: {and_expr}"
+        );
+        assert!(
+            !or_expr.contains(filler),
+            "fallback drops {filler}: {or_expr}"
+        );
+    }
+    assert!(and_expr.contains("\"cascade\"") && or_expr.contains("\"cascade\""));
+}
+
+#[test]
+fn match_filter_never_silences() {
+    let groups = vec![vec!["where".to_string()], vec!["is".to_string()]];
+    let (and_expr, or_expr) =
+        super::index::build_fts_match_groups(&groups, &[]).expect("match");
+    assert!(and_expr.contains("\"where\"") && or_expr.contains("\"is\""));
+}

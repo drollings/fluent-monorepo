@@ -1,0 +1,344 @@
+{
+  "battery": "bench/goldens/lodestar-dev.jsonl",
+  "index": {
+    "files_seen": 1607,
+    "note": "fresh monorepo index, current binary"
+  },
+  "paired_deltas_vs_full": {
+    "no-fusion": {
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "delta_ndcg": 0.0,
+      "n_down": 0,
+      "n_tie": 192,
+      "n_up": 0
+    },
+    "no-gate": {
+      "ci95": [
+        0.0111,
+        0.0375
+      ],
+      "delta_ndcg": 0.0232,
+      "n_down": 1,
+      "n_tie": 178,
+      "n_up": 13
+    },
+    "no-lemma": {
+      "ci95": [
+        0.0186,
+        0.0575
+      ],
+      "delta_ndcg": 0.0369,
+      "n_down": 2,
+      "n_tie": 169,
+      "n_up": 21
+    },
+    "phrase": {
+      "ci95": [
+        -0.0156,
+        0.0
+      ],
+      "delta_ndcg": -0.0052,
+      "n_down": 1,
+      "n_tie": 191,
+      "n_up": 0
+    },
+    "precise": {
+      "ci95": [
+        -0.1573,
+        -0.0869
+      ],
+      "delta_ndcg": -0.1211,
+      "n_down": 48,
+      "n_tie": 144,
+      "n_up": 0
+    }
+  },
+  "reading": "no-gate (+0.023) and no-lemma (+0.037) CIs exclude zero but sit below the MDE 0.05 bar: directional, not claims. no-fusion is byte-identical (0/192 moved). precise-only recalls 7.3% at unity-ish precision: an abstention instrument, not a recall route. doc-prose unservable (doc column empty).",
+  "runs": {
+    "full": {
+      "control_abstain_rate": 0.0,
+      "mrr": 0.1864,
+      "ndcg_at_10": 0.194,
+      "per_class": {
+        "concept": {
+          "mrr": 0.0137,
+          "ndcg_at_10": 0.0116,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0513
+        },
+        "doc-prose": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "identifier": {
+          "mrr": 0.1352,
+          "ndcg_at_10": 0.164,
+          "recall_at_1": 0.0161,
+          "recall_at_10": 0.4355
+        },
+        "literal": {
+          "mrr": 0.3493,
+          "ndcg_at_10": 0.3786,
+          "recall_at_1": 0.2647,
+          "recall_at_10": 0.5294
+        },
+        "negative": {
+          "control_abstain_rate": 0.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "recall_at_1": 1.0,
+          "recall_at_10": 1.0
+        },
+        "relational": {
+          "mrr": 0.0667,
+          "ndcg_at_10": 0.0253,
+          "recall_at_1": 0.0667,
+          "recall_at_10": 0.0667
+        }
+      },
+      "recall_at_1": 0.1302,
+      "recall_at_10": 0.3229,
+      "recall_at_5": 0.3125
+    },
+    "no-fusion": {
+      "control_abstain_rate": 0.0,
+      "mrr": 0.1864,
+      "ndcg_at_10": 0.194,
+      "per_class": {
+        "concept": {
+          "mrr": 0.0137,
+          "ndcg_at_10": 0.0116,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0513
+        },
+        "doc-prose": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "identifier": {
+          "mrr": 0.1352,
+          "ndcg_at_10": 0.164,
+          "recall_at_1": 0.0161,
+          "recall_at_10": 0.4355
+        },
+        "literal": {
+          "mrr": 0.3493,
+          "ndcg_at_10": 0.3786,
+          "recall_at_1": 0.2647,
+          "recall_at_10": 0.5294
+        },
+        "negative": {
+          "control_abstain_rate": 0.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "recall_at_1": 1.0,
+          "recall_at_10": 1.0
+        },
+        "relational": {
+          "mrr": 0.0667,
+          "ndcg_at_10": 0.0253,
+          "recall_at_1": 0.0667,
+          "recall_at_10": 0.0667
+        }
+      },
+      "recall_at_1": 0.1302,
+      "recall_at_10": 0.3229,
+      "recall_at_5": 0.3125
+    },
+    "no-gate": {
+      "control_abstain_rate": 0.0,
+      "mrr": 0.2029,
+      "ndcg_at_10": 0.2173,
+      "per_class": {
+        "concept": {
+          "mrr": 0.0188,
+          "ndcg_at_10": 0.0192,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0769
+        },
+        "doc-prose": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "identifier": {
+          "mrr": 0.1809,
+          "ndcg_at_10": 0.2273,
+          "recall_at_1": 0.0161,
+          "recall_at_10": 0.6129
+        },
+        "literal": {
+          "mrr": 0.3488,
+          "ndcg_at_10": 0.3783,
+          "recall_at_1": 0.2647,
+          "recall_at_10": 0.5294
+        },
+        "negative": {
+          "control_abstain_rate": 0.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "recall_at_1": 1.0,
+          "recall_at_10": 1.0
+        },
+        "relational": {
+          "mrr": 0.0714,
+          "ndcg_at_10": 0.0338,
+          "recall_at_1": 0.0667,
+          "recall_at_10": 0.1
+        }
+      },
+      "recall_at_1": 0.1302,
+      "recall_at_10": 0.3906,
+      "recall_at_5": 0.3698
+    },
+    "no-lemma": {
+      "control_abstain_rate": 0.0,
+      "mrr": 0.225,
+      "ndcg_at_10": 0.2309,
+      "per_class": {
+        "concept": {
+          "mrr": 0.1062,
+          "ndcg_at_10": 0.1063,
+          "recall_at_1": 0.0256,
+          "recall_at_10": 0.359
+        },
+        "doc-prose": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "identifier": {
+          "mrr": 0.1352,
+          "ndcg_at_10": 0.164,
+          "recall_at_1": 0.0161,
+          "recall_at_10": 0.4355
+        },
+        "literal": {
+          "mrr": 0.3336,
+          "ndcg_at_10": 0.3582,
+          "recall_at_1": 0.2647,
+          "recall_at_10": 0.4706
+        },
+        "negative": {
+          "control_abstain_rate": 0.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "recall_at_1": 1.0,
+          "recall_at_10": 1.0
+        },
+        "relational": {
+          "mrr": 0.2111,
+          "ndcg_at_10": 0.1613,
+          "recall_at_1": 0.1333,
+          "recall_at_10": 0.3
+        }
+      },
+      "recall_at_1": 0.1458,
+      "recall_at_10": 0.4115,
+      "recall_at_5": 0.3854
+    },
+    "phrase": {
+      "control_abstain_rate": 0.0,
+      "mrr": 0.1812,
+      "ndcg_at_10": 0.1888,
+      "per_class": {
+        "concept": {
+          "mrr": 0.0137,
+          "ndcg_at_10": 0.0116,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0513
+        },
+        "doc-prose": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "identifier": {
+          "mrr": 0.1191,
+          "ndcg_at_10": 0.1479,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.4194
+        },
+        "literal": {
+          "mrr": 0.3493,
+          "ndcg_at_10": 0.3786,
+          "recall_at_1": 0.2647,
+          "recall_at_10": 0.5294
+        },
+        "negative": {
+          "control_abstain_rate": 0.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "recall_at_1": 1.0,
+          "recall_at_10": 1.0
+        },
+        "relational": {
+          "mrr": 0.0667,
+          "ndcg_at_10": 0.0253,
+          "recall_at_1": 0.0667,
+          "recall_at_10": 0.0667
+        }
+      },
+      "recall_at_1": 0.125,
+      "recall_at_10": 0.3177,
+      "recall_at_5": 0.3073
+    },
+    "precise": {
+      "control_abstain_rate": 1.0,
+      "mrr": 0.0729,
+      "ndcg_at_10": 0.0729,
+      "per_class": {
+        "concept": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "doc-prose": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "identifier": {
+          "mrr": 0.0161,
+          "ndcg_at_10": 0.0161,
+          "recall_at_1": 0.0161,
+          "recall_at_10": 0.0161
+        },
+        "literal": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        },
+        "negative": {
+          "control_abstain_rate": 1.0,
+          "mrr": 1.0,
+          "ndcg_at_10": 1.0,
+          "recall_at_1": 1.0,
+          "recall_at_10": 1.0
+        },
+        "relational": {
+          "mrr": 0.0,
+          "ndcg_at_10": 0.0,
+          "recall_at_1": 0.0,
+          "recall_at_10": 0.0
+        }
+      },
+      "recall_at_1": 0.0729,
+      "recall_at_10": 0.0729,
+      "recall_at_5": 0.0729
+    }
+  }
+}

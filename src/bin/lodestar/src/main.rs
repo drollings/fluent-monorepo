@@ -32,6 +32,45 @@ impl From<FormatArg> for serve::Format {
     }
 }
 
+/// Ablation switchboard for the bench harness: which recall rungs
+/// run, whether the gate filters, how the phrase rung tokenizes.
+/// Hidden from `--help`: humans never need it, the bench drives it.
+/// Stdout schema is byte-identical to the unablated path; only the
+/// retrieved set may differ. No serving semantic may read this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum)]
+enum Ablate {
+    /// Shipped ladder, strict gate, lemma expansion.
+    #[default]
+    Full,
+    /// Precise rung only, strict gate.
+    Precise,
+    /// Phrase rung only, strict gate.
+    Phrase,
+    /// Full ladder, keep-all gate (no filtering).
+    NoGate,
+    /// Full ladder, phrase rung on surface forms only.
+    NoLemma,
+    /// Every rung runs and fuses; no suppression.
+    NoFusion,
+}
+
+impl Ablate {
+    /// Recall config plus whether the strict gate stays on.
+    /// No-gate is the only variant that touches the gate; the rest
+    /// vary recall alone so each ablation names one mechanism.
+    fn plan(self) -> (lodestar_core::recall::RecallConfig, bool) {
+        use lodestar_core::recall::RecallConfig;
+        match self {
+            Ablate::Full => (RecallConfig::Full, true),
+            Ablate::Precise => (RecallConfig::PreciseOnly, true),
+            Ablate::Phrase => (RecallConfig::PhraseOnly, true),
+            Ablate::NoGate => (RecallConfig::Full, false),
+            Ablate::NoLemma => (RecallConfig::LemmaOff, true),
+            Ablate::NoFusion => (RecallConfig::FuseAll, true),
+        }
+    }
+}
+
 /// Monorepo-native best-of-breed code intelligence.
 ///
 /// Deploy knobs resolve CLI flag, then environment
@@ -68,6 +107,10 @@ enum Commands {
         /// Compact machine output.
         #[arg(long)]
         compact: bool,
+        /// Measurement ablation for the bench harness (hidden:
+        /// human output schema is unchanged).
+        #[arg(long, hide = true, value_enum, default_value_t = Ablate::Full)]
+        ablate: Ablate,
     },
     /// Run id/query rows; one `{"id","output"}` JSONL line per id.
     SearchBatch {
@@ -86,6 +129,10 @@ enum Commands {
         /// Compact machine output.
         #[arg(long)]
         compact: bool,
+        /// Measurement ablation for the bench harness (hidden:
+        /// human output schema is unchanged).
+        #[arg(long, hide = true, value_enum, default_value_t = Ablate::Full)]
+        ablate: Ablate,
     },
     /// Create the sync state dir and generation marker (idempotent).
     Init {
@@ -284,25 +331,44 @@ fn empty_envelope() -> String {
 /// One serial search rendering: recall ladder plus the Search gate
 /// over the index at `db`, stages carrying ranked source paths.
 /// Anything unusable in the chain falls back to the empty envelope.
-fn render_search(query: &str, limit: usize, db: Option<&std::path::Path>) -> String {
+/// The ablation switch only restricts which rungs run and whether
+/// the gate filters; the envelope schema never changes.
+fn render_search(
+    query: &str,
+    limit: usize,
+    db: Option<&std::path::Path>,
+    ablate: Ablate,
+) -> String {
     match db {
-        Some(path) => search_index(query, limit, path).unwrap_or_else(|_| empty_envelope()),
+        Some(path) => search_index(query, limit, path, ablate).unwrap_or_else(|_| empty_envelope()),
         None => empty_envelope(),
     }
 }
 
-/// Ranked source paths for one query: precise → phrase → vector
-/// through the shared ladder, strict-gated for the search surface.
-fn search_index(query: &str, limit: usize, db: &std::path::Path) -> Result<String, String> {
+/// Ranked source paths for one query: intent-routed verbs or the
+/// precise → phrase → vector ladder, strict-gated for the search
+/// surface. Ablated runs vary the ladder config and/or the gate
+/// policy, and nothing else — same index, same fusion, same
+/// envelope; steered queries bypass rungs in every config.
+fn search_index(
+    query: &str,
+    limit: usize,
+    db: &std::path::Path,
+    ablate: Ablate,
+) -> Result<String, String> {
     let conn = lodestar_core::index::open_readonly(db).map_err(|error| error.to_string())?;
     let staged = lodestar_core::vectors::Memtable::default();
-    let recall = lodestar_core::recall::recall(&conn, &staged, query, None, limit)
-        .map_err(|error| error.to_string())?;
+    let (config, strict) = ablate.plan();
     let terms = common_core::string::fts_match_tokens(query);
-    let gate =
-        lodestar_core::gate::policy_for_surface(terms.len(), lodestar_core::gate::Surface::Search);
-    let (kept, _) = lodestar_core::gate::apply_gate(&conn, recall.hits, query, &gate)
-        .map_err(|error| error.to_string())?;
+    let gate = if strict {
+        lodestar_core::gate::policy_for_surface(terms.len(), lodestar_core::gate::Surface::Search)
+    } else {
+        lodestar_core::gate::RecallGate::default()
+    };
+    let gated =
+        lodestar_core::route::route_gated(&conn, &staged, query, None, limit, config, &gate)
+            .map_err(|error| error.to_string())?;
+    let kept = gated.kept;
     let mut statement = conn
         .prepare("SELECT file_path FROM fragments WHERE id = ?1")
         .map_err(|error| error.to_string())?;
@@ -328,6 +394,7 @@ fn cmd_search_batch(
     input: &std::path::Path,
     db: Option<&std::path::Path>,
     limit: usize,
+    ablate: Ablate,
 ) -> Result<(), String> {
     let text = std::fs::read_to_string(input)
         .map_err(|e| format!("cannot read {}: {e}", input.display()))?;
@@ -348,7 +415,10 @@ fn cmd_search_batch(
         if id.is_empty() || query.is_empty() {
             return Err(format!("batch input line {} names no id/query", index + 1));
         }
-        out.push_str(&render_batch_line(id, &render_search(query, limit, db)));
+        out.push_str(&render_batch_line(
+            id,
+            &render_search(query, limit, db, ablate),
+        ));
         out.push('\n');
     }
     print!("{out}");
@@ -446,17 +516,27 @@ fn main() {
     match cli.command {
         None => println!("{}", lodestar_core::DESCRIPTION),
         Some(Commands::Search {
-            query, limit, db, ..
+            query,
+            limit,
+            db,
+            ablate,
+            ..
         }) => {
             print!(
                 "{}",
-                render_search(&query, resolve_limit(limit), db.as_deref())
+                render_search(&query, resolve_limit(limit), db.as_deref(), ablate)
             );
         }
         Some(Commands::SearchBatch {
-            input, limit, db, ..
+            input,
+            limit,
+            db,
+            ablate,
+            ..
         }) => {
-            if let Err(message) = cmd_search_batch(&input, db.as_deref(), resolve_limit(limit)) {
+            if let Err(message) =
+                cmd_search_batch(&input, db.as_deref(), resolve_limit(limit), ablate)
+            {
                 eprintln!("error: {message}");
                 std::process::exit(1);
             }

@@ -91,11 +91,11 @@ fn term_floor_drops_ungrounded_strict() {
         fail_open: false,
     };
     let (kept, report) = apply_gate(&conn, hits, "keeper wicket", &gate).expect("gate");
-    assert_eq!(
-        report.dropped, 2,
-        "wicket and zebra name fewer than two terms"
-    );
-    assert_eq!(kept.len(), 1);
+    // keeper names both terms; wicket names itself, and since M31
+    // its callers too — a denormalized caller link is grounding
+    // evidence, not junk. zebra still drops: it names neither term.
+    assert_eq!(report.dropped, 1);
+    assert_eq!(kept.len(), 2);
     assert_eq!(kept[0].id.split('\0').nth(1).unwrap_or_default(), "keeper");
 }
 
@@ -249,4 +249,132 @@ fn whole_identifier_query_grounds_split_content() {
         "exact snake_case hit survives its own query (dropped={})",
         report.dropped
     );
+}
+
+#[test]
+fn doc_grounded_hits_survive_the_term_floor() {
+    // A hit whose only evidence lives in its doc comment still
+    // grounds: the gate must see what retrieval matched, not a
+    // subset of the columns.
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("app.rs"),
+        "/// Loads the thing from disk.\nfn alpha() -> u64 {\n    1\n}\nfn bare() -> u64 {\n    2\n}\n",
+    )
+    .expect("write");
+    let plugins = super::extract::plugins();
+    let text = std::fs::read_to_string(dir.path().join("app.rs")).expect("read");
+    let table = super::extract::extract_file(&plugins, "app.rs", &text)
+        .expect("extract")
+        .expect("claimed");
+    let db = dir.path().join("index.db");
+    super::index::build_index(&db, dir.path(), &[("app.rs".to_string(), table)], &[])
+        .expect("build");
+    let conn = super::index::open_readonly(&db).expect("open");
+    let out = super::recall::recall(
+        &conn,
+        &super::vectors::Memtable::default(),
+        "loads the thing",
+        None,
+        10,
+    )
+    .expect("recall");
+    assert!(!out.hits.is_empty(), "phrase rung must fire on doc text");
+    let gate = policy_for_surface(4, Surface::Search);
+    let (kept, _) = apply_gate(&conn, out.hits, "loads the thing", &gate).expect("gate");
+    assert!(!kept.is_empty(), "doc-grounded hits survive the floor");
+    assert!(kept.iter().any(|hit| hit.id.contains("alpha")));
+}
+
+#[test]
+fn floor_and_grounding_share_one_tokenization() {
+    // A two-piece symbol grounds two atoms; the floor counts four
+    // split terms and demands two. Term-counting drops the
+    // definition its own arms serve; atom-counting keeps it.
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let hits = vec![RecallHit {
+        id: "app.rs\0zebra_crossing\05".to_string(),
+        score: 1.0,
+        rank: 1,
+        routes: vec![Route::Verbs],
+    }];
+    let query = "where is zebra_crossing defined";
+    let terms = common_core::string::fts_match_tokens(query);
+    let gate = policy_for_surface(terms.len(), Surface::Search);
+    let (kept, report) = apply_gate(&conn, hits, query, &gate).expect("gate");
+    assert_eq!(report.dropped, 0, "one tokenization keeps its own");
+    assert_eq!(kept.len(), 1);
+}
+
+#[test]
+fn filler_atoms_never_ground() {
+    // The keeper fragment shares only frame words with the query
+    // ("where is it defined" shares only frame words with the
+    // doc comment). Filler overlap is not evidence: the floor
+    // must drop it even at one, or every question-shaped query
+    // keeps its own echo.
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("app.rs"),
+        "/// where is the thing defined\nfn keeper() {}\n",
+    )
+    .expect("write");
+    let conn = index_db(dir.path());
+    let id: String = conn
+        .query_row(
+            "SELECT id FROM fragments WHERE symbol_name = 'keeper'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("keeper row");
+    let hits = vec![RecallHit {
+        id,
+        score: 1.0,
+        rank: 1,
+        routes: vec![Route::Lexical],
+    }];
+    let gate = RecallGate {
+        min_matched_terms: 1,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let (kept, report) = apply_gate(&conn, hits, "where is it defined", &gate).expect("gate");
+    assert!(kept.is_empty(), "filler overlap keeps nothing");
+    assert_eq!(report.dropped, 1);
+}
+
+#[test]
+fn content_atoms_still_ground() {
+    // Same fragment, content-bearing query: the symbol and the
+    // doc noun ground it. Filler-blindness must not blind content.
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("app.rs"),
+        "/// where is the thing defined\nfn keeper() {}\n",
+    )
+    .expect("write");
+    let conn = index_db(dir.path());
+    let id: String = conn
+        .query_row(
+            "SELECT id FROM fragments WHERE symbol_name = 'keeper'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("keeper row");
+    let hits = vec![RecallHit {
+        id,
+        score: 1.0,
+        rank: 1,
+        routes: vec![Route::Lexical],
+    }];
+    let gate = RecallGate {
+        min_matched_terms: 1,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let (kept, report) = apply_gate(&conn, hits, "keeper thing", &gate).expect("gate");
+    assert_eq!(kept.len(), 1);
+    assert_eq!(report.dropped, 0);
 }

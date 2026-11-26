@@ -179,3 +179,230 @@ fn limit_truncates_after_fusion() {
     let out = recall(&conn, &staged, "keeper wicket", None, 1).expect("recall");
     assert_eq!(out.hits.len(), 1);
 }
+
+use super::recall::{recall_with, RecallConfig};
+
+fn plural_fixture(root: &Path) {
+    std::fs::write(root.join("app.rs"), "fn file() {}\nfn keeper() {}\n").expect("write");
+}
+
+fn plural_build(root: &Path) -> (rusqlite::Connection, super::vectors::Memtable) {
+    let plugins = super::extract::plugins();
+    let text = std::fs::read_to_string(root.join("app.rs")).expect("read");
+    let table = super::extract::extract_file(&plugins, "app.rs", &text)
+        .expect("extract")
+        .expect("claimed");
+    let db = root.join("index.db");
+    super::index::build_index(&db, root, &[("app.rs".to_string(), table)], &[]).expect("build");
+    (
+        super::index::open_readonly(&db).expect("open"),
+        super::vectors::Memtable::default(),
+    )
+}
+
+#[test]
+fn recall_with_full_matches_recall() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, staged) = build(dir.path());
+    for query in ["uniquesym", "keeper wicket", "zzzqqq", "   "] {
+        let base = recall(&conn, &staged, query, None, 10).expect("recall");
+        let full =
+            recall_with(&conn, &staged, query, None, 10, RecallConfig::Full).expect("recall_with");
+        assert_eq!(base.rung, full.rung, "{query}");
+        assert_eq!(base.attempted, full.attempted, "{query}");
+        assert_eq!(
+            base.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>(),
+            full.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>(),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn precise_only_never_reaches_the_phrase_rung() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, staged) = build(dir.path());
+    // "keeper wicket" abstains precise (no such symbol) but fires
+    // phrase on the shipped ladder; precise-only must stay empty.
+    let out = recall_with(
+        &conn,
+        &staged,
+        "keeper wicket",
+        None,
+        10,
+        RecallConfig::PreciseOnly,
+    )
+    .expect("recall");
+    assert_eq!(out.attempted, vec![super::recall::Rung::Precise]);
+    assert!(out.hits.is_empty());
+}
+
+#[test]
+fn phrase_only_never_consults_verbs() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, staged) = build(dir.path());
+    // "uniquesym" would fire precise; phrase-only must skip it even
+    // though the symbol exists.
+    let out = recall_with(
+        &conn,
+        &staged,
+        "uniquesym",
+        None,
+        10,
+        RecallConfig::PhraseOnly,
+    )
+    .expect("recall");
+    assert_eq!(out.attempted, vec![super::recall::Rung::Phrase]);
+}
+
+#[test]
+fn lemma_off_uses_surface_groups() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    plural_fixture(dir.path());
+    let (conn, staged) = plural_build(dir.path());
+    // "KEEPER" abstains precise (exact match is case-sensitive)
+    // but the surface group ["keeper"] still recalls the fragment.
+    // Wire proof, independent of engine deltas: LemmaOff hits equal
+    // the direct surface-groups search fused once, and the attempted
+    // trail shows precise ran first and abstained.
+    let groups = super::lemma::surface_groups("KEEPER");
+    assert_eq!(groups, vec![vec!["keeper".to_string()]]);
+    let rows =
+        super::index::search_expanded(&conn, &groups, &[], 10, &super::index::SearchFilter::all())
+            .expect("search");
+    assert!(!rows.is_empty(), "surface keeper must recall");
+    let expected = super::recall::fuse(
+        &[RouteHits {
+            route: Route::Lexical,
+            ids: rows.into_iter().map(|hit| hit.id).collect(),
+        }],
+        super::recall::RRF_K,
+    );
+    let out =
+        recall_with(&conn, &staged, "KEEPER", None, 10, RecallConfig::LemmaOff).expect("recall");
+    assert_eq!(
+        out.attempted,
+        vec![super::recall::Rung::Precise, super::recall::Rung::Phrase]
+    );
+    assert_eq!(
+        out.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>(),
+        expected.iter().map(|hit| &hit.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn lemma_off_drops_inflected_only_matches() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    plural_fixture(dir.path());
+    let (conn, staged) = plural_build(dir.path());
+    // "files" is not a symbol (precise abstains); the full ladder
+    // recalls `file` through the lemma variant, surface-only must
+    // not bridge the inflection.
+    let full = recall_with(&conn, &staged, "files", None, 10, RecallConfig::Full).expect("recall");
+    assert!(!full.hits.is_empty(), "full ladder bridges files→file");
+    let off =
+        recall_with(&conn, &staged, "files", None, 10, RecallConfig::LemmaOff).expect("recall");
+    assert!(off.hits.is_empty(), "surface-only must not bridge");
+}
+
+#[test]
+fn no_fusion_runs_unsuppressed_and_fuses_the_union() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, staged) = build(dir.path());
+    // "uniquesym" fires precise; suppression off means phrase runs
+    // anyway and the union fuses once.
+    let out =
+        recall_with(&conn, &staged, "uniquesym", None, 10, RecallConfig::FuseAll).expect("recall");
+    assert_eq!(
+        out.attempted,
+        vec![super::recall::Rung::Precise, super::recall::Rung::Phrase]
+    );
+    let precise_ids: Vec<String> = super::verbs::symbol(&conn, "uniquesym")
+        .expect("verbs")
+        .into_iter()
+        .map(|hit| hit.id)
+        .collect();
+    let phrase_rows = super::index::search_expanded(
+        &conn,
+        &super::lemma::lemma_groups("uniquesym"),
+        &[],
+        10,
+        &super::index::SearchFilter::all(),
+    )
+    .expect("search");
+    let expected = super::recall::fuse(
+        &[
+            RouteHits {
+                route: Route::Precise,
+                ids: precise_ids,
+            },
+            RouteHits {
+                route: Route::Lexical,
+                ids: phrase_rows.into_iter().map(|hit| hit.id).collect(),
+            },
+        ],
+        super::recall::RRF_K,
+    );
+    assert_eq!(
+        out.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>(),
+        expected.iter().map(|hit| &hit.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn fuse_all_agrees_with_ladder_on_a_single_rung() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, staged) = build(dir.path());
+    // Precise abstains, so only phrase posts: fusion over one route
+    // is the ladder result.
+    let ladder = recall_with(
+        &conn,
+        &staged,
+        "keeper wicket",
+        None,
+        10,
+        RecallConfig::Full,
+    )
+    .expect("recall");
+    let fused = recall_with(
+        &conn,
+        &staged,
+        "keeper wicket",
+        None,
+        10,
+        RecallConfig::FuseAll,
+    )
+    .expect("recall");
+    assert_eq!(
+        ladder.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>(),
+        fused.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn ablation_runs_are_deterministic() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, staged) = build(dir.path());
+    for config in [
+        RecallConfig::Full,
+        RecallConfig::PreciseOnly,
+        RecallConfig::PhraseOnly,
+        RecallConfig::LemmaOff,
+        RecallConfig::FuseAll,
+    ] {
+        let first = recall_with(&conn, &staged, "keeper wicket", None, 10, config).expect("recall");
+        let second =
+            recall_with(&conn, &staged, "keeper wicket", None, 10, config).expect("recall");
+        assert_eq!(
+            first.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>(),
+            second.hits.iter().map(|hit| &hit.id).collect::<Vec<_>>(),
+            "{config:?}"
+        );
+    }
+}

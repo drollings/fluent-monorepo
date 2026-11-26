@@ -94,6 +94,13 @@ pub mod composer;
 /// steers on these until a later milestone earns it.
 pub mod intent;
 
+/// Intent-routed recall: caller-seeking serves the verbs callers
+/// path, definition-seeking serves symbol lookup, everything else
+/// runs the ordered ladder. Steering needs a resolved symbol and a
+/// non-empty verbs answer, else the ladder serves — an
+/// unresolvable target is never an empty answer.
+pub mod route;
+
 /// Standalone maintenance command: format/lint waves with fingerprints,
 /// a witness pass, journaled intents with revert records, rename
 /// adoption, and stuck flags. Reads live bytes plus receipts; sync and
@@ -215,3 +222,15 @@ mod scoring_tests;
 #[cfg(test)]
 #[path = "../tests/hermetic.rs"]
 mod hermetic_tests;
+
+#[cfg(test)]
+#[path = "../tests/route.rs"]
+mod route_tests;
+
+
+
+
+
+
+
+

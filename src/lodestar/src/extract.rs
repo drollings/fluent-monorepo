@@ -12,6 +12,8 @@ pub enum SymbolKind {
     Function,
     Class,
     Method,
+    /// Markdown document section (heading span, no calls).
+    Section,
 }
 
 /// One definition: name, kind, and 1-based line span.
@@ -651,11 +653,175 @@ impl LanguagePlugin for PythonPlugin {
     }
 }
 
+/// Markdown section splitter: ATX headings outside fenced code
+/// blocks delimit fragments; leading prose becomes a stem-named
+/// preface. Deliberately not a CommonMark parser — indented code
+/// blocks and lazy continuations are out of scope, fenced blocks
+/// are tracked so fenced `#` lines never split. No tree-sitter
+/// grammar exists on this path by design: headings are line syntax,
+// which keeps prose out of the grammar-audit fixtures.
+fn markdown_sections(text: &str, stem: &str) -> Vec<CodeSymbol> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut bounds: Vec<(usize, String)> = Vec::new();
+    let mut in_fence = false;
+    for (index, line) in lines.iter().enumerate() {
+        let stripped = line.trim_start();
+        if stripped.starts_with("```") || stripped.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        let hashes = stripped.chars().take_while(|c| *c == '#').count();
+        let rest = &stripped[hashes.min(stripped.len())..];
+        if (1..=6).contains(&hashes) && (rest.is_empty() || rest.starts_with([' ', '\t'])) {
+            let mut name = rest.trim().to_string();
+            while name.ends_with('#') {
+                name.pop();
+            }
+            bounds.push((index, name.trim_end().to_string()));
+        }
+    }
+    let mut symbols = Vec::new();
+    if bounds.is_empty() {
+        if lines.iter().any(|line| !line.trim().is_empty()) {
+            symbols.push(CodeSymbol {
+                name: stem.to_string(),
+                kind: SymbolKind::Section,
+                start_line: 1,
+                end_line: lines.len() as u32,
+            });
+        }
+        return symbols;
+    }
+    if bounds[0].0 > 0
+        && lines[..bounds[0].0]
+            .iter()
+            .any(|line| !line.trim().is_empty())
+    {
+        symbols.push(CodeSymbol {
+            name: stem.to_string(),
+            kind: SymbolKind::Section,
+            start_line: 1,
+            end_line: bounds[0].0 as u32,
+        });
+    }
+    for (position, (start, name)) in bounds.iter().enumerate() {
+        let end = bounds
+            .get(position + 1)
+            .map_or(lines.len(), |(next, _)| *next);
+        symbols.push(CodeSymbol {
+            name: name.clone(),
+            kind: SymbolKind::Section,
+            start_line: *start as u32 + 1,
+            end_line: end as u32,
+        });
+    }
+    symbols
+}
+
+/// Markdown parser: line scanner, no grammar to load and nothing
+/// that can fail on prose — unparseable input is not a concept
+/// here, so every file yields sections or nothing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MarkdownParser;
+
+impl SymbolParser for MarkdownParser {
+    fn parse_symbols(&mut self, path: &str, text: &str) -> Result<Vec<CodeSymbol>, ExtractError> {
+        let stem = path
+            .rsplit('/')
+            .next()
+            .unwrap_or(path)
+            .strip_suffix(".md")
+            .unwrap_or(path);
+        Ok(markdown_sections(text, stem))
+    }
+}
+
+/// Markdown node-kind knowledge: no tree-sitter nodes flow through
+/// this parser, so every kind answers false by construction.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MarkdownBehavior;
+
+impl LanguageBehavior for MarkdownBehavior {
+    fn is_comment(&self, _kind: &str) -> bool {
+        false
+    }
+
+    fn is_string(&self, _kind: &str) -> bool {
+        false
+    }
+}
+
+/// Markdown calls: prose cites, it never calls. Empty by design —
+/// relationship rows stay code-only, so no prose span can invent
+/// a call edge.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MarkdownCalls;
+
+impl CallSites for MarkdownCalls {
+    fn call_sites(&mut self, _path: &str, _text: &str) -> Result<Vec<CodeCall>, ExtractError> {
+        Ok(Vec::new())
+    }
+}
+
+/// Markdown imports: none. Prose links are not module specifiers
+/// and must never enter the dependents graph as edges.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MarkdownImports;
+
+impl ImportPaths for MarkdownImports {
+    fn import_paths(&mut self, _path: &str, _text: &str) -> Result<Vec<String>, ExtractError> {
+        Ok(Vec::new())
+    }
+}
+
+/// Markdown language plugin: sections as fragments, no calls, no
+/// imports. Claimed by extension like every other language.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MarkdownPlugin;
+
+impl LanguagePlugin for MarkdownPlugin {
+    type Parser = MarkdownParser;
+    type Behavior = MarkdownBehavior;
+    type Calls = MarkdownCalls;
+    type Imports = MarkdownImports;
+
+    fn id(&self) -> &'static str {
+        "markdown"
+    }
+
+    fn extensions(&self) -> &'static [&'static str] {
+        &["md"]
+    }
+
+    fn parser(&self) -> Result<Self::Parser, ExtractError> {
+        Ok(MarkdownParser)
+    }
+
+    fn behavior(&self) -> Self::Behavior {
+        MarkdownBehavior
+    }
+
+    fn calls(&self) -> Result<Self::Calls, ExtractError> {
+        Ok(MarkdownCalls)
+    }
+
+    fn imports(&self) -> Result<Self::Imports, ExtractError> {
+        Ok(MarkdownImports)
+    }
+}
+
 /// Registry: every shipped language behind the object-safe facade.
 /// Adding a language extends this list; no caller branches on it.
 #[must_use]
 pub fn plugins() -> Vec<Arc<dyn Language>> {
-    vec![Arc::new(RustPlugin), Arc::new(PythonPlugin)]
+    vec![
+        Arc::new(RustPlugin),
+        Arc::new(PythonPlugin),
+        Arc::new(MarkdownPlugin),
+    ]
 }
 
 /// Dispatch by extension (`rs`, not `.rs`).

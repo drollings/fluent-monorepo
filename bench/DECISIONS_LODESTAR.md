@@ -456,3 +456,265 @@
   (c) verify query paged. Remaining: the query-pipeline rework to
   the X>=0.45 / Y>=0.9P-0.8R forward bars (current 0.1940 is
   demo-grade), plus the graph question.
+
+## Rework chain M30-M34 appended (audit forward bars need owners)
+- The audit's X>=0.45 / Y>=0.9P-0.8R bars bound "the query-pipeline
+  rework" but no milestone owned it, so M23/M25 blocked on a
+  vapor milestone. M30-M34 now own it, ordered by evidence
+  dependency: M30 diagnose (ablations + content audit, no new
+  capability), M31 index content (doc column currently bound "",
+  call-edge reachability; codanna relationships taken, blind
+  docstring trust refused), M32 NL routing steers behind bars
+  (D4: NL can't reach verbs today; codanna verb UX is the target,
+  its missing routing the gap), M33 recall routes one at a time
+  (lemma unification, OR-budget, optional OpenAI backfill;
+  local models stay banned), M34 gate calibration + X/Y check
+  (macro = mean of per-class means; unblocks M23/M25 on green).
+- Peer rule per milestone: take codanna relationships/verb UX,
+  guidance pipeline/gate doctrine, ck granularity keying; refuse
+  codanna junk + blind trust, guidance coupled loops, ck
+  brute-force. Each sub-change independently revertible with
+  post-mortem on failure.
+- Bin-stays-thin invariant recorded (pure compute + format,
+  no second surface, machine stdout / diagnostic stderr).
+
+## M30 — recall attribution + content audit (diagnose, no new capability)
+
+- Commands (repo root; fresh monorepo index, 1607 files, current
+  binary): `bench run-live --stack bench/stacks/default.json
+  --goldens bench/goldens/lodestar-dev.jsonl --search-bin
+  ./target/debug/lodestar --workspace /opt/src/rust/monorepo --db
+  <state>/index.db --out run-<cfg>.json [--ablate <cfg>]` per
+  config in {full, precise, phrase, no-gate, no-lemma, no-fusion},
+  batch driver, limit 10. Full reproduces the rebase exactly
+  (n=192 nDCG 0.1940 on a fresh index — determinism holds).
+- Measured (nDCG@10; machine-readable twin at
+  `bench/results/lodestar-m30-ablation.json`, paired bootstrap CIs
+  over 192 per-query deltas, seed 42): full 0.1940; precise 0.0729
+  (CI [-0.157,-0.087], 0 up / 48 down — a precision instrument, not
+  a recall route); phrase 0.1888 (CI [-0.016,+0.000], 0 up / 1
+  down); no-gate 0.2173 (CI [+0.011,+0.038], 13 up / 1 down);
+  no-lemma 0.2309 (CI [+0.019,+0.058], 21 up / 2 down); no-fusion
+  0.1940 (CI exactly 0 on all 192 — suppression costs nothing).
+  Per-class moves: no-gate identifier 0.164→0.227, relational
+  0.025→0.034; no-lemma relational 0.025→0.161, concept
+  0.012→0.106, literal 0.379→0.358 (only regression anywhere).
+  Controls stay 0/13 abstained in every config except precise
+  (13/13 — exact match never fires on nonsense).
+- Reading (diagnostic, not claims — both overall deltas sit below
+  the MDE 0.05 bar): the gate over-filters on real retrieval
+  (identifier recall 0.435→0.613 ungated); lemma query-expansion
+  floods ranking (OR-flood, D4 mechanism F21 confirmed live);
+  suppression is free. Literal is the only class where expansion
+  helps, so any lemma change must carry a literal tripwire.
+- Content audit (`bench/scripts/lodestar-content-audit.py`, twin at
+  `bench/results/lodestar-m30-content.json`, rerunnable):
+  doc column bound empty at every insert (0/22152 populated) —
+  doc-prose structurally unservable (0.000 symbol/content/doc
+  coverage on all 14); relational caller linkage present for all
+  30 goldens (calls table covers them) while relational
+  recall@10 is 0.067 — the data is indexed, the route is missing;
+  concept vocabulary fully covered (1.000) with nDCG 0.0116 —
+  ranking/routing failure, not vocabulary; identifier names
+  reachable (0.968) with nDCG 0.164 — ranking/gating failure.
+- Verdict: KEEP (diagnose only; nothing shipped). M31 inherits:
+  doc column + caller-name reachability with doc-prose recall@10
+  > 0 and relational lift bars, else revert. M32 inherits: NL
+  verbs unreachable (data present, route absent). M33 inherits:
+  lemma expansion helps literals (+0.02) and floods everything
+  else — per-route interaction audits, not a global toggle. M34
+  inherits: the gate drops kept goldens (identifier recall
+  0.435→0.613 ungated); calibration must re-derive the floor on
+  this retrieval, not the stub's.
+
+## M31 — index content completeness (doc column + call-edge reachability)
+
+- Commands (repo root; fresh monorepo index, 1714 files, current
+  binary): `lodestar init --state-dir <state>` + `lodestar index
+  --root /opt/src/rust/monorepo --state-dir <state>`, then `cargo
+  xtask bench run-live --stack bench/stacks/default.json --goldens
+  bench/goldens/lodestar-dev.jsonl --search-bin ./target/debug/lodestar
+  --workspace /opt/src/rust/monorepo --db <state>/index.db --out
+  run-m31-full.json --jobs 8`. Fresh index holds 23,149 fragments
+  (4,621 with doc prose, 955 markdown sections across 106 .md files).
+  Twin at `bench/results/lodestar-m31.json`.
+- Measured (nDCG@10; M30 baselines in parens): overall 0.2981
+  (0.1940, +0.104 — above the 0.05 MDE, a real move); doc-prose
+  0.3941 (0.0000) with recall@10 0.50 (was 0.00); relational
+  0.1175 (0.0253, +0.092) with recall@10 0.267 (was 0.067);
+  identifier 0.3662 (0.1640, +0.202) with recall@10 0.484 (was
+  0.436); concept 0.0027 (0.0116, -0.009); literal 0.3641
+  (0.3786, -0.015); controls 0/13 abstain, unchanged.
+- Reading: both pre-registered bars clear by margin — doc-prose
+  recall@10 > 0 (0.50) and relational improves (+0.092 nDCG,
+  4x recall@10). Identifier lift is positive spillover, not a
+  regression: denormalized caller/callee names serve identifier
+  queries the same way they serve relational ones. Concept and
+  literal moves sit below the MDE (noise, never claims). 0
+  unpredicted moves in the regression sense: nothing a bar
+  protects dropped.
+- Convergence proof (the load-bearing invariant): staged syncs
+  converge byte-wise with fresh builds on fragment identity,
+  content, and doc — addition and deletion directions both
+  pinned. One round of graph-aware invalidation suffices because
+  re-parsed files are byte-identical, so their own edges cannot
+  change further. Caller-less (module-level) edges are excluded:
+  they enter neither relationship map, so they move no fragment.
+- Incidental repair: the denormalized content moved the vector
+  self-recall test's query off its stored vector (raw span vs
+  indexed content). The store promises identity over what it
+  holds, so the test now embeds the indexed content verbatim.
+- Verdict: KEEP (bars clear). M32 inherits: relational data is
+  now reachable but NL still cannot steer to the verb path (data
+  present, route absent — unchanged from M30). M33 inherits:
+  lemma flood and gate over-filter readings stand; literal
+  tripwire still required. M34 inherits: calibration set is now
+  0.2981 retrieval with serving doc/relational classes.
+
+## M32 — NL routing that steers (intent behind bars)
+
+- Commands (repo root; M31 index reused — M32 is query-side only,
+  1714 files): `cargo xtask bench run-live --stack
+  bench/stacks/default.json --goldens
+  bench/goldens/lodestar-dev.jsonl --search-bin
+  ./target/debug/lodestar --workspace /opt/src/rust/monorepo --db
+  <m31-state>/index.db --out run-m32-full.json --jobs 8`. Twin at
+  `bench/results/lodestar-m32.json`.
+- Blind calibration (75 queries, symbols disjoint from tune,
+  held-out, and battery; bars 0.8/0.8, controls silent): all four
+  intents 1.000/1.000, 0 misses, 18/18 controls Unknown. The M14
+  rules generalized only over single-word symbols — snake_case
+  dropped the of-target into dependents, the where-copula hid the
+  symbol, question words moved seats. Repairs are structural
+  (dependent fallbacks, copula-aware where-target), and the M14
+  tune + held-out + controls stay green beside the blind set.
+- Measured (nDCG@10; M31 baselines in parens): overall 0.4158
+  (0.2981, +0.118 — above the 0.05 MDE twice over); relational
+  0.4267 (0.1175, +0.309) with recall@10 0.80 (was 0.27);
+  identifier 0.5134 (0.3662, +0.147) with recall@10 0.69 (was
+  0.48); concept 0.1105 (0.0027, +0.108) — definition-seeking
+  verdicts on "what does X do" serve the definition files the
+  concept goldens grade 2; doc-prose 0.3941 and literal 0.3641
+  byte-identical (ladder serves, nothing steers there); controls
+  0/13 abstain, unchanged.
+- Bars: H-48 holds — no class below its M31 floor minus noise
+  (worst move: none negative beyond 0.0000). Misroute budget
+  holds: 66 steered-and-served, 2 with recall@10 == 0 (0.030 <
+  0.20). Both misroutes serve real-but-unlisted callers (test
+  files calling the target) against partial frozen goldens —
+  mechanism right, coverage partial; goldens stay frozen.
+- Steering discipline (pre-registered, kept): confidence >= 0.7
+  with a resolving target (callers verb non-empty for
+  caller-seeking); a verbs arm the gate empties falls back to the
+  ladder arm under the same gate, so new routes lift but never
+  starve. The gate stays the single narrowing authority; the
+  fallback replays ladder bytes exactly on starvation.
+- Verdict: KEEP (bars clear by margin). M33 inherits: lemma
+  flood and gate over-filter readings stand — routing moved
+  concept +0.108 through the same gate, so M33's per-route work
+  now has a stronger floor to calibrate against. X is 0.4158
+  against the 0.45 forward bar; the remaining gap is
+  ranking/flooding, not missing content.
+
+## M33(1) — one normalizer, two halves (gate units + surface targets)
+
+- Commands: same battery harness as M32 on the M31 index (query-side
+  only); two re-scores, one per half. Twin at
+  `bench/results/lodestar-m33.json`.
+- Half one, gate-unit unification (floor and grounding both count
+  atoms): overall 0.4158 -> 0.4812 (+0.065, above MDE);
+  identifier 0.5134 -> 0.7059 (+0.193) with recall@10 0.92;
+  relational +0.021; concept/literal/doc-prose byte-identical;
+  controls 0/13. The verbs arms the M32 fallback starved now
+  survive their own floor. Verdict: KEEP.
+- Half two, surface-case targets (verdicts name the token via the
+  pipeline's own lemma map, never the stem): overall 0.4812 ->
+  0.5087 (+0.027, below MDE — the bar was targeted lift);
+  concept 0.1105 -> 0.2539 (+0.143) with recall@10 0.41 (was
+  0.21); identifier/doc-prose/literal identical; relational
+  -0.011 (noise). 25 winnable concept queries confirmed by
+  symbol-table audit. One flip analyzed, not chased: rel-011
+  ladder-served a golden via BM25 under a stemmed target, verbs
+  now serve the five true call sites (all in one unlisted file)
+  — mechanism right, golden partial, budget absorbs it
+  (steered misroutes 3/67 = 0.045 < 0.20). Verdict: KEEP.
+- Macro X after (1): 0.4310 against the 0.45 forward bar (gap
+  0.019). Remaining misses: 5 unresolvable identifier symbols
+  (no index key — nothing to serve), 6 unresolvable concept
+  symbols, literal/doc-prose flood misses. (2) owns the flood.
+
+## M33(2) — flood budget (three variants, third kept)
+
+- The probe refuted the premise twice before the kept variant.
+  Flooded groups almost never carried lemma variants (surface ==
+  expanded on most NL queries), so a variant-based budget would
+  change nothing; and starving the OR demoted prose goldens
+  that legitimately share question phrasing (doc-prose r@10
+  -0.07 on attempt 1, nDCG -0.099 on attempt 2). Both reverted
+  with the mechanism logged, not the numbers mourned.
+- Kept variant: the AND keeps every group, the OR drops pure
+  filler groups (shared stopwords plus question/definition/
+  caller frame words — the shared table cannot grow these, it
+  feeds index bytes). AND-served queries replay byte-identically
+  (the precision arm is never budgeted); only the fallback swaps
+  filler breadth for content words. G6 interaction tests pin the
+  split (AND keeps filler, OR drops it, all-filler never
+  silences); 302 gate tests green.
+- Measured (M33b baselines in parens): overall 0.5087 -> 0.5490
+  (+0.040, below MDE — the bar was targeted lift); doc-prose
+  0.3941 -> 0.5044 (+0.110) with recall@10 0.57; concept 0.2539
+  -> 0.3969 (+0.143) with recall@10 0.64; identifier +0.006,
+  relational +0.000, literal +0.007 (tripwire holds — code
+  queries carry little filler, and their AND-served wins replay
+  byte-identically). Zero regressions anywhere; controls
+  0/13. Verdict: KEEP.
+- Macro X after M33: 0.4842 against the 0.45 forward bar — the
+  gap is closed, but M33 does not claim the unblock (M34 owns
+  the X/Y check on this retrieval).
+- (3) OpenAI backfill: SKIPPED, per the pre-registered
+  condition. The gap it was optioned against no longer exists,
+  and backfill without serving-time query vectors has no
+  mechanism to move any bar (the vector rung needs a query
+  vector; adding OpenAI inference to the serving path was never
+  bought). No code written, nothing to revert.
+
+## M34 — gate calibration on real retrieval (SPLIT: X green, Y red)
+
+- Method: keep/drop measured offline per query (route_gated at
+  floors 0/1/2/3/99 on the frozen battery + 20 hand-written
+  near-miss queries), joined with golden paths; battery re-scored
+  once on the final gate for X. Twin at
+  `bench/results/lodestar-m34.json`.
+- Y (keep/drop, pre-registered decision-level): Y-P =
+  served-with-golden / served-nonempty = 0.734; Y-R =
+  served-with-golden / answerable = 0.726. Bars 0.9/0.8: RED on
+  both. Hit-micro precision is 0.214 (expected at k=10 with few
+  goldens per query — the bar was never hit-level). Near-miss
+  silence 7/20; controls 0/13 served-empty (negatives score a
+  vacuous 1.0 — the abstain ratchet died honestly at M23 and
+  nothing here resurrects it; silence is reported, not claimed).
+- Floor tuning (pre-registered range 0-3 + incumbent policy):
+  floor1 == keep-all in practice (every ladder hit grounds >=1
+  atom, so 0/1 never filter — the term floor only ever bound
+  long queries); floor2+ drops goldens faster than junk
+  (0.638/0.453); the scaled policy (n/2 clamp 1-3) is optimal at
+  0.734/0.726. Tuning confirms the incumbent: no gate change.
+  Vector margin stays keep-all — moot with no query vectors;
+  calibrating it would be theater (recorded, not tuned).
+- Gate grounding hardened alongside (filler-blind atom counting,
+  one shared filler list with MATCH): fixture-pinned, battery-
+  neutral (0/192 moves), control-silence unchanged (junk grounds
+  content words, not filler). Kept as a guard, not a lever —
+  unobservable on the battery is stated, not hidden.
+- X (macro-nDCG, mean of the five content-class means):
+  0.4842 against the 0.45 bar — GREEN (margin 0.034).
+- Verdict: SPLIT. X clears; Y does not. M23/M25 REMAIN BLOCKED,
+  now on Y only (the X gap closed across M31-M34: 0.1940 ->
+  0.4842). Named remainder for a follow-up: (a) what-rule
+  target repair for pred-"what" concept queries (~+10 R by
+  attribution); (b) weighted grounding (IDF-style) so common-
+  word junk stops outranking rare-word goldens — the floor
+  cannot separate them by count (proven: every floor >=2 drops
+  goldens faster); (c) rank-depth recovery for the 7 kept-but-
+  buried goldens. None of (a)-(c) fits M34's pre-registered
+  tune-only range, so none ships here.

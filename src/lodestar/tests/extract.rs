@@ -233,3 +233,78 @@ fn third_language_plugs_in_behind_the_trait_only() {
     assert!(plugin.is_comment("remark"));
     assert!(!plugin.is_comment("identifier"));
 }
+
+#[test]
+fn registry_claims_markdown_by_extension() {
+    let by_ext: Vec<(&str, &str)> = plugins()
+        .iter()
+        .flat_map(|plugin| {
+            plugin
+                .extensions()
+                .iter()
+                .map(move |ext| (*ext, plugin.id()))
+        })
+        .collect();
+    assert!(by_ext.contains(&("md", "markdown")));
+    assert!(plugin_for("markdown").extensions().contains(&"md"));
+}
+
+#[test]
+fn markdown_sections_become_named_fragments() {
+    let text = std::fs::read_to_string("tests/fixtures/markdown/sample.md").expect("fixture");
+    let plugin = plugin_for("markdown");
+    let (mut symbols, _) = plugin.parse("guide.md", &text).expect("parse");
+    symbols.sort_by_key(|symbol| symbol.start_line);
+    let names: Vec<(&str, super::extract::SymbolKind, u32, u32)> = symbols
+        .iter()
+        .map(|symbol| {
+            (
+                symbol.name.as_str(),
+                symbol.kind,
+                symbol.start_line,
+                symbol.end_line,
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            ("Module table", super::extract::SymbolKind::Section, 1, 4),
+            ("Builders", super::extract::SymbolKind::Section, 5, 14),
+            ("Thresholds", super::extract::SymbolKind::Section, 15, 17),
+        ]
+    );
+}
+
+#[test]
+fn markdown_yields_no_calls_or_imports() {
+    let text = std::fs::read_to_string("tests/fixtures/markdown/sample.md").expect("fixture");
+    let plugin = plugin_for("markdown");
+    let (_, calls) = plugin.parse("guide.md", &text).expect("parse");
+    assert!(calls.is_empty());
+    assert!(plugin
+        .imports("guide.md", &text)
+        .expect("imports")
+        .is_empty());
+    assert!(!plugin.is_comment("atx_heading"));
+    assert!(!plugin.is_string("paragraph"));
+}
+
+#[test]
+fn markdown_preface_becomes_a_stem_named_section() {
+    let plugin = super::extract::plugins()
+        .into_iter()
+        .find(|plugin| plugin.id() == "markdown")
+        .expect("markdown registered");
+    let (symbols, _) = plugin
+        .parse(
+            "notes.md",
+            "Opening paragraph with no heading.\n\n# First\nBody.\n",
+        )
+        .expect("parse");
+    let names: Vec<(&str, u32, u32)> = symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.start_line, symbol.end_line))
+        .collect();
+    assert_eq!(names, vec![("notes", 1, 2), ("First", 3, 4)]);
+}

@@ -1,0 +1,60 @@
+{
+ "battery": "bench/goldens/lodestar-dev.jsonl",
+ "index": {
+  "files_seen": 1714,
+  "note": "fresh monorepo index, current binary (doc column, md sections, denormalized rels)"
+ },
+ "overall": {
+  "ndcg_at_10": 0.2980928859753721,
+  "mrr": 0.3296502976190477,
+  "recall_at_1": 0.3020833333333333,
+  "recall_at_5": 0.375,
+  "recall_at_10": 0.3854166666666667,
+  "control_abstain_rate": 0.0,
+  "queries": 192
+ },
+ "per_class": {
+  "concept": {
+   "n": 39,
+   "ndcg_at_10": 0.0027298627627333244,
+   "recall_at_1": 0.0,
+   "recall_at_10": 0.02564102564102564,
+   "mrr": 0.003663003663003663
+  },
+  "doc-prose": {
+   "n": 14,
+   "ndcg_at_10": 0.3941273257718571,
+   "recall_at_1": 0.2857142857142857,
+   "recall_at_10": 0.5,
+   "mrr": 0.3595238095238095
+  },
+  "identifier": {
+   "n": 62,
+   "ndcg_at_10": 0.3662331122485444,
+   "recall_at_1": 0.4032258064516129,
+   "recall_at_10": 0.4838709677419355,
+   "mrr": 0.431989247311828
+  },
+  "literal": {
+   "n": 34,
+   "ndcg_at_10": 0.364092225792729,
+   "recall_at_1": 0.29411764705882354,
+   "recall_at_10": 0.4411764705882353,
+   "mrr": 0.34803921568627455
+  },
+  "negative": {
+   "n": 13,
+   "ndcg_at_10": 1.0,
+   "recall_at_1": 1.0,
+   "recall_at_10": 1.0,
+   "mrr": 1.0
+  },
+  "relational": {
+   "n": 30,
+   "ndcg_at_10": 0.11746660874521014,
+   "recall_at_1": 0.2,
+   "recall_at_10": 0.26666666666666666,
+   "mrr": 0.21666666666666667
+  }
+ }
+}

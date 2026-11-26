@@ -109,6 +109,7 @@ pub fn no_match_reason(attempted: &[super::recall::Rung]) -> String {
             Rung::Precise => "precise match",
             Rung::Phrase => "corroborating phrase",
             Rung::Vector => "approximate concept",
+            Rung::Verbs => "verbs lookup",
         });
     }
     if rungs.is_empty() {
@@ -146,6 +147,7 @@ pub fn abstention_reason(
             super::recall::Rung::Precise => "precise",
             super::recall::Rung::Phrase => "phrase",
             super::recall::Rung::Vector => "vector",
+            super::recall::Rung::Verbs => "verbs",
         });
     }
     Some(format!(
@@ -164,24 +166,36 @@ pub enum GateError {
     Index(#[from] super::index::IndexError),
 }
 
-/// How many significant query terms one fragment's evidence mentions.
-/// Token-set intersection with camelCase sub-tokens over the symbol
-/// name plus content — never substring.
-fn matched_term_count(name: &str, content: &str, query_terms: &[String]) -> usize {
+/// How many significant query atoms one fragment's evidence
+/// mentions. Atom-set intersection with camelCase sub-tokens over
+/// the symbol name plus content plus doc — never substring. Atoms,
+/// not terms: the floor counts split terms, so grounding must too.
+/// Both sides skip filler words (one shared list with MATCH):
+/// frame overlap is not evidence, so a question-shaped query can
+/// no longer keep its own echo. The doc column counts because
+/// retrieval matches against it: a gate blind to an indexed field
+/// drops what indexing added.
+fn matched_term_count(name: &str, content: &str, doc: &str, query_terms: &[String]) -> usize {
     if query_terms.is_empty() {
         return 0;
     }
-    let mut tokens = common_core::string::tokens_with_camel_subtokens(name);
-    tokens.extend(common_core::string::tokens_with_camel_subtokens(content));
-    query_terms
-        .iter()
-        .filter(|term| {
-            // Identifiers stay whole on the query side but split on
-            // the content side; compare atoms, never substrings.
-            common_core::string::tokens_with_camel_subtokens(term)
-                .iter()
-                .any(|atom| tokens.contains(atom))
-        })
+    let mut tokens = std::collections::BTreeSet::new();
+    for token in common_core::string::tokens_with_camel_subtokens(name)
+        .into_iter()
+        .chain(common_core::string::tokens_with_camel_subtokens(content))
+        .chain(common_core::string::tokens_with_camel_subtokens(doc))
+    {
+        if !common_core::string::is_filler_word(&token) {
+            tokens.insert(token);
+        }
+    }
+    let mut atoms = std::collections::BTreeSet::new();
+    for term in query_terms {
+        atoms.extend(common_core::string::tokens_with_camel_subtokens(term));
+    }
+    atoms
+        .into_iter()
+        .filter(|atom| !common_core::string::is_filler_word(atom) && tokens.contains(atom))
         .count()
 }
 
@@ -213,30 +227,39 @@ pub fn apply_gate(
         let kept = hits.len();
         return Ok((hits, GateReport { kept, dropped: 0 }));
     }
-    // Hit content for grounding: name plus text, fetched per hit —
-    // the set is already limit-cut, so this stays proportional.
+    // Hit content for grounding: name plus text plus doc, fetched
+    // per hit — the set is already limit-cut, so this stays
+    // proportional. Doc counts because retrieval matches it: a
+    // gate blind to an indexed field drops what indexing added.
     let mut statement = conn
         .prepare(
-            "SELECT id, symbol_name, content_text FROM fragments WHERE id IN (SELECT value FROM json_each(?1))",
+            "SELECT id, symbol_name, content_text, doc FROM fragments WHERE id IN (SELECT value FROM json_each(?1))",
         )
         .map_err(super::index::IndexError::from)?;
     let ids = serde_json::json!(hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>());
     let mapped = statement
         .query_map([ids.to_string()], |row| {
-            Ok((row.get::<_, String>(0)?, (row.get(1)?, row.get(2)?)))
+            Ok((
+                row.get::<_, String>(0)?,
+                (
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ),
+            ))
         })
         .map_err(super::index::IndexError::from)?;
-    let evidence: std::collections::HashMap<String, (String, String)> = mapped
+    let evidence: std::collections::HashMap<String, (String, String, String)> = mapped
         .collect::<Result<_, _>>()
         .map_err(super::index::IndexError::from)?;
     let best = best_vector_score(&hits);
     let mut drop = std::collections::HashSet::new();
     for hit in &hits {
-        let (name, content) = evidence
+        let (name, content, doc) = evidence
             .get(&hit.id)
-            .map(|(name, content)| (name.as_str(), content.as_str()))
+            .map(|(name, content, doc)| (name.as_str(), content.as_str(), doc.as_str()))
             .unwrap_or_default();
-        if matched_term_count(name, content, &query_terms) < gate.min_matched_terms {
+        if matched_term_count(name, content, doc, &query_terms) < gate.min_matched_terms {
             drop.insert(hit.id.clone());
             continue;
         }

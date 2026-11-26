@@ -59,14 +59,17 @@ pub fn classify(query: &str) -> IntentVerdict {
     // Caller-seeking: who/what calls X, callers/use of X.
     // Priority first: a call predicate with an object beats the
     // "what is X" shape below ("what calls load" is not a definition
-    // question).
-    if signal.predicate == "call" && signal.direct_object.is_some() {
-        return verdict(
-            Intent::CallerSeeking,
-            0.9,
-            &signal,
-            signal.direct_object.clone(),
-        );
+    // question). The object falls back to the unattached dependent:
+    // snake_case names parse as `dep`, not `pobj`, so the of-target
+    // lands in dependents instead of arguments.
+    if signal.predicate == "call"
+        && (signal.direct_object.is_some() || !signal.dependents.is_empty())
+    {
+        let target = signal
+            .direct_object
+            .clone()
+            .or_else(|| signal.dependents.first().cloned());
+        return verdict(Intent::CallerSeeking, 0.9, &signal, target);
     }
     if signal.predicate == "use"
         && signal.subject.as_deref() == Some("who")
@@ -79,7 +82,9 @@ pub fn classify(query: &str) -> IntentVerdict {
             signal.direct_object.clone(),
         );
     }
-    if signal.predicate == "caller" && has_of_arg(&signal) {
+    if signal.predicate == "caller"
+        && (has_of_arg(&signal) || !signal.dependents.is_empty())
+    {
         return verdict(Intent::CallerSeeking, 0.85, &signal, of_arg(&signal));
     }
     if signal.direct_object.as_deref() == Some("caller") && has_of_arg(&signal) {
@@ -107,7 +112,7 @@ pub fn classify(query: &str) -> IntentVerdict {
             Intent::DefinitionSeeking,
             0.8,
             &signal,
-            Some(signal.predicate.clone()),
+            where_target(&signal),
         );
     }
     if signal.direct_object.as_deref() == Some("definition") && has_of_arg(&signal) {
@@ -117,7 +122,16 @@ pub fn classify(query: &str) -> IntentVerdict {
         return verdict(Intent::DefinitionSeeking, 0.8, &signal, of_arg(&signal));
     }
     // Conceptual: how/why questions, explanations, about-topics.
-    if signal.qualifiers.iter().any(|q| q == "how" || q == "why") {
+    // The question word qualifies single-word subjects but drops to
+    // an unattached dependent beside multi-word ones — either seat
+    // counts, since the ladder serves every conceptual query the
+    // same way regardless of where the parser files the word.
+    if signal.qualifiers.iter().any(|q| q == "how" || q == "why")
+        || signal
+            .dependents
+            .iter()
+            .any(|dependent| dependent == "how" || dependent == "why")
+    {
         return verdict(
             Intent::Conceptual,
             0.85,
@@ -125,13 +139,14 @@ pub fn classify(query: &str) -> IntentVerdict {
             signal.direct_object.clone(),
         );
     }
-    if signal.predicate == "explain" && signal.direct_object.is_some() {
-        return verdict(
-            Intent::Conceptual,
-            0.7,
-            &signal,
-            signal.direct_object.clone(),
-        );
+    if signal.predicate == "explain"
+        && (signal.direct_object.is_some() || !signal.dependents.is_empty())
+    {
+        let target = signal
+            .direct_object
+            .clone()
+            .or_else(|| signal.dependents.first().cloned());
+        return verdict(Intent::Conceptual, 0.7, &signal, target);
     }
     if signal.arguments.iter().any(|(prep, _)| prep == "about") {
         let target = signal
@@ -154,6 +169,32 @@ fn of_arg(signal: &spacy_rs::routing::RoutingSignal) -> Option<String> {
         .iter()
         .find(|(prep, _)| prep == "of" || prep == "to")
         .map(|(_, object)| object.clone())
+        // Parser fallback: names the grammar cannot attach (dep,
+        // not pobj) land in dependents; the head's lone nominal
+        // dependent is the of-target by construction.
+        .or_else(|| signal.dependents.first().cloned())
+}
+
+/// The defined symbol in a where-construction: the attached object
+/// when the parser keeps one, else the predicate unless it is the
+/// copula or the construction word itself, else the content
+/// dependent. Single-word symbols surface as the predicate;
+/// snake_case drops to a dependent and SCREAMING to the object.
+fn where_target(signal: &spacy_rs::routing::RoutingSignal) -> Option<String> {
+    if let Some(object) = signal.direct_object.clone() {
+        return Some(object);
+    }
+    if signal.predicate != "be" && signal.predicate != "defined" {
+        return Some(signal.predicate.clone());
+    }
+    if let Some(symbol) = signal
+        .dependents
+        .iter()
+        .find(|dependent| *dependent != "be" && *dependent != "defined")
+    {
+        return Some(symbol.clone());
+    }
+    Some(signal.predicate.clone())
 }
 
 fn verdict(
@@ -166,8 +207,28 @@ fn verdict(
         intent,
         confidence,
         predicate: Some(signal.predicate.clone()),
-        target,
+        target: target.map(|name| surface_for(signal, &name).unwrap_or(name)),
     }
+}
+
+/// Surface token for a lemma: the pipeline lemmatizes heads
+/// ("PipelineStats" -> "pipelinestat") but the index keys surface
+/// forms, so targets name the token, never the lemma. Inverts the
+/// pipeline's own lemma mapping first, falls back to a
+/// case-insensitive token match; no match keeps the lemma and
+/// resolution fails closed downstream.
+fn surface_for(signal: &spacy_rs::routing::RoutingSignal, lemma: &str) -> Option<String> {
+    if let Some(index) = signal.lemmas.iter().position(|other| other == lemma) {
+        if let Some(token) = signal.tokens.get(index) {
+            return Some(token.clone());
+        }
+    }
+    let want = lemma.to_lowercase();
+    signal
+        .tokens
+        .iter()
+        .find(|token| token.to_lowercase() == want)
+        .cloned()
 }
 
 fn unknown() -> IntentVerdict {

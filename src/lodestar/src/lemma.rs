@@ -105,6 +105,30 @@ fn normalizer() -> &'static Mutex<LemmaNormalizer> {
     })
 }
 
+/// Chunking shared by grouped expansions: one entry per
+/// whitespace chunk, each holding the hyphen-split subparts in
+/// original case (part of speech is case-shaped — lowercasing here
+/// would change the rules that fire downstream). Callers add the
+/// joined compound when it adds a form.
+fn split_chunks(text: &str) -> Vec<Vec<String>> {
+    let mut chunks = Vec::new();
+    for chunk in text.split_whitespace() {
+        let mut subparts = Vec::new();
+        for part in chunk
+            .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+            .filter(|part| !part.is_empty())
+        {
+            for sub in part.split('-').filter(|sub| !sub.is_empty()) {
+                subparts.push(sub.to_string());
+            }
+        }
+        if !subparts.is_empty() {
+            chunks.push(subparts);
+        }
+    }
+    chunks
+}
+
 /// Grouped expansion of one text: one group per whitespace chunk,
 /// each group holding the chunk's surface forms, their rule lemmas,
 /// and the dehyphenated compound plus its lemmas. Groups feed the
@@ -114,25 +138,37 @@ pub fn lemma_groups(text: &str) -> Vec<Vec<String>> {
     let normalizer = normalizer();
     let mut engine = common_core::sync::lock(normalizer);
     let mut groups = Vec::new();
-    for chunk in text.split_whitespace() {
-        // Underscores stay inside tokens (identifiers are whole);
-        // hyphens split but also bridge (dehyphenated compound).
+    for subparts in split_chunks(text) {
         let mut group = BTreeSet::new();
-        let mut subparts = Vec::new();
-        for part in chunk
-            .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
-            .filter(|part| !part.is_empty())
-        {
-            for sub in part.split('-').filter(|sub| !sub.is_empty()) {
-                subparts.push(sub);
-            }
-        }
         for sub in &subparts {
             group.extend(engine.variants(sub));
         }
         if subparts.len() > 1 {
             let joined: String = subparts.join("");
             group.extend(engine.variants(&joined));
+        }
+        if !group.is_empty() {
+            groups.push(group.into_iter().collect());
+        }
+    }
+    groups
+}
+
+/// Surface-only groups: same chunking as `lemma_groups`, but each
+/// group holds only the lowercased surface forms (plus the joined
+/// compound) — no engine variants. The lemma-off ablation varies
+/// query construction only; the index (surface + appended lemmas)
+/// stays fixed, so structure must stay identical here.
+#[must_use]
+pub fn surface_groups(text: &str) -> Vec<Vec<String>> {
+    let mut groups = Vec::new();
+    for subparts in split_chunks(text) {
+        let mut group = BTreeSet::new();
+        for sub in &subparts {
+            group.insert(sub.to_lowercase());
+        }
+        if subparts.len() > 1 {
+            group.insert(subparts.join("").to_lowercase());
         }
         if !group.is_empty() {
             groups.push(group.into_iter().collect());

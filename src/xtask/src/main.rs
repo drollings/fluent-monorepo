@@ -333,6 +333,12 @@ enum BenchCmd {
         /// the spawn count differs.
         #[arg(long, default_value = "batch")]
         driver: String,
+        /// Measurement ablation forwarded to the search binary as
+        /// `--ablate <name>` on every invocation (both transports).
+        /// Absent means the shipped path; the harness never invents
+        /// values — unknown names fail at the binary, loudly.
+        #[arg(long)]
+        ablate: Option<String>,
         /// Paraphrase retrieval mode: drive `{"id","source_id","query"}`
         /// lines instead of goldens and write the retrieval JSONL
         /// (score it later with `bench paraphrase`). `--out` names the
@@ -478,6 +484,7 @@ fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
             out,
             jobs,
             driver,
+            ablate,
             paraphrases,
         } => bench_run_live(
             &stack,
@@ -493,6 +500,7 @@ fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
             &out,
             jobs,
             &driver,
+            ablate.as_deref(),
             paraphrases.as_deref(),
         ),
         BenchCmd::Pareto { results } => {
@@ -884,19 +892,28 @@ fn drive_search(
     db: &std::path::Path,
     limit: usize,
     query: &str,
+    ablate: Option<&str>,
 ) -> anyhow::Result<Vec<String>> {
+    let mut args = vec![
+        "search".to_string(),
+        query.to_string(),
+        "-w".to_string(),
+        workspace.to_string_lossy().into_owned(),
+        "-o".to_string(),
+        db.to_string_lossy().into_owned(),
+        "-l".to_string(),
+        limit.to_string(),
+        "--compact".to_string(),
+    ];
+    // One optional measurement switch, appended verbatim when the
+    // run names one. Unknown names fail at the binary, loudly —
+    // the harness never invents or validates values.
+    if let Some(name) = ablate {
+        args.push("--ablate".to_string());
+        args.push(name.to_string());
+    }
     let output = std::process::Command::new(search_bin)
-        .args([
-            "search",
-            query,
-            "-w",
-            &workspace.to_string_lossy(),
-            "-o",
-            &db.to_string_lossy(),
-            "-l",
-            &limit.to_string(),
-            "--compact",
-        ])
+        .args(&args)
         .output()?;
     if !output.status.success() {
         anyhow::bail!(
@@ -991,10 +1008,11 @@ fn drive_shard_serial(
     db: &std::path::Path,
     limit: usize,
     queries: &[guidance_bench::GoldenQuery],
+    ablate: Option<&str>,
     retrieval: &mut std::collections::HashMap<String, Vec<String>>,
 ) -> anyhow::Result<()> {
     for query in queries {
-        let mut paths = drive_search(search_bin, workspace, db, limit, &query.query)?;
+        let mut paths = drive_search(search_bin, workspace, db, limit, &query.query, ablate)?;
         filter_eval_leaks(&mut paths);
         retrieval.insert(query.id.clone(), paths);
     }
@@ -1018,6 +1036,7 @@ fn drive_shard_batch(
     db: &std::path::Path,
     limit: usize,
     queries: &[guidance_bench::GoldenQuery],
+    ablate: Option<&str>,
     retrieval: &mut std::collections::HashMap<String, Vec<String>>,
 ) -> anyhow::Result<()> {
     if queries.is_empty() {
@@ -1037,20 +1056,23 @@ fn drive_shard_batch(
         input_text.push('\n');
     }
     std::fs::write(&input_path, input_text)?;
-    let output = std::process::Command::new(search_bin)
-        .args([
-            "search-batch",
-            "--input",
-            &input_path.to_string_lossy(),
-            "-w",
-            &workspace.to_string_lossy(),
-            "-o",
-            &db.to_string_lossy(),
-            "-l",
-            &limit.to_string(),
-            "--compact",
-        ])
-        .output()?;
+    let mut command = std::process::Command::new(search_bin);
+    command.args([
+        "search-batch",
+        "--input",
+        &input_path.to_string_lossy(),
+        "-w",
+        &workspace.to_string_lossy(),
+        "-o",
+        &db.to_string_lossy(),
+        "-l",
+        &limit.to_string(),
+        "--compact",
+    ]);
+    if let Some(name) = ablate {
+        command.args(["--ablate", name]);
+    }
+    let output = command.output()?;
     if !output.status.success() {
         anyhow::bail!(
             "batch search failed (input {:?}): {}",
@@ -1107,12 +1129,13 @@ fn drive_shard(
     limit: usize,
     queries: &[guidance_bench::GoldenQuery],
     batch: bool,
+    ablate: Option<&str>,
     retrieval: &mut std::collections::HashMap<String, Vec<String>>,
 ) -> anyhow::Result<()> {
     if batch {
-        drive_shard_batch(search_bin, workspace, db, limit, queries, retrieval)
+        drive_shard_batch(search_bin, workspace, db, limit, queries, ablate, retrieval)
     } else {
-        drive_shard_serial(search_bin, workspace, db, limit, queries, retrieval)
+        drive_shard_serial(search_bin, workspace, db, limit, queries, ablate, retrieval)
     }
 }
 
@@ -1156,6 +1179,7 @@ fn bench_run_live(
     out: &std::path::Path,
     jobs: usize,
     driver: &str,
+    ablate: Option<&str>,
     paraphrases: Option<&std::path::Path>,
 ) -> anyhow::Result<()> {
     let batch = match driver {
@@ -1179,7 +1203,7 @@ fn bench_run_live(
     // binary, missing index, or stale tree fails fast with one clear
     // error instead of dying on query N with a shard error.
     if let Some(first) = queries.first() {
-        drive_search(search_bin, workspace, db, limit, &first.query).map_err(|error| {
+        drive_search(search_bin, workspace, db, limit, &first.query, ablate).map_err(|error| {
             anyhow::anyhow!(
                 "run-live preflight failed (binary {:?}, workspace {:?}, db {:?}): {error}",
                 search_bin,
@@ -1203,6 +1227,7 @@ fn bench_run_live(
             limit,
             &queries,
             batch,
+            ablate,
             &mut retrieval,
         )?;
     } else {
@@ -1212,7 +1237,7 @@ fn bench_run_live(
                 handles.push(scope.spawn(move || {
                     let mut partial: std::collections::HashMap<String, Vec<String>> =
                         std::collections::HashMap::new();
-                    drive_shard(search_bin, workspace, db, limit, shard, batch, &mut partial)?;
+                    drive_shard(search_bin, workspace, db, limit, shard, batch, ablate, &mut partial)?;
                     Ok::<_, anyhow::Error>(partial)
                 }));
             }
@@ -1414,6 +1439,52 @@ mod harness_tests {
         bin
     }
 
+    /// Fixture binary that refuses unless `--ablate <name>` reaches
+    /// it: proves the harness threads the switch on both transports.
+    /// Speaks both verbs like `fixture_search_bin`.
+    fn fixture_ablate_bin(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let bin = dir.join("fake-ablate");
+        let mut script = format!(
+            "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = \"{name}\" ]; then found=1; fi; done\n\
+             if [ \"$found\" != 1 ]; then echo \"missing --ablate {name}\" >&2; exit 1; fi\n\
+             if [ \"$1\" = \"search-batch\" ]; then\n"
+        );
+        for i in 0..3 {
+            script.push_str(&format!(
+                "echo '{{\"id\":\"q-{i:03}\",\"output\":\"{{\\\"count\\\":1,\\\"stages\\\":[{{\\\"source\\\":\\\"src/a.rs\\\"}}]}}\"}}'\n"
+            ));
+        }
+        script.push_str("else\necho '{\"count\":1,\"stages\":[{\"source\":\"src/a.rs\"}]}'\nfi\n");
+        std::fs::write(&bin, script).expect("fixture bin");
+        let mut perms = std::fs::metadata(&bin).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&bin, perms).expect("chmod");
+        bin
+    }
+
+    #[test]
+    fn ablate_flag_reaches_the_binary_on_both_transports() {
+        let dir = scratch_dir();
+        let queries = fixture_queries(3);
+        for batch in [true, false] {
+            let bin = fixture_ablate_bin(&dir, "no-gate");
+            let mut retrieval = std::collections::HashMap::new();
+            drive_shard(
+                &bin,
+                std::path::Path::new("/ws"),
+                std::path::Path::new("/db"),
+                10,
+                &queries,
+                batch,
+                Some("no-gate"),
+                &mut retrieval,
+            )
+            .expect("ablated drive");
+            assert_eq!(retrieval.len(), 3);
+        }
+    }
+
     #[test]
     fn shards_cover_every_query_exactly_once() {
         let queries = fixture_queries(10);
@@ -1448,6 +1519,7 @@ mod harness_tests {
                 10,
                 &queries,
                 batch,
+                None,
                 &mut serial,
             )
             .expect("serial drive");
@@ -1463,6 +1535,7 @@ mod harness_tests {
                     10,
                     shard,
                     batch,
+                    None,
                     &mut partial,
                 )
                 .expect("shard drive");
@@ -1533,6 +1606,7 @@ mod harness_tests {
             std::path::Path::new("/db"),
             10,
             &queries,
+            None,
             &mut retrieval,
         )
         .expect("batch drive");
@@ -1558,6 +1632,7 @@ mod harness_tests {
             10,
             &queries,
             false,
+            None,
             &mut serial,
         )
         .expect("serial drive");
@@ -1569,6 +1644,7 @@ mod harness_tests {
             10,
             &queries,
             true,
+            None,
             &mut batched,
         )
         .expect("batch drive");
@@ -1598,6 +1674,7 @@ mod harness_tests {
             std::path::Path::new("/db"),
             10,
             &queries,
+            None,
             &mut retrieval,
         )
         .expect_err("short output must fail");

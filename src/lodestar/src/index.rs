@@ -4,6 +4,7 @@
 //! available and triggers are created once at build — steady-state
 //! opens run zero DDL. No ANN artifacts until a bake-off buys them.
 
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -214,6 +215,140 @@ fn span_text(text: &str, start_line: u32, end_line: u32) -> String {
     lines[start..=end].join("\n")
 }
 
+/// Normalize one file batch's calls with the exact rules the
+/// table insert uses (resolved callee, enclosing caller, empties
+/// dropped): the same rows the calls table gets, computed once so
+/// the relationship map, the table, and sync's invalidation cannot
+/// drift apart. `caller` is `None` for module-level calls, which
+/// still index as rows but name no fragment.
+#[must_use]
+pub fn normalized_calls(
+    upserts: &[(String, crate::extract::FileSymbols)],
+) -> Vec<CallRow> {
+    let mut batch = Vec::new();
+    for (rel, table) in upserts {
+        for call in &table.calls {
+            let callee = crate::resolve::callee_name(&call.name);
+            if callee.is_empty() {
+                continue;
+            }
+            batch.push(CallRow {
+                file: rel.clone(),
+                caller: crate::resolve::enclosing(&table.symbols, call.line),
+                line: call.line,
+                raw: call.name.clone(),
+                callee: callee.to_string(),
+            });
+        }
+    }
+    batch
+}
+
+/// Files outside `stale` (and not `deleted`) whose fragments
+/// embed names from edges this batch adds or removes: the defining
+/// files of every endpoint symbol on a changed edge, found via the
+/// stored graph. Old edges scope to files this sync touches (stale
+/// plus deleted — a removed file's old edges still name live
+/// fragments); new edges are the batch's own normalized calls.
+/// Caller-less edges are skipped: they enter neither relationship
+/// map, so they move no fragment. Sync re-parses exactly these, one
+/// round — re-parsed files are byte-identical, so their own edges
+/// cannot change further.
+pub fn edge_affected_files(
+    conn: &rusqlite::Connection,
+    new_calls: &[CallRow],
+    stale: &BTreeSet<String>,
+    deleted: &BTreeSet<String>,
+) -> Result<Vec<String>, IndexError> {
+    type Edge = (String, String);
+    let mut old: BTreeSet<Edge> = BTreeSet::new();
+    {
+        let mut rows = conn
+            .prepare("SELECT file_path, caller_symbol, callee FROM calls")
+            .map_err(|error| IndexError::Db(error.to_string()))?;
+        let mapped = rows
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|error| IndexError::Db(error.to_string()))?;
+        for row in mapped {
+            let (file, caller, callee): (String, Option<String>, String) =
+                row.map_err(|error| IndexError::Db(error.to_string()))?;
+            if let Some(caller) = caller {
+                if stale.contains(&file) || deleted.contains(&file) {
+                    old.insert((caller, callee));
+                }
+            }
+        }
+    }
+    let new: BTreeSet<Edge> = new_calls
+        .iter()
+        .filter_map(|call| {
+            call.caller
+                .clone()
+                .map(|caller| (caller, call.callee.clone()))
+        })
+        .collect();
+    let mut changed: BTreeSet<String> = BTreeSet::new();
+    for (caller, callee) in old.symmetric_difference(&new) {
+        changed.insert(caller.clone());
+        changed.insert(callee.clone());
+    }
+    if changed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut affected = BTreeSet::new();
+    {
+        let mut files = conn
+            .prepare("SELECT DISTINCT file_path, symbol_name FROM fragments")
+            .map_err(|error| IndexError::Db(error.to_string()))?;
+        let mapped = files
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|error| IndexError::Db(error.to_string()))?;
+        for row in mapped {
+            let (file, symbol): (String, String) =
+                row.map_err(|error| IndexError::Db(error.to_string()))?;
+            if changed.contains(&symbol) && !stale.contains(&file) && !deleted.contains(&file) {
+                affected.insert(file);
+            }
+        }
+    }
+    Ok(affected.into_iter().collect())
+}
+
+/// Relationship names reachable per fragment: callees of this
+/// symbol plus every known caller of this symbol name, cross-file
+/// included. Bare resolved tokens the FTS already tokenizes;
+/// anything already present as a surface token stays out, so the
+/// column only gains what raw source cannot say.
+fn related_names(
+    rel: &str,
+    symbol: &str,
+    content_tokens: &HashSet<String>,
+    callees_of: &BTreeMap<(String, String), BTreeSet<String>>,
+    callers_of: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<String> {
+    let mut names = BTreeSet::new();
+    if let Some(callees) = callees_of.get(&(rel.to_string(), symbol.to_string())) {
+        names.extend(callees.iter().cloned());
+    }
+    if let Some(callers) = callers_of.get(symbol) {
+        names.extend(callers.iter().cloned());
+    }
+    names
+        .into_iter()
+        .filter(|name| {
+            !content_tokens.contains(&name.to_lowercase()) && !name.eq_ignore_ascii_case(symbol)
+        })
+        .collect()
+}
+
 /// Build (or incrementally refresh) the index: upsert files in one
 /// transaction, delete purged paths, FTS follows via triggers. Fresh
 /// databases take the full corpus; later syncs pass only stale files
@@ -280,7 +415,11 @@ pub fn build_index(
                 .execute(rusqlite::params![path])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
         }
-        for (rel, table) in upserts {
+        // Upserted files drop first: rows are per-file disjoint, so
+        // deleting everything up front leaves the same final state
+        // while letting the relationship map below see the post-sync
+        // graph in one pass.
+        for (rel, _) in upserts {
             delete_fragments
                 .execute(rusqlite::params![rel])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
@@ -293,19 +432,107 @@ pub fn build_index(
             delete_imports
                 .execute(rusqlite::params![rel])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
+        }
+        // Relationship completion: stored calls (files outside
+        // this batch, post-delete state) plus the batch's calls.
+        // Order-free given the caller's contract: the batch must
+        // already contain every file whose embedded names its edges
+        // change (sync computes this set); composition then cannot
+        // move the final graph.
+        let batch = normalized_calls(upserts);
+        let mut by_file: BTreeMap<&str, Vec<&CallRow>> = BTreeMap::new();
+        for call in &batch {
+            by_file.entry(call.file.as_str()).or_default().push(call);
+        }
+        let mut callees_of: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+        let mut callers_of: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        {
+            let mut prior = tx
+                .prepare("SELECT file_path, caller_symbol, callee FROM calls")
+                .map_err(|error| IndexError::Db(error.to_string()))?;
+            let rows = prior
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|error| IndexError::Db(error.to_string()))?;
+            for row in rows {
+                let (file, caller, callee): (String, Option<String>, String) =
+                    row.map_err(|error| IndexError::Db(error.to_string()))?;
+                if let Some(caller) = caller {
+                    callees_of
+                        .entry((file, caller.clone()))
+                        .or_default()
+                        .insert(callee.clone());
+                    callers_of.entry(callee).or_default().insert(caller);
+                }
+            }
+        }
+        for call in &batch {
+            if let Some(caller) = &call.caller {
+                callees_of
+                    .entry((call.file.clone(), caller.clone()))
+                    .or_default()
+                    .insert(call.callee.clone());
+                callers_of
+                    .entry(call.callee.clone())
+                    .or_default()
+                    .insert(caller.clone());
+            }
+        }
+        for (rel, table) in upserts {
             let text = std::fs::read_to_string(root.join(rel))
                 .map_err(|error| IndexError::Io(format!("{rel}: {error}")))?;
             let hash = common_core::hash::blake3_hex(text.as_bytes());
             insert_file
                 .execute(rusqlite::params![rel, hash])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
+            let docs = crate::detectors::extract_doc_comments(rel, &text, &table.symbols);
+            let by_symbol = crate::detectors::docs_by_symbol(&docs);
             for symbol in &table.symbols {
                 let kind = match symbol.kind {
                     crate::extract::SymbolKind::Function => "function",
                     crate::extract::SymbolKind::Class => "class",
                     crate::extract::SymbolKind::Method => "method",
+                    crate::extract::SymbolKind::Section => "section",
                 };
                 let content = span_text(&text, symbol.start_line, symbol.end_line);
+                // Doc prose into its own column: the query side
+                // already addresses it (every MATCH group names
+                // content, symbol, and doc), so an empty doc is an
+                // unservable class, not a neutral default. Lemmas
+                // appended the same way as content, for symmetry.
+                let doc = match by_symbol.get(&(symbol.name.as_str(), symbol.start_line)) {
+                    Some(prose) => {
+                        let novel = super::lemma::novel_lemmas(prose);
+                        if novel.is_empty() {
+                            (*prose).to_string()
+                        } else {
+                            format!("{prose} {}", novel.join(" "))
+                        }
+                    }
+                    None => String::new(),
+                };
+                // Denormalized relationship names: bare resolved
+                // tokens the raw span cannot say (cross-file callers,
+                // normalized callee forms). Anything already present
+                // as a surface token stays out — the column only
+                // gains what the source cannot.
+                let present: std::collections::HashSet<String> =
+                    format!("{} {content}", symbol.name)
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .filter(|token| !token.is_empty())
+                        .map(str::to_lowercase)
+                        .collect();
+                let related = related_names(rel, &symbol.name, &present, &callees_of, &callers_of);
+                let content = if related.is_empty() {
+                    content
+                } else {
+                    format!("{content} {}", related.join(" "))
+                };
                 let novel = super::lemma::novel_lemmas(&content);
                 let content = if novel.is_empty() {
                     content
@@ -323,7 +550,7 @@ pub fn build_index(
                         symbol.start_line,
                         symbol.end_line,
                         content,
-                        "",
+                        doc,
                         cjk,
                     ])
                     .map_err(|error| IndexError::Db(error.to_string()))?;
@@ -333,20 +560,18 @@ pub fn build_index(
                     .execute(rusqlite::params![rel, import])
                     .map_err(|error| IndexError::Db(error.to_string()))?;
             }
-            for call in &table.calls {
-                let callee = crate::resolve::callee_name(&call.name);
-                if callee.is_empty() {
-                    continue;
+            if let Some(calls) = by_file.get(rel.as_str()) {
+                for call in calls {
+                    insert_call
+                        .execute(rusqlite::params![
+                            call.file,
+                            call.caller,
+                            call.line,
+                            call.raw,
+                            call.callee,
+                        ])
+                        .map_err(|error| IndexError::Db(error.to_string()))?;
                 }
-                insert_call
-                    .execute(rusqlite::params![
-                        rel,
-                        crate::resolve::enclosing(&table.symbols, call.line),
-                        call.line,
-                        call.name,
-                        callee,
-                    ])
-                    .map_err(|error| IndexError::Db(error.to_string()))?;
             }
         }
     }
@@ -415,17 +640,36 @@ pub fn search(
 #[must_use]
 pub fn build_fts_match_groups(groups: &[Vec<String>], cjk: &[String]) -> Option<(String, String)> {
     use common_core::string::fts_quote;
-    let mut group_ands = Vec::new();
-    let mut flat: Vec<String> = Vec::new();
-    for group in groups {
-        if group.is_empty() {
-            continue;
+    // Flood budget on the OR only: pure-frame groups leave the
+    // fallback, so content words decide it; the AND keeps every
+    // group, so AND-served queries replay byte-identically and a
+    // prose golden that legitimately grounds question phrasing
+    // never starves. Fully-filtered queries keep everything in
+    // the OR (fail-open: a filter must never silence).
+    let live: Vec<&Vec<String>> = {
+        let kept: Vec<&Vec<String>> = groups
+            .iter()
+            .filter(|group| !is_filler_group(group))
+            .collect();
+        if kept.is_empty() {
+            groups.iter().collect()
+        } else {
+            kept
         }
+    };
+    let mut group_ands = Vec::new();
+    for group in groups {
         let or: Vec<String> = group.iter().map(|term| fts_quote(term)).collect();
         group_ands.push(format!(
             "{{content_text symbol_name doc}} : ({})",
             or.join(" OR ")
         ));
+    }
+    let mut flat: Vec<String> = Vec::new();
+    for group in live {
+        if group.is_empty() {
+            continue;
+        }
         flat.extend(group.iter().cloned());
     }
     flat.sort_unstable();
@@ -456,6 +700,22 @@ pub fn build_fts_match_groups(groups: &[Vec<String>], cjk: &[String]) -> Option<
         return None;
     }
     Some((and_expr, or_expr))
+}
+
+/// MATCH-side filler: groups that are pure filler drop out of
+/// the fallback OR; the precision AND keeps every group. The word
+/// set lives in the shared string home (MATCH and gate read one
+/// list, never two); group granularity stays here. A fully-
+/// filtered query keeps its groups (fail-open: a filter must
+/// never silence).
+///
+/// Whether a MATCH group carries no content: every term filler.
+/// Compared lowercase — builders accept mixed-case groups.
+fn is_filler_group(group: &[String]) -> bool {
+    !group.is_empty()
+        && group
+            .iter()
+            .all(|term| common_core::string::is_filler_word(term))
 }
 
 /// Ranked recall over caller-built group expressions: AND-first

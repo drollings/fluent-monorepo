@@ -67,7 +67,15 @@ fn stored_vector_recalls_itself_first_at_unity() {
     assert_eq!(count, 2);
     let read = read_only(dir.path());
     let staged = Memtable::default();
-    let query = stub_embed("fn alpha() -> u64 {\n    1\n}");
+    // Self-recall embeds the indexed content verbatim: the store
+    // promises identity over what it holds, never over raw source
+    // spans (denormalized names move bytes by design).
+    let rows = fragment_rows(&read);
+    let alpha = rows
+        .iter()
+        .find(|(_, path, _)| path == "a.rs")
+        .expect("alpha row");
+    let query = stub_embed(&alpha.2);
     let hits = search_exact(&read, &staged, &query, 10, &SearchFilter::all()).expect("search");
     assert_eq!(hits.len(), 2);
     assert_eq!(hits[0].name, "alpha");

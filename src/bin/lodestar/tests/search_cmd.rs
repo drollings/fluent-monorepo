@@ -186,3 +186,414 @@ fn batch_output_matches_serial_output_byte_for_byte() {
         "batch must echo the serial rendering verbatim"
     );
 }
+
+fn search_ablated(
+    dir: &std::path::Path,
+    query: &str,
+    db: &std::path::Path,
+    ablate: &str,
+) -> std::process::Output {
+    let home = dir.to_path_buf();
+    let _ = home;
+    Command::new(lodestar_bin())
+        .args([
+            "search",
+            query,
+            "-w",
+            &dir.to_string_lossy(),
+            "-o",
+            &db.to_string_lossy(),
+            "-l",
+            "10",
+            "--compact",
+            "--ablate",
+            ablate,
+        ])
+        .current_dir(dir)
+        .output()
+        .expect("spawn lodestar search")
+}
+
+fn index_fixture(dir: &std::path::Path, files: &[(&str, &str)]) -> std::path::PathBuf {
+    for (rel, body) in files {
+        std::fs::write(dir.join(rel), body).expect("write fixture");
+    }
+    let home = dir.join("state");
+    let out = run(dir, &["init", "--state-dir", &home.to_string_lossy()]);
+    assert!(out.status.success(), "init must exit 0: {out:?}");
+    let out = run(
+        dir,
+        &[
+            "index",
+            "--root",
+            &dir.to_string_lossy(),
+            "--state-dir",
+            &home.to_string_lossy(),
+        ],
+    );
+    assert!(out.status.success(), "index must exit 0: {out:?}");
+    home.join("index.db")
+}
+
+fn stage_sources(text: &str) -> Vec<String> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .expect("stdout must be one JSON envelope")
+        .get("stages")
+        .expect("envelope must carry stages")
+        .as_array()
+        .expect("stages is a list")
+        .iter()
+        .map(|stage| stage["source"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn ablate_flag_hidden_from_help() {
+    let out = Command::new(lodestar_bin())
+        .args(["search", "--help"])
+        .output()
+        .expect("spawn lodestar search --help");
+    assert!(out.status.success());
+    let text = stdout(&out);
+    assert!(
+        !text.contains("--ablate"),
+        "ablation stays out of help:\n{text}"
+    );
+    assert!(
+        text.contains("--compact"),
+        "help still documents real flags"
+    );
+}
+
+#[test]
+fn ablate_stdout_schema_identical_across_configs() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = index_fixture(
+        dir.path(),
+        &[("app.rs", "fn alpha() {}\nfn run() {\n    alpha();\n}\n")],
+    );
+    for ablate in [
+        "full",
+        "precise",
+        "phrase",
+        "no-gate",
+        "no-lemma",
+        "no-fusion",
+    ] {
+        let out = search_ablated(dir.path(), "alpha", &db, ablate);
+        assert!(out.status.success(), "{ablate} must exit 0: {out:?}");
+        let sources = stage_sources(&stdout(&out));
+        assert!(
+            sources.iter().all(|source| !source.is_empty()),
+            "{ablate} stages carry strings"
+        );
+    }
+}
+
+#[test]
+fn ablate_precise_proves_restriction() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = index_fixture(
+        dir.path(),
+        &[("app.rs", "fn keeper() {}\nfn wicket() {}\n")],
+    );
+    // "keeper wicket" abstains precise (no such symbol) but the
+    // unablated ladder fires phrase; precise-only must stay empty.
+    let full = stage_sources(&stdout(&search_ablated(
+        dir.path(),
+        "keeper wicket",
+        &db,
+        "full",
+    )));
+    assert!(!full.is_empty(), "ladder fires phrase");
+    let precise = stage_sources(&stdout(&search_ablated(
+        dir.path(),
+        "keeper wicket",
+        &db,
+        "precise",
+    )));
+    assert!(precise.is_empty(), "precise-only runs no other rung");
+}
+
+#[test]
+fn ablate_no_gate_is_a_superset_of_gated() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = index_fixture(dir.path(), &[("app.rs", "fn alpha() {}\n")]);
+    // Six query terms floor at three; the lone fragment mentions
+    // one, so the strict gate empties what no-gate keeps.
+    let query = "alpha beta gamma delta epsilon zeta";
+    let gated = stage_sources(&stdout(&search_ablated(dir.path(), query, &db, "full")));
+    assert!(gated.is_empty(), "strict gate drops the thin match");
+    let kept = stage_sources(&stdout(&search_ablated(dir.path(), query, &db, "no-gate")));
+    assert_eq!(kept, vec!["app.rs".to_string()]);
+}
+
+#[test]
+fn ablate_no_fusion_supersets_precise() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = index_fixture(
+        dir.path(),
+        &[("app.rs", "fn alpha() {}\nfn run() {\n    alpha();\n}\n")],
+    );
+    let precise: std::collections::BTreeSet<String> = stage_sources(&stdout(&search_ablated(
+        dir.path(),
+        "alpha",
+        &db,
+        "precise",
+    )))
+    .into_iter()
+    .collect();
+    assert!(!precise.is_empty());
+    let fused: std::collections::BTreeSet<String> = stage_sources(&stdout(&search_ablated(
+        dir.path(),
+        "alpha",
+        &db,
+        "no-fusion",
+    )))
+    .into_iter()
+    .collect();
+    assert!(
+        precise.is_subset(&fused),
+        "fuse-all keeps every precise hit"
+    );
+}
+
+#[test]
+fn ablate_lemma_off_drops_inflected_only_matches() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = index_fixture(dir.path(), &[("app.rs", "fn file() {}\nfn keeper() {}\n")]);
+    let full = stage_sources(&stdout(&search_ablated(dir.path(), "files", &db, "full")));
+    assert!(!full.is_empty(), "ladder bridges files→file");
+    let bare = stage_sources(&stdout(&search_ablated(
+        dir.path(),
+        "files",
+        &db,
+        "no-lemma",
+    )));
+    assert!(bare.is_empty(), "surface-only must not bridge");
+}
+
+#[test]
+fn ablate_runs_are_deterministic() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = index_fixture(
+        dir.path(),
+        &[("app.rs", "fn alpha() {}\nfn run() {\n    alpha();\n}\n")],
+    );
+    for ablate in [
+        "full",
+        "precise",
+        "phrase",
+        "no-gate",
+        "no-lemma",
+        "no-fusion",
+    ] {
+        let first = stdout(&search_ablated(dir.path(), "alpha run", &db, ablate));
+        let second = stdout(&search_ablated(dir.path(), "alpha run", &db, ablate));
+        assert_eq!(first, second, "{ablate} must render byte-identically");
+    }
+}
+
+fn indexed(dir: &std::path::Path, files: &[(&str, &str)]) -> std::path::PathBuf {
+    for (rel, body) in files {
+        std::fs::write(dir.join(rel), body).expect("write fixture");
+    }
+    let home = dir.join("state");
+    let out = run(dir, &["init", "--state-dir", &home.to_string_lossy()]);
+    assert!(out.status.success(), "init must exit 0: {out:?}");
+    let out = run(
+        dir,
+        &[
+            "index",
+            "--root",
+            &dir.to_string_lossy(),
+            "--state-dir",
+            &home.to_string_lossy(),
+        ],
+    );
+    assert!(out.status.success(), "index must exit 0: {out:?}");
+    home.join("index.db")
+}
+
+fn served_paths(dir: &std::path::Path, db: &std::path::Path, query: &str) -> Vec<String> {
+    let out = search(&[
+        "search",
+        query,
+        "-w",
+        &dir.to_string_lossy(),
+        "-o",
+        &db.to_string_lossy(),
+        "-l",
+        "10",
+        "--compact",
+    ]);
+    assert!(out.status.success(), "search must exit 0: {out:?}");
+    stages_of(&stdout(&out))
+        .as_array()
+        .expect("stages is a list")
+        .iter()
+        .map(|stage| stage["source"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn search_serves_documented_behavior_from_its_doc() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = indexed(
+        dir.path(),
+        &[
+            (
+                "app.rs",
+                "/// Loads the thing from disk.\nfn alpha() -> u64 {\n    1\n}\n",
+            ),
+            ("other.rs", "fn bare() -> u64 {\n    2\n}\n"),
+        ],
+    );
+    let paths = served_paths(dir.path(), &db, "loads the thing from disk");
+    assert!(
+        paths.iter().any(|path| path == "app.rs"),
+        "doc prose must retrieve its symbol: {paths:?}"
+    );
+}
+
+#[test]
+fn search_serves_caller_files_for_callee_names() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = indexed(
+        dir.path(),
+        &[
+            ("a.rs", "fn alpha() -> u64 {\n    1\n}\n"),
+            ("b.rs", "fn beta() -> u64 {\n    alpha()\n}\n"),
+        ],
+    );
+    // Exact: the callee's own file serves its definition.
+    let direct = served_paths(dir.path(), &db, "alpha");
+    assert!(direct.iter().any(|path| path == "a.rs"));
+    // Relational: the caller file is reachable by resolved callee
+    // name even though "beta" never names it in prose.
+    let callers = served_paths(dir.path(), &db, "beta alpha");
+    assert!(
+        callers.iter().any(|path| path == "b.rs"),
+        "caller file must be reachable: {callers:?}"
+    );
+}
+
+#[test]
+fn search_serves_markdown_sections_by_heading() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = indexed(
+        dir.path(),
+        &[(
+            "guide.md",
+            "# Module table\n\nThis crate exposes three components.\n\n## Builders\n\nUse builders to construct configs.\n",
+        )],
+    );
+    let paths = served_paths(dir.path(), &db, "module table components");
+    assert!(
+        paths.iter().any(|path| path == "guide.md"),
+        "doc prose must retrieve its section: {paths:?}"
+    );
+}
+
+#[test]
+fn search_serves_documented_behavior_by_its_prose() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("app.rs"),
+        "/// Loads the thing from disk.\nfn alpha() -> u64 {\n    1\n}\nfn bare() -> u64 {\n    2\n}\n",
+    )
+    .expect("write");
+    let home = dir.path().join("state");
+    let out = run(
+        dir.path(),
+        &["init", "--state-dir", &home.to_string_lossy()],
+    );
+    assert!(out.status.success());
+    let out = run(
+        dir.path(),
+        &[
+            "index",
+            "--root",
+            &dir.path().to_string_lossy(),
+            "--state-dir",
+            &home.to_string_lossy(),
+        ],
+    );
+    assert!(out.status.success(), "index must exit 0: {out:?}");
+    let db = home.join("index.db");
+    let out = search(&[
+        "search",
+        "loads the thing",
+        "-w",
+        &dir.path().to_string_lossy(),
+        "-o",
+        &db.to_string_lossy(),
+        "-l",
+        "10",
+        "--compact",
+    ]);
+    assert!(out.status.success(), "search must exit 0: {out:?}");
+    let stages = stages_of(&stdout(&out));
+    let paths: Vec<&str> = stages
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stage| stage["source"].as_str().unwrap())
+        .collect();
+    assert!(
+        paths.contains(&"app.rs"),
+        "doc prose must resolve to its symbol file: {paths:?}"
+    );
+}
+
+#[test]
+fn search_serves_caller_files_by_callee_name() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("a.rs"), "fn alpha() -> u64 {\n    1\n}\n").expect("write");
+    std::fs::write(
+        dir.path().join("b.rs"),
+        "fn beta() -> u64 {\n    alpha()\n}\n",
+    )
+    .expect("write");
+    let home = dir.path().join("state");
+    let out = run(
+        dir.path(),
+        &["init", "--state-dir", &home.to_string_lossy()],
+    );
+    assert!(out.status.success());
+    let out = run(
+        dir.path(),
+        &[
+            "index",
+            "--root",
+            &dir.path().to_string_lossy(),
+            "--state-dir",
+            &home.to_string_lossy(),
+        ],
+    );
+    assert!(out.status.success(), "index must exit 0: {out:?}");
+    let db = home.join("index.db");
+    let out = search(&[
+        "search",
+        "beta alpha",
+        "-w",
+        &dir.path().to_string_lossy(),
+        "-o",
+        &db.to_string_lossy(),
+        "-l",
+        "10",
+        "--compact",
+    ]);
+    assert!(out.status.success(), "search must exit 0: {out:?}");
+    let stages = stages_of(&stdout(&out));
+    let paths: Vec<&str> = stages
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stage| stage["source"].as_str().unwrap())
+        .collect();
+    assert!(
+        paths.contains(&"b.rs"),
+        "caller file must be reachable by callee name: {paths:?}"
+    );
+}

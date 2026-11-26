@@ -367,6 +367,7 @@ pub fn compose(input: ComposerInput) -> Answer {
         Some(super::recall::Rung::Precise) => "exact",
         Some(super::recall::Rung::Phrase) => "fts",
         Some(super::recall::Rung::Vector) => "vector",
+        Some(super::recall::Rung::Verbs) => "verbs",
         None => "abstain",
     };
     Answer {

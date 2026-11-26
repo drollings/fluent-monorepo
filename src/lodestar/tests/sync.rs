@@ -440,3 +440,55 @@ async fn receipts_earn_doc_hashes_for_documented_symbols() {
     let again = std::fs::read_to_string(state(dir.path()).join(RECEIPTS_FILE)).expect("receipts");
     assert_eq!(text, again, "converged resync rewrites nothing");
 }
+
+/// Fragment bytes for convergence proofs: identity plus content
+/// plus doc, the fields a stale caller name would move.
+fn fragment_bytes(state_dir: &Path) -> Vec<(String, String, String)> {
+    let conn =
+        super::index::open_readonly(&state_dir.join(super::index::INDEX_FILE)).expect("open");
+    let mut statement = conn
+        .prepare("SELECT id, content_text, doc FROM fragments ORDER BY id")
+        .expect("prepare");
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .expect("query")
+        .map(|row| row.expect("row"))
+        .collect()
+}
+
+#[tokio::test]
+async fn added_caller_reparses_its_callee() {
+    let dir = fixture(&[("a.rs", "fn alpha() -> u64 {\n    1\n}\n")]);
+    sync(dir.path()).await;
+    std::fs::write(
+        dir.path().join("b.rs"),
+        "fn beta() -> u64 {\n    alpha()\n}\n",
+    )
+    .expect("write");
+    sync(dir.path()).await;
+    let grown = fragment_bytes(&state(dir.path()));
+    // Fresh control: both files synced together from scratch.
+    let fresh_dir = fixture(&[
+        ("a.rs", "fn alpha() -> u64 {\n    1\n}\n"),
+        ("b.rs", "fn beta() -> u64 {\n    alpha()\n}\n"),
+    ]);
+    sync(fresh_dir.path()).await;
+    let fresh = fragment_bytes(&state(fresh_dir.path()));
+    assert_eq!(grown, fresh, "staged syncs converge with a fresh build");
+}
+
+#[tokio::test]
+async fn removed_caller_reparses_its_callee() {
+    let dir = fixture(&[
+        ("a.rs", "fn alpha() -> u64 {\n    1\n}\n"),
+        ("b.rs", "fn beta() -> u64 {\n    alpha()\n}\n"),
+    ]);
+    sync(dir.path()).await;
+    std::fs::remove_file(dir.path().join("b.rs")).expect("delete");
+    sync(dir.path()).await;
+    let grown = fragment_bytes(&state(dir.path()));
+    let fresh_dir = fixture(&[("a.rs", "fn alpha() -> u64 {\n    1\n}\n")]);
+    sync(fresh_dir.path()).await;
+    let fresh = fragment_bytes(&state(fresh_dir.path()));
+    assert_eq!(grown, fresh, "deletion converges with a fresh build");
+}

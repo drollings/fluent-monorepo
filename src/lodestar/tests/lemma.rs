@@ -3,7 +3,7 @@
 //! and paraphrase sets moving together. Hermetic: stub-free rule
 //! engine, tempdirs, no model, no network.
 
-use super::lemma::{expanded_terms, lemma_groups};
+use super::lemma::{expanded_terms, lemma_groups, surface_groups};
 
 #[test]
 fn surface_forms_survive_expansion() {
@@ -136,4 +136,32 @@ fn inflection_recalls_across_forms() {
     let out = super::recall::recall(&conn, &staged, "keeper", None, 10).expect("recall");
     assert_eq!(out.rung, Some(super::recall::Rung::Precise));
     assert_eq!(out.hits.len(), 1);
+}
+
+#[test]
+fn surface_groups_cover_exactly_the_surface_forms() {
+    let groups = surface_groups("keeper files");
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0], vec!["keeper".to_string()]);
+    assert_eq!(groups[1], vec!["files".to_string()]);
+}
+
+#[test]
+fn surface_groups_bridge_hyphens_like_lemma_groups() {
+    let groups = surface_groups("re-process");
+    assert_eq!(groups.len(), 1);
+    for part in ["re", "process", "reprocess"] {
+        assert!(groups[0].contains(&part.to_string()), "missing {part}");
+    }
+}
+
+#[test]
+fn lemma_expansion_adds_variants_past_surface() {
+    let surface: std::collections::BTreeSet<String> =
+        surface_groups("files").into_iter().flatten().collect();
+    let expanded: std::collections::BTreeSet<String> =
+        expanded_terms("files").into_iter().collect();
+    assert!(surface.is_subset(&expanded));
+    assert!(expanded.len() > surface.len(), "expansion must add forms");
+    assert!(expanded.contains("file"));
 }

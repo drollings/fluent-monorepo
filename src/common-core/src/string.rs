@@ -21,6 +21,29 @@ pub static STOP_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     s
 });
 
+/// Filler-word table: the shared stopwords plus query-frame words
+/// (question words, definition/caller frames) that flood matching
+/// but never name a subject. MATCH and gate read this; the index
+/// never does (content bytes stay byte-stable either way).
+pub static FILLER_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    let mut s = STOP_WORDS.clone();
+    for w in &[
+        "what", "where", "when", "how", "why", "which", "who", "whom", "whose", "defined",
+        "definition", "define", "defining", "caller", "callers",
+    ] {
+        s.insert(w);
+    }
+    s
+});
+
+/// Whether a token is filler: stopword or query-frame word, matched
+/// case-insensitively. Content tokens name subjects; filler only
+/// frames the ask.
+#[must_use]
+pub fn is_filler_word(term: &str) -> bool {
+    FILLER_WORDS.contains(term.to_lowercase().as_str())
+}
+
 pub fn trim_right<'a>(slice: &'a [u8], pattern: &[u8]) -> &'a [u8] {
     let mut end = slice.len();
     while end > 0 && pattern.contains(&slice[end - 1]) {

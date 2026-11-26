@@ -174,27 +174,48 @@ fn explain_inner(
     phase("intent", start);
     start = std::time::Instant::now();
     let staged = lodestar_core::vectors::Memtable::default();
-    let recall = lodestar_core::recall::recall(&conn, &staged, query, None, limit)
-        .map_err(|error| error.to_string())?;
-    phase("recall", start);
-    start = std::time::Instant::now();
     let terms = common_core::string::fts_match_tokens(query);
     let gate =
         lodestar_core::gate::policy_for_surface(terms.len(), lodestar_core::gate::Surface::Search);
-    let (kept, report) = lodestar_core::gate::apply_gate(&conn, recall.hits, query, &gate)
-        .map_err(|error| error.to_string())?;
+    let gated = lodestar_core::route::route_gated_with_verdict(
+        &conn,
+        &staged,
+        query,
+        intent.clone(),
+        None,
+        limit,
+        lodestar_core::recall::RecallConfig::Full,
+        &gate,
+    )
+    .map_err(|error| error.to_string())?;
+    let routed = gated.routed;
+    let kept = gated.kept;
+    let report = gated.report;
+    phase("recall", start);
+    start = std::time::Instant::now();
+    // Gate and fallback already ran inside routing: the kept set
+    // below is final, never re-gated.
     phase("gate", start);
     start = std::time::Instant::now();
-    let symbols = match recall.rung {
-        Some(lodestar_core::recall::Rung::Precise) => {
-            lodestar_core::verbs::symbol(&conn, query.trim()).map_err(|error| error.to_string())?
+    // Verb routes focus the resolved target, never the top hit: the
+    // top caller fragment is evidence, not the answer's subject.
+    let symbols = match &routed.route {
+        lodestar_core::route::ServedRoute::VerbsCaller { target }
+        | lodestar_core::route::ServedRoute::VerbsSymbol { target } => {
+            lodestar_core::verbs::symbol(&conn, target).map_err(|error| error.to_string())?
         }
-        _ => match kept.first() {
-            Some(top) => lodestar_core::verbs::symbol_by_id(&conn, &top.id)
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .collect(),
-            None => Vec::new(),
+        lodestar_core::route::ServedRoute::Ladder => match routed.output.rung {
+            Some(lodestar_core::recall::Rung::Precise) => {
+                lodestar_core::verbs::symbol(&conn, query.trim())
+                    .map_err(|error| error.to_string())?
+            }
+            _ => match kept.first() {
+                Some(top) => lodestar_core::verbs::symbol_by_id(&conn, &top.id)
+                    .map_err(|error| error.to_string())?
+                    .into_iter()
+                    .collect(),
+                None => Vec::new(),
+            },
         },
     };
     let primary = symbols.first();
@@ -236,8 +257,8 @@ fn explain_inner(
     let answer = lodestar_core::composer::compose(lodestar_core::composer::ComposerInput {
         query,
         intent: intent.intent,
-        rung: recall.rung,
-        attempted: recall.attempted,
+        rung: routed.output.rung,
+        attempted: routed.output.attempted,
         symbols,
         callers,
         callees,

@@ -1,0 +1,98 @@
+{
+  "by_class": {
+    "concept": {
+      "caller_linked_rate": null,
+      "content_hit_rate": 1.0,
+      "doc_hit_rate": 0.0,
+      "n": 39,
+      "symbol_hit_rate": 0.9487
+    },
+    "doc-prose": {
+      "caller_linked_rate": null,
+      "content_hit_rate": 0.0,
+      "doc_hit_rate": 0.0,
+      "n": 14,
+      "symbol_hit_rate": 0.0
+    },
+    "identifier": {
+      "caller_linked_rate": null,
+      "content_hit_rate": 1.0,
+      "doc_hit_rate": 0.0,
+      "n": 62,
+      "symbol_hit_rate": 0.9677
+    },
+    "literal": {
+      "caller_linked_rate": null,
+      "content_hit_rate": 0.8824,
+      "doc_hit_rate": 0.0,
+      "n": 34,
+      "symbol_hit_rate": 0.5588
+    },
+    "relational": {
+      "caller_linked_rate": 1.0,
+      "content_hit_rate": 1.0,
+      "doc_hit_rate": 0.0,
+      "n": 30,
+      "symbol_hit_rate": 0.9333
+    }
+  },
+  "doc_prose_unserved_ids": [
+    "doc-001",
+    "doc-002",
+    "doc-003",
+    "doc-004",
+    "doc-005",
+    "doc-007",
+    "doc-008",
+    "doc-009",
+    "doc-010",
+    "doc-012",
+    "doc-013",
+    "doc-014",
+    "doc-015",
+    "doc-017"
+  ],
+  "goldens": "bench/goldens/lodestar-dev.jsonl",
+  "index": {
+    "calls_rows": 149270,
+    "doc_populated": 0,
+    "fragments": 22152
+  },
+  "reading": "doc column bound empty at every insert (0/22152 populated): doc-prose structurally unservable. Relational caller linkage present for all 30 (calls table covers them) yet relational recall@10 is 0.067: the data is indexed, the route is missing.",
+  "relational_caller_linked_ids": [
+    "lodestar-rel-001",
+    "lodestar-rel-002",
+    "lodestar-rel-003",
+    "rel-001",
+    "rel-002",
+    "rel-003",
+    "rel-004",
+    "rel-005",
+    "rel-006",
+    "rel-007",
+    "rel-009",
+    "rel-010",
+    "rel-011",
+    "rel-012",
+    "rel-014",
+    "rel-015",
+    "rel-016",
+    "rel-017",
+    "rel-019",
+    "rel-020",
+    "rel-021",
+    "rel-022",
+    "rel-024",
+    "rel-025",
+    "rel-026",
+    "rel-027",
+    "rel-029",
+    "rel-030",
+    "rel-031",
+    "rel-032"
+  ],
+  "relational_caller_unlinked_ids": [],
+  "skipped_no_relevant": 13,
+  "skipped_note": "control rows carry no relevant paths; abstention is measured by the battery, not this audit",
+  "tokenizer_note": "lowercase alnum runs; approximates fts_match_tokens, no CJK bigrams"
+}
