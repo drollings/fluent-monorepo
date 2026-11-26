@@ -56,10 +56,22 @@ fn headers_to_csv(headers: &HashMap<String, String>) -> String {
     common::headers_to_csv(headers)
 }
 
+#[cfg(feature = "local-inference")]
 fn device_name(device: crate::gguf::Device) -> String {
     // Single spelling home is `Device::as_str`; this adapter only owns the
     // `String` boundary shape.
     device.as_str().to_string()
+}
+
+/// Device spelling without the local feature: the vocabulary home is
+/// `gguf::Device::parse`, replicated here so the remote-options view
+/// validates without opting into weight loading.
+#[cfg(not(feature = "local-inference"))]
+fn parse_device_spelling(value: &str) -> bool {
+    matches!(
+        value.trim().to_lowercase().as_str(),
+        "auto" | "cpu" | "metal" | "vulkan" | "cuda"
+    )
 }
 
 /// Stringly view of `RemoteTextOptions`.
@@ -111,7 +123,9 @@ impl RemoteTextOptionsView {
     }
 }
 
-/// Stringly view of `GgufModelOptions`.
+/// Stringly view of `GgufModelOptions`. Local weights only: built
+/// with the `local-inference` feature.
+#[cfg(feature = "local-inference")]
 #[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct GgufModelOptionsView {
@@ -121,6 +135,7 @@ pub struct GgufModelOptionsView {
     pub device: String,
 }
 
+#[cfg(feature = "local-inference")]
 impl GgufModelOptionsView {
     /// Lossy spot: `model_cache_dir: None` maps to `""`.
     pub fn from_options(options: &crate::gguf::GgufModelOptions) -> Self {
@@ -153,7 +168,9 @@ impl GgufModelOptionsView {
     }
 }
 
-/// Stringly view of `OnnxRoleConfig` timeout/idle subset.
+/// Stringly view of `OnnxRoleConfig` timeout/idle subset. Local
+/// fleet only: built with the `local-inference` feature.
+#[cfg(feature = "local-inference")]
 #[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct OnnxRoleConfigView {
@@ -169,6 +186,7 @@ pub struct OnnxRoleConfigView {
     pub idle_timeout_ms: u64,
 }
 
+#[cfg(feature = "local-inference")]
 impl OnnxRoleConfigView {
     /// Lossy spots: `sleep_idle_seconds: None` maps to `""`; `params`,
     /// `instances`, and the flattened model block are not covered.
@@ -387,9 +405,14 @@ impl CreateModelOptionsView {
 
     pub fn validate(&self) -> Result<(), MetadataError> {
         if !self.device.trim().is_empty() {
+            #[cfg(feature = "local-inference")]
             crate::gguf::Device::parse(&self.device)
                 .map(|_| ())
                 .ok_or_else(|| MetadataError::Bad("device", self.device.clone()))?;
+            #[cfg(not(feature = "local-inference"))]
+            if !parse_device_spelling(&self.device) {
+                return Err(MetadataError::Bad("device", self.device.clone()));
+            }
         }
         parse_headers_csv(&self.extra_headers_csv).map(|_| ())
     }
@@ -487,6 +510,7 @@ impl fluent_wvr::WvrValidate for DecomposerConfigView {
     }
 }
 
+#[cfg(feature = "local-inference")]
 impl fluent_wvr::WvrValidate for GgufModelOptionsView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
@@ -494,6 +518,7 @@ impl fluent_wvr::WvrValidate for GgufModelOptionsView {
     }
 }
 
+#[cfg(feature = "local-inference")]
 impl fluent_wvr::WvrValidate for OnnxRoleConfigView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
@@ -609,6 +634,8 @@ impl fluent_wvr::WvrValidate for LlmConfigView {
 /// reconstruct its source (same fabrication problem as the deprecated
 /// [`OnnxRoleConfigView::to_config`]), so there is no honest `to_source`.
 /// GUIs render it via `describe()` and write back knob-by-knob.
+/// Local fleet only: built with the `local-inference` feature.
+#[cfg(feature = "local-inference")]
 #[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct OnnxConfigView {
@@ -628,6 +655,7 @@ pub struct OnnxConfigView {
     pub no_sleep: bool,
 }
 
+#[cfg(feature = "local-inference")]
 fn parse_onnx_role(value: &str) -> Result<(), MetadataError> {
     match value.trim() {
         "encoder" | "pii" | "router" | "policy" | "colbert" | "llm" => Ok(()),
@@ -635,6 +663,7 @@ fn parse_onnx_role(value: &str) -> Result<(), MetadataError> {
     }
 }
 
+#[cfg(feature = "local-inference")]
 fn parse_onnx_task(value: &str) -> Result<(), MetadataError> {
     match value.trim() {
         "fill_mask"
@@ -648,6 +677,7 @@ fn parse_onnx_task(value: &str) -> Result<(), MetadataError> {
     }
 }
 
+#[cfg(feature = "local-inference")]
 fn parse_onnx_quantization(value: &str) -> Result<(), MetadataError> {
     match value.trim() {
         "fp32" | "fp16" | "fp8" | "q8" | "q4" => Ok(()),
@@ -655,6 +685,7 @@ fn parse_onnx_quantization(value: &str) -> Result<(), MetadataError> {
     }
 }
 
+#[cfg(feature = "local-inference")]
 fn parse_onnx_policy(value: &str) -> Result<(), MetadataError> {
     match value.trim() {
         "always" | "unloadable" => Ok(()),
@@ -662,6 +693,7 @@ fn parse_onnx_policy(value: &str) -> Result<(), MetadataError> {
     }
 }
 
+#[cfg(feature = "local-inference")]
 impl OnnxConfigView {
     pub fn validate(&self) -> Result<(), MetadataError> {
         parse_onnx_role(&self.role)?;
@@ -672,6 +704,7 @@ impl OnnxConfigView {
     }
 }
 
+#[cfg(feature = "local-inference")]
 impl fluent_wvr::WvrValidate for OnnxConfigView {
     type Err = MetadataError;
     fn validate(&self) -> Result<(), Self::Err> {
@@ -697,6 +730,7 @@ impl common::View for RemoteTextOptionsView {
 /// Uniform view contract over the existing inherent constructors (additive:
 /// `from_*`/`to_*` keep their names and behavior; this only spells the
 /// shared [`common::View`] surface on top of them).
+#[cfg(feature = "local-inference")]
 impl common::View for GgufModelOptionsView {
     type Source = crate::gguf::GgufModelOptions;
 
@@ -717,6 +751,7 @@ impl common::View for GgufModelOptionsView {
 // `to_source` necessarily covers the view subset: callers needing
 // full-fidelity writes use `try_to_config_partial` directly.
 #[allow(deprecated)]
+#[cfg(feature = "local-inference")]
 impl common::View for OnnxRoleConfigView {
     type Source = crate::onnx_config::OnnxRoleConfig;
 
@@ -774,6 +809,6 @@ impl common::View for LlmConfigView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "local-inference"))]
 #[path = "../tests/metadata_parity.rs"]
 mod tests;

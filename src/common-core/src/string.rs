@@ -1167,7 +1167,7 @@ pub fn fts_match_tokens(query: &str) -> Vec<String> {
 }
 
 /// Quote one FTS5 match token: wrap in double quotes, doubling embedded
-/// quotes so user input can never act as an operator or break the expression.
+/// quotes so user input can never act as operator or break the expression.
 ///
 /// # Examples
 ///
@@ -1180,4 +1180,75 @@ pub fn fts_match_tokens(query: &str) -> Vec<String> {
 #[must_use]
 pub fn fts_quote(token: &str) -> String {
     format!("\"{}\"", token.replace('"', "\"\""))
+}
+
+/// Split one raw token at camelCase boundaries: lower→Upper starts a
+/// new part; an acronym run (`HTTPServer`) splits before the last
+/// upper (`http`, `server`). Single shared home so identifier
+/// evidence cannot diverge between grounding and scoring.
+///
+/// # Examples
+///
+/// ```
+/// use common_core::string::split_camel_token;
+///
+/// assert_eq!(split_camel_token("loadStore"), vec!["load", "Store"]);
+/// assert_eq!(split_camel_token("HTTPServer"), vec!["HTTP", "Server"]);
+/// assert_eq!(split_camel_token("plain"), vec!["plain"]);
+/// ```
+#[must_use]
+pub fn split_camel_token(token: &str) -> Vec<String> {
+    let chars: Vec<char> = token.chars().collect();
+    if chars.is_empty() {
+        return Vec::new();
+    }
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for index in 1..chars.len() {
+        let previous = chars[index - 1];
+        let current = chars[index];
+        let boundary = current.is_uppercase()
+            && (previous.is_lowercase()
+                || (previous.is_uppercase()
+                    && chars.get(index + 1).is_some_and(|next| next.is_lowercase())));
+        if boundary {
+            parts.push(chars[start..index].iter().collect());
+            start = index;
+        }
+    }
+    parts.push(chars[start..].iter().collect());
+    parts
+}
+
+/// Token set of one text with camelCase sub-tokens, lowercased:
+/// grounding is task-value (does the evidence name the subject),
+/// never substring.
+///
+/// # Examples
+///
+/// ```
+/// use common_core::string::tokens_with_camel_subtokens;
+///
+/// let tokens = tokens_with_camel_subtokens("loadStore()");
+/// assert!(tokens.contains("loadstore"));
+/// assert!(tokens.contains("load"));
+/// assert!(tokens.contains("store"));
+/// assert!(!tokens.contains("loadstore()"));
+/// ```
+#[must_use]
+pub fn tokens_with_camel_subtokens(text: &str) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for raw in text.split(|c: char| !c.is_alphanumeric()) {
+        if raw.is_empty() {
+            continue;
+        }
+        out.insert(raw.to_lowercase());
+        for part in split_camel_token(raw) {
+            let lowered = part.to_lowercase();
+            if !lowered.is_empty() {
+                out.insert(lowered);
+            }
+        }
+    }
+    out
 }

@@ -36,6 +36,11 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 [features]
 live-ai = []
+# Local weight execution (GGUF runtime, ONNX session registry/config):
+# off by default. The OpenAI-compatible remote endpoint is the default
+# inference and embedding path; crates needing the local surface opt in
+# explicitly. lodestar never enables this.
+local-inference = []
 
 [[test]]
 name = "catalog"
@@ -56,6 +61,7 @@ path = "tests/remote.rs"
 [[test]]
 name = "gguf"
 path = "tests/gguf.rs"
+required-features = ["local-inference"]
 
 [[test]]
 name = "artifact"
@@ -209,6 +215,7 @@ required-features = ["live-ai"]
 [[test]]
 name = "testutil"
 path = "tests/testutil.rs"
+required-features = ["local-inference"]
 
 
 [lints]

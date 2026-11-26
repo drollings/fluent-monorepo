@@ -18,7 +18,7 @@ onnx = ["dep:ort", "dep:tokenizers"]
 live-ai = []
 
 [dependencies]
-fluent-llm = { path = "../llm" }
+fluent-llm = { path = "../llm", features = ["local-inference"] }
 common-core = { path = "../common-core" }
 # Scalar cosine kernel (dependency-free leaf — no sqlite/HNSW weight).
 vector-math = { path = "../vector-math" }

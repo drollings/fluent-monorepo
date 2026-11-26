@@ -95,6 +95,6 @@ impl ToolCatalog {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "local-inference"))]
 #[path = "../tests/tool_lookup.rs"]
 mod tests;

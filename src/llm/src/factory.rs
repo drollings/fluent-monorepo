@@ -15,10 +15,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+#[cfg(feature = "local-inference")]
 use std::sync::Arc;
 
 use crate::catalog::{get_embedding_model_catalog_entry, EmbeddingBackend};
 use crate::embeddings::{EmbeddingError, EmbeddingProvider};
+/// Local weight construction: only with `local-inference`. Without it
+/// the LlamaCpp arm below reports unwired (same as ONNX/static).
+#[cfg(feature = "local-inference")]
 use crate::gguf::{
     Device, GgufDependencies, GgufEmbedding, GgufModelOptions, ProductionGgufResolver,
     UnboundGgufRuntime,
@@ -47,25 +51,35 @@ pub fn create_embedding_model(
         .ok_or_else(|| EmbeddingError::CatalogNotFound(reference.to_string()))?;
     match entry.backend {
         EmbeddingBackend::LlamaCpp => {
-            let device = match options.device.as_deref() {
-                None => Device::Cpu,
-                Some(device) => Device::parse(device).ok_or_else(|| {
-                    EmbeddingError::InvalidDevice(format!(
-                        "unknown device '{device}' for {reference}"
-                    ))
-                })?,
-            };
-            Ok(Box::new(GgufEmbedding::new(
-                entry,
-                GgufModelOptions {
-                    model_cache_dir: options.model_cache_dir.clone(),
-                    device,
-                },
-                GgufDependencies {
-                    loader: Arc::new(UnboundGgufRuntime),
-                    resolver: Arc::new(ProductionGgufResolver::new()),
-                },
-            )?))
+            #[cfg(feature = "local-inference")]
+            {
+                let device = match options.device.as_deref() {
+                    None => Device::Cpu,
+                    Some(device) => Device::parse(device).ok_or_else(|| {
+                        EmbeddingError::InvalidDevice(format!(
+                            "unknown device '{device}' for {reference}"
+                        ))
+                    })?,
+                };
+                Ok(Box::new(GgufEmbedding::new(
+                    entry,
+                    GgufModelOptions {
+                        model_cache_dir: options.model_cache_dir.clone(),
+                        device,
+                    },
+                    GgufDependencies {
+                        loader: Arc::new(UnboundGgufRuntime),
+                        resolver: Arc::new(ProductionGgufResolver::new()),
+                    },
+                )?))
+            }
+            #[cfg(not(feature = "local-inference"))]
+            {
+                Err(EmbeddingError::BackendNotWired {
+                    reference: reference.to_string(),
+                    backend: "llama-cpp",
+                })
+            }
         }
         EmbeddingBackend::Remote => {
             let remote_options = RemoteTextOptions {

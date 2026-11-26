@@ -38,6 +38,10 @@ pub mod decision;
 pub mod decomposer;
 pub mod embeddings;
 pub mod factory;
+/// Local weight loading (GGUF metadata plus runtime): built only with
+/// the `local-inference` feature. The OpenAI-compatible remote
+/// endpoint stays the default inference path.
+#[cfg(feature = "local-inference")]
 pub mod gguf;
 pub mod grants;
 pub mod http_class;
@@ -45,8 +49,14 @@ pub mod llm_queue;
 pub mod match_;
 pub mod metadata;
 pub mod neutral;
+/// Local fleet config surface: only with `local-inference`.
+#[cfg(feature = "local-inference")]
 pub mod onnx_config;
+/// Local session error type: only with `local-inference`.
+#[cfg(feature = "local-inference")]
 pub mod onnx_error;
+/// Local session registry: only with `local-inference`.
+#[cfg(feature = "local-inference")]
 pub mod onnx_session;
 pub mod openai;
 pub mod parse;
@@ -128,6 +138,7 @@ pub use factory::{
     create_embedding_model, require_compatible_embedding, CreateModelOptions, EmbeddingIdentity,
     RebuildField, RebuildMismatch,
 };
+#[cfg(feature = "local-inference")]
 pub use gguf::{
     Device, EmbedPurpose, GgufArtifactRequest, GgufArtifactResolver, GgufContextOptions,
     GgufDependencies, GgufEmbedResult, GgufEmbedding, GgufEmbeddingContext, GgufFormat,
@@ -144,11 +155,14 @@ pub use neutral::{
     EntityLinkScorer, OverlayContribution, OverlayError, PiiError, PiiSpan, PiiSpanDetector,
     RegexPiiDetector, Residual, ResidualKind, ResidualOverlay, RouteLabel, ScopedRegexPiiDetector,
 };
+#[cfg(feature = "local-inference")]
 pub use onnx_config::{
     AnnotationHeads, AnnotationLabels, LlmIo, OnnxConfig, OnnxFleetConfig, OnnxInstanceProfile,
     OnnxRole, OnnxRoleConfig, OnnxTask, Quant, ResidencyPolicy,
 };
+#[cfg(feature = "local-inference")]
 pub use onnx_error::OrtError;
+#[cfg(feature = "local-inference")]
 pub use onnx_session::{OrtSessionRegistry, ResidencyReportEntry, SessionHandle, SessionLoader};
 pub use parse::{
     parse_json_response, parse_rerank_output, parse_typed, repair_json, strip_json_fence,

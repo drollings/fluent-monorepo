@@ -418,6 +418,7 @@ COMPONENT_NAMES := \
 	guidance \
 	guidance-bench \
 	llm \
+	lodestar \
 	wasm-plugin \
 	wasm-llm-tools
 
@@ -435,6 +436,7 @@ fluent-mcp_PKGS         := fluent-mcp
 guidance_PKGS           := guidance-core guidance fluent-concept
 guidance-bench_PKGS  := guidance-bench
 llm_PKGS                := fluent-llm
+lodestar_PKGS           := lodestar-core lodestar
 wasm-plugin_PKGS        := fluent-wasm-plugin
 wasm-llm-tools_PKGS     := wasm-llm-tools
 # (The orator crates moved with their gates to /opt/src/rust/orator;

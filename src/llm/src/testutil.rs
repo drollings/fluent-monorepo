@@ -1,9 +1,9 @@
 //! Shared hermetic doubles for inference tests.
 //!
 //! The single home for stub backends: a canned-response [`StubBackend`], an
-//! order-recording [`CountingStubBackend`], and a canned-handle
-//! [`StubSessionLoader`]. Test-only by convention; hermetic (no model, no
-//! network).
+//! order-recording [`CountingStubBackend`], and — with `local-inference` —
+//! a canned-handle [`StubSessionLoader`]. Test-only by convention; hermetic
+//! (no model, no network).
 
 use std::sync::{Arc, Mutex};
 
@@ -12,8 +12,11 @@ use fluent_wvr::prelude::*;
 
 use crate::backend::{BackendCaps, InferenceBackend, Readiness};
 use crate::client::ChatBackend;
+#[cfg(feature = "local-inference")]
 use crate::onnx_config::OnnxConfig;
+#[cfg(feature = "local-inference")]
 use crate::onnx_error::OrtError;
+#[cfg(feature = "local-inference")]
 use crate::onnx_session::{SessionHandle, SessionLoader};
 use crate::{ChatMessage, LlmError};
 
@@ -223,9 +226,12 @@ impl InferenceBackend for CountingStubBackend {
 }
 
 /// A canned-handle session loader: every load succeeds without touching `ort`.
+/// Local weights only: built with the `local-inference` feature.
+#[cfg(feature = "local-inference")]
 #[derive(Debug, Clone, Default)]
 pub struct StubSessionLoader;
 
+#[cfg(feature = "local-inference")]
 impl SessionLoader for StubSessionLoader {
     fn load(&self, _config: &OnnxConfig, _model_key: &str) -> Result<SessionHandle, OrtError> {
         Ok(SessionHandle::new("stub"))

@@ -29,6 +29,8 @@ members = [
     "src/spacy-rs",
     "src/fluent-onnx",
     "src/fluent-egui",
+    "src/lodestar",
+    "src/bin/lodestar",
 ]
 
 [workspace.package]
