@@ -1,0 +1,252 @@
+//! Gate tests: keep-all default, term-floor grounding (never
+//! substring), camel-subtoken evidence, vector-margin narrowing,
+//! fail-open vs strict abstention, and one policy home per surface.
+//! Hermetic: tempdirs, stub vectors, no model.
+
+use super::gate::{apply_gate, policy_for_surface, scaled_min_terms, RecallGate, Surface};
+use super::recall::{fuse, RecallHit, Route, RouteHits, RRF_K};
+
+fn fixture(root: &std::path::Path) {
+    std::fs::write(
+        root.join("app.rs"),
+        "fn keeper() {\n    wicket();\n}\nfn wicket() {}\nfn zebra_crossing() {}\n",
+    )
+    .expect("write");
+}
+
+fn index_db(root: &std::path::Path) -> rusqlite::Connection {
+    let plugins = super::extract::plugins();
+    let text = std::fs::read_to_string(root.join("app.rs")).expect("read");
+    let table = super::extract::extract_file(&plugins, "app.rs", &text)
+        .expect("extract")
+        .expect("claimed");
+    let db = root.join("index.db");
+    super::index::build_index(&db, root, &[("app.rs".to_string(), table)], &[]).expect("build");
+    super::index::open_readonly(&db).expect("open")
+}
+
+fn recall_all(conn: &rusqlite::Connection, query: &str) -> Vec<RecallHit> {
+    let out = super::recall::recall(conn, &super::vectors::Memtable::default(), query, None, 10)
+        .expect("recall");
+    assert_eq!(out.rung, Some(super::recall::Rung::Phrase));
+    out.hits
+}
+
+#[test]
+fn scaled_min_terms_halves_and_clamps() {
+    assert_eq!(scaled_min_terms(0), 0);
+    assert_eq!(scaled_min_terms(1), 1);
+    assert_eq!(scaled_min_terms(2), 1);
+    assert_eq!(scaled_min_terms(4), 2);
+    assert_eq!(scaled_min_terms(6), 3);
+    assert_eq!(scaled_min_terms(10), 3);
+}
+
+#[test]
+fn one_policy_home_per_surface() {
+    let search = policy_for_surface(4, Surface::Search);
+    let mcp = policy_for_surface(4, Surface::Mcp);
+    let vector = policy_for_surface(4, Surface::Vector);
+    assert_eq!(search.min_matched_terms, 2);
+    assert!(!search.fail_open);
+    assert_eq!(mcp, search, "MCP runs strict like search");
+    assert!(vector.fail_open, "vector stays fail-open");
+    assert_eq!(vector.min_matched_terms, 2);
+    assert_eq!(policy_for_surface(0, Surface::Search).min_matched_terms, 0);
+    let keep = RecallGate::default();
+    assert!(keep.is_keep_all());
+}
+
+#[test]
+fn keep_all_default_passes_everything() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let hits = recall_all(&conn, "keeper wicket");
+    assert!(!hits.is_empty());
+    let gate = RecallGate::default();
+    let (kept, report) = apply_gate(&conn, hits.clone(), "keeper wicket", &gate).expect("gate");
+    assert_eq!(kept.len(), hits.len());
+    assert_eq!(report.dropped, 0);
+}
+
+#[test]
+fn term_floor_drops_ungrounded_strict() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let routes = vec![super::recall::RouteHits {
+        route: super::recall::Route::Lexical,
+        ids: vec![
+            "app.rs\u{0}keeper\u{0}1".to_string(),
+            "app.rs\u{0}wicket\u{0}4".to_string(),
+            "app.rs\u{0}zebra_crossing\u{0}5".to_string(),
+        ],
+    }];
+    let hits = super::recall::fuse(&routes, super::recall::RRF_K);
+    assert_eq!(hits.len(), 3);
+    let gate = RecallGate {
+        min_matched_terms: 2,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let (kept, report) = apply_gate(&conn, hits, "keeper wicket", &gate).expect("gate");
+    assert_eq!(
+        report.dropped, 2,
+        "wicket and zebra name fewer than two terms"
+    );
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].id.split('\0').nth(1).unwrap_or_default(), "keeper");
+}
+
+#[test]
+fn fail_open_keeps_all_junk_set() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let hits = recall_all(&conn, "keeper wicket");
+    assert!(!hits.is_empty());
+    let strict = RecallGate {
+        min_matched_terms: 5,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let (emptied, _) = apply_gate(&conn, hits.clone(), "keeper wicket", &strict).expect("gate");
+    assert!(emptied.is_empty(), "strict empties an all-junk set");
+    let open = RecallGate {
+        min_matched_terms: 5,
+        vector_margin: 1.0,
+        fail_open: true,
+    };
+    let (kept, report) = apply_gate(&conn, hits.clone(), "keeper wicket", &open).expect("gate");
+    assert_eq!(kept.len(), hits.len());
+    assert_eq!(report.dropped, 0);
+}
+
+#[test]
+fn camel_subtokens_ground_without_substring() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("c.rs"),
+        "fn loadStore() {}\nfn store() {}\n",
+    )
+    .expect("write");
+    let plugins = super::extract::plugins();
+    let text = std::fs::read_to_string(dir.path().join("c.rs")).expect("read");
+    let table = super::extract::extract_file(&plugins, "c.rs", &text)
+        .expect("extract")
+        .expect("claimed");
+    let db = dir.path().join("index.db");
+    super::index::build_index(&db, dir.path(), &[("c.rs".to_string(), table)], &[]).expect("build");
+    let conn = super::index::open_readonly(&db).expect("open");
+    // Fused directly: FTS has no camel split, so recall alone would
+    // never surface loadStore for "store" — the gate grounds what
+    // recall (plus other routes) already surfaced.
+    let routes = vec![super::recall::RouteHits {
+        route: super::recall::Route::Lexical,
+        ids: vec![
+            "c.rs\u{0}loadStore\u{0}1".to_string(),
+            "c.rs\u{0}store\u{0}2".to_string(),
+        ],
+    }];
+    let hits = super::recall::fuse(&routes, super::recall::RRF_K);
+    let gate = RecallGate {
+        min_matched_terms: 1,
+        vector_margin: 1.0,
+        fail_open: false,
+    };
+    let (kept, _) = apply_gate(&conn, hits, "store", &gate).expect("gate");
+    assert_eq!(kept.len(), 2, "camel split grounds loadStore");
+    let routes = vec![super::recall::RouteHits {
+        route: super::recall::Route::Lexical,
+        ids: kept.into_iter().map(|hit| hit.id).collect(),
+    }];
+    let hits = super::recall::fuse(&routes, super::recall::RRF_K);
+    let sub = apply_gate(
+        &conn,
+        hits,
+        "loadst",
+        &RecallGate {
+            min_matched_terms: 1,
+            vector_margin: 1.0,
+            fail_open: false,
+        },
+    )
+    .expect("gate");
+    assert!(sub.0.is_empty(), "substring is not grounding");
+}
+
+#[test]
+fn vector_margin_narrows_only_vector_hits() {
+    let routes = vec![
+        RouteHits {
+            route: Route::Vector,
+            ids: (0..10).map(|i| format!("v{i}")).collect(),
+        },
+        RouteHits {
+            route: Route::Lexical,
+            ids: vec!["lex".to_string()],
+        },
+    ];
+    let hits = fuse(&routes, RRF_K);
+    let best = hits
+        .iter()
+        .filter(|hit| hit.routes == [Route::Vector])
+        .map(|hit| hit.score)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let margin = (best - hits.last().map_or(0.0, |hit| hit.score)) / 2.0;
+    assert!(margin > 0.0 && margin < 1.0);
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let gate = RecallGate {
+        min_matched_terms: 0,
+        vector_margin: margin,
+        fail_open: false,
+    };
+    let (kept, report) = apply_gate(&conn, hits, "keeper wicket", &gate).expect("gate");
+    assert!(report.dropped > 0, "deep vector-only votes narrow");
+    assert!(
+        kept.iter().any(|hit| hit.id == "lex"),
+        "lexical evidence never margins out"
+    );
+}
+
+#[test]
+fn empty_query_terms_keep_all() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let hits = recall_all(&conn, "keeper wicket");
+    let gate = RecallGate {
+        min_matched_terms: 2,
+        vector_margin: 0.0,
+        fail_open: false,
+    };
+    let (kept, report) = apply_gate(&conn, hits.clone(), "!!!", &gate).expect("gate");
+    assert_eq!(kept.len(), hits.len());
+    assert_eq!(report.dropped, 0);
+}
+
+#[test]
+fn whole_identifier_query_grounds_split_content() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    // `zebra_crossing` sits at line 5; the query side keeps the
+    // identifier whole while content tokens split it — grounding
+    // must compare atoms, or every exact snake_case hit drops.
+    let routes = vec![RouteHits {
+        route: Route::Precise,
+        ids: vec!["app.rs\u{0}zebra_crossing\u{0}5".to_string()],
+    }];
+    let hits = fuse(&routes, RRF_K);
+    let gate = policy_for_surface(2, Surface::Search);
+    let (kept, report) = apply_gate(&conn, hits, "zebra_crossing", &gate).expect("gate");
+    assert_eq!(
+        kept.len(),
+        1,
+        "exact snake_case hit survives its own query (dropped={})",
+        report.dropped
+    );
+}

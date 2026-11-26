@@ -1,0 +1,274 @@
+//! Relevance gate ahead of serving: task-value grounding plus
+//! producer self-doubt, measured on separate axes. A hit must name
+//! the query subject (how many significant query terms its content
+//! mentions) and, when it rides the vector rung alone, must sit near
+//! the query's best vector evidence (margin below the best score of
+//! the same query, never an absolute cross-corpus floor — absolute
+//! floors do not transfer across corpora). Strictness is decided once
+//! per serving surface, never per call site.
+
+/// Gate thresholds for one serving. Keep-all default: recall behaves
+/// identically until a surface policy promotes measured values.
+/// `fail_open` is the abstain doctrine switch: true keeps a set that
+/// would otherwise empty; false lets an all-junk set empty so the
+/// caller abstains honestly.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RecallGate {
+    /// Minimum significant query terms a hit's content must mention.
+    /// Zero keeps everything on this axis.
+    pub min_matched_terms: usize,
+    /// Vector-only hits scoring further than this below the query's
+    /// best vector evidence drop. `1.0` or more keeps everything.
+    pub vector_margin: f64,
+    /// False lets an all-dropped set empty (abstain path).
+    pub fail_open: bool,
+}
+
+impl Default for RecallGate {
+    fn default() -> Self {
+        Self {
+            min_matched_terms: 0,
+            vector_margin: 1.0,
+            fail_open: true,
+        }
+    }
+}
+
+impl RecallGate {
+    /// True when no hit can drop on either axis.
+    #[must_use]
+    pub fn is_keep_all(self) -> bool {
+        self.min_matched_terms == 0 && self.vector_margin >= 1.0
+    }
+}
+
+/// Scaled term floor for a query length: half the terms, clamped to
+/// `[1, 3]`. Empty queries floor at zero (nothing asked, nothing
+/// filtered).
+#[must_use]
+pub fn scaled_min_terms(query_term_count: usize) -> usize {
+    if query_term_count == 0 {
+        return 0;
+    }
+    (query_term_count / 2).clamp(1, 3)
+}
+
+/// Serving surface: the single home for strictness. Search and MCP
+/// run the term floor strict (junk-only sets empty); vector keeps the
+/// floor but fail-open (mixed sets narrow, pure-junk sets stay —
+/// semantic hits may name no query terms, and the surface doubles as
+/// the raw inspection path). The margin axis stays keep-all on every
+/// surface until calibration promotes a measured value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// Interactive search.
+    Search,
+    /// Raw vector inspection.
+    Vector,
+    /// Agent contract (strict like search).
+    Mcp,
+}
+
+/// Policy for one surface: floor from the query length, strictness
+/// from the surface. One mapping, no per-call-site derivation.
+#[must_use]
+pub fn policy_for_surface(query_terms: usize, surface: Surface) -> RecallGate {
+    let floor = scaled_min_terms(query_terms);
+    match surface {
+        Surface::Search | Surface::Mcp => RecallGate {
+            min_matched_terms: floor,
+            vector_margin: 1.0,
+            fail_open: false,
+        },
+        Surface::Vector => RecallGate {
+            min_matched_terms: floor,
+            vector_margin: 1.0,
+            fail_open: true,
+        },
+    }
+}
+
+/// Outcome of one gate pass, for logs and calibration reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GateReport {
+    /// Hits kept.
+    pub kept: usize,
+    /// Hits dropped.
+    pub dropped: usize,
+}
+
+/// Abstention reason when the ladder found nothing: names the
+/// attempted rungs so the refusal stays checkable. Mirrors the
+/// serving contract sentence (what was tried), never the scores.
+#[must_use]
+pub fn no_match_reason(attempted: &[super::recall::Rung]) -> String {
+    use super::recall::Rung;
+    let mut rungs = Vec::new();
+    for rung in attempted {
+        rungs.push(match rung {
+            Rung::Precise => "precise match",
+            Rung::Phrase => "corroborating phrase",
+            Rung::Vector => "approximate concept",
+        });
+    }
+    if rungs.is_empty() {
+        return "nothing asked".to_string();
+    }
+    format!("no {}", rungs.join(", no "))
+}
+
+/// Abstention reason when the gate emptied a non-empty set on a
+/// strict surface: names the attempted rungs plus the gate cause.
+/// Returns `None` unless the gate actually emptied the set — a
+/// fail-open keep-all is not an abstention and names no reason.
+#[must_use]
+pub fn abstention_reason(
+    gate: &RecallGate,
+    attempted: &[super::recall::Rung],
+    report: &GateReport,
+) -> Option<String> {
+    if report.kept > 0 || report.dropped == 0 {
+        return None;
+    }
+    let mut causes = Vec::new();
+    if gate.min_matched_terms > 0 {
+        causes.push(format!("term floor dropped {}", report.dropped));
+    }
+    if gate.vector_margin < 1.0 {
+        causes.push(format!("vector margin dropped {}", report.dropped));
+    }
+    if causes.is_empty() {
+        causes.push(format!("gate dropped {}", report.dropped));
+    }
+    let mut attempted_names = Vec::new();
+    for rung in attempted {
+        attempted_names.push(match rung {
+            super::recall::Rung::Precise => "precise",
+            super::recall::Rung::Phrase => "phrase",
+            super::recall::Rung::Vector => "vector",
+        });
+    }
+    Some(format!(
+        "abstained after {} ({})",
+        attempted_names.join(", "),
+        causes.join("; ")
+    ))
+}
+
+/// Gate failure: index faults only. Dropped hits are reported, never
+/// errored — an empty kept set is an abstain, not a fault.
+#[derive(Debug, thiserror::Error)]
+pub enum GateError {
+    /// Index fault while fetching hit content.
+    #[error("index fault: {0}")]
+    Index(#[from] super::index::IndexError),
+}
+
+/// How many significant query terms one fragment's evidence mentions.
+/// Token-set intersection with camelCase sub-tokens over the symbol
+/// name plus content — never substring.
+fn matched_term_count(name: &str, content: &str, query_terms: &[String]) -> usize {
+    if query_terms.is_empty() {
+        return 0;
+    }
+    let mut tokens = common_core::string::tokens_with_camel_subtokens(name);
+    tokens.extend(common_core::string::tokens_with_camel_subtokens(content));
+    query_terms
+        .iter()
+        .filter(|term| {
+            // Identifiers stay whole on the query side but split on
+            // the content side; compare atoms, never substrings.
+            common_core::string::tokens_with_camel_subtokens(term)
+                .iter()
+                .any(|atom| tokens.contains(atom))
+        })
+        .count()
+}
+
+/// Best finite vector score across vector-routed hits. Non-finite
+/// scores read as absent: self-doubt must be a number before it
+/// narrows anything.
+fn best_vector_score(hits: &[super::recall::RecallHit]) -> Option<f64> {
+    hits.iter()
+        .filter(|hit| hit.routes.contains(&super::recall::Route::Vector))
+        .map(|hit| hit.score)
+        .filter(|score| score.is_finite())
+        .fold(None, |best: Option<f64>, score| {
+            Some(best.map_or(score, |top| top.max(score)))
+        })
+}
+
+/// Drop ungated hits after fusion. A gate that would drop everything
+/// drops nothing when fail-open, and empties honestly when strict.
+pub fn apply_gate(
+    conn: &rusqlite::Connection,
+    hits: Vec<super::recall::RecallHit>,
+    query: &str,
+    gate: &RecallGate,
+) -> Result<(Vec<super::recall::RecallHit>, GateReport), GateError> {
+    // Query terms expand the same way the index did: surface plus
+    // rule lemmas, so grounding sees what recall saw.
+    let query_terms = super::lemma::expanded_terms(query);
+    if gate.is_keep_all() || hits.is_empty() || query_terms.is_empty() {
+        let kept = hits.len();
+        return Ok((hits, GateReport { kept, dropped: 0 }));
+    }
+    // Hit content for grounding: name plus text, fetched per hit —
+    // the set is already limit-cut, so this stays proportional.
+    let mut statement = conn
+        .prepare(
+            "SELECT id, symbol_name, content_text FROM fragments WHERE id IN (SELECT value FROM json_each(?1))",
+        )
+        .map_err(super::index::IndexError::from)?;
+    let ids = serde_json::json!(hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>());
+    let mapped = statement
+        .query_map([ids.to_string()], |row| {
+            Ok((row.get::<_, String>(0)?, (row.get(1)?, row.get(2)?)))
+        })
+        .map_err(super::index::IndexError::from)?;
+    let evidence: std::collections::HashMap<String, (String, String)> = mapped
+        .collect::<Result<_, _>>()
+        .map_err(super::index::IndexError::from)?;
+    let best = best_vector_score(&hits);
+    let mut drop = std::collections::HashSet::new();
+    for hit in &hits {
+        let (name, content) = evidence
+            .get(&hit.id)
+            .map(|(name, content)| (name.as_str(), content.as_str()))
+            .unwrap_or_default();
+        if matched_term_count(name, content, &query_terms) < gate.min_matched_terms {
+            drop.insert(hit.id.clone());
+            continue;
+        }
+        let vector_only = hit.routes == [super::recall::Route::Vector];
+        if vector_only {
+            if let (Some(score), Some(top)) = (hit.score.is_finite().then_some(hit.score), best) {
+                if score < top - gate.vector_margin {
+                    drop.insert(hit.id.clone());
+                }
+            }
+        }
+    }
+    if !drop.is_empty() && drop.len() >= hits.len() {
+        if gate.fail_open {
+            let kept = hits.len();
+            return Ok((hits, GateReport { kept, dropped: 0 }));
+        }
+        return Ok((
+            Vec::new(),
+            GateReport {
+                kept: 0,
+                dropped: drop.len(),
+            },
+        ));
+    }
+    let kept: Vec<super::recall::RecallHit> = hits
+        .into_iter()
+        .filter(|hit| !drop.contains(&hit.id))
+        .collect();
+    let report = GateReport {
+        kept: kept.len(),
+        dropped: drop.len(),
+    };
+    Ok((kept, report))
+}

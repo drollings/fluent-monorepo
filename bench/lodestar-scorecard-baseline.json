@@ -1,0 +1,329 @@
+{
+  "metrics": {
+    "accuracy.identifier": 0.16402333083254575,
+    "accuracy.concept": 0.011635324434685122,
+    "hygiene.leaks": 0.0,
+    "accuracy.doc-prose": 0.0,
+    "controls.abstain_rate": 0.0,
+    "latency.search_p50_ms": 2.5417259999999997,
+    "accuracy.literal": 0.3785939867588427,
+    "accuracy.relational": 0.02533958444772895
+  },
+  "tolerances": {
+    "accuracy.relational": 0.0,
+    "accuracy.concept": 0.0,
+    "accuracy.literal": 0.0,
+    "latency.search_p50_ms": 1.0,
+    "hygiene.leaks": 0.0,
+    "accuracy.identifier": 0.0,
+    "controls.abstain_rate": 0.0,
+    "accuracy.doc-prose": 0.0
+  },
+  "bounds": {
+    "hygiene.leaks": 0.0,
+    "latency.search_p50_ms": 5.26574,
+    "accuracy.relational": 0.02533958444772895,
+    "accuracy.literal": 0.3785939867588427,
+    "accuracy.identifier": 0.16402333083254575,
+    "accuracy.doc-prose": 0.0,
+    "accuracy.concept": 0.011635324434685122,
+    "controls.abstain_rate": 0.0
+  },
+  "history": [
+    {
+      "date": "2026-11-26",
+      "reason": "M1 floor: no retrieval yet, so content classes pin 0.0, controls abstain 1.0, hygiene clean, latency ceiling untested",
+      "changes": {
+        "accuracy.identifier": [
+          null,
+          0.0
+        ],
+        "latency.search_p50_ms": [
+          null,
+          2000.0
+        ],
+        "accuracy.doc-prose": [
+          null,
+          0.0
+        ],
+        "accuracy.concept": [
+          null,
+          0.0
+        ],
+        "controls.abstain_rate": [
+          null,
+          1.0
+        ],
+        "accuracy.literal": [
+          null,
+          0.0
+        ],
+        "hygiene.leaks": [
+          null,
+          0.0
+        ],
+        "accuracy.relational": [
+          null,
+          0.0
+        ]
+      },
+      "bounds_changes": {},
+      "tolerances": {
+        "accuracy.doc-prose": 0.0,
+        "accuracy.literal": 0.0,
+        "controls.abstain_rate": 0.0,
+        "accuracy.relational": 0.0,
+        "latency.search_p50_ms": 0.0,
+        "accuracy.identifier": 0.0,
+        "hygiene.leaks": 0.0,
+        "accuracy.concept": 0.0
+      },
+      "bounds": {
+        "controls.abstain_rate": 1.0,
+        "accuracy.relational": 0.0,
+        "hygiene.leaks": 0.0,
+        "accuracy.literal": 0.0,
+        "accuracy.doc-prose": 0.0,
+        "accuracy.concept": 0.0,
+        "accuracy.identifier": 0.0,
+        "latency.search_p50_ms": 2000.0
+      }
+    },
+    {
+      "date": "2026-11-26",
+      "reason": "re-baseline on real retrieval: wired recall->gate path, current binary, fresh monorepo index (1607 files), n=192 nDCG=0.1940, controls 0/13 abstain; replaces M1 stub-measured floors per binding audit",
+      "changes": {
+        "latency.search_p50_ms": [
+          2000.0,
+          2.63322
+        ],
+        "accuracy.doc-prose": [
+          0.0,
+          0.0
+        ],
+        "accuracy.identifier": [
+          0.0,
+          0.16402333083254575
+        ],
+        "accuracy.literal": [
+          0.0,
+          0.3785939867588427
+        ],
+        "hygiene.leaks": [
+          0.0,
+          0.0
+        ],
+        "accuracy.concept": [
+          0.0,
+          0.011635324434685122
+        ],
+        "controls.abstain_rate": [
+          1.0,
+          0.0
+        ],
+        "accuracy.relational": [
+          0.0,
+          0.02533958444772895
+        ]
+      },
+      "bounds_changes": {},
+      "tolerances": {
+        "hygiene.leaks": 0.0,
+        "accuracy.identifier": 0.0,
+        "controls.abstain_rate": 0.0,
+        "accuracy.relational": 0.0,
+        "latency.search_p50_ms": 0.0,
+        "accuracy.literal": 0.0,
+        "accuracy.concept": 0.0,
+        "accuracy.doc-prose": 0.0
+      },
+      "bounds": {
+        "hygiene.leaks": 0.0,
+        "latency.search_p50_ms": 2000.0,
+        "accuracy.concept": 0.0,
+        "controls.abstain_rate": 1.0,
+        "accuracy.relational": 0.0,
+        "accuracy.doc-prose": 0.0,
+        "accuracy.literal": 0.0,
+        "accuracy.identifier": 0.0
+      }
+    },
+    {
+      "date": "2026-11-26",
+      "reason": "absolute floors track measured retrieval: controls 0/13 abstain is the stub-free reality, accuracy floors bind at measured per-class nDCG, latency ceiling at measured probe; same-machine band applies",
+      "changes": {
+        "accuracy.relational": [
+          0.0,
+          0.02533958444772895
+        ],
+        "accuracy.literal": [
+          0.0,
+          0.3785939867588427
+        ],
+        "accuracy.concept": [
+          0.0,
+          0.011635324434685122
+        ],
+        "hygiene.leaks": [
+          0.0,
+          0.0
+        ],
+        "controls.abstain_rate": [
+          1.0,
+          0.0
+        ],
+        "accuracy.doc-prose": [
+          0.0,
+          0.0
+        ],
+        "latency.search_p50_ms": [
+          2000.0,
+          2.5417259999999997
+        ],
+        "accuracy.identifier": [
+          0.0,
+          0.16402333083254575
+        ]
+      },
+      "bounds_changes": {},
+      "tolerances": {
+        "accuracy.relational": 0.0,
+        "accuracy.doc-prose": 0.0,
+        "hygiene.leaks": 0.0,
+        "latency.search_p50_ms": 0.0,
+        "controls.abstain_rate": 0.0,
+        "accuracy.identifier": 0.0,
+        "accuracy.literal": 0.0,
+        "accuracy.concept": 0.0
+      },
+      "bounds": {
+        "controls.abstain_rate": 0.0,
+        "accuracy.relational": 0.02533958444772895,
+        "accuracy.concept": 0.011635324434685122,
+        "hygiene.leaks": 0.0,
+        "accuracy.literal": 0.3785939867588427,
+        "accuracy.identifier": 0.16402333083254575,
+        "accuracy.doc-prose": 0.0,
+        "latency.search_p50_ms": 2.5417259999999997
+      }
+    },
+    {
+      "date": "2026-11-26",
+      "reason": "absolute floors track measured retrieval (n=192 nDCG=0.1940, controls 0/13); latency ceiling takes the M6 2x same-machine band against probe jitter",
+      "changes": {},
+      "bounds_changes": {
+        "accuracy.literal": [
+          0.3785939867588427,
+          0.3785939867588427
+        ],
+        "accuracy.doc-prose": [
+          0.0,
+          0.0
+        ],
+        "hygiene.leaks": [
+          0.0,
+          0.0
+        ],
+        "accuracy.identifier": [
+          0.16402333083254575,
+          0.16402333083254575
+        ],
+        "controls.abstain_rate": [
+          0.0,
+          0.0
+        ],
+        "latency.search_p50_ms": [
+          2.5417259999999997,
+          5.404134
+        ],
+        "accuracy.concept": [
+          0.011635324434685122,
+          0.011635324434685122
+        ],
+        "accuracy.relational": [
+          0.02533958444772895,
+          0.02533958444772895
+        ]
+      },
+      "tolerances": {
+        "accuracy.doc-prose": 0.0,
+        "controls.abstain_rate": 0.0,
+        "accuracy.identifier": 0.0,
+        "latency.search_p50_ms": 0.0,
+        "accuracy.relational": 0.0,
+        "accuracy.concept": 0.0,
+        "hygiene.leaks": 0.0,
+        "accuracy.literal": 0.0
+      },
+      "bounds": {
+        "accuracy.relational": 0.02533958444772895,
+        "accuracy.doc-prose": 0.0,
+        "accuracy.concept": 0.011635324434685122,
+        "hygiene.leaks": 0.0,
+        "latency.search_p50_ms": 5.404134,
+        "controls.abstain_rate": 0.0,
+        "accuracy.literal": 0.3785939867588427,
+        "accuracy.identifier": 0.16402333083254575
+      }
+    },
+    {
+      "date": "2026-11-26",
+      "reason": "absolute floors track measured retrieval (n=192 nDCG=0.1940, controls 0/13); latency ceiling takes the M6 2x same-machine band with 1.0ms probe-noise tolerance",
+      "changes": {},
+      "bounds_changes": {
+        "latency.search_p50_ms": [
+          5.404134,
+          5.26574
+        ],
+        "accuracy.concept": [
+          0.011635324434685122,
+          0.011635324434685122
+        ],
+        "accuracy.identifier": [
+          0.16402333083254575,
+          0.16402333083254575
+        ],
+        "hygiene.leaks": [
+          0.0,
+          0.0
+        ],
+        "accuracy.literal": [
+          0.3785939867588427,
+          0.3785939867588427
+        ],
+        "accuracy.relational": [
+          0.02533958444772895,
+          0.02533958444772895
+        ],
+        "accuracy.doc-prose": [
+          0.0,
+          0.0
+        ],
+        "controls.abstain_rate": [
+          0.0,
+          0.0
+        ]
+      },
+      "tolerances": {
+        "accuracy.relational": 0.0,
+        "accuracy.concept": 0.0,
+        "accuracy.literal": 0.0,
+        "latency.search_p50_ms": 1.0,
+        "hygiene.leaks": 0.0,
+        "accuracy.identifier": 0.0,
+        "controls.abstain_rate": 0.0,
+        "accuracy.doc-prose": 0.0
+      },
+      "bounds": {
+        "hygiene.leaks": 0.0,
+        "latency.search_p50_ms": 5.26574,
+        "accuracy.relational": 0.02533958444772895,
+        "accuracy.literal": 0.3785939867588427,
+        "accuracy.identifier": 0.16402333083254575,
+        "accuracy.doc-prose": 0.0,
+        "accuracy.concept": 0.011635324434685122,
+        "controls.abstain_rate": 0.0
+      }
+    }
+  ]
+}
