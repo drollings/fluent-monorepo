@@ -43,10 +43,12 @@ fn envelope_rejects_wrong_version_and_bare_results() {
     assert!(decode_request(r#"{"jsonrpc":"2.0","id":true,"method":"m"}"#).is_err());
     // `result` and `error` together is a protocol violation, never
     // a "richer" response.
-    assert!(decode_response(
-        r#"{"jsonrpc":"2.0","id":1,"result":{},"error":{"code":-32000,"message":"x"}}"#
-    )
-    .is_err());
+    assert!(
+        decode_response(
+            r#"{"jsonrpc":"2.0","id":1,"result":{},"error":{"code":-32000,"message":"x"}}"#
+        )
+        .is_err()
+    );
     // `neither` is a protocol violation too.
     assert!(decode_response(r#"{"jsonrpc":"2.0","id":1}"#).is_err());
     // Wrong-version responses violate too.
@@ -95,8 +97,8 @@ fn dispatcher_routes_known_methods_and_names_unknown_ones() {
 /// reviewed gateway; the code is fresh.
 #[test]
 fn malformed_frames_never_reach_handlers() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let calls = Arc::new(AtomicUsize::new(0));
     let mut dispatcher = MethodDispatcher::new();
     {
@@ -239,9 +241,8 @@ fn duplicate_registration_fails_closed_first_handler_stands() {
         "fail-closed with a name: {err}"
     );
     // The first handler stands: no silent overwrite.
-    let response = dispatcher.dispatch(
-        &decode_request(&raw_request(Some(json!(7)), "m")).expect("decode"),
-    );
+    let response =
+        dispatcher.dispatch(&decode_request(&raw_request(Some(json!(7)), "m")).expect("decode"));
     assert_eq!(response.result, Some(json!(1)));
     assert!(response.error.is_none());
 }

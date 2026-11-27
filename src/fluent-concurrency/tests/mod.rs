@@ -1,12 +1,12 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::batch::SupervisedBatch;
 use crate::runtime::test::TestRuntime;
 use crate::runtime::tokio::TokioRuntime;
-use fluent_wvr::prelude::*;
 use fluent_wvr::WvrRuntime;
+use fluent_wvr::prelude::*;
 use fluent_wvr_testutil::StubComponent;
 use internment::ArcIntern;
 

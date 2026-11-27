@@ -42,9 +42,11 @@ fn capability_point_stays_shadow_without_passing_entry() {
         return;
     };
     let registry = seed_registry("capability");
-    assert!(registry
-        .lookup_unpinned("dp.capability", "unprobed", 1)
-        .is_none());
+    assert!(
+        registry
+            .lookup_unpinned("dp.capability", "unprobed", 1)
+            .is_none()
+    );
 }
 
 #[test]

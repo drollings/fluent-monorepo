@@ -34,7 +34,10 @@ pub(crate) fn is_gpu_provider(name: &str) -> bool {
 impl SessionLoader for OrtSessionLoader {
     fn load(&self, config: &OnnxConfig, model_key: &str) -> Result<SessionHandle, OrtError> {
         let model_file = config.resolve_model_file()?;
-        let mut builder = ort::session::Session::builder()
+        // ort rc.15 requires an explicit `Environment` per process
+        // (exactly one allowed); sessions borrow it.
+        let env = ort_environment(model_key)?;
+        let mut builder = ort::session::Session::builder(env)
             .map_err(|e| session_load_error(model_key, &e))?
             .with_intra_threads(config.intra_threads)
             .map_err(|e| session_load_error(model_key, &e))?
@@ -63,8 +66,7 @@ impl SessionLoader for OrtSessionLoader {
                 .with_execution_providers([ort::ep::CPU::default().build()])
                 .map_err(|e| session_load_error(model_key, &e))?;
         } else if is_gpu_provider(&config.execution_provider) {
-            let gpu = ort::ep::MIGraphX::default();
-            match gpu.is_available() {
+            match ort::ep::MIGraphX::is_available() {
                 Ok(true) => {
                     tracing::info!(
                         target: "fluent-onnx",
@@ -73,7 +75,7 @@ impl SessionLoader for OrtSessionLoader {
                         "using MIGraphX (AMD ROCm GPU) execution provider",
                     );
                     builder = builder
-                        .with_execution_providers([gpu.build()])
+                        .with_execution_providers([ort::ep::MIGraphX::default().build()])
                         .map_err(|e| session_load_error(model_key, &e))?;
                 }
                 Ok(false) => {
@@ -129,5 +131,25 @@ fn session_load_error(model_key: &str, source: &impl ToString) -> OrtError {
     OrtError::SessionLoad {
         model: model_key.to_string(),
         detail: source.to_string(),
+    }
+}
+
+/// Process-wide ONNX Runtime environment. ort allows exactly one per
+/// process, so the loader builds it once and every session borrows it.
+fn ort_environment(model_key: &str) -> Result<&'static ort::environment::Environment, OrtError> {
+    static ENV: std::sync::OnceLock<Result<ort::environment::Environment, String>> =
+        std::sync::OnceLock::new();
+    let env = ENV.get_or_init(|| {
+        ort::init()
+            .with_name("fluent-onnx")
+            .build()
+            .map_err(|e| e.to_string())
+    });
+    match env {
+        Ok(env) => Ok(env),
+        Err(detail) => Err(OrtError::SessionLoad {
+            model: model_key.to_string(),
+            detail: detail.clone(),
+        }),
     }
 }

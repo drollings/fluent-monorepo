@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use common_core::registry::ConcurrentRegistry;
-use fluent_llm::runtime::{LlmResidencyRow, LlmRuntime};
+use fluent_llm::runtime::{LlmResidencyRow, LlmRuntime, ResidencyState};
 
 use crate::context::{OnnxContext, OnnxContextProfile};
 use crate::error::OrtError;
@@ -127,9 +127,9 @@ impl OnnxContextPool {
                 pinned: ctx.pinned(),
                 resume: ctx.resume(),
                 state: if ctx.seq_len() > 0 {
-                    "loaded".into()
+                    ResidencyState::Loaded
                 } else {
-                    "sleeping".into()
+                    ResidencyState::Sleeping
                 },
                 runtime: LlmRuntime::Onnx,
                 model_bytes: 0,

@@ -128,11 +128,17 @@ impl CloseWaker {
     /// Advance the wake epoch, saturating instead of wrapping so an epoch
     /// never repeats while a waiter may still hold the old one.
     fn bump_generation(&self) {
-        let _ = self
-            .generation
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |epoch| {
-                epoch.checked_add(1)
-            });
+        let mut epoch = self.generation.load(Ordering::SeqCst);
+        loop {
+            let next = epoch.saturating_add(1);
+            match self
+                .generation
+                .compare_exchange(epoch, next, Ordering::SeqCst, Ordering::SeqCst)
+            {
+                Ok(_) => break,
+                Err(actual) => epoch = actual,
+            }
+        }
     }
 }
 

@@ -71,7 +71,7 @@ fn glob_matchers_compile_once_per_selection() {
 
 #[test]
 fn section_budgets_cap_rendered_output() {
-    use crate::read::engine::{cap_findings_by_budget, Finding, FindingKind, FindingProducer};
+    use crate::read::engine::{Finding, FindingKind, FindingProducer, cap_findings_by_budget};
     // Whole findings only: the first always renders, later ones only
     // while they fit. A tiny code budget keeps the head finding and
     // drops the tail; a large one keeps everything.

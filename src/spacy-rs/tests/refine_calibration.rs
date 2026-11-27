@@ -12,9 +12,8 @@
 use fluent_types::InterlinguaId;
 use spacy_rs::routing::{InterlinguaSignal, RoutingSignal};
 use spacy_rs::{
-    arc_eager::ParseConfidence, pipeline::refine_reason_aggregated, AnnotationResult,
-    AnnotationSet, AnnotationSource, ConfidenceReason, RefineMode, RefinePolicy, RefineReason,
-    TaskValueReason,
+    AnnotationResult, AnnotationSet, AnnotationSource, ConfidenceReason, RefineMode, RefinePolicy,
+    RefineReason, TaskValueReason, arc_eager::ParseConfidence, pipeline::refine_reason_aggregated,
 };
 
 fn high_confidence_base() -> AnnotationResult {

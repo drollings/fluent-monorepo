@@ -2,7 +2,7 @@
 
 use common_core::golden::compare_series;
 use fluent_llm::decision::{
-    control_fires, evaluate_point, gate_for_point, CaseProvenance, ScoredCase,
+    CaseProvenance, ScoredCase, control_fires, evaluate_point, gate_for_point,
 };
 
 fn provenance() -> CaseProvenance {

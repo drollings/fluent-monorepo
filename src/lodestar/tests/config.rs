@@ -4,8 +4,8 @@
 //! injectable user candidate, never the ambient home directory.
 
 use super::config::{
-    find_config_file_with, load_config_with, resolve_role, resolve_state_dir, ConfigTransport,
-    LodestarConfig,
+    ConfigTransport, LodestarConfig, find_config_file_with, load_config_with, resolve_role,
+    resolve_state_dir,
 };
 use std::path::PathBuf;
 
@@ -97,14 +97,11 @@ fn decision_role_resolves_systemone_provider() {
         ),
     );
     let config = load_config_with(&ws, None).expect("loads");
-    let endpoint = resolve_role(&config, "decision", ConfigTransport::SystemOne)
-        .expect("decision resolves");
+    let endpoint =
+        resolve_role(&config, "decision", ConfigTransport::SystemOne).expect("decision resolves");
     assert_eq!(endpoint.base_url, "http://localhost:8080");
     assert_eq!(endpoint.model, "decision");
-    assert_eq!(
-        endpoint.timeout,
-        std::time::Duration::from_secs(45)
-    );
+    assert_eq!(endpoint.timeout, std::time::Duration::from_secs(45));
 }
 
 #[test]

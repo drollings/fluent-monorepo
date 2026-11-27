@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 
 use crate::triage::{
-    auto_apply_allowed, calibrate, load_gold_corpus, load_route_corpus, static_classify,
-    static_route, TriageVerdict,
+    TriageVerdict, auto_apply_allowed, calibrate, load_gold_corpus, load_route_corpus,
+    static_classify, static_route,
 };
 
 fn corpus(name: &str) -> PathBuf {

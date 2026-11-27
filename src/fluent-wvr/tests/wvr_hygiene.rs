@@ -22,9 +22,9 @@ use std::sync::Arc;
 use fluent_wvr::test_support::MockUnit;
 use fluent_wvr::wrapper::WvrMiddleware;
 use fluent_wvr::{
-    describe_wvr_work_unit, wvr_component_downcast_mut, wvr_component_downcast_ref, Describable,
-    FieldAccess, WvrCapability, WvrComponent, WvrComponentArcExt, WvrDescribable, WvrFieldAccess,
-    WvrRuntime, WvrSchemaProvider, WvrValidate, WvrWorkUnit,
+    Describable, FieldAccess, WvrCapability, WvrComponent, WvrComponentArcExt, WvrDescribable,
+    WvrFieldAccess, WvrRuntime, WvrSchemaProvider, WvrValidate, WvrWorkUnit,
+    describe_wvr_work_unit, wvr_component_downcast_mut, wvr_component_downcast_ref,
 };
 
 // Whole-identifier retired names. `WvrComponent`-style names can never match:

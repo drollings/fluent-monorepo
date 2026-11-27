@@ -1,7 +1,7 @@
 #![allow(clippy::float_cmp)]
 
 use super::*;
-use crate::{check_tuning_artifact, filter_goldens, GoldenQuery, RelevantDoc};
+use crate::{GoldenQuery, RelevantDoc, check_tuning_artifact, filter_goldens};
 use std::collections::HashMap;
 
 fn golden(id: &str, relevant: &[(&str, u32)]) -> GoldenQuery {

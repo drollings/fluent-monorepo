@@ -162,11 +162,13 @@ fn work_error_is_retryable_classification() {
     // Dependency (prerequisite not yet satisfied) is transient — retry.
     assert!(WorkError::Dependency("awaiting asset".into()).is_retryable());
     // Timeout (budget exhausted under load) is transient — retry.
-    assert!(WorkError::Timeout {
-        duration: std::time::Duration::from_millis(100),
-        unit: "u".into()
-    }
-    .is_retryable());
+    assert!(
+        WorkError::Timeout {
+            duration: std::time::Duration::from_millis(100),
+            unit: "u".into()
+        }
+        .is_retryable()
+    );
 }
 
 #[test]

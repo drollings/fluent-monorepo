@@ -5,8 +5,8 @@
 //! stale/ok/verbose labels the later calibration reuses.
 
 use super::detectors::{
-    dead_refs, doc_hash, extract_doc_comments, near_duplicates, signature_drifted, simhash64,
-    stale_todos, template_markers, todo_age_days, todo_markers, CorpusLabel,
+    CorpusLabel, dead_refs, doc_hash, extract_doc_comments, near_duplicates, signature_drifted,
+    simhash64, stale_todos, template_markers, todo_age_days, todo_markers,
 };
 use super::extract::CodeSymbol;
 use std::collections::BTreeSet;
@@ -257,12 +257,15 @@ fn calibration_matrix() -> Vec<(&'static str, Expectation)> {
         ("stale-dead-missing-mod", old(true, false, false)),
         ("stale-dead-verb", old(true, false, false)),
         ("stale-lorem", old(false, true, false)),
-        ("stale-todo-old-file", Expectation {
-            dead: false,
-            template: false,
-            stale_todo: true,
-            file_age_days: 800,
-        }),
+        (
+            "stale-todo-old-file",
+            Expectation {
+                dead: false,
+                template: false,
+                stale_todo: true,
+                file_age_days: 800,
+            },
+        ),
         ("stale-todo-explicit-2", old(false, false, true)),
         ("ok-plain", old(false, false, false)),
         ("ok-grounded", old(false, false, false)),
@@ -331,12 +334,16 @@ fn calibration_report_per_detector() {
             }
         }
     }
-    for (name, (truth, predicted, correct)) in
-        [("dead_refs", dead), ("template", template), ("stale_todo", todo)]
-    {
+    for (name, (truth, predicted, correct)) in [
+        ("dead_refs", dead),
+        ("template", template),
+        ("stale_todo", todo),
+    ] {
         let precision = correct as f64 / predicted.max(1) as f64;
         let recall = correct as f64 / truth.max(1) as f64;
-        eprintln!("calibration {name}: truth={truth} predicted={predicted} correct={correct} precision={precision:.3} recall={recall:.3}");
+        eprintln!(
+            "calibration {name}: truth={truth} predicted={predicted} correct={correct} precision={precision:.3} recall={recall:.3}"
+        );
         assert!(
             (precision - 1.0).abs() < f64::EPSILON,
             "{name} fired where it must stay silent: {misses:?}"
@@ -398,7 +405,14 @@ fn calibration_report_per_detector() {
             Some("h1"),
             false,
         ),
-        ("drift-no-doc", "fn a(x: u64)", "fn a(x: u64, y: u64)", None, None, false),
+        (
+            "drift-no-doc",
+            "fn a(x: u64)",
+            "fn a(x: u64, y: u64)",
+            None,
+            None,
+            false,
+        ),
     ];
     for (id, before, after, doc_before, doc_after, expected) in drift_cases {
         let fired = super::detectors::signature_drifted(before, after, doc_before, doc_after);

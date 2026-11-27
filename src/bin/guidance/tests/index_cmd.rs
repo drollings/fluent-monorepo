@@ -387,11 +387,12 @@ fn ingest_reports_changed_and_purges_deleted() {
         .map(|f| f.absolute_path)
         .collect();
     assert!(!files.iter().any(|f| f.ends_with("gone.rs")), "{files:?}");
-    assert!(!db
-        .graph_symbol_rows()
-        .expect("symbols")
-        .iter()
-        .any(|r| r.file.ends_with("gone.rs")));
+    assert!(
+        !db.graph_symbol_rows()
+            .expect("symbols")
+            .iter()
+            .any(|r| r.file.ends_with("gone.rs"))
+    );
 }
 
 #[test]

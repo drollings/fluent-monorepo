@@ -1,6 +1,6 @@
 use super::*;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 
 /// A stub weights instance for the hermetic engine tests. Tracks load /
 /// unload / touch calls and exposes canned residency rows.

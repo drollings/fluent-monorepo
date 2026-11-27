@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::doc::Doc;
 use crate::lexeme::LexiconConfig;
-use crate::llm::{attach, AnnotationSet};
+use crate::llm::{AnnotationSet, attach};
 use crate::sentencizer::Sentencizer;
 use crate::vocab::Vocab;
 

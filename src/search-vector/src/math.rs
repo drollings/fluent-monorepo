@@ -149,15 +149,13 @@ pub fn vec_to_bytes(v: &[f32]) -> Vec<u8> {
 }
 
 pub fn bytes_to_vec(b: &[u8]) -> Vec<f32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|quad| f32::from_le_bytes(*quad))
+    b.chunks_exact(4)
+        .map(|quad| f32::from_le_bytes([quad[0], quad[1], quad[2], quad[3]]))
         .collect()
 }
 
 pub fn try_bytes_to_vec(b: &[u8]) -> Option<Vec<f32>> {
-    if !b.len().is_multiple_of(4) {
+    if b.len() % 4 != 0 {
         return None;
     }
     Some(bytes_to_vec(b))

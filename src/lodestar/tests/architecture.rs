@@ -14,10 +14,8 @@ fn workspace_root() -> PathBuf {
 }
 
 fn crate_modules() -> Vec<String> {
-    let lib = std::fs::read_to_string(
-        workspace_root().join("src/lodestar/src/lib.rs"),
-    )
-    .expect("lib.rs reads");
+    let lib = std::fs::read_to_string(workspace_root().join("src/lodestar/src/lib.rs"))
+        .expect("lib.rs reads");
     lib.lines()
         .filter_map(|line| {
             let line = line.trim();
@@ -29,10 +27,8 @@ fn crate_modules() -> Vec<String> {
 }
 
 fn documented_modules() -> Vec<String> {
-    let doc = std::fs::read_to_string(
-        workspace_root().join("doc/lodestar/ARCHITECTURE.md"),
-    )
-    .expect("ARCHITECTURE.md reads");
+    let doc = std::fs::read_to_string(workspace_root().join("doc/lodestar/ARCHITECTURE.md"))
+        .expect("ARCHITECTURE.md reads");
     doc.lines()
         .filter_map(|line| {
             let line = line.trim();
@@ -40,9 +36,9 @@ fn documented_modules() -> Vec<String> {
                 return None;
             }
             let second: Vec<&str> = line.split('`').collect();
-            second.get(1).and_then(|name| {
-                name.strip_suffix(".rs").map(str::to_string)
-            })
+            second
+                .get(1)
+                .and_then(|name| name.strip_suffix(".rs").map(str::to_string))
         })
         .collect()
 }

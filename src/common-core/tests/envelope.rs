@@ -31,9 +31,10 @@ fn ramp_opens_linearly_then_holds() {
 fn fade_edges_hold() {
     let mut full = vec![0.5; 8];
     apply_fade_out(&mut full, 0);
-    assert!(full
-        .iter()
-        .all(|sample| (*sample - 0.5).abs() < f32::EPSILON));
+    assert!(
+        full.iter()
+            .all(|sample| (*sample - 0.5).abs() < f32::EPSILON)
+    );
     let mut empty: Vec<f32> = Vec::new();
     apply_fade_out(&mut empty, 480);
     assert!(empty.is_empty(), "expected empty");

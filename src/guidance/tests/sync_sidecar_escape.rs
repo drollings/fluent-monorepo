@@ -56,7 +56,7 @@ fn gen_refuses_escaping_source_without_writing() {
     let guidance_dir = dir.path().join(".guidance-context");
     let mut engine = SyncEngine::new(guidance_dir, source_dir);
     let error = engine
-        .gen(&outside)
+        .generate(&outside)
         .expect_err("out-of-root gen must fail closed");
     assert!(
         error.to_string().contains("outside source root"),

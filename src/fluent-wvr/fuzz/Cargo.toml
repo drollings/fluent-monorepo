@@ -8,7 +8,7 @@
 [package]
 name = "fluent-wvr-fuzz"
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
 publish = false
 
 # Detached from the parent workspace: this crate builds only under

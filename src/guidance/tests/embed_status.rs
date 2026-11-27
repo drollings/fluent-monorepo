@@ -64,9 +64,7 @@ fn stale_ready_lists_only_vectorless_ready_files() {
     let db = GuidanceSearchDb::open_in_memory().expect("db");
     seed_file(&db, "ok", true);
     seed_file(&db, "dropped", false);
-    let stale = db
-        .files_with_stale_ready_vectors()
-        .expect("stale scan");
+    let stale = db.files_with_stale_ready_vectors().expect("stale scan");
     assert_eq!(stale, vec!["dropped".to_string()], "{stale:?}");
 }
 
@@ -74,8 +72,6 @@ fn stale_ready_lists_only_vectorless_ready_files() {
 fn healthy_tree_reports_no_stale_ready_files() {
     let db = GuidanceSearchDb::open_in_memory().expect("db");
     seed_file(&db, "ok", true);
-    let stale = db
-        .files_with_stale_ready_vectors()
-        .expect("stale scan");
+    let stale = db.files_with_stale_ready_vectors().expect("stale scan");
     assert!(stale.is_empty(), "{stale:?}");
 }

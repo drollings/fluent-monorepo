@@ -5,10 +5,10 @@
 use fluent_wvr_testutil::tempdir;
 
 use crate::triage::{
-    auto_apply_allowed, build_packet, calibrate, fix_class_for_code, hold_for_review,
-    is_suspicious, model_cache_key, parse_route_plan, parse_triage_verdict, route_query,
-    static_classify, static_route, suppress_patch, triage_residual, GoldCase, RoutePrimitive,
-    TriageState, TriageVerdict,
+    GoldCase, RoutePrimitive, TriageState, TriageVerdict, auto_apply_allowed, build_packet,
+    calibrate, fix_class_for_code, hold_for_review, is_suspicious, model_cache_key,
+    parse_route_plan, parse_triage_verdict, route_query, static_classify, static_route,
+    suppress_patch, triage_residual,
 };
 
 #[test]
@@ -176,7 +176,7 @@ fn packets_hash_deterministically_and_flag_injection() {
 
 #[test]
 fn packet_manifest_pins_decoding_policy() {
-    use crate::triage::{build_packet_with_policy, ModelPolicy, MODEL_SEED, MODEL_TEMPERATURE};
+    use crate::triage::{MODEL_SEED, MODEL_TEMPERATURE, ModelPolicy, build_packet_with_policy};
     // The decoding contract travels in the manifest: every packet names
     // the temperature and seed it was built under, so a rerun can prove
     // what it asked for. Defaults match the module constants.
@@ -452,7 +452,7 @@ fn behavior_risky_codes_are_denied_never_auto() {
 
 #[test]
 fn packet_rung_carries_packet_and_reports_model_errors() {
-    use crate::triage::{triage_residual_packet, TriageState, TriageVerdict};
+    use crate::triage::{TriageState, TriageVerdict, triage_residual_packet};
     // The model rung receives the packet (fenced inert data), never the
     // bare diagnostic — and a closed-enum verdict decides.
     let mut state = TriageState::default();

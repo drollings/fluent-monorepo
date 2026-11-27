@@ -1,5 +1,5 @@
 use super::*;
-use crate::llm::{attach, AnnotationSet};
+use crate::llm::{AnnotationSet, attach};
 use crate::sentencizer::Sentencizer;
 use crate::vocab::Vocab;
 use fluent_concept::InMemoryConceptStore;
@@ -160,10 +160,12 @@ fn near_tie_margin_marks_attachment_ambiguity_and_provisional_key() {
     // A near-zero margin → the oracle doubted an attachment.
     let margins = [0.0f64, 1.0, 0.5];
     let analysis = ex.extract(&doc, Some(&margins));
-    assert!(analysis
-        .ambiguities
-        .iter()
-        .any(|a| a.kind == AmbiguityKind::AttachmentNearTie));
+    assert!(
+        analysis
+            .ambiguities
+            .iter()
+            .any(|a| a.kind == AmbiguityKind::AttachmentNearTie)
+    );
     let keys = ex.keys(&doc, &analysis);
     assert!(keys[0].provisional, "near-tie frame → provisional key");
     // A clean margin set leaves the frame permanent.
@@ -219,10 +221,12 @@ fn neg_plus_modal_marks_scope_conflict() {
     let frame = &analysis.frames[0];
     assert_eq!(frame.polarity, Polarity::Negative);
     assert_eq!(frame.modality, Modality::Possibility);
-    assert!(analysis
-        .ambiguities
-        .iter()
-        .any(|a| a.kind == AmbiguityKind::NegationModalScope));
+    assert!(
+        analysis
+            .ambiguities
+            .iter()
+            .any(|a| a.kind == AmbiguityKind::NegationModalScope)
+    );
     assert!(analysis.has_open_ambiguity(0));
 }
 

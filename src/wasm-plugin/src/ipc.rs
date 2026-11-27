@@ -9,7 +9,7 @@
 
 use thiserror::Error;
 
-use crate::gen;
+use crate::generated;
 
 #[cfg(test)]
 #[path = "../tests/ipc_goldens.rs"]
@@ -110,7 +110,10 @@ pub struct Decoded {
     pub payload: Payload,
 }
 
-fn finish_envelope(fbb: &mut flatbuffers::FlatBufferBuilder<'_>, root: gen::TableRef) -> Vec<u8> {
+fn finish_envelope(
+    fbb: &mut flatbuffers::FlatBufferBuilder<'_>,
+    root: generated::TableRef,
+) -> Vec<u8> {
     fbb.finish(root, Some(IPC_FILE_IDENTIFIER));
     fbb.finished_data().to_vec()
 }
@@ -123,20 +126,20 @@ pub fn encode_request(req: &ExecuteRequestData) -> Vec<u8> {
     let input = if req.input.is_empty() {
         None
     } else {
-        Some(gen::untyped(fbb.create_vector(&req.input)))
+        Some(generated::untyped(fbb.create_vector(&req.input)))
     };
-    let table = gen::create_execute_request(
+    let table = generated::create_execute_request(
         &mut fbb,
-        &gen::ExecuteRequestArgs {
+        &generated::ExecuteRequestArgs {
             target: req.target,
             input,
             fuel: req.fuel,
             deadline_ms: req.deadline_ms,
         },
     );
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION,
             kind: KIND_REQUEST,
             request: Some(table),
@@ -156,30 +159,30 @@ pub fn encode_result(res: &ExecuteResultData) -> Vec<u8> {
     let output = if res.output.is_empty() {
         None
     } else {
-        Some(gen::untyped(fbb.create_vector(&res.output)))
+        Some(generated::untyped(fbb.create_vector(&res.output)))
     };
-    let provides: Vec<gen::TableRef> = res
+    let provides: Vec<generated::TableRef> = res
         .provides
         .iter()
-        .map(|s| gen::untyped(fbb.create_string(s)))
+        .map(|s| generated::untyped(fbb.create_string(s)))
         .collect();
     let provides = if provides.is_empty() {
         None
     } else {
-        Some(gen::untyped(fbb.create_vector(&provides)))
+        Some(generated::untyped(fbb.create_vector(&provides)))
     };
-    let table = gen::create_execute_result(
+    let table = generated::create_execute_result(
         &mut fbb,
-        &gen::ExecuteResultArgs {
+        &generated::ExecuteResultArgs {
             status: res.status,
             output,
             provides,
             consumed_fuel: res.consumed_fuel,
         },
     );
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION,
             kind: KIND_RESULT,
             request: None,
@@ -195,32 +198,32 @@ pub fn encode_result(res: &ExecuteResultData) -> Vec<u8> {
 #[must_use]
 pub fn encode_node(node: &ContentNodeData) -> Vec<u8> {
     let mut fbb = flatbuffers::FlatBufferBuilder::new();
-    let lod: Vec<gen::TableRef> = node
+    let lod: Vec<generated::TableRef> = node
         .lod
         .iter()
-        .map(|s| gen::untyped(fbb.create_string(s)))
+        .map(|s| generated::untyped(fbb.create_string(s)))
         .collect();
     let lod = if lod.is_empty() {
         None
     } else {
-        Some(gen::untyped(fbb.create_vector(&lod)))
+        Some(generated::untyped(fbb.create_vector(&lod)))
     };
     let meta = if node.meta.is_empty() {
         None
     } else {
-        Some(gen::untyped(fbb.create_vector(&node.meta)))
+        Some(generated::untyped(fbb.create_vector(&node.meta)))
     };
-    let table = gen::create_content_node(
+    let table = generated::create_content_node(
         &mut fbb,
-        &gen::ContentNodeArgs {
+        &generated::ContentNodeArgs {
             id: node.id,
             lod,
             meta,
         },
     );
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION,
             kind: KIND_NODE,
             request: None,
@@ -238,20 +241,20 @@ pub fn encode_wiring(wiring: &WiringData) -> Vec<u8> {
     let mut fbb = flatbuffers::FlatBufferBuilder::new();
     let mut node_offsets = Vec::with_capacity(wiring.nodes.len());
     for node in &wiring.nodes {
-        let name = gen::untyped(fbb.create_string(&node.name));
+        let name = generated::untyped(fbb.create_string(&node.name));
         let plugin_hash = if node.plugin_hash.is_empty() {
             None
         } else {
-            Some(gen::untyped(fbb.create_vector(&node.plugin_hash)))
+            Some(generated::untyped(fbb.create_vector(&node.plugin_hash)))
         };
         let bytes = if node.bytes.is_empty() {
             None
         } else {
-            Some(gen::untyped(fbb.create_vector(&node.bytes)))
+            Some(generated::untyped(fbb.create_vector(&node.bytes)))
         };
-        node_offsets.push(gen::create_wiring_node(
+        node_offsets.push(generated::create_wiring_node(
             &mut fbb,
-            &gen::WiringNodeArgs {
+            &generated::WiringNodeArgs {
                 name: Some(name),
                 plugin_hash,
                 bytes,
@@ -261,15 +264,15 @@ pub fn encode_wiring(wiring: &WiringData) -> Vec<u8> {
     let nodes = if node_offsets.is_empty() {
         None
     } else {
-        Some(gen::untyped(fbb.create_vector(&node_offsets)))
+        Some(generated::untyped(fbb.create_vector(&node_offsets)))
     };
     let mut edge_offsets = Vec::with_capacity(wiring.edges.len());
     for edge in &wiring.edges {
-        let from = gen::untyped(fbb.create_string(&edge.from));
-        let to = gen::untyped(fbb.create_string(&edge.to));
-        edge_offsets.push(gen::create_wiring_edge(
+        let from = generated::untyped(fbb.create_string(&edge.from));
+        let to = generated::untyped(fbb.create_string(&edge.to));
+        edge_offsets.push(generated::create_wiring_edge(
             &mut fbb,
-            &gen::WiringEdgeArgs {
+            &generated::WiringEdgeArgs {
                 from: Some(from),
                 to: Some(to),
             },
@@ -278,19 +281,19 @@ pub fn encode_wiring(wiring: &WiringData) -> Vec<u8> {
     let edges = if edge_offsets.is_empty() {
         None
     } else {
-        Some(gen::untyped(fbb.create_vector(&edge_offsets)))
+        Some(generated::untyped(fbb.create_vector(&edge_offsets)))
     };
-    let table = gen::create_wiring(
+    let table = generated::create_wiring(
         &mut fbb,
-        &gen::WiringArgs {
+        &generated::WiringArgs {
             generation: wiring.generation,
             nodes,
             edges,
         },
     );
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION,
             kind: KIND_WIRING,
             request: None,
@@ -314,7 +317,7 @@ pub fn decode(buf: &[u8]) -> Result<Decoded, IpcError> {
     }
     // Full structural verification runs here; every read below operates on
     // a validated buffer, so field accessors stay total and safe.
-    let envelope = gen::open_envelope(buf).map_err(|_| IpcError::Malformed)?;
+    let envelope = generated::open_envelope(buf).map_err(|_| IpcError::Malformed)?;
     let version = envelope.version();
     if version != IPC_VERSION {
         return Err(IpcError::VersionMismatch(version));

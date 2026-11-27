@@ -2219,7 +2219,9 @@ async fn cmd_sync(
                 if escaped.len() > 5 {
                     eprintln!("  ... and {} more", escaped.len() - 5);
                 }
-                eprintln!("hint: re-index from a fresh database, or re-run with --force to proceed anyway");
+                eprintln!(
+                    "hint: re-index from a fresh database, or re-run with --force to proceed anyway"
+                );
                 return 1;
             }
         }
@@ -5160,7 +5162,9 @@ fn cmd_status(guidance_dir: &str, db_path: &str, json: bool) {
     println!(
         "  Embeddings:  {embedded_fragments}/{total_fragments} (policy_off: {embeddings_off})"
     );
-    println!("  Navigation:  {nav_cards} cards, {nav_edges} link edges ({nav_gaps} gaps), depth {nav_depth}, {nav_unreachable} unreachable");
+    println!(
+        "  Navigation:  {nav_cards} cards, {nav_edges} link edges ({nav_gaps} gaps), depth {nav_depth}, {nav_unreachable} unreachable"
+    );
     match &readiness {
         guidance_core::read::readiness::Readiness::Ready { .. } => {
             println!("  Readiness:   ready")
@@ -6063,6 +6067,14 @@ mod tests {
         // Sleep-free staleness: explicit timestamps stand in for
         // wall-clock order in the fixture only.
         let now = SystemTime::now();
+        // Baseline clearly in the past: file mtimes tick on the
+        // coarse kernel clock while `now` is vDSO-precise, so
+        // stamping `now` and asserting `>= now` flakes whenever the
+        // tick lags the capture (plus `rename` preserves the tmp's
+        // mtime, never the rename time). Ten seconds dwarfs any tick
+        // lag; the invariant under test is "never backwards", which
+        // this keeps exact.
+        let baseline = now - std::time::Duration::from_secs(10);
         let sidecar_dir = dir.path().join(".guidance").join("src");
         std::fs::create_dir_all(&sidecar_dir).expect("mkdir");
         let stale_header = "GHDR1 src=a\tbody=b\tcomp=toolchain=old\n";
@@ -6082,7 +6094,9 @@ mod tests {
                 .write(true)
                 .open(&path)
                 .expect("open");
-            file.set_modified(now).expect("touch");
+            // Baseline clearly in the past (see above): the sweep
+            // may only ever bump timestamps forward, never backwards.
+            file.set_modified(baseline).expect("touch");
         }
         let flagged = super::sweep_for_rotation(
             &dir.path().join(".guidance"),
@@ -6100,11 +6114,14 @@ mod tests {
                 "{name} carries the stuck record"
             );
             // Flagging records; it never moves the clock backwards.
+            // Compared against the pre-sweep stamp, not wall-clock
+            // `now` (see above): the sweep may only ever bump
+            // timestamps forward.
             let mtime = std::fs::metadata(sidecar_dir.join(name))
                 .expect("meta")
                 .modified()
                 .expect("mtime");
-            assert!(mtime >= now, "{name} timestamp not falsified");
+            assert!(mtime >= baseline, "{name} timestamp not falsified");
         }
     }
 

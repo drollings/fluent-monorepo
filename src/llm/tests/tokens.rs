@@ -43,7 +43,7 @@ fn estimate_tokens_emoji() {
 #[test]
 fn estimate_tokens_mixed() {
     let tokens = estimate_tokens("hello 世界 😀"); // 6 ASCII + 1 space + 2 CJK + 1 space + 1 emoji
-                                                   // 6*0.25 + 0.1 + 2*0.67 + 0.1 + 1.0 = 1.5 + 0.1 + 1.34 + 0.1 + 1.0 = 4.04 → 4
+    // 6*0.25 + 0.1 + 2*0.67 + 0.1 + 1.0 = 1.5 + 0.1 + 1.34 + 0.1 + 1.0 = 4.04 → 4
     assert!((3..=5).contains(&tokens), "got {tokens}");
 }
 

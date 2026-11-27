@@ -1,6 +1,6 @@
 use super::*;
 use crate::query::recall::RecallPolicy;
-use crate::search_types::{public_entity_id, RecallPath, SearchMatchedBy};
+use crate::search_types::{RecallPath, SearchMatchedBy, public_entity_id};
 
 // Fusion unit pins: score sums, lexicographic ties, forced flags,
 // evidence ordering, limit/track cut, trace shape.
@@ -378,7 +378,15 @@ fn lemma_route_carries_full_recall_where_fts_finds_nothing() {
     };
     let output =
         crate::query::recall::run_recall(&plan, &storage, None, Some(&nlp)).expect("recall");
-    assert!(output.hits.is_empty(), "lemma-only yields nothing: {:?}", output.hits.iter().map(|hit| &hit.entity.id).collect::<Vec<_>>());
+    assert!(
+        output.hits.is_empty(),
+        "lemma-only yields nothing: {:?}",
+        output
+            .hits
+            .iter()
+            .map(|hit| &hit.entity.id)
+            .collect::<Vec<_>>()
+    );
 }
 
 #[test]

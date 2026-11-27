@@ -933,7 +933,7 @@ impl BackendChain {
 /// short-circuit for the fallback chain. Mirrors the original per-backend
 /// predicate exactly.
 fn is_non_retryable_4xx(e: &DispatchError) -> bool {
-    if let DispatchError::Http(ref msg) = e {
+    if let DispatchError::Http(msg) = e {
         msg.starts_with("HTTP 4") && !msg.starts_with("HTTP 408") && !msg.starts_with("HTTP 429")
     } else {
         false
@@ -1175,4 +1175,6 @@ impl DispatchBackend for OnnxDispatchBackend {
 // ---------------------------------------------------------------------------
 #[cfg(test)]
 #[path = "../../tests/dispatch_backend.rs"]
+// SAFETY scope: env-var setup only; production code stays `deny(unsafe_code)`.
+#[allow(unsafe_code)]
 mod tests;

@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use super::{embed_retry_core, EmbedFailure, IndexOptions};
+use super::{EmbedFailure, IndexOptions, embed_retry_core};
 use fluent_llm::embeddings::{BatchEmbedding, EmbeddingError};
 
 fn options(attempts: u32) -> IndexOptions {

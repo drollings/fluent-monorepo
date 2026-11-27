@@ -259,9 +259,10 @@ fn chunk_ids_and_anchors_stay_stable() {
     let jumps = derive_jumps_for_doc("doc/guidance/ARCHITECTURE.md", architecture_sync_text());
     let ids: Vec<&str> = jumps.iter().map(|jump| jump.chunk_id.as_str()).collect();
     assert!(!ids.is_empty(), "expected non-empty");
-    assert!(ids
-        .iter()
-        .all(|id| id.starts_with("doc/guidance/ARCHITECTURE.md#")));
+    assert!(
+        ids.iter()
+            .all(|id| id.starts_with("doc/guidance/ARCHITECTURE.md#"))
+    );
 }
 
 #[test]

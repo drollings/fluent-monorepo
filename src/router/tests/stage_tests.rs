@@ -125,11 +125,13 @@ mod tests {
         let decision: StageDecision = output.data_ref().expect("data_as");
         assert_eq!(decision.verdict, StageVerdict::Rejected);
         assert!(decision.reason.contains("checkpoint"));
-        assert!(decision
-            .metadata
-            .get("command_result")
-            .and_then(|v| v.as_str())
-            .is_some_and(|s| s.contains("my-snapshot")));
+        assert!(
+            decision
+                .metadata
+                .get("command_result")
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| s.contains("my-snapshot"))
+        );
     }
 
     #[test]

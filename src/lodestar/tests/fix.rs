@@ -5,8 +5,8 @@
 //! Hermetic: tempdirs, stub runners, no network, no model.
 
 use super::fix::{
-    detect_renames, mechanical_lint, reconcile, resume, run_fix, verify_sweep, FixConfig,
-    JournalRecord, Reconcile, Runners,
+    FixConfig, JournalRecord, Reconcile, Runners, detect_renames, mechanical_lint, reconcile,
+    resume, run_fix, verify_sweep,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -89,11 +89,13 @@ fn toolchain_absent_converges_with_pointer() {
     let report = run_fix(dir.path(), &state(dir.path()), &config(), &runners).expect("fix runs");
     assert!(report.fixed.is_empty());
     assert!(report.toolchain_missing);
-    assert!(report
-        .pointer
-        .as_deref()
-        .unwrap_or("")
-        .contains("lodestar fix"));
+    assert!(
+        report
+            .pointer
+            .as_deref()
+            .unwrap_or("")
+            .contains("lodestar fix")
+    );
     assert_eq!(read(dir.path(), "main.rs"), body);
 }
 

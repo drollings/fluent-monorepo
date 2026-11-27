@@ -962,10 +962,7 @@ fn explain_trace_code_candidates_for_partial_matches() {
     );
     assert!(out.status.success(), "explain --trace: {out:?}");
     let text = stdout(&out);
-    assert!(
-        text.contains("notes.md"),
-        "docs partial traces: {text}"
-    );
+    assert!(text.contains("notes.md"), "docs partial traces: {text}");
     assert!(
         !text.contains("lib.rs") && !text.contains("code-"),
         "no partial code candidates: {text}"
@@ -1044,7 +1041,10 @@ fn judge_flag_declines_loudly_without_a_decision_role() {
             "--judge",
         ],
     );
-    assert!(!out.status.success(), "undeclared judge must decline: {out:?}");
+    assert!(
+        !out.status.success(),
+        "undeclared judge must decline: {out:?}"
+    );
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("decision backend"),
         "names the missing piece: {}",

@@ -91,9 +91,7 @@ fn no_hot_path_caller_references_the_stripped_surface() {
                 if line.contains(banned) {
                     hits.push(format!(
                         "{}:{} references {banned}",
-                        path.strip_prefix(&root)
-                            .unwrap_or(path)
-                            .display(),
+                        path.strip_prefix(&root).unwrap_or(path).display(),
                         index + 1
                     ));
                 }

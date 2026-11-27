@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::clippy::{ClippyDiag, ClippyReport};
 use crate::fix::Suggestion;
-use crate::waves::{run_fix_waves, ClippyRunner, WaveCtx};
+use crate::waves::{ClippyRunner, WaveCtx, run_fix_waves};
 
 const NEEDLESS: &str = "fn a() {\n    let x = &5;\n    println!(\"{x}\");\n}\n";
 

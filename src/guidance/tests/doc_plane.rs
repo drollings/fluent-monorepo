@@ -88,7 +88,9 @@ fn anchored_retrieval_scopes_to_the_named_crate_and_fails_open() {
         5,
         Some(&shadow),
         // Explicit permissive: the default is the calibrated strict gate.
-        crate::read::planes::docs::DocAnchorPolicy { strict_free_terms: false },
+        crate::read::planes::docs::DocAnchorPolicy {
+            strict_free_terms: false,
+        },
     );
     assert_eq!(hits, baseline, "free terms stay shadow");
     assert_eq!(excluded, 0);
@@ -232,11 +234,15 @@ fn strict_free_terms_excludes_single_term_matches() {
         5,
         Some(&anchor),
         // Explicit permissive: pins pre-calibration shadow behavior.
-        crate::read::planes::docs::DocAnchorPolicy { strict_free_terms: false },
+        crate::read::planes::docs::DocAnchorPolicy {
+            strict_free_terms: false,
+        },
     );
     assert_eq!(loose.len(), 2, "{loose:?}");
     // Flag on: the dag card names one term and no code path, so it drops.
-    let strict = DocAnchorPolicy { strict_free_terms: true };
+    let strict = DocAnchorPolicy {
+        strict_free_terms: true,
+    };
     let (kept, excluded) = crate::read::planes::docs::retrieve_doc_sections_anchored(
         "recall ladder",
         Some(dir.path()),
@@ -263,7 +269,9 @@ fn strict_free_terms_keeps_code_path_overlap() {
         "# Overview\n\nLadder overview notes.\n",
         &["src/guidance/src/query/recall.rs"],
     );
-    let strict = DocAnchorPolicy { strict_free_terms: true };
+    let strict = DocAnchorPolicy {
+        strict_free_terms: true,
+    };
     // One anchor term in prose, but the code path names the query's
     // other term: overlap admits the card.
     let (kept, _) = crate::read::planes::docs::retrieve_doc_sections_anchored(
@@ -290,7 +298,9 @@ fn strict_free_terms_fails_open_when_all_excluded() {
         "# Workflows\n\nLadder scheduling for batch jobs.\n",
         &["src/dag/src/schedule.rs"],
     );
-    let strict = DocAnchorPolicy { strict_free_terms: true };
+    let strict = DocAnchorPolicy {
+        strict_free_terms: true,
+    };
     let (kept, excluded) = crate::read::planes::docs::retrieve_doc_sections_anchored(
         "recall ladder",
         Some(dir.path()),
@@ -307,7 +317,12 @@ fn anchor_policy_defaults_strict() {
     // Calibrated default admits only topical sections; tests that
     // pin shadow behavior construct the permissive variant explicitly.
     assert!(DocAnchorPolicy::default().strict_free_terms);
-    assert!(!DocAnchorPolicy { strict_free_terms: false }.strict_free_terms);
+    assert!(
+        !DocAnchorPolicy {
+            strict_free_terms: false
+        }
+        .strict_free_terms
+    );
 }
 
 #[test]
@@ -344,7 +359,9 @@ fn strict_free_terms_drops_cross_crate_near_misses() {
         &["src/memory-plugin/src/queue.rs"],
     );
     let anchor = identifier_anchor(&["recall", "ladder"]);
-    let strict = DocAnchorPolicy { strict_free_terms: true };
+    let strict = DocAnchorPolicy {
+        strict_free_terms: true,
+    };
     let (kept, excluded) = crate::read::planes::docs::retrieve_doc_sections_anchored(
         "recall ladder work",
         Some(dir.path()),
@@ -364,7 +381,9 @@ fn strict_free_terms_drops_cross_crate_near_misses() {
         5,
         Some(&anchor),
         // Explicit permissive: pins pre-calibration shadow behavior.
-        crate::read::planes::docs::DocAnchorPolicy { strict_free_terms: false },
+        crate::read::planes::docs::DocAnchorPolicy {
+            strict_free_terms: false,
+        },
     );
     assert_eq!(loose.len(), 3, "{loose:?}");
 }

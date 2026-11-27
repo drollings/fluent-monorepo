@@ -4,8 +4,8 @@
 //! goldens. Hermetic: stub runners only, never the network.
 
 use super::scoring::{
-    failing_runner, parse_model_response, score_comment, scoring_prompt, stub_runner,
-    ClosedVerdict, ScoringOutcome,
+    ClosedVerdict, ScoringOutcome, failing_runner, parse_model_response, score_comment,
+    scoring_prompt, stub_runner,
 };
 
 fn stale_json() -> &'static str {
@@ -130,15 +130,35 @@ fn numbered_lines(count: usize) -> String {
 #[test]
 fn code_excerpt_windows_signature_plus_three() {
     let text = numbered_lines(20);
-    let excerpt =
-        super::scoring::code_excerpt("a.rs", &text, 10, 14);
-    assert!(excerpt.contains("--- a.rs:7-17 ---"), "header names the span: {excerpt}");
-    assert!(excerpt.contains("line 10 of code"), "signature line present: {excerpt}");
-    assert!(excerpt.contains("line 7 of code"), "three lines before: {excerpt}");
-    assert!(excerpt.contains("line 17 of code"), "three lines after: {excerpt}");
-    assert!(!excerpt.contains("line 6 of code"), "window cuts above: {excerpt}");
-    assert!(!excerpt.contains("line 18 of code"), "window cuts below: {excerpt}");
-    assert!(excerpt.contains("```code"), "excerpts ride inert fences: {excerpt}");
+    let excerpt = super::scoring::code_excerpt("a.rs", &text, 10, 14);
+    assert!(
+        excerpt.contains("--- a.rs:7-17 ---"),
+        "header names the span: {excerpt}"
+    );
+    assert!(
+        excerpt.contains("line 10 of code"),
+        "signature line present: {excerpt}"
+    );
+    assert!(
+        excerpt.contains("line 7 of code"),
+        "three lines before: {excerpt}"
+    );
+    assert!(
+        excerpt.contains("line 17 of code"),
+        "three lines after: {excerpt}"
+    );
+    assert!(
+        !excerpt.contains("line 6 of code"),
+        "window cuts above: {excerpt}"
+    );
+    assert!(
+        !excerpt.contains("line 18 of code"),
+        "window cuts below: {excerpt}"
+    );
+    assert!(
+        excerpt.contains("```code"),
+        "excerpts ride inert fences: {excerpt}"
+    );
 }
 
 #[test]
@@ -165,13 +185,21 @@ fn code_excerpt_caps_long_spans() {
         "long spans cap at {} lines, got {body_lines}",
         super::scoring::EXCERPT_MAX_LINES
     );
-    assert!(excerpt.contains("truncated"), "cap is loud, never silent: {excerpt}");
+    assert!(
+        excerpt.contains("truncated"),
+        "cap is loud, never silent: {excerpt}"
+    );
     assert!(excerpt.len() <= super::scoring::EXCERPT_MAX_CHARS + 256);
 }
 
 #[test]
 fn v2_prompt_carries_fenced_excerpts_and_version() {
-    let excerpts = vec![super::scoring::code_excerpt("auth.rs", &numbered_lines(20), 10, 14)];
+    let excerpts = vec![super::scoring::code_excerpt(
+        "auth.rs",
+        &numbered_lines(20),
+        10,
+        14,
+    )];
     let prompt = super::scoring::scoring_prompt_with_context_and_code(
         "Seals the credential.",
         &["seal_credential".to_string()],
@@ -180,7 +208,10 @@ fn v2_prompt_carries_fenced_excerpts_and_version() {
     assert!(prompt.contains("Seals the credential."));
     assert!(prompt.contains("seal_credential"));
     assert!(prompt.contains("```code"), "excerpts stay fenced: {prompt}");
-    assert!(prompt.contains("shape v2"), "shape version rides the bytes: {prompt}");
+    assert!(
+        prompt.contains("shape v2"),
+        "shape version rides the bytes: {prompt}"
+    );
 }
 
 #[test]
@@ -194,13 +225,21 @@ fn v1_prompt_bytes_stay_frozen_without_excerpts() {
         &["seal_credential".to_string()],
         &[],
     );
-    assert_eq!(plain, companion, "no excerpts means v1 bytes, never a reshaped prompt");
+    assert_eq!(
+        plain, companion,
+        "no excerpts means v1 bytes, never a reshaped prompt"
+    );
     assert!(!plain.contains("shape v"), "v1 carries no version marker");
 }
 
 #[test]
 fn companion_routes_v2_prompt_to_runner() {
-    let excerpts = vec![super::scoring::code_excerpt("auth.rs", &numbered_lines(20), 10, 14)];
+    let excerpts = vec![super::scoring::code_excerpt(
+        "auth.rs",
+        &numbered_lines(20),
+        10,
+        14,
+    )];
     let seen: std::sync::Arc<std::sync::Mutex<Vec<String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let probe = seen.clone();
@@ -228,10 +267,7 @@ fn companion_routes_v2_prompt_to_runner() {
 #[test]
 fn interface_hash_for_matches_sync_receipt_hashes() {
     let kinds = [
-        (
-            crate::extract::SymbolKind::Function,
-            "function",
-        ),
+        (crate::extract::SymbolKind::Function, "function"),
         (crate::extract::SymbolKind::Class, "class"),
         (crate::extract::SymbolKind::Method, "method"),
         (crate::extract::SymbolKind::Module, "module"),
@@ -241,8 +277,7 @@ fn interface_hash_for_matches_sync_receipt_hashes() {
     for (kind, spelling) in kinds {
         assert_eq!(
             super::sync::interface_hash(kind, "alpha", 3, 9),
-            super::sync::interface_hash_for(spelling, "alpha", 3, 9)
-                .expect("known kind hashes"),
+            super::sync::interface_hash_for(spelling, "alpha", 3, 9).expect("known kind hashes"),
             "one hash home, two spellings of the call"
         );
     }
@@ -252,7 +287,11 @@ fn interface_hash_for_matches_sync_receipt_hashes() {
 #[tokio::test]
 async fn recorded_receipts_roundtrip_through_sync() {
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("a.rs"), "/// Loads the file.\nfn alpha() {}\n").expect("write");
+    std::fs::write(
+        dir.path().join("a.rs"),
+        "/// Loads the file.\nfn alpha() {}\n",
+    )
+    .expect("write");
     let rt = fluent_concurrency::tokio_runtime();
     let caps = fluent_wvr::CapabilitySet::new();
     let state = dir.path().join("state");
@@ -276,7 +315,12 @@ fn canned_decision(label: &str, confidence: f64) -> super::scoring::DecideFn {
 
 #[test]
 fn decision_state_carries_excerpts_and_shape() {
-    let excerpts = vec![super::scoring::code_excerpt("a.rs", &numbered_lines(20), 10, 14)];
+    let excerpts = vec![super::scoring::code_excerpt(
+        "a.rs",
+        &numbered_lines(20),
+        10,
+        14,
+    )];
     let state = super::scoring::decision_state(
         "Seals the credential.",
         &["seal_credential".to_string()],
@@ -292,7 +336,10 @@ fn decision_state_carries_excerpts_and_shape() {
         &[],
     );
     assert!(bare.contains("Seals the credential."));
-    assert!(!bare.contains("shape v"), "excerpt-free states carry no marker");
+    assert!(
+        !bare.contains("shape v"),
+        "excerpt-free states carry no marker"
+    );
 }
 
 #[test]
@@ -311,7 +358,10 @@ fn decision_companion_maps_labels_to_verdicts() {
             super::scoring::ScoringOutcome::Scored(score) => {
                 assert_eq!(score.verdict, expected);
                 assert!((score.confidence - 0.9).abs() < 1e-9);
-                assert!(score.spans.is_empty(), "single-token judgments cite no lines");
+                assert!(
+                    score.spans.is_empty(),
+                    "single-token judgments cite no lines"
+                );
             }
             super::scoring::ScoringOutcome::Unjudged(reason) => {
                 panic!("canned {label} must score: {reason}")
@@ -328,10 +378,14 @@ fn decision_unknown_label_or_fault_degrades_to_unjudged() {
         &[],
         &canned_decision("maybe", 0.9),
     );
-    assert!(matches!(outcome, super::scoring::ScoringOutcome::Unjudged(_)));
-    let faulty: super::scoring::DecideFn = std::sync::Arc::new(
-        |_: &str, _: &str, _: &[(String, String)]| Err("dial refused".to_string()),
-    );
+    assert!(matches!(
+        outcome,
+        super::scoring::ScoringOutcome::Unjudged(_)
+    ));
+    let faulty: super::scoring::DecideFn =
+        std::sync::Arc::new(|_: &str, _: &str, _: &[(String, String)]| {
+            Err("dial refused".to_string())
+        });
     let outcome = super::scoring::score_comment_with_decision(
         "Seals the credential.",
         &["seal_credential".to_string()],
@@ -339,7 +393,9 @@ fn decision_unknown_label_or_fault_degrades_to_unjudged() {
         &faulty,
     );
     match outcome {
-        super::scoring::ScoringOutcome::Unjudged(reason) => assert!(reason.contains("dial refused")),
+        super::scoring::ScoringOutcome::Unjudged(reason) => {
+            assert!(reason.contains("dial refused"));
+        }
         super::scoring::ScoringOutcome::Scored(_) => panic!("fault must not score"),
     }
     let overconfident = canned_decision("ok", 1.5);
@@ -349,7 +405,10 @@ fn decision_unknown_label_or_fault_degrades_to_unjudged() {
         &[],
         &overconfident,
     );
-    assert!(matches!(outcome, super::scoring::ScoringOutcome::Unjudged(_)));
+    assert!(matches!(
+        outcome,
+        super::scoring::ScoringOutcome::Unjudged(_)
+    ));
 }
 
 #[test]
@@ -385,7 +444,10 @@ fn rotation_is_deterministic_and_doc_salted() {
                 .join(","),
         );
     }
-    assert!(seen.len() > 1, "the salt spreads orders across docs: {seen:?}");
+    assert!(
+        seen.len() > 1,
+        "the salt spreads orders across docs: {seen:?}"
+    );
     assert!(super::scoring::rotate_options_for("x", Vec::new()).is_empty());
 }
 
@@ -393,10 +455,7 @@ fn rotation_is_deterministic_and_doc_salted() {
 fn decision_criteria_carry_the_shared_standard_once_each() {
     let criteria = super::scoring::decision_criteria();
     assert_eq!(criteria.len(), 3);
-    let labels: Vec<&str> = criteria
-        .iter()
-        .map(|(label, _)| label.as_str())
-        .collect();
+    let labels: Vec<&str> = criteria.iter().map(|(label, _)| label.as_str()).collect();
     assert_eq!(labels, vec!["stale", "ok", "verbose"]);
     assert!(criteria.iter().all(|(_, desc)| !desc.trim().is_empty()));
     let stale = &criteria[0].1;

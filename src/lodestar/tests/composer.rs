@@ -3,7 +3,7 @@
 //! loudly, collisions ride along as alternatives. Hermetic: tempdirs,
 //! no model.
 
-use super::composer::{compose, verify_file, ComposerInput, Freshness};
+use super::composer::{ComposerInput, Freshness, compose, verify_file};
 use super::intent::Intent;
 use std::collections::{BTreeSet, HashMap};
 
@@ -132,20 +132,24 @@ fn full_answer_correlates_everything_with_verified_lines() {
     assert_eq!(symbol.path, "store.rs");
     assert_eq!(symbol.name, "load");
     assert_eq!(symbol.start_line, 3);
-    assert!(symbol
-        .signature
-        .as_deref()
-        .is_some_and(|sig| sig.contains("fn load")));
+    assert!(
+        symbol
+            .signature
+            .as_deref()
+            .is_some_and(|sig| sig.contains("fn load"))
+    );
     assert!(symbol.doc.is_none(), "docstrings are comment-phase gaps");
     assert_eq!(answer.callers.len(), 1);
     assert_eq!(answer.callers[0].line, 3);
     assert_eq!(answer.callers[0].caller_file, "app.rs");
     assert!(answer.callees.iter().any(|hit| hit.callee == "load"));
     assert!(answer.impact.caller_files.contains(&"app.rs".to_string()));
-    assert!(answer
-        .citations
-        .iter()
-        .all(|cite| cite.freshness == Freshness::Fresh));
+    assert!(
+        answer
+            .citations
+            .iter()
+            .all(|cite| cite.freshness == Freshness::Fresh)
+    );
     assert_eq!(answer.freshness, Freshness::Fresh);
     assert!(answer.gaps.iter().any(|gap| gap.contains("docstring")));
 }
@@ -173,10 +177,12 @@ fn stale_bytes_label_never_silenced() {
     let file_hashes = hashes(&harness.conn);
     let answer = compose(input(&harness, &file_hashes, "load"));
     assert_eq!(answer.freshness, Freshness::Stale);
-    assert!(answer
-        .citations
-        .iter()
-        .any(|cite| cite.freshness == Freshness::Stale));
+    assert!(
+        answer
+            .citations
+            .iter()
+            .any(|cite| cite.freshness == Freshness::Stale)
+    );
     assert!(answer.gaps.iter().any(|gap| gap.contains("app.rs")));
 }
 

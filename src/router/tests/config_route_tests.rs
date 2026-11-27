@@ -35,16 +35,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use crate::config::{RouteRef, RouterConfig};
 use crate::server::serve_http;
 use crate::testing::mock::{
-    load_transcript_file, transcript_provider_from_entries, MockDispatchContext,
-    MockTranscriptEntry,
+    MockDispatchContext, MockTranscriptEntry, load_transcript_file,
+    transcript_provider_from_entries,
 };
-use crate::tests::common::{get, post_chat, TestServer};
+use crate::tests::common::{TestServer, get, post_chat};
 use fluent_llm::client::ChatBackend;
 
 /// `env/coral-router.json` — the single source of truth. Resolved relative to
@@ -102,8 +102,14 @@ static ROUTE_PROBE_SEEDS: &[(&str, &str)] = &[
         "local",
         "What is the capital of France? Answer in one short sentence.",
     ),
-    ("prose", "Write a short gothic story about a lighthouse keeper."),
-    ("code", "Write a Rust function to compute Fibonacci numbers."),
+    (
+        "prose",
+        "Write a short gothic story about a lighthouse keeper.",
+    ),
+    (
+        "code",
+        "Write a Rust function to compute Fibonacci numbers.",
+    ),
     (
         "summarize",
         "Summarize this in one sentence: 'Q3 revenue reached $4.2M, up 12% YoY.'",
@@ -112,10 +118,7 @@ static ROUTE_PROBE_SEEDS: &[(&str, &str)] = &[
         "explore",
         "Extract the dates and amounts from this email as JSON: 'Q3 invoice for $12,400 due October 15.'",
     ),
-    (
-        "reasoning",
-        "Explain the EPR paradox and Bell's theorem.",
-    ),
+    ("reasoning", "Explain the EPR paradox and Bell's theorem."),
 ];
 
 /// One demanding probe prompt per route, whose domain matches the route's
@@ -167,7 +170,9 @@ fn varied_probes_for_route(route: &str) -> Vec<String> {
         ),
         (
             "summarize",
-            &["Condense this paragraph into a single sentence: 'The company reported strong Q3 results driven by European expansion.'"],
+            &[
+                "Condense this paragraph into a single sentence: 'The company reported strong Q3 results driven by European expansion.'",
+            ],
         ),
         (
             "explore",

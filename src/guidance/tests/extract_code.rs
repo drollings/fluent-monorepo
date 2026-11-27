@@ -143,9 +143,24 @@ fn typescript_metadata_scope_and_ranges() {
 
 #[test]
 fn language_specific_symbols_and_scopes() {
-    let c = extract("c", "typedef struct Widget { int value; } Widget;\nstatic int add(int a, int b) { return a + b; }", 3600, 540);
-    let go = extract("go", "package demo\ntype Widget struct { value int }\nfunc (w *Widget) Value() int { return w.value }\ntype Reader interface { Read() string }", 3600, 540);
-    let python = extract("python", "class Service:\n    @staticmethod\n    async def fetch(value: str) -> str:\n        return value", 3600, 540);
+    let c = extract(
+        "c",
+        "typedef struct Widget { int value; } Widget;\nstatic int add(int a, int b) { return a + b; }",
+        3600,
+        540,
+    );
+    let go = extract(
+        "go",
+        "package demo\ntype Widget struct { value int }\nfunc (w *Widget) Value() int { return w.value }\ntype Reader interface { Read() string }",
+        3600,
+        540,
+    );
+    let python = extract(
+        "python",
+        "class Service:\n    @staticmethod\n    async def fetch(value: str) -> str:\n        return value",
+        3600,
+        540,
+    );
 
     match &named(&c, "Widget").metadata {
         Some(crate::extractor::FragmentMetadata::Code {
@@ -550,9 +565,11 @@ fn chunk_boundaries_never_split_characters() {
     for window in &windows {
         assert_source_backed(&source, window);
         assert!(utf16_len(&window.content_text) <= 31, "{window:?}");
-        assert!(window
-            .content_text
-            .is_char_boundary(window.content_text.len()));
+        assert!(
+            window
+                .content_text
+                .is_char_boundary(window.content_text.len())
+        );
     }
 }
 

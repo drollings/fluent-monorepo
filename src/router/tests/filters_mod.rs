@@ -20,9 +20,11 @@ fn hard_reject_filter(name: &str, pattern: &str) -> Box<dyn Filter> {
 fn empty_engine_returns_none() {
     let engine = DeterministicFilterEngine::new();
     assert!(engine.is_empty(), "expected empty");
-    assert!(engine
-        .evaluate(&FilterContext::pipeline("anything".into()))
-        .is_none());
+    assert!(
+        engine
+            .evaluate(&FilterContext::pipeline("anything".into()))
+            .is_none()
+    );
 }
 
 #[test]
@@ -49,9 +51,11 @@ fn engine_runs_filters_in_insertion_order_and_short_circuits() {
         other => panic!("unexpected {other:?}"),
     }
     // Neither matches -> None.
-    assert!(engine
-        .evaluate(&FilterContext::pipeline("clean".into()))
-        .is_none());
+    assert!(
+        engine
+            .evaluate(&FilterContext::pipeline("clean".into()))
+            .is_none()
+    );
 }
 
 #[test]
@@ -69,22 +73,30 @@ fn engine_scope_applies_to_each_filter() {
         regexes: vec!["secret".into()],
     };
     engine.add_filter(Box::new(regex_filter::RegexFilter::from_entry(&e).unwrap()));
-    assert!(engine
-        .evaluate(&FilterContext::pipeline("secret".into()))
-        .is_none());
-    assert!(engine
-        .evaluate(&FilterContext::frontier("secret".into()))
-        .is_some());
+    assert!(
+        engine
+            .evaluate(&FilterContext::pipeline("secret".into()))
+            .is_none()
+    );
+    assert!(
+        engine
+            .evaluate(&FilterContext::frontier("secret".into()))
+            .is_some()
+    );
     // Ledger-write scope adds ContentNodeWrite but not FrontierBound.
     e.scope = vec![FilterScope::ContentNodeWrite];
     let mut engine2 = DeterministicFilterEngine::new();
     engine2.add_filter(Box::new(regex_filter::RegexFilter::from_entry(&e).unwrap()));
-    assert!(engine2
-        .evaluate(&FilterContext::ledger_write("secret".into()))
-        .is_some());
-    assert!(engine2
-        .evaluate(&FilterContext::frontier("secret".into()))
-        .is_none());
+    assert!(
+        engine2
+            .evaluate(&FilterContext::ledger_write("secret".into()))
+            .is_some()
+    );
+    assert!(
+        engine2
+            .evaluate(&FilterContext::frontier("secret".into()))
+            .is_none()
+    );
 }
 
 #[test]

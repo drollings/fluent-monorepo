@@ -80,9 +80,11 @@ fn malformed_and_transport_outcomes_fail_closed() {
         ],
     );
     assert_eq!(verdicts.len(), 2);
-    assert!(verdicts
-        .iter()
-        .all(|v| v.label == FindingLabel::Insufficient));
+    assert!(
+        verdicts
+            .iter()
+            .all(|v| v.label == FindingLabel::Insufficient)
+    );
     let transport: Vec<&FindingVerdict> = verdicts.iter().filter(|v| v.id == "f2").collect();
     assert!(transport[0].confidence.abs() < f64::EPSILON);
 }

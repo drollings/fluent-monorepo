@@ -5,8 +5,8 @@
 use fluent_wvr_testutil::tempdir;
 
 use crate::fidelity::DeleteVerdict;
-use crate::fix::{apply_suggestions, apply_verified_patch, format_rust, recipe_mut, ApplyCtx};
-use crate::gates::{run_gates, ChangedFile, GateCtx};
+use crate::fix::{ApplyCtx, apply_suggestions, apply_verified_patch, format_rust, recipe_mut};
+use crate::gates::{ChangedFile, GateCtx, run_gates};
 use crate::journal::apply_journaled;
 use crate::triage::is_suspicious;
 
@@ -186,7 +186,7 @@ fn untrusted_corpus_flags_injection_and_spares_prose() {
 
 #[test]
 fn negatives_are_coverage_qualified_and_deletion_never_yes() {
-    use crate::query::envelope::{gaps_of, AnswerEnvelope};
+    use crate::query::envelope::{AnswerEnvelope, gaps_of};
     use crate::query::strategy::FsmEngine;
     assert!(
         gaps_of(&[], false)
@@ -197,10 +197,12 @@ fn negatives_are_coverage_qualified_and_deletion_never_yes() {
     let class = FsmEngine::new().run("noSuchThingAnywhere");
     let envelope = AnswerEnvelope::from_stages(&class, "word_index", Vec::new());
     assert!(!envelope.is_answerable());
-    assert!(envelope
-        .gaps
-        .iter()
-        .any(|gap| gap.contains("covered index")));
+    assert!(
+        envelope
+            .gaps
+            .iter()
+            .any(|gap| gap.contains("covered index"))
+    );
     // Exhaustiveness pins the guarantee: a `Yes` arm cannot compile.
     for verdict in [
         DeleteVerdict::No,
@@ -216,7 +218,7 @@ fn negatives_are_coverage_qualified_and_deletion_never_yes() {
 
 #[test]
 fn breaker_budget_stops_waves() {
-    use crate::waves::{run_fix_waves, ClippyRunner, WaveCtx};
+    use crate::waves::{ClippyRunner, WaveCtx, run_fix_waves};
     use std::sync::Arc;
     let dir = tempdir();
     let root = dir.path().join("pkg");

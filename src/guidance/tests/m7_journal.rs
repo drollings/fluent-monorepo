@@ -5,8 +5,8 @@ use fluent_wvr_testutil::tempdir;
 
 use crate::fix::ApplyCtx;
 use crate::journal::{
-    append_journal, apply_journaled, clear_intent, read_intents, read_journal, reconcile_intent,
-    review_journal, undo_to_text, IntentRecord, JournalEntry, Reconcile,
+    IntentRecord, JournalEntry, Reconcile, append_journal, apply_journaled, clear_intent,
+    read_intents, read_journal, reconcile_intent, review_journal, undo_to_text,
 };
 
 fn apply_ctx<'a>() -> ApplyCtx<'a> {
@@ -134,9 +134,11 @@ fn review_groups_by_file_and_fix_class() {
     append_journal(&journal, &entry);
     let groups = review_journal(&journal);
     assert_eq!(groups.len(), 2);
-    assert!(groups
-        .iter()
-        .any(|g| g.fix_class == "rustfmt" && g.entries.len() == 1));
+    assert!(
+        groups
+            .iter()
+            .any(|g| g.fix_class == "rustfmt" && g.entries.len() == 1)
+    );
 }
 
 #[test]

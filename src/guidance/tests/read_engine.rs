@@ -857,11 +857,7 @@ fn authorized_filtering_drops_irrelevant_keeps_exact() {
     )
     .expect("corpus");
     let cases = crate::read::calibration::score_findings(&rows, |row| {
-        if row.expected_relevant {
-            1.0
-        } else {
-            0.0
-        }
+        if row.expected_relevant { 1.0 } else { 0.0 }
     });
     let corpus =
         crate::read::calibration::finding_corpus(cases, "m7-test-fp", "hash", "findings.jsonl");
@@ -1294,11 +1290,7 @@ fn admission_registry(dir: &std::path::Path) {
     )
     .expect("corpus");
     let cases = crate::read::calibration::score_findings(&rows, |row| {
-        if row.expected_relevant {
-            1.0
-        } else {
-            0.0
-        }
+        if row.expected_relevant { 1.0 } else { 0.0 }
     });
     let corpus =
         crate::read::calibration::finding_corpus(cases, "m4-test-fp", "hash", "findings.jsonl");
@@ -2084,7 +2076,7 @@ fn embedder_without_indexed_vectors_falls_back_byte_identically() {
 #[test]
 fn wired_composed_path_goldens_resolve_controls_silent() {
     use crate::read::engine::{ExplainContext, ReadEngine};
-    use fluent_llm::decision::{evaluate_point, gate_for_point, CaseProvenance, ScoredCase};
+    use fluent_llm::decision::{CaseProvenance, ScoredCase, evaluate_point, gate_for_point};
     fn provenance() -> CaseProvenance {
         CaseProvenance::human("wired-goldens", "2026-11-23")
     }
@@ -2168,11 +2160,7 @@ fn hostile_verdicts_keep_authoritative_definition_and_name_every_drop() {
     // finding to drop: without it every finding is authoritative
     // and the hostile path stays vacuous.
     std::fs::create_dir_all(dir.path().join("src")).expect("mkdir src");
-    std::fs::write(
-        dir.path().join("src/a.rs"),
-        "pub fn alpha_fn() {}\n",
-    )
-    .expect("write source");
+    std::fs::write(dir.path().join("src/a.rs"), "pub fn alpha_fn() {}\n").expect("write source");
     // Authorize finding filtering for a test fingerprint, mirroring
     // the authorized-filtering pin above.
     let registry_path = dir.path().join(".guidance/state/calibration.json");
@@ -2184,11 +2172,7 @@ fn hostile_verdicts_keep_authoritative_definition_and_name_every_drop() {
     )
     .expect("corpus");
     let cases = crate::read::calibration::score_findings(&rows, |row| {
-        if row.expected_relevant {
-            1.0
-        } else {
-            0.0
-        }
+        if row.expected_relevant { 1.0 } else { 0.0 }
     });
     let corpus =
         crate::read::calibration::finding_corpus(cases, "m8-test-fp", "hash", "findings.jsonl");

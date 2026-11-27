@@ -663,9 +663,11 @@ mod tests {
         let output = "Related to main.rs:42 and also other.rs:99";
         let result = verify_citations(output, &stages);
         assert!(!result.is_grounded());
-        assert!(result
-            .unverified_citations
-            .contains(&"other.rs:99".to_string()));
+        assert!(
+            result
+                .unverified_citations
+                .contains(&"other.rs:99".to_string())
+        );
     }
 
     #[test]

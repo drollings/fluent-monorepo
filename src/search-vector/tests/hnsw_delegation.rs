@@ -1,4 +1,4 @@
-use crate::hnsw::{default_ef, hnsw_lookup, hnsw_lookup_filtered, HnswIndex};
+use crate::hnsw::{HnswIndex, default_ef, hnsw_lookup, hnsw_lookup_filtered};
 
 fn seeded_index() -> HnswIndex {
     let idx = HnswIndex::new();

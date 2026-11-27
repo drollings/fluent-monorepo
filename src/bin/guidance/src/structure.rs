@@ -196,11 +196,22 @@ fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
         s.to_string()
     } else if max > 3 {
-        let idx = s.floor_char_boundary(max - 3);
+        let idx = floor_char_boundary(s, max - 3);
         format!("{}...", &s[..idx])
     } else {
-        s[..s.floor_char_boundary(max)].to_string()
+        s[..floor_char_boundary(s, max)].to_string()
     }
+}
+
+/// Byte index at or below `max` that falls on a char boundary.
+/// `str::floor_char_boundary` is newer than the 1.85 MSRV; this
+/// is the same walk over `is_char_boundary`.
+fn floor_char_boundary(s: &str, max: usize) -> usize {
+    let mut idx = max.min(s.len());
+    while !s.is_char_boundary(idx) {
+        idx -= 1;
+    }
+    idx
 }
 
 pub fn generate(guidance_dir: &Path) -> Result<String, Box<dyn std::error::Error>> {

@@ -144,13 +144,13 @@ fn managed_config() -> RouterConfig {
 
 fn set_llama_server(path: &std::path::Path, restore: &mut Option<std::ffi::OsString>) {
     *restore = std::env::var_os(LLAMA_SERVER_ENV);
-    std::env::set_var(LLAMA_SERVER_ENV, path);
+    unsafe { std::env::set_var(LLAMA_SERVER_ENV, path) };
 }
 
 fn restore_llama_server(restore: Option<std::ffi::OsString>) {
     match restore {
-        Some(v) => std::env::set_var(LLAMA_SERVER_ENV, v),
-        None => std::env::remove_var(LLAMA_SERVER_ENV),
+        Some(v) => unsafe { std::env::set_var(LLAMA_SERVER_ENV, v) },
+        None => unsafe { std::env::remove_var(LLAMA_SERVER_ENV) },
     }
 }
 

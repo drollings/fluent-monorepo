@@ -61,10 +61,12 @@ fn fully_stale_mirror_blocks_but_partial_stale_degrades() {
     };
     let readiness = classify(coverage);
     assert!(!readiness.is_blocked());
-    assert!(readiness
-        .degradation_reasons()
-        .iter()
-        .any(|reason| matches!(reason, Degradation::Stale { .. })));
+    assert!(
+        readiness
+            .degradation_reasons()
+            .iter()
+            .any(|reason| matches!(reason, Degradation::Stale { .. }))
+    );
 }
 
 #[test]
@@ -73,10 +75,12 @@ fn zero_embeddings_degrade_not_block() {
     coverage.embeddings.ready = 0;
     let readiness = classify(coverage);
     assert!(!readiness.is_blocked());
-    assert!(readiness
-        .degradation_reasons()
-        .iter()
-        .any(|reason| matches!(reason, Degradation::EmbeddingsMissing { .. })));
+    assert!(
+        readiness
+            .degradation_reasons()
+            .iter()
+            .any(|reason| matches!(reason, Degradation::EmbeddingsMissing { .. }))
+    );
 }
 
 #[test]
@@ -85,10 +89,12 @@ fn absent_capability_corpus_degrades() {
     coverage.capabilities.ready = 0;
     let readiness = classify(coverage);
     assert!(!readiness.is_blocked());
-    assert!(readiness
-        .degradation_reasons()
-        .iter()
-        .any(|reason| matches!(reason, Degradation::CapabilitiesMissing)));
+    assert!(
+        readiness
+            .degradation_reasons()
+            .iter()
+            .any(|reason| matches!(reason, Degradation::CapabilitiesMissing))
+    );
 }
 
 #[test]
@@ -99,20 +105,24 @@ fn unsupported_decision_transport_degrades() {
     };
     let readiness = classify(coverage);
     assert!(!readiness.is_blocked());
-    assert!(readiness
-        .degradation_reasons()
-        .iter()
-        .any(|reason| matches!(reason, Degradation::DecisionUnsupported { .. })));
+    assert!(
+        readiness
+            .degradation_reasons()
+            .iter()
+            .any(|reason| matches!(reason, Degradation::DecisionUnsupported { .. }))
+    );
 }
 
 #[test]
 fn missing_docs_degrades() {
     let mut coverage = ready_coverage();
     coverage.docs_present = false;
-    assert!(classify(coverage)
-        .degradation_reasons()
-        .iter()
-        .any(|reason| matches!(reason, Degradation::DocsMissing)));
+    assert!(
+        classify(coverage)
+            .degradation_reasons()
+            .iter()
+            .any(|reason| matches!(reason, Degradation::DocsMissing))
+    );
 }
 
 #[test]
@@ -129,10 +139,12 @@ fn docs_absent_is_orientation_gap() {
     coverage.docs_present = false;
     coverage.doc_cards = 0;
     let readiness = classify(coverage);
-    assert!(readiness
-        .degradation_reasons()
-        .iter()
-        .any(|reason| matches!(reason, Degradation::DocsMissing)));
+    assert!(
+        readiness
+            .degradation_reasons()
+            .iter()
+            .any(|reason| matches!(reason, Degradation::DocsMissing))
+    );
 }
 
 #[test]

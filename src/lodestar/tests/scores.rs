@@ -2,7 +2,7 @@
 //! replace-on-rekey, missing rows, per-file listing. Hermetic:
 //! tempdirs, no network, no inference.
 
-use super::scores::{get_score, open_scores, upsert_score, ScoreRecord, ScoreSource};
+use super::scores::{ScoreRecord, ScoreSource, get_score, open_scores, upsert_score};
 use super::scoring::ClosedVerdict;
 
 fn record() -> ScoreRecord {
@@ -40,9 +40,17 @@ fn upsert_then_get_round_trips() {
     let dir = tempfile::tempdir().expect("tempdir");
     let conn = open_scores(dir.path()).expect("open");
     upsert_score(&conn, &record()).expect("upsert");
-    let got = get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "chat", 1)
-        .expect("get")
-        .expect("row present");
+    let got = get_score(
+        &conn,
+        "abc123",
+        "a.rs",
+        "alpha",
+        ScoreSource::Model,
+        "chat",
+        1,
+    )
+    .expect("get")
+    .expect("row present");
     assert_eq!(got, record());
 }
 
@@ -55,9 +63,17 @@ fn upsert_replaces_same_key() {
     second.verdict = ClosedVerdict::Ok;
     second.confidence = Some(0.4);
     upsert_score(&conn, &second).expect("upsert");
-    let got = get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "chat", 1)
-        .expect("get")
-        .expect("row present");
+    let got = get_score(
+        &conn,
+        "abc123",
+        "a.rs",
+        "alpha",
+        ScoreSource::Model,
+        "chat",
+        1,
+    )
+    .expect("get")
+    .expect("row present");
     assert_eq!(got, second, "re-score wins; no duplicates");
 }
 
@@ -65,8 +81,16 @@ fn upsert_replaces_same_key() {
 fn get_missing_returns_none() {
     let dir = tempfile::tempdir().expect("tempdir");
     let conn = open_scores(dir.path()).expect("open");
-    let got = get_score(&conn, "nope", "a.rs", "alpha", ScoreSource::Model, "chat", 1)
-        .expect("get");
+    let got = get_score(
+        &conn,
+        "nope",
+        "a.rs",
+        "alpha",
+        ScoreSource::Model,
+        "chat",
+        1,
+    )
+    .expect("get");
     assert!(got.is_none());
 }
 
@@ -93,9 +117,17 @@ fn cross_model_rows_coexist_and_partition() {
     other.verdict = ClosedVerdict::Ok;
     upsert_score(&conn, &record()).expect("upsert chat");
     upsert_score(&conn, &other).expect("upsert decision");
-    let chat = get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "chat", 1)
-        .expect("get")
-        .expect("chat row");
+    let chat = get_score(
+        &conn,
+        "abc123",
+        "a.rs",
+        "alpha",
+        ScoreSource::Model,
+        "chat",
+        1,
+    )
+    .expect("get")
+    .expect("chat row");
     let judged = get_score(
         &conn,
         "abc123",
@@ -118,9 +150,17 @@ fn model_bump_busts_the_cache() {
     let conn = open_scores(dir.path()).expect("open");
     upsert_score(&conn, &record()).expect("upsert");
     assert!(
-        get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "decision", 1)
-            .expect("get")
-            .is_none(),
+        get_score(
+            &conn,
+            "abc123",
+            "a.rs",
+            "alpha",
+            ScoreSource::Model,
+            "decision",
+            1
+        )
+        .expect("get")
+        .is_none(),
         "a model bump never serves a foreign row"
     );
 }
@@ -131,18 +171,34 @@ fn shape_bump_busts_the_cache() {
     let conn = open_scores(dir.path()).expect("open");
     upsert_score(&conn, &record()).expect("upsert");
     assert!(
-        get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "chat", 2)
-            .expect("get")
-            .is_none(),
+        get_score(
+            &conn,
+            "abc123",
+            "a.rs",
+            "alpha",
+            ScoreSource::Model,
+            "chat",
+            2
+        )
+        .expect("get")
+        .is_none(),
         "a prompt-shape bump never serves a stale shape"
     );
     let mut reshaped = record();
     reshaped.prompt_shape = 2;
     upsert_score(&conn, &reshaped).expect("upsert reshaped");
     assert!(
-        get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "chat", 2)
-            .expect("get")
-            .is_some(),
+        get_score(
+            &conn,
+            "abc123",
+            "a.rs",
+            "alpha",
+            ScoreSource::Model,
+            "chat",
+            2
+        )
+        .expect("get")
+        .is_some(),
         "the new shape lands beside the old one"
     );
 }
@@ -153,9 +209,17 @@ fn doc_edit_busts_the_cache() {
     let conn = open_scores(dir.path()).expect("open");
     upsert_score(&conn, &record()).expect("upsert");
     assert!(
-        get_score(&conn, "zzz999", "a.rs", "alpha", ScoreSource::Model, "chat", 1)
-            .expect("get")
-            .is_none(),
+        get_score(
+            &conn,
+            "zzz999",
+            "a.rs",
+            "alpha",
+            ScoreSource::Model,
+            "chat",
+            1
+        )
+        .expect("get")
+        .is_none(),
         "an edited doc never serves the old verdict"
     );
 }
@@ -181,25 +245,49 @@ fn old_schema_migrates_with_data_intact() {
     .expect("old row");
     drop(conn);
     let conn = open_scores(dir.path()).expect("migrate");
-    let got = get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "chat", 1)
-        .expect("get")
-        .expect("migrated row serves under shape 1");
+    let got = get_score(
+        &conn,
+        "abc123",
+        "a.rs",
+        "alpha",
+        ScoreSource::Model,
+        "chat",
+        1,
+    )
+    .expect("get")
+    .expect("migrated row serves under shape 1");
     assert_eq!(got.verdict, ClosedVerdict::Stale);
     assert_eq!(got.prompt_shape, 1, "pre-shape rows read as shape 1");
     assert!(
-        get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "chat", 2)
-            .expect("get")
-            .is_none(),
+        get_score(
+            &conn,
+            "abc123",
+            "a.rs",
+            "alpha",
+            ScoreSource::Model,
+            "chat",
+            2
+        )
+        .expect("get")
+        .is_none(),
         "migration does not grant the new shape"
     );
     let mut other = record();
     other.model = "decision".to_string();
     upsert_score(&conn, &other).expect("upsert after migrate");
     assert_eq!(
-        get_score(&conn, "abc123", "a.rs", "alpha", ScoreSource::Model, "decision", 1)
-            .expect("get")
-            .expect("partitioned row")
-            .model,
+        get_score(
+            &conn,
+            "abc123",
+            "a.rs",
+            "alpha",
+            ScoreSource::Model,
+            "decision",
+            1
+        )
+        .expect("get")
+        .expect("partitioned row")
+        .model,
         "decision"
     );
 }
@@ -241,14 +329,16 @@ fn latest_shape_wins_per_model_and_unfiltered() {
     .expect("get")
     .expect("unfiltered serves");
     assert_eq!(unfiltered.prompt_shape, 2);
-    assert!(super::scores::get_score_latest_shape(
-        &conn,
-        "abc123",
-        "a.rs",
-        "alpha",
-        ScoreSource::Model,
-        Some("ghost"),
-    )
-    .expect("get")
-    .is_none());
+    assert!(
+        super::scores::get_score_latest_shape(
+            &conn,
+            "abc123",
+            "a.rs",
+            "alpha",
+            ScoreSource::Model,
+            Some("ghost"),
+        )
+        .expect("get")
+        .is_none()
+    );
 }

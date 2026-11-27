@@ -6,7 +6,7 @@
 //! same semantics).
 
 use super::*;
-use fluent_llm::client::{block_on, LlmClient};
+use fluent_llm::client::{LlmClient, block_on};
 use fluent_llm::decision::{
     DecideBackend, Decision, DecisionError, FlowAsk, ScriptedDecideBackend,
 };

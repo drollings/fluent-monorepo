@@ -1,11 +1,11 @@
 //! Breaker + ladder composition tests (tests-first).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fluent_llm::decision::{
-    decide, ladder_plan, Decision, DecisionBreaker, DecisionCache, DecisionError,
-    DecisionTransport, LadderInputs, Supervision,
+    Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport, LadderInputs,
+    Supervision, decide, ladder_plan,
 };
 
 fn canned(label: &str) -> Decision {
@@ -378,7 +378,7 @@ fn breaker_trips_on_transport_failures_only() {
 
 #[test]
 fn choice_boundary_fires_at_exact_threshold() {
-    use fluent_llm::decision::{decide_verdict, ThresholdSet, Verdict};
+    use fluent_llm::decision::{ThresholdSet, Verdict, decide_verdict};
     let edge = Decision::from_distribution(
         "B",
         vec![("B".to_string(), 0.9), ("A".to_string(), 0.1)],

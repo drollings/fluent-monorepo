@@ -436,7 +436,7 @@ pub fn attach(doc: &mut Doc, set: &AnnotationSet) -> Result<(), AnnotationError>
             other => {
                 return Err(AnnotationError::Apply(format!(
                     "invalid BILUO marker {other:?} for token {i}"
-                )))
+                )));
             }
         };
         token.ent_type = if rec.ent_type.is_empty() {

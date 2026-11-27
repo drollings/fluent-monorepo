@@ -118,10 +118,11 @@ fn router_default_bands_match_documented_defaults() {
         ])
     };
     assert_eq!(m.resolve(&scores(0.9, 0.5, 0.3, 0.2))[0].route_name, "plan");
-    assert!(!m
-        .resolve(&scores(0.9, 0.5, 0.6, 0.2))
-        .iter()
-        .any(|r| r.route_name == "plan"));
+    assert!(
+        !m.resolve(&scores(0.9, 0.5, 0.6, 0.2))
+            .iter()
+            .any(|r| r.route_name == "plan")
+    );
     assert_eq!(
         m.resolve(&scores(0.9, 0.5, 0.8, 0.6))[0].route_name,
         "rigor"
@@ -130,16 +131,19 @@ fn router_default_bands_match_documented_defaults() {
         m.resolve(&scores(0.9, 0.5, 0.9, 0.1))[0].route_name,
         "local"
     );
-    assert!(m
-        .resolve(&scores(0.9, 0.5, 0.7, 0.4))
-        .iter()
-        .any(|r| r.route_name == "rigor"));
-    assert!(!m
-        .resolve(&scores(0.9, 0.5, 0.69, 0.39))
-        .iter()
-        .any(|r| r.route_name == "rigor"));
-    assert!(m
-        .resolve(&scores(0.9, 0.5, 0.71, 0.39))
-        .iter()
-        .any(|r| r.route_name == "local"));
+    assert!(
+        m.resolve(&scores(0.9, 0.5, 0.7, 0.4))
+            .iter()
+            .any(|r| r.route_name == "rigor")
+    );
+    assert!(
+        !m.resolve(&scores(0.9, 0.5, 0.69, 0.39))
+            .iter()
+            .any(|r| r.route_name == "rigor")
+    );
+    assert!(
+        m.resolve(&scores(0.9, 0.5, 0.71, 0.39))
+            .iter()
+            .any(|r| r.route_name == "local")
+    );
 }

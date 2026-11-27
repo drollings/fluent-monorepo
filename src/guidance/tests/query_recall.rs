@@ -411,15 +411,19 @@ fn hybrid_search_filters_dedupes_fuses_traces_prefers_symbols_and_tracks() {
         recall.reason.as_deref() == Some("Target entity file was excluded by the path filters")
     }));
     let calls = storage.calls.lock().expect("calls");
-    assert!(calls.fts.iter().any(|(_, _, filter)| filter
-        .symbol_names
-        .contains(&"Namespace::AlphaSymbol".to_string())));
+    assert!(calls.fts.iter().any(|(_, _, filter)| {
+        filter
+            .symbol_names
+            .contains(&"Namespace::AlphaSymbol".to_string())
+    }));
     // Rung-skip: precise rung grounds, vector rung never runs.
     assert!(calls.vector.is_empty());
-    assert!(output
-        .timings
-        .iter()
-        .any(|entry| entry.name == "search_total"));
+    assert!(
+        output
+            .timings
+            .iter()
+            .any(|entry| entry.name == "search_total")
+    );
 }
 
 // --- :262 short-circuit ---
@@ -443,10 +447,11 @@ fn short_circuits_empty_path_filters_with_no_file_reasons() {
     assert!(calls.vector.is_empty(), "expected empty");
     assert_eq!(output.hits.len(), 1);
     let trace = output.hits[0].trace.as_ref().expect("trace");
-    assert!(trace
-        .recall
-        .iter()
-        .all(|recall| { recall.reason.as_deref() == Some("No files matched the path filters") }));
+    assert!(
+        trace.recall.iter().all(|recall| {
+            recall.reason.as_deref() == Some("No files matched the path filters")
+        })
+    );
 }
 
 // --- :302 ordered globs ---
@@ -712,7 +717,7 @@ fn hit_ids(output: &crate::query::recall::RecallOutput) -> Vec<&str> {
 #[test]
 fn summary_route_shadow_does_not_fuse() {
     use crate::query::db_storage::GuidanceDbStorage;
-    use crate::query::recall::{run_recall_with_policy, RecallPolicy, SummaryMode};
+    use crate::query::recall::{RecallPolicy, SummaryMode, run_recall_with_policy};
     let db = seed_summary_index();
     let storage = GuidanceDbStorage::new(&db);
     let plan = summary_plan("total");
@@ -744,7 +749,7 @@ fn summary_route_shadow_does_not_fuse() {
 #[test]
 fn summary_route_act_adds_candidates() {
     use crate::query::db_storage::GuidanceDbStorage;
-    use crate::query::recall::{run_recall_with_policy, RecallPolicy, SummaryMode};
+    use crate::query::recall::{RecallPolicy, SummaryMode, run_recall_with_policy};
     let db = seed_summary_index();
     let storage = GuidanceDbStorage::new(&db);
     let output = run_recall_with_policy(
@@ -777,7 +782,7 @@ fn summary_route_act_adds_candidates() {
 #[test]
 fn summary_route_citations_stay_source_only() {
     use crate::query::db_storage::GuidanceDbStorage;
-    use crate::query::recall::{run_recall_with_policy, RecallPolicy, SummaryMode};
+    use crate::query::recall::{RecallPolicy, SummaryMode, run_recall_with_policy};
     let db = seed_summary_index();
     let storage = GuidanceDbStorage::new(&db);
     let output = run_recall_with_policy(
@@ -825,7 +830,7 @@ fn summary_route_fts_needs_no_model() {
 #[test]
 fn summary_route_control_identifier_only_stays_deterministic() {
     use crate::query::db_storage::GuidanceDbStorage;
-    use crate::query::recall::{run_recall_with_policy, RecallPolicy, SummaryMode};
+    use crate::query::recall::{RecallPolicy, SummaryMode, run_recall_with_policy};
     let db = seed_summary_index();
     let storage = GuidanceDbStorage::new(&db);
     let plan = summary_plan("helper_fn");
@@ -994,8 +999,8 @@ fn no_forced_symbol_route_on_mechanism_queries() {
 
 #[test]
 fn gate_narrows_grounded_hits_and_fails_open_off_topic() {
-    use crate::query::gate::{scaled_min_terms, RecallGate};
-    use crate::read::vocabulary::{subject_coverage, ANSWER_FLOOR_COVERAGE};
+    use crate::query::gate::{RecallGate, scaled_min_terms};
+    use crate::read::vocabulary::{ANSWER_FLOOR_COVERAGE, subject_coverage};
     // On-topic with a strict gate: the grounded hit stays, the rest drop.
     let storage = FakeStorage::new();
     let plan = SearchPlan {
@@ -1099,7 +1104,7 @@ fn floored_gate_narrows_fused_hits_without_empties() {
     // floor that would empty the set keeps everything (fail-open).
     // Default stays keep-all.
     use crate::query::db_storage::GuidanceDbStorage;
-    use crate::query::recall::{run_recall_with_policy, RecallPolicy};
+    use crate::query::recall::{RecallPolicy, run_recall_with_policy};
     use crate::query::writer::{FragmentWriter, VectorPolicy};
     let db = seed_summary_index();
     let both = summary_fragment("fc", "gamma", "alpha beta gamma", "alpha beta gamma", 7);
@@ -1255,9 +1260,11 @@ fn for_surface_grounds_fts_and_leaves_vector_raw() {
     );
     assert!(vector.gate.fail_open);
     // Rg never fuses: the inspection shell stays keep-all.
-    assert!(RecallPolicy::for_surface(&plan, SearchMode::Rg)
-        .gate
-        .is_keep_all());
+    assert!(
+        RecallPolicy::for_surface(&plan, SearchMode::Rg)
+            .gate
+            .is_keep_all()
+    );
 }
 
 #[test]
@@ -1408,11 +1415,7 @@ fn recall_cache_on_matches_cache_off_with_fewer_backend_calls() {
         .iter()
         .map(|h| h.entity.id.clone())
         .collect();
-    let on_ids: Vec<String> = on_output
-        .hits
-        .iter()
-        .map(|h| h.entity.id.clone())
-        .collect();
+    let on_ids: Vec<String> = on_output.hits.iter().map(|h| h.entity.id.clone()).collect();
     // Recall agreement: identical hit sequences either way.
     assert_eq!(on_ids, off_ids, "cache must not move recall");
     let off = off_calls.load(Ordering::SeqCst);
@@ -1421,7 +1424,10 @@ fn recall_cache_on_matches_cache_off_with_fewer_backend_calls() {
     // Wall-clock proxy: the cached arm computes each distinct text
     // once (2: alpha + beta); the raw arm recomputes every route.
     assert_eq!(on, 2, "one backend call per distinct text, got {on}");
-    assert!(off > on, "cache-off must do strictly more work: {off} vs {on}");
+    assert!(
+        off > on,
+        "cache-off must do strictly more work: {off} vs {on}"
+    );
 }
 
 #[test]

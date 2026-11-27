@@ -123,9 +123,19 @@ Known limits, published with answers they touch: no ANN overlay
 pre-decided); cross-language identity deferred past same-name
 holds; docstring quote-block surgery deferred to drafts; the vector
 rung serves nothing without serving-time query vectors; tail
-classes (literal, doc-prose) trail with no separating signal found;
-near-miss silence is 7/20 with controls kept but vacuous-at-1.0.
-The scoring judge is pinned via the shared config (decision
-role), with drift-case agreement at 0.8 (doc-only 0.2; Brier
-0.242 reported per the decision-API contract); verbose judgments
-and offline temperature refits remain open.
+classes trail with the separating signal now characterized, not
+found — literal use-sites demote under definition-promotion and
+per-file caps (duplicate route plus diversity cap reverted
+byte-clean after measured regression on frozen batteries), and a
+call-membership-scoped route plus graph-vote fusion reordered
+relational near-ties symmetrically with no recall lift (reverted
+byte-clean); near-miss silence on serving paths is 0/13 frozen
+plausibles with probe gibberish 6/6 silent — a shadow
+subject-naming meter separates structural naming from
+appendage grounding (kept junk names nothing, goldens name) and
+would silence 10/13, but occurrence queries flip with it, so the
+honest-abstention gate stays shadow and served silence is
+unchanged. The scoring judge is pinned via the shared config
+(decision role), with drift-case agreement at 0.8 (doc-only 0.2;
+Brier 0.242 reported per the decision-API contract); verbose
+judgments and offline temperature refits remain open.

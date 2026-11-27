@@ -5,10 +5,10 @@
 
 use fluent_llm::embeddings::EmbeddingError;
 use fluent_llm::factory::{
-    create_embedding_model, require_compatible_embedding, CreateModelOptions, EmbeddingIdentity,
-    RebuildField,
+    CreateModelOptions, EmbeddingIdentity, RebuildField, create_embedding_model,
+    require_compatible_embedding,
 };
-use fluent_llm::resolution::{resolve_embedding_reference, ResolveEmbeddingReferenceOptions};
+use fluent_llm::resolution::{ResolveEmbeddingReferenceOptions, resolve_embedding_reference};
 use std::collections::HashMap;
 
 fn remote_options() -> CreateModelOptions {

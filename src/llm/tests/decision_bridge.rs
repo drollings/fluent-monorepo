@@ -77,12 +77,14 @@ async fn shutdown_detailed_reports_discarded_and_aborts() {
 #[test]
 fn try_with_runtime_rejects_zero_capacity() {
     let runtime = fluent_concurrency::tokio_runtime();
-    assert!(fluent_llm::decision::ShadowBridge::try_with_runtime(
-        runtime,
-        0,
-        std::time::Duration::from_secs(1)
-    )
-    .is_err());
+    assert!(
+        fluent_llm::decision::ShadowBridge::try_with_runtime(
+            runtime,
+            0,
+            std::time::Duration::from_secs(1)
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -102,7 +104,7 @@ fn submit_is_sync_callable() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn replay_never_logs_state() {
-    use fluent_llm::decision::{replay_shadow_log, Decision, ScriptedDecideBackend};
+    use fluent_llm::decision::{Decision, ScriptedDecideBackend, replay_shadow_log};
     let backend = Arc::new(ScriptedDecideBackend::canned(
         Decision::from_distribution(
             "Yes",

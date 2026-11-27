@@ -275,8 +275,7 @@ impl OverlayWorker {
             let _ = handle.await;
         }
 
-        let taken = std::mem::take(&mut *results.lock().unwrap());
-        taken
+        std::mem::take(&mut *results.lock().unwrap())
     }
 }
 

@@ -4,7 +4,7 @@
 use fluent_types::StageKind;
 use fluent_wvr_testutil::tempdir;
 
-use crate::grounding::{verify_stage_ranges, CitationFreshness, MemberRange};
+use crate::grounding::{CitationFreshness, MemberRange, verify_stage_ranges};
 use crate::query::synthesize::Stage;
 
 fn code_stage(source: &str, line: u32, member: &str) -> Stage {
@@ -333,10 +333,12 @@ fn live_unstaged_claim_drops_with_gap() {
     });
     assert!(report.citations.is_empty(), "expected empty");
     assert_eq!(report.dropped, vec!["other.rs:9".to_string()]);
-    assert!(report
-        .gaps
-        .iter()
-        .any(|g| g.contains("citation unverifiable, source changed")));
+    assert!(
+        report
+            .gaps
+            .iter()
+            .any(|g| g.contains("citation unverifiable, source changed"))
+    );
 }
 
 #[test]

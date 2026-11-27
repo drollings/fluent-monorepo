@@ -36,7 +36,7 @@ fn e2e_zig_gen_roundtrip() {
     std::fs::write(&zig_file, FIXTURE_ZIG).expect("write fixture");
 
     let mut engine = fx.engine;
-    let doc = engine.gen(&zig_file).expect("gen");
+    let doc = engine.generate(&zig_file).expect("gen");
 
     // Verify structure matches Zig output (2 members: fn greet + struct Config)
     assert_eq!(doc.meta.language.as_str(), "zig");
@@ -75,7 +75,7 @@ fn e2e_python_gen_roundtrip() {
     std::fs::write(&py_file, FIXTURE_PYTHON).expect("write fixture");
 
     let mut engine = fx.engine;
-    let doc = engine.gen(&py_file).expect("gen python");
+    let doc = engine.generate(&py_file).expect("gen python");
 
     assert_eq!(doc.meta.language.as_str(), "python");
 

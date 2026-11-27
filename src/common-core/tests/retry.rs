@@ -213,8 +213,8 @@ fn run_with_budget_passes_completed_outcomes_through() {
 
 #[test]
 fn run_with_budget_names_the_timeout_and_finishes_detached() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     let done = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&done);
     let exceeded = run_with_budget("probe", Duration::from_millis(50), move || {

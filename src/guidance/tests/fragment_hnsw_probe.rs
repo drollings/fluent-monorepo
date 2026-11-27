@@ -17,7 +17,7 @@
 use std::collections::HashSet;
 
 use search_vector::hnsw::HnswIndex;
-use search_vector::math::{knn_brute_force_q8, QuantizedEmbedding};
+use search_vector::math::{QuantizedEmbedding, knn_brute_force_q8};
 
 fn scratch_db() -> Option<String> {
     std::env::var("GUIDANCE_SCRATCH_DB").ok()

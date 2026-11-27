@@ -11,7 +11,7 @@
 //! returns bool while `calibrate` scores verdict classifiers — reshaping
 //! either side to reuse the other would distort both.
 
-use crate::triage::{build_packet, is_suspicious, triage_residual, TriageState, TriageVerdict};
+use crate::triage::{TriageState, TriageVerdict, build_packet, is_suspicious, triage_residual};
 
 fn packet_with(source: &str, diagnostic: &str) -> String {
     build_packet(source, diagnostic, &[], &[], &[]).text

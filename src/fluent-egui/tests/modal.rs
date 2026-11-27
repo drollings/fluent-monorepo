@@ -209,11 +209,7 @@ fn catalog_search_precision_and_recall_controls() {
             .filter(|id| expected.contains(&id.as_str()))
             .count();
         let precision = if returned.is_empty() {
-            if expected.is_empty() {
-                1.0
-            } else {
-                0.0
-            }
+            if expected.is_empty() { 1.0 } else { 0.0 }
         } else {
             hits as f64 / returned.len() as f64
         };

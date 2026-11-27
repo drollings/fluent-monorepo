@@ -8,6 +8,8 @@ use std::sync::Arc;
 use fluent_llm::onnx_error::OrtError;
 #[cfg(feature = "onnx")]
 use fluent_llm::onnx_session::OrtSessionRegistry;
+#[cfg(feature = "onnx")]
+use fluent_llm::runtime::{ResidencyView, WeightsLifecycle, WeightsTelemetry};
 
 use crate::config::RouterConfig;
 
@@ -242,7 +244,7 @@ impl ResidencyView for OnnxWeights {
             parallel: 1,
             pinned: self.registry.is_pinned(&self.model_key),
             resume: false,
-            state: "loaded".into(),
+            state: fluent_llm::runtime::ResidencyState::Loaded,
             runtime: fluent_llm::runtime::LlmRuntime::Onnx,
             model_bytes: resident,
             context_bytes: 0,

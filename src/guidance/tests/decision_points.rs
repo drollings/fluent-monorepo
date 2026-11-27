@@ -1,11 +1,11 @@
 use super::{
-    authorize_point, decision_key, excerpt_spec, intent_spec, staleness_spec, sufficiency_spec,
     EXCERPT_POINT, EXCERPT_VERSION, INTENT_POINT, INTENT_VERSION, STALENESS_POINT,
-    STALENESS_VERSION, SUFFICIENCY_POINT, SUFFICIENCY_VERSION,
+    STALENESS_VERSION, SUFFICIENCY_POINT, SUFFICIENCY_VERSION, authorize_point, decision_key,
+    excerpt_spec, intent_spec, staleness_spec, sufficiency_spec,
 };
 use fluent_llm::decision::{
-    decide, CalibrationStatus, Decision, DecisionBreaker, DecisionCache, DecisionError,
-    DecisionTransport, LadderInputs, Supervision,
+    CalibrationStatus, Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport,
+    LadderInputs, Supervision, decide,
 };
 
 fn canned(label: &str, top: f64) -> Decision {
@@ -221,17 +221,21 @@ fn loaded_registry_authorizes_where_empty_stays_shadow() {
         authorize_point_advisory_with(&registry, INTENT_POINT, "test-model", INTENT_VERSION)
             .is_shadow_only()
     );
-    assert!(authorize_point_pinned_with(
-        &registry,
-        INTENT_POINT,
-        "test-model",
-        INTENT_VERSION,
-        "abc123"
-    )
-    .is_shadow_only());
-    assert!(QueryEngine::new()
-        .authorize(INTENT_POINT, "test-model", INTENT_VERSION)
-        .is_shadow_only());
+    assert!(
+        authorize_point_pinned_with(
+            &registry,
+            INTENT_POINT,
+            "test-model",
+            INTENT_VERSION,
+            "abc123"
+        )
+        .is_shadow_only()
+    );
+    assert!(
+        QueryEngine::new()
+            .authorize(INTENT_POINT, "test-model", INTENT_VERSION)
+            .is_shadow_only()
+    );
     // Loaded entry: same point authorizes; wrong model, version, or
     // dataset still fails closed, and the engine consults its registry.
     registry.upsert(entry);
@@ -242,14 +246,16 @@ fn loaded_registry_authorizes_where_empty_stays_shadow() {
         authorize_point_advisory_with(&registry, INTENT_POINT, "test-model", INTENT_VERSION)
             .is_advisory()
     );
-    assert!(authorize_point_pinned_with(
-        &registry,
-        INTENT_POINT,
-        "test-model",
-        INTENT_VERSION,
-        "abc123"
-    )
-    .is_calibrated());
+    assert!(
+        authorize_point_pinned_with(
+            &registry,
+            INTENT_POINT,
+            "test-model",
+            INTENT_VERSION,
+            "abc123"
+        )
+        .is_calibrated()
+    );
     assert!(
         authorize_point_with(&registry, INTENT_POINT, "other-model", INTENT_VERSION)
             .is_shadow_only()
@@ -258,27 +264,33 @@ fn loaded_registry_authorizes_where_empty_stays_shadow() {
         authorize_point_with(&registry, INTENT_POINT, "test-model", INTENT_VERSION + 1)
             .is_shadow_only()
     );
-    assert!(authorize_point_pinned_with(
-        &registry,
-        INTENT_POINT,
-        "test-model",
-        INTENT_VERSION,
-        "rotated"
-    )
-    .is_shadow_only());
+    assert!(
+        authorize_point_pinned_with(
+            &registry,
+            INTENT_POINT,
+            "test-model",
+            INTENT_VERSION,
+            "rotated"
+        )
+        .is_shadow_only()
+    );
     let engine = QueryEngine::new().with_calibration(registry);
-    assert!(engine
-        .authorize(INTENT_POINT, "test-model", INTENT_VERSION)
-        .is_calibrated());
-    assert!(engine
-        .authorize(INTENT_POINT, "other-model", INTENT_VERSION)
-        .is_shadow_only());
+    assert!(
+        engine
+            .authorize(INTENT_POINT, "test-model", INTENT_VERSION)
+            .is_calibrated()
+    );
+    assert!(
+        engine
+            .authorize(INTENT_POINT, "other-model", INTENT_VERSION)
+            .is_shadow_only()
+    );
 }
 
 #[test]
 fn spec_thresholds_feed_shadow_without_changing_verdict() {
     use crate::query::strategy::FsmEngine;
-    use fluent_llm::decision::{decide_verdict, Verdict};
+    use fluent_llm::decision::{Verdict, decide_verdict};
 
     let mut engine = FsmEngine::new();
     let plain = engine.run("how do I parse JSON");
@@ -296,7 +308,7 @@ fn spec_thresholds_feed_shadow_without_changing_verdict() {
 #[test]
 fn summary_index_spec_pins_version() {
     use super::{
-        summary_index_fingerprint, summary_index_spec, SUMMARY_INDEX_POINT, SUMMARY_INDEX_VERSION,
+        SUMMARY_INDEX_POINT, SUMMARY_INDEX_VERSION, summary_index_fingerprint, summary_index_spec,
     };
     let spec = summary_index_spec();
     assert!(spec.validate().is_ok());
@@ -352,7 +364,7 @@ fn summary_corpus(passing: bool) -> fluent_llm::decision::Corpus {
 
 #[test]
 fn summary_index_fails_closed_without_entry() {
-    use super::{authorize_point_with, SUMMARY_INDEX_POINT, SUMMARY_INDEX_VERSION};
+    use super::{SUMMARY_INDEX_POINT, SUMMARY_INDEX_VERSION, authorize_point_with};
     use fluent_llm::decision::{CalibrationRegistry, CalibrationStatus};
     let registry = CalibrationRegistry::empty();
     let status = authorize_point_with(
@@ -371,8 +383,8 @@ fn summary_index_fails_closed_without_entry() {
 
 #[test]
 fn summary_index_promotes_only_through_authorize() {
-    use super::{authorize_point_with, summary_index_fingerprint};
     use super::{SUMMARY_INDEX_POINT, SUMMARY_INDEX_VERSION};
+    use super::{authorize_point_with, summary_index_fingerprint};
     use fluent_llm::decision::{CalibrationRegistry, CalibrationStatus, RegistryEntry};
     let fingerprint = summary_index_fingerprint("test-model");
     let failing = summary_corpus(false);
@@ -426,7 +438,7 @@ fn summary_index_promotes_only_through_authorize() {
 #[test]
 fn term_lead_spec_pins_version_and_state_shape() {
     use super::{
-        term_lead_question, term_lead_spec, term_lead_state, TERM_LEAD_POINT, TERM_LEAD_VERSION,
+        TERM_LEAD_POINT, TERM_LEAD_VERSION, term_lead_question, term_lead_spec, term_lead_state,
     };
     let spec = term_lead_spec();
     assert!(

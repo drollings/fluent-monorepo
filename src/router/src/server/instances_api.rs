@@ -266,7 +266,7 @@ pub async fn handle_post_instances(
                 return error_response(
                     hyper::StatusCode::BAD_REQUEST,
                     "cannot route instance management request: specify 'model'",
-                )
+                );
             }
         },
     };
@@ -719,7 +719,7 @@ pub(crate) async fn read_json_body(
             return Err(error_response(
                 hyper::StatusCode::BAD_REQUEST,
                 &format!("body read error: {e}"),
-            ))
+            ));
         }
     };
     if body_bytes.len() > max_payload {

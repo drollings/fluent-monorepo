@@ -100,9 +100,10 @@ fn explain_abstains_with_named_rungs_on_unknown() {
     assert_eq!(envelope["freshness"], "Unverified");
     let gaps = envelope["gaps"].as_array().unwrap();
     assert!(!gaps.is_empty());
-    assert!(gaps
-        .iter()
-        .any(|gap| gap.as_str().unwrap().contains("precise")));
+    assert!(
+        gaps.iter()
+            .any(|gap| gap.as_str().unwrap().contains("precise"))
+    );
 }
 
 #[test]

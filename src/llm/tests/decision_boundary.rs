@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use fluent_llm::client::LlmClient;
 use fluent_llm::decision::{
-    anonymize_hook, DecisionAudit, DecisionTransport, Question, QuestionSpec,
+    DecisionAudit, DecisionTransport, Question, QuestionSpec, anonymize_hook,
 };
 
 fn spec() -> QuestionSpec {

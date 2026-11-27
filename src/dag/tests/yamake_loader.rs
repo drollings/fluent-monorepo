@@ -82,10 +82,11 @@ fn phony_targets_self_provide_like_files() {
         load_yamake_config(r#"{"targets": [{"id": 1, "name": "clean", "target_type": "phony"}]}"#)
             .expect("valid config loads");
     let target = reg.get("clean").expect("target registered");
-    assert!(caps
-        .bitvec_to_names(&target.provides)
-        .iter()
-        .any(|n| &**n == "clean"));
+    assert!(
+        caps.bitvec_to_names(&target.provides)
+            .iter()
+            .any(|n| &**n == "clean")
+    );
 }
 
 #[test]

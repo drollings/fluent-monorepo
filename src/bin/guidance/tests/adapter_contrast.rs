@@ -10,7 +10,7 @@
 
 use super::*;
 use guidance_core::query::canonical::concept_key;
-use guidance_core::query::resolve::{resolve_counterpart, ResolvableSymbol};
+use guidance_core::query::resolve::{ResolvableSymbol, resolve_counterpart};
 use guidance_core::search_types::CodeSymbolType;
 
 fn free_fn(name: &str) -> ResolvableSymbol {
@@ -123,8 +123,7 @@ fn battery_rig() -> (tempfile::TempDir, GuidanceNode, GuidanceNode) {
     )
     .expect("ingest cpp");
 
-    let rust_node =
-        GuidanceNode::bound(rust_db, Some(rust_root), "rust-node").expect("bound rust");
+    let rust_node = GuidanceNode::bound(rust_db, Some(rust_root), "rust-node").expect("bound rust");
     let cpp_node = GuidanceNode::bound(cpp_db, Some(cpp_root), "cpp-node")
         .expect("bound cpp")
         .with_languages(vec!["cpp".to_string()]);
@@ -184,8 +183,7 @@ fn homonym_traps_propose_no_mapping() {
 #[test]
 fn parallel_explain_tags_provenance_and_suggests_mappings() {
     let (_dir, rust_node, cpp_node) = battery_rig();
-    let text =
-        explain_contrast("parity_add", &rust_node, &cpp_node, 5).expect("contrast renders");
+    let text = explain_contrast("parity_add", &rust_node, &cpp_node, 5).expect("contrast renders");
     // Provenance on every row: agents tell sources apart.
     assert!(text.contains("[rust-node]"), "{text}");
     assert!(text.contains("[cpp-node]"), "{text}");
@@ -295,7 +293,9 @@ fn serving_vocab_carries_persisted_callee_keys() {
     assert!(!hits.is_empty(), "fixture must recall");
     let vocab = node.contrast_vocab(&hits);
     assert_eq!(vocab.len(), 1, "one listed symbol: {vocab:?}");
-    let expected: Vec<String> = ["alpha".to_string(), "beta".to_string()].into_iter().collect();
+    let expected: Vec<String> = ["alpha".to_string(), "beta".to_string()]
+        .into_iter()
+        .collect();
     assert_eq!(
         vocab[0].calls,
         callee_keys(&expected),
@@ -307,7 +307,9 @@ fn serving_vocab_carries_persisted_callee_keys() {
 fn serving_vocab_matches_core_vocab_with_parity() {
     use guidance_core::extractor::code::{HarvestedFile, HarvestedSymbol};
     use guidance_core::extractor::{FragmentMetadata, FragmentRange, PreparedFragment};
-    use guidance_core::query::resolve::{resolve_counterpart, symbols_for_resolution, ResolvableSymbol};
+    use guidance_core::query::resolve::{
+        ResolvableSymbol, resolve_counterpart, symbols_for_resolution,
+    };
     use guidance_core::search_types::CodeSymbolType;
     // Parallel inputs: the same symbol + calls through the core's
     // harvest shape and through the serving store.
@@ -392,28 +394,54 @@ fn serving_vocab_matches_core_vocab_with_parity() {
 /// Calibration rig: parallel bilingual nodes with symbol metadata
 /// and persisted graph calls — the batch shape, hermetic. Counterpart
 /// pairs share keys across renames; traps differ in exactly one cue.
-type FixtureSymbol<'a> = (&'a str, &'a str, Option<&'a str>, Vec<&'a str>, Option<&'a str>);
+type FixtureSymbol<'a> = (
+    &'a str,
+    &'a str,
+    Option<&'a str>,
+    Vec<&'a str>,
+    Option<&'a str>,
+);
 
-fn calibration_pair() -> (
-    tempfile::TempDir,
-    GuidanceNode,
-    GuidanceNode,
-) {
+fn calibration_pair() -> (tempfile::TempDir, GuidanceNode, GuidanceNode) {
     use guidance_core::query::search_db::{FileRecord, FragmentRecord};
     // (name, kind, scope, calls, shared-doc). Counterpart pairs share
     // a doc sentence so one natural query recalls both spellings;
     // traps share nothing but the homonym name.
     let rust_symbols: Vec<FixtureSymbol<'_>> = vec![
-        ("tally_items", "function", None, vec![], Some("Totals two numbers.")),
-        ("add_items", "function", Some("TallyBox"), vec!["tally_items"], Some("Adds into the running total.")),
+        (
+            "tally_items",
+            "function",
+            None,
+            vec![],
+            Some("Totals two numbers."),
+        ),
+        (
+            "add_items",
+            "function",
+            Some("TallyBox"),
+            vec!["tally_items"],
+            Some("Adds into the running total."),
+        ),
         ("sync_state", "function", None, vec![], None),
         ("flush_cache", "function", None, vec![], None),
         ("prepare", "function", None, vec!["load_config"], None),
         ("TallyBox", "class", None, vec![], None),
     ];
     let cpp_symbols: Vec<FixtureSymbol<'_>> = vec![
-        ("tallyItems", "function", None, vec![], Some("Totals two numbers.")),
-        ("addItems", "function", Some("TallyBox"), vec!["tallyItems"], Some("Adds into the running total.")),
+        (
+            "tallyItems",
+            "function",
+            None,
+            vec![],
+            Some("Totals two numbers."),
+        ),
+        (
+            "addItems",
+            "function",
+            Some("TallyBox"),
+            vec!["tallyItems"],
+            Some("Adds into the running total."),
+        ),
         ("sync_state", "class", None, vec![], None),
         ("flush_cache", "function", Some("Cache"), vec![], None),
         ("prepare", "function", None, vec!["send_metrics"], None),
@@ -487,8 +515,20 @@ fn calibration_pair() -> (
         GuidanceNode::bound(db, Some(root), node).expect("bound")
     }
     let dir = tempfile::tempdir().expect("tempdir");
-    let left = build(dir.path(), "calib-rust", "calib-rust", "batt.rs", &rust_symbols);
-    let right = build(dir.path(), "calib-cpp", "calib-cpp", "batt.cpp", &cpp_symbols);
+    let left = build(
+        dir.path(),
+        "calib-rust",
+        "calib-rust",
+        "batt.rs",
+        &rust_symbols,
+    );
+    let right = build(
+        dir.path(),
+        "calib-cpp",
+        "calib-cpp",
+        "batt.cpp",
+        &cpp_symbols,
+    );
     (dir, left, right)
 }
 
@@ -506,13 +546,18 @@ fn mapping_keys(text: &str) -> Vec<String> {
 
 #[test]
 fn serving_resolution_lift_both_directions() {
-    use guidance_core::query::resolve::{resolve_counterpart, ResolvableSymbol};
+    use guidance_core::query::resolve::{ResolvableSymbol, resolve_counterpart};
     use guidance_core::search_types::CodeSymbolType;
     let (_dir, left, right) = calibration_pair();
     // Porting queries in shared doc words recall both spellings; the
     // key route pairs the renamed counterparts both directions.
     for (query, key, left_spelling, right_spelling) in [
-        ("totals two numbers", "items+tally", "tally_items", "tallyItems"),
+        (
+            "totals two numbers",
+            "items+tally",
+            "tally_items",
+            "tallyItems",
+        ),
         (
             "adds into the running total",
             "add+items",
@@ -546,18 +591,10 @@ fn serving_resolution_lift_both_directions() {
     // Baseline: exact-only matching misses renamed spellings by
     // definition — the lift above is the fuzzy key route's, not a
     // spelling coincidence.
-    let renamed = ResolvableSymbol::with_raw_calls(
-        "tally_items",
-        CodeSymbolType::Function,
-        false,
-        &[],
-    );
-    let counterpart = ResolvableSymbol::with_raw_calls(
-        "tallyItems",
-        CodeSymbolType::Function,
-        false,
-        &[],
-    );
+    let renamed =
+        ResolvableSymbol::with_raw_calls("tally_items", CodeSymbolType::Function, false, &[]);
+    let counterpart =
+        ResolvableSymbol::with_raw_calls("tallyItems", CodeSymbolType::Function, false, &[]);
     assert!(
         resolve_counterpart(&renamed, std::slice::from_ref(&counterpart), false).is_none(),
         "exact-only misses renamed pairs"
@@ -639,8 +676,12 @@ fn unrelated_queries_rank_identically_with_resolution_on_or_off() {
         };
         db.upsert_fragments(&file, &[fragment], &[])
             .expect("upsert");
-        db.replace_file_graph(&absolute, &[], &[("quiescent_wombat_fn".to_string(), vec![])])
-            .expect("graph");
+        db.replace_file_graph(
+            &absolute,
+            &[],
+            &[("quiescent_wombat_fn".to_string(), vec![])],
+        )
+        .expect("graph");
         GuidanceNode::bound(db, Some(root), node).expect("bound")
     }
     let dir = tempfile::tempdir().expect("tempdir");

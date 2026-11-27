@@ -4,7 +4,7 @@
 //! task-value axis; reported scores stay producer self-doubt.
 //! Hermetic: tempdirs, no model.
 
-use super::gate::{abstention_reason, apply_gate, no_match_reason, policy_for_surface, Surface};
+use super::gate::{Surface, abstention_reason, apply_gate, no_match_reason, policy_for_surface};
 use super::recall::{RecallHit, RecallOutput, Rung};
 
 fn fixture(root: &std::path::Path) {
@@ -146,6 +146,7 @@ fn fail_open_surfaces_keep_instead_of_abstaining() {
         min_matched_terms: 5,
         vector_margin: 1.0,
         fail_open: true,
+        require_subject_naming: false,
     };
     let (kept, report) = apply_gate(&conn, out.hits, "zebra", &gate).expect("gate");
     assert!(!kept.is_empty());

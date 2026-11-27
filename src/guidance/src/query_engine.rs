@@ -534,7 +534,7 @@ fn resolve_stage_lines(stages: &mut [Stage], parser: &mut AstParser) {
         if stage.line.is_some() {
             continue;
         }
-        let (Some(ref name), Some(mt)) = (&stage.member_name, stage.member_type) else {
+        let (Some(name), Some(mt)) = (&stage.member_name, stage.member_type) else {
             continue;
         };
         let path = std::path::PathBuf::from(&stage.source);
@@ -616,8 +616,8 @@ mod tests {
 
     // ── M0 characterization: dispatch_with_filter parity harness ──────────────
 
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use crate::query::search_backend::{SearchBackend, SearchContext};
     use crate::query::strategy::QueryIntent;

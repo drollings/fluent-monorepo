@@ -114,10 +114,12 @@ async fn node_scope_serves_only_that_node() {
         .expect("search rust");
     assert_eq!(rust_only.len(), 1);
     assert_eq!(rust_only[0].node.0, "rust-node");
-    assert!(rust_only[0]
-        .hits
-        .iter()
-        .all(|hit| hit.provenance.node.0 == "rust-node"));
+    assert!(
+        rust_only[0]
+            .hits
+            .iter()
+            .all(|hit| hit.provenance.node.0 == "rust-node")
+    );
 
     let cpp_only = server
         .search("parity_add", &Scope::node(NodeId::new("cpp-node")))
@@ -125,10 +127,12 @@ async fn node_scope_serves_only_that_node() {
         .expect("search cpp");
     assert_eq!(cpp_only.len(), 1);
     assert_eq!(cpp_only[0].node.0, "cpp-node");
-    assert!(cpp_only[0]
-        .hits
-        .iter()
-        .all(|hit| hit.provenance.node.0 == "cpp-node"));
+    assert!(
+        cpp_only[0]
+            .hits
+            .iter()
+            .all(|hit| hit.provenance.node.0 == "cpp-node")
+    );
 }
 
 #[tokio::test]
@@ -143,10 +147,12 @@ async fn shared_symbol_resolves_in_both_nodes_with_provenance() {
     assert_eq!(outcomes.len(), 2);
     for outcome in &outcomes {
         assert!(!outcome.hits.is_empty(), "{} abstained", outcome.node.0);
-        assert!(outcome
-            .hits
-            .iter()
-            .all(|hit| hit.provenance.node == outcome.node));
+        assert!(
+            outcome
+                .hits
+                .iter()
+                .all(|hit| hit.provenance.node == outcome.node)
+        );
     }
     let nodes: Vec<&str> = outcomes.iter().map(|o| o.node.0.as_str()).collect();
     assert_eq!(nodes, vec!["cpp-node", "rust-node"]);

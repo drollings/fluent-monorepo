@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fluent_llm::decision::{ladder_plan, Rung, PREFIX_WAVE_SIZE};
+use fluent_llm::decision::{PREFIX_WAVE_SIZE, Rung, ladder_plan};
 
 fn decision_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src/decision")
@@ -143,7 +143,13 @@ fn plan_walk_order_is_the_five_rung_chain() {
     let walked: Vec<Rung> = Rung::walk(&plan).collect();
     assert_eq!(
         walked,
-        vec![Rung::Sanitize, Rung::Rule, Rung::Cache, Rung::Model, Rung::Fallback]
+        vec![
+            Rung::Sanitize,
+            Rung::Rule,
+            Rung::Cache,
+            Rung::Model,
+            Rung::Fallback
+        ]
     );
     assert_eq!(plan.order, vec![0, 1, 2, 3, 4]);
 }

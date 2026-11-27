@@ -7,8 +7,8 @@
 
 use fluent_llm::catalog::DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT;
 use fluent_llm::grants::{
-    ensure_remote_embedding_authorized, ElicitationDecision, ElicitationRequest, Elicitor,
-    RemoteEmbeddingAuthorizationStore, RemoteEmbeddingTarget,
+    ElicitationDecision, ElicitationRequest, Elicitor, RemoteEmbeddingAuthorizationStore,
+    RemoteEmbeddingTarget, ensure_remote_embedding_authorized,
 };
 use tempfile::TempDir;
 

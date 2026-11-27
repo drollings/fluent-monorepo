@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 
 use crate::components::{
-    receipt_reusable, ComponentInputs, ComponentVector, COMP_EMBEDDER, COMP_LINT_CFG,
-    COMP_PROMPT_PREFIX, COMP_TOOLCHAIN,
+    COMP_EMBEDDER, COMP_LINT_CFG, COMP_PROMPT_PREFIX, COMP_TOOLCHAIN, ComponentInputs,
+    ComponentVector, receipt_reusable,
 };
 use crate::policy::MaintenancePolicy;
 

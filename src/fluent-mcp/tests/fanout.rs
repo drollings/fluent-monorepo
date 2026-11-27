@@ -496,7 +496,9 @@ async fn report_single_source_latency_shape() {
     }
     let p50 = percentile(samples.clone(), 50.0);
     let p99 = percentile(samples, 99.0);
-    eprintln!("CALIBRATION single-source fan_out n={ITERS} p50={p50:?} p99={p99:?} default_timeout={DEFAULT_PER_SOURCE_TIMEOUT:?}");
+    eprintln!(
+        "CALIBRATION single-source fan_out n={ITERS} p50={p50:?} p99={p99:?} default_timeout={DEFAULT_PER_SOURCE_TIMEOUT:?}"
+    );
     assert!(p99 < DEFAULT_PER_SOURCE_TIMEOUT);
 }
 

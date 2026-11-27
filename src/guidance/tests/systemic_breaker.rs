@@ -2,7 +2,7 @@
 //! trips and names it; scattered causes never trip the systemic wire.
 //! Existing signals (repeat/revert/stagnation) keep their own pins.
 
-use crate::maintenance::{is_breaker_trip, BreakerConfig, LoopBreaker};
+use crate::maintenance::{BreakerConfig, LoopBreaker, is_breaker_trip};
 
 fn strict() -> LoopBreaker {
     LoopBreaker::new(BreakerConfig::strict())

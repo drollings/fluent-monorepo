@@ -1,6 +1,6 @@
 //! Pack budget compliance, determinism, and drop accounting.
 
-use super::{pack_context, ContextItem, DEFAULT_PACK_TOKENS};
+use super::{ContextItem, DEFAULT_PACK_TOKENS, pack_context};
 
 fn item(source: &str, text: &str) -> ContextItem {
     ContextItem {
@@ -48,7 +48,7 @@ fn zero_budget_drops_everything() {
 
 #[test]
 fn pack_manifest_carries_handle_slices_and_stays_backward_compatible() {
-    use super::{build_task_pack, pack_slice, PackInput, PACK_HANDLE_KIND};
+    use super::{PACK_HANDLE_KIND, PackInput, build_task_pack, pack_slice};
     // Manifest handles align with citations; slices address kept
     // items exactly; old manifests without `handles` still parse.
     let input = PackInput {

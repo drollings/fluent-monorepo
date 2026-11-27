@@ -1,4 +1,4 @@
-use super::{count, report, Phase};
+use super::{Phase, count, report};
 
 #[test]
 fn phase_timer_reports_elapsed_without_panicking() {

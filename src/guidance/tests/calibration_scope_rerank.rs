@@ -3,7 +3,7 @@
 //! without a passing registry entry. Until then every gate stays
 //! shadow-only and serving stays rank-only.
 use super::*;
-use fluent_llm::decision::{gate_for_point_with, CalibrationRegistry, GateParams};
+use fluent_llm::decision::{CalibrationRegistry, GateParams, gate_for_point_with};
 
 fn scope_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../doc/guidance/eval/scope.jsonl")
@@ -162,7 +162,7 @@ fn no_gate_authorizes_without_a_passing_registry_entry() {
 
 #[test]
 fn canary_pins_fingerprint_before_any_run() {
-    use fluent_llm::decision::{canary_signature, canary_suite, verify_canary, Decision};
+    use fluent_llm::decision::{Decision, canary_signature, canary_suite, verify_canary};
     let suite = canary_suite();
     assert_eq!(suite.len(), 2);
     let mk = |a: &str, ma: f64, b: &str| {

@@ -1,4 +1,4 @@
-use super::{classify_finding, triage_spec, TriageClass, TRIAGE_POINT, TRIAGE_VERSION};
+use super::{TRIAGE_POINT, TRIAGE_VERSION, TriageClass, classify_finding, triage_spec};
 use fluent_llm::decision::Decision;
 
 // Triage names the mechanical class or abstains. The mapping is closed:

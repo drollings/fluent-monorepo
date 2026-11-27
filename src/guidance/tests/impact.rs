@@ -1,6 +1,6 @@
 //! Impact agreement with the graph closure and the component gate map.
 
-use super::{impact_report, ImpactReport};
+use super::{ImpactReport, impact_report};
 use crate::component_map::component_gate_for_path;
 use crate::graph_index::{GraphIndex, HarvestInput};
 
@@ -50,9 +50,11 @@ fn report_joins_closure_owners_and_gates() {
 fn unknown_paths_fall_back_to_workspace_gate() {
     let graph = two_file_graph();
     let report: ImpactReport = impact_report(&graph, &["/repo/zzz_missing.rs".to_string()]);
-    assert!(report
-        .dependents
-        .contains(&"/repo/zzz_missing.rs".to_string()));
+    assert!(
+        report
+            .dependents
+            .contains(&"/repo/zzz_missing.rs".to_string())
+    );
     assert!(report.gates.iter().any(|gate| gate == "make smoke"));
 }
 

@@ -15,11 +15,12 @@
 
 #![allow(clippy::float_cmp)]
 
-use crate::hnsw::{hnsw_lookup, make_hnsw, AdaptiveHnsw, HnswIndex, HnswParams};
+use crate::hnsw::{AdaptiveHnsw, HnswIndex, HnswParams, hnsw_lookup, make_hnsw};
 use crate::math::{
-    bytes_to_vec, distance_to_similarity, distance_to_similarity_clamped, knn_brute_force,
-    knn_brute_force_q8, quantized_from_bytes, quantized_to_bytes, rrf_merge, rrf_merge_n, rrf_term,
-    scored_hits, try_bytes_to_vec, vec_to_bytes, PlainBruteForceIndex, QuantizedEmbedding,
+    PlainBruteForceIndex, QuantizedEmbedding, bytes_to_vec, distance_to_similarity,
+    distance_to_similarity_clamped, knn_brute_force, knn_brute_force_q8, quantized_from_bytes,
+    quantized_to_bytes, rrf_merge, rrf_merge_n, rrf_term, scored_hits, try_bytes_to_vec,
+    vec_to_bytes,
 };
 use common_core::score::top_k_by_score;
 use fluent_db::error::DbError;

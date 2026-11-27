@@ -36,7 +36,7 @@ pub fn ast_pool() -> Arc<ResultPool<AstGenPayload, GuidanceDoc, SyncEngineError>
                         job.source_dir,
                         std::mem::take(parser),
                     );
-                    let r = engine.gen(&job.source_path);
+                    let r = engine.generate(&job.source_path);
                     *parser = engine.ast_parser;
                     r
                 })

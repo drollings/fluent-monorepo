@@ -3,8 +3,8 @@
 //! fail-open vs strict abstention, and one policy home per surface.
 //! Hermetic: tempdirs, stub vectors, no model.
 
-use super::gate::{apply_gate, policy_for_surface, scaled_min_terms, RecallGate, Surface};
-use super::recall::{fuse, RecallHit, Route, RouteHits, RRF_K};
+use super::gate::{RecallGate, Surface, apply_gate, policy_for_surface, scaled_min_terms};
+use super::recall::{RRF_K, RecallHit, Route, RouteHits, fuse};
 
 fn fixture(root: &std::path::Path) {
     std::fs::write(
@@ -89,6 +89,7 @@ fn term_floor_drops_ungrounded_strict() {
         min_matched_terms: 2,
         vector_margin: 1.0,
         fail_open: false,
+        require_subject_naming: false,
     };
     let (kept, report) = apply_gate(&conn, hits, "keeper wicket", &gate).expect("gate");
     // keeper names both terms; wicket names itself, and since M31
@@ -110,6 +111,7 @@ fn fail_open_keeps_all_junk_set() {
         min_matched_terms: 5,
         vector_margin: 1.0,
         fail_open: false,
+        require_subject_naming: false,
     };
     let (emptied, _) = apply_gate(&conn, hits.clone(), "keeper wicket", &strict).expect("gate");
     assert!(emptied.is_empty(), "strict empties an all-junk set");
@@ -117,6 +119,7 @@ fn fail_open_keeps_all_junk_set() {
         min_matched_terms: 5,
         vector_margin: 1.0,
         fail_open: true,
+        require_subject_naming: false,
     };
     let (kept, report) = apply_gate(&conn, hits.clone(), "keeper wicket", &open).expect("gate");
     assert_eq!(kept.len(), hits.len());
@@ -154,6 +157,7 @@ fn camel_subtokens_ground_without_substring() {
         min_matched_terms: 1,
         vector_margin: 1.0,
         fail_open: false,
+        require_subject_naming: false,
     };
     let (kept, _) = apply_gate(&conn, hits, "store", &gate).expect("gate");
     assert_eq!(kept.len(), 2, "camel split grounds loadStore");
@@ -170,6 +174,7 @@ fn camel_subtokens_ground_without_substring() {
             min_matched_terms: 1,
             vector_margin: 1.0,
             fail_open: false,
+            require_subject_naming: false,
         },
     )
     .expect("gate");
@@ -203,6 +208,7 @@ fn vector_margin_narrows_only_vector_hits() {
         min_matched_terms: 0,
         vector_margin: margin,
         fail_open: false,
+        require_subject_naming: false,
     };
     let (kept, report) = apply_gate(&conn, hits, "keeper wicket", &gate).expect("gate");
     assert!(report.dropped > 0, "deep vector-only votes narrow");
@@ -222,6 +228,7 @@ fn empty_query_terms_keep_all() {
         min_matched_terms: 2,
         vector_margin: 0.0,
         fail_open: false,
+        require_subject_naming: false,
     };
     let (kept, report) = apply_gate(&conn, hits.clone(), "!!!", &gate).expect("gate");
     assert_eq!(kept.len(), hits.len());
@@ -339,6 +346,7 @@ fn filler_atoms_never_ground() {
         min_matched_terms: 1,
         vector_margin: 1.0,
         fail_open: false,
+        require_subject_naming: false,
     };
     let (kept, report) = apply_gate(&conn, hits, "where is it defined", &gate).expect("gate");
     assert!(kept.is_empty(), "filler overlap keeps nothing");
@@ -373,6 +381,7 @@ fn content_atoms_still_ground() {
         min_matched_terms: 1,
         vector_margin: 1.0,
         fail_open: false,
+        require_subject_naming: false,
     };
     let (kept, report) = apply_gate(&conn, hits, "keeper thing", &gate).expect("gate");
     assert_eq!(kept.len(), 1);
@@ -433,7 +442,14 @@ fn grounded_atoms_name_content_without_filler() {
         ],
     );
     let atoms: Vec<String> = atoms.into_iter().collect();
-    assert_eq!(atoms, vec!["apply".to_string(), "prior".to_string(), "scope".to_string()]);
+    assert_eq!(
+        atoms,
+        vec![
+            "apply".to_string(),
+            "prior".to_string(),
+            "scope".to_string()
+        ]
+    );
 }
 
 #[test]
@@ -471,4 +487,103 @@ fn rank_dropped_orders_by_grounding_and_caps() {
     assert!(super::gate::rank_dropped(&conn, &[], "alpha beta", 3).is_empty());
     assert!(super::gate::rank_dropped(&conn, &recall_hits, "", 3).is_empty());
     assert!(super::gate::rank_dropped(&conn, &recall_hits, "alpha beta", 0).is_empty());
+}
+
+#[test]
+fn subject_atoms_fall_back_past_filler_targets() {
+    let expanded = super::lemma::expanded_terms("which functions call seal_credential");
+    assert_eq!(
+        super::gate::subject_atoms("which functions call seal_credential", Some("which")),
+        expanded,
+        "frame-word targets are never subjects"
+    );
+    assert_eq!(
+        super::gate::subject_atoms("what seals a credential", Some("a")),
+        super::lemma::expanded_terms("what seals a credential"),
+    );
+    assert_eq!(
+        super::gate::subject_atoms("callers of seal_credential", Some("seal_credential")),
+        vec!["credential".to_string(), "seal".to_string()],
+    );
+    assert_eq!(
+        super::gate::subject_atoms("grant_token", None),
+        super::lemma::expanded_terms("grant_token"),
+    );
+    assert!(super::gate::subject_atoms("", None).is_empty());
+}
+
+fn naming_hits() -> Vec<RecallHit> {
+    let routes = vec![super::recall::RouteHits {
+        route: super::recall::Route::Lexical,
+        ids: vec![
+            "app.rs\u{0}keeper\u{0}1".to_string(),
+            "app.rs\u{0}wicket\u{0}4".to_string(),
+            "app.rs\u{0}zebra_crossing\u{0}5".to_string(),
+        ],
+    }];
+    super::recall::fuse(&routes, super::recall::RRF_K)
+}
+
+fn naming_gate() -> RecallGate {
+    RecallGate {
+        min_matched_terms: 0,
+        vector_margin: 1.0,
+        fail_open: false,
+        require_subject_naming: true,
+    }
+}
+
+#[test]
+fn naming_pass_empties_nameless_kept_sets() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let hits = naming_hits();
+    assert_eq!(hits.len(), 3);
+    // Keeper names wicket through its verified caller edge;
+    // wicket names itself; zebra names nothing — but the pass is
+    // set-level (abstain only when nothing names), never per-hit
+    // filtering, so the mixed set flows unchanged.
+    let (kept, report) = super::gate::apply_naming_abstention(
+        &conn,
+        hits,
+        "keeper wicket",
+        Some("wicket"),
+        &naming_gate(),
+    )
+    .expect("naming");
+    assert!(!report.abstained);
+    assert_eq!(report.naming, 2);
+    assert_eq!(kept.len(), 3);
+    // Only the unnamed hit alone: the set empties honestly.
+    let solo = vec![naming_hits().pop().expect("zebra")];
+    let (kept, report) = super::gate::apply_naming_abstention(
+        &conn,
+        solo,
+        "keeper wicket",
+        Some("wicket"),
+        &naming_gate(),
+    )
+    .expect("naming");
+    assert!(kept.is_empty());
+    assert!(report.abstained);
+    assert_eq!(report.examined, 1);
+}
+
+#[test]
+fn naming_pass_disabled_replays() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let hits = naming_hits();
+    let (kept, report) = super::gate::apply_naming_abstention(
+        &conn,
+        hits.clone(),
+        "keeper wicket",
+        Some("wicket"),
+        &RecallGate::default(),
+    )
+    .expect("naming");
+    assert_eq!(kept.len(), hits.len(), "disabled replays byte-identically");
+    assert!(!report.abstained);
 }

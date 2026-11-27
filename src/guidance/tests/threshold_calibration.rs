@@ -7,8 +7,8 @@ use crate::query::calibration::{
     control_fire_count, cosmetic_corpus, homonym_corpus, keyword_only_corpus, passes_gate, sweep,
 };
 use crate::query::decision_points::{
-    authorize_point, relevance_gate, route_sufficiency, staleness_eligible, sufficiency_spec,
-    Sufficiency,
+    Sufficiency, authorize_point, relevance_gate, route_sufficiency, staleness_eligible,
+    sufficiency_spec,
 };
 
 #[test]

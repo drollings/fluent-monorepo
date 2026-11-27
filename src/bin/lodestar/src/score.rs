@@ -84,14 +84,12 @@ pub fn resolve_score_endpoints(
         |endpoint| (endpoint.base_url, endpoint.timeout),
     );
     let state_default = anchor.join("state");
-    let state_dir = state_dir
-        .or_else(|| std::env::var_os("LODESTAR_STATE_DIR").map(std::path::PathBuf::from));
+    let state_dir =
+        state_dir.or_else(|| std::env::var_os("LODESTAR_STATE_DIR").map(std::path::PathBuf::from));
     let state_dir = match state_dir {
-        Some(dir) => lodestar_core::config::resolve_state_dir(
-            Some(&dir),
-            &anchor,
-            state_default.clone(),
-        ),
+        Some(dir) => {
+            lodestar_core::config::resolve_state_dir(Some(&dir), &anchor, state_default.clone())
+        }
         None => lodestar_core::config::resolve_state_dir(
             config.state_dir.as_ref(),
             &anchor,
@@ -235,8 +233,7 @@ pub fn serve_score(
         // always serves the recorded model judging the live doc
         // under the live shape. Cross-model rows never mix — the
         // partition is the key, not caller discipline.
-        let use_decision =
-            suspect && excerpts.iter().any(|excerpt| !excerpt.trim().is_empty());
+        let use_decision = suspect && excerpts.iter().any(|excerpt| !excerpt.trim().is_empty());
         if use_decision {
             shaped_v2 += 1;
         }

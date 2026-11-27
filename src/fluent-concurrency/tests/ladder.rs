@@ -5,13 +5,7 @@ async fn first_accept_wins() {
     let rungs = vec![1u32, 2, 3];
     let out = first_accept_in_order(
         rungs,
-        |r| async move {
-            if r == 2 {
-                Ok(Some(r * 10))
-            } else {
-                Ok(None)
-            }
-        },
+        |r| async move { if r == 2 { Ok(Some(r * 10)) } else { Ok(None) } },
         |_: &u8| false,
     )
     .await;
@@ -23,13 +17,7 @@ async fn skip_continues_to_later_rung() {
     let rungs = vec![1u32, 2, 3];
     let out = first_accept_in_order(
         rungs,
-        |r| async move {
-            if r == 3 {
-                Ok(Some("last"))
-            } else {
-                Ok(None)
-            }
-        },
+        |r| async move { if r == 3 { Ok(Some("last")) } else { Ok(None) } },
         |_: &u8| false,
     )
     .await;
@@ -144,11 +132,7 @@ fn sync_first_accept_wins() {
     let out = first_accept_in_order_sync(
         rungs,
         |r| {
-            if r == 2 {
-                Ok(Some(r * 10))
-            } else {
-                Ok(None)
-            }
+            if r == 2 { Ok(Some(r * 10)) } else { Ok(None) }
         },
         |_: &u8| false,
     );
@@ -161,11 +145,7 @@ fn sync_skip_continues_to_later_rung() {
     let out = first_accept_in_order_sync(
         rungs,
         |r| {
-            if r == 3 {
-                Ok(Some("last"))
-            } else {
-                Ok(None)
-            }
+            if r == 3 { Ok(Some("last")) } else { Ok(None) }
         },
         |_: &u8| false,
     );

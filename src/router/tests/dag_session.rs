@@ -571,8 +571,8 @@ fn advance_without_fork_is_metadata_only_noop() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn advance_without_opt_in_takes_no_snapshot() {
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
 
     let handler = Arc::new(|method: &str, path: &str, _body: &str| {
         if method == "POST" && path == "/instances/scratch/snapshot" {
@@ -612,8 +612,8 @@ async fn advance_without_opt_in_takes_no_snapshot() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn advance_with_fork_records_snapshot_and_sets_pending() {
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
 
     let handler: StubHandler = Arc::new(|method, path, _body| {
         if method == "POST" && path == "/instances/scratch/snapshot" {

@@ -1,4 +1,4 @@
-use super::{grounded_first, member_groundedness, MemberGroundedness};
+use super::{MemberGroundedness, grounded_first, member_groundedness};
 use fluent_concept::ConceptStore;
 
 fn seeded_store() -> fluent_concept::InMemoryConceptStore {

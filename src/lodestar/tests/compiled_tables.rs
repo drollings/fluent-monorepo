@@ -64,8 +64,7 @@ fn wrong_key_read_as_none() {
 fn export_import_round_trips_canonical() {
     let fresh = spacy_rs::pipeline::NlpPipeline::en_default().expect("pipeline builds");
     let first = fresh.tokenizer().export_compiled().expect("exports");
-    let bytes_first =
-        serde_json::to_string(&first).expect("canonical bytes");
+    let bytes_first = serde_json::to_string(&first).expect("canonical bytes");
     let vocab = std::sync::Arc::new(spacy_rs::vocab::Vocab::new(
         spacy_rs::lang::en::lexicon_config(),
     ));
@@ -103,8 +102,8 @@ fn warmed_pipeline_matches_fresh_on_goldens_and_controls() {
     let dir = tempfile::tempdir().expect("tempdir");
     super::compiled_tables::save_tables(dir.path(), &snapshot).expect("save");
     let back = super::compiled_tables::load_tables(dir.path()).expect("loads");
-    let warmed = spacy_rs::pipeline::NlpPipeline::en_default_with_tables(&back)
-        .expect("warmed builds");
+    let warmed =
+        spacy_rs::pipeline::NlpPipeline::en_default_with_tables(&back).expect("warmed builds");
     let queries = [
         "who calls bump",
         "where is alpha defined",

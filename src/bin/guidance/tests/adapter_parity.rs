@@ -8,7 +8,7 @@ use super::*;
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
 use guidance_core::query::ingest::ingest_text_file;
-use guidance_core::query::recall::{run_recall_with_policy, RecallPolicy, SearchMode};
+use guidance_core::query::recall::{RecallPolicy, SearchMode, run_recall_with_policy};
 use guidance_core::query::search_db::GuidanceSearchDb;
 use guidance_core::search_types::FileInfo;
 use std::sync::Arc;

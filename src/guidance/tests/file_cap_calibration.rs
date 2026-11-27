@@ -6,14 +6,10 @@
 use crate::query::db_storage::GuidanceDbStorage;
 use crate::query::hybrid::plan_from_query;
 use crate::query::planner::QueryPlanner;
-use crate::query::recall::{run_recall_with_policy, RecallPolicy, SearchMode};
+use crate::query::recall::{RecallPolicy, SearchMode, run_recall_with_policy};
 use crate::query::search_db::GuidanceSearchDb;
 
-fn ranked_paths(
-    storage: &GuidanceDbStorage,
-    query: &str,
-    file_cap: Option<usize>,
-) -> Vec<String> {
+fn ranked_paths(storage: &GuidanceDbStorage, query: &str, file_cap: Option<usize>) -> Vec<String> {
     let planned = QueryPlanner::plan(query, false);
     let plan = plan_from_query(query, &planned, 10);
     let mut policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
@@ -90,7 +86,10 @@ fn file_cap_sweep_reports_per_class_ndcg() {
         }
         eprintln!("cap {file_cap:?}: controls {controls_abstained}/{controls_total} abstained");
         for (class, (sum, n)) in &per_class {
-            eprintln!("cap {file_cap:?}: {class:<12} n={n:<4} ndcg={:.4}", sum / *n as f64);
+            eprintln!(
+                "cap {file_cap:?}: {class:<12} n={n:<4} ndcg={:.4}",
+                sum / *n as f64
+            );
         }
     }
 }

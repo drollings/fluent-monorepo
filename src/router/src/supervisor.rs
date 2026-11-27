@@ -781,4 +781,6 @@ impl ManagedServer {
 
 #[cfg(test)]
 #[path = "../tests/supervisor.rs"]
+// SAFETY scope: env-var setup only; production code stays `deny(unsafe_code)`.
+#[allow(unsafe_code)]
 mod tests;

@@ -1,4 +1,4 @@
-use super::{TaxonomyHierarchy, YaGoLoader, YagoView, EMBEDDED_YAGO_CLASSES};
+use super::{EMBEDDED_YAGO_CLASSES, TaxonomyHierarchy, YaGoLoader, YagoView};
 use fluent_types::{InterlinguaNamespace, NodeId};
 
 fn sample_registry() -> &'static str {
@@ -14,9 +14,11 @@ fn loader_pins_counts_and_first_wins() {
     let n = first.subclass_edges().len();
     let concepts = first.into_concepts();
     assert_eq!(concepts.len(), stats.classes);
-    assert!(concepts
-        .iter()
-        .all(|m| m.namespace == InterlinguaNamespace::YagoClass));
+    assert!(
+        concepts
+            .iter()
+            .all(|m| m.namespace == InterlinguaNamespace::YagoClass)
+    );
 
     let mut second = YaGoLoader::new();
     let stats2 = second.load_taxonomy_json(sample_registry()).expect("load");

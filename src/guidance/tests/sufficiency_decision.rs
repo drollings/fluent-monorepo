@@ -1,4 +1,4 @@
-use super::{route_sufficiency, sufficiency_spec, Sufficiency, SUFFICIENCY_VERSION};
+use super::{SUFFICIENCY_VERSION, Sufficiency, route_sufficiency, sufficiency_spec};
 use crate::query::shadow::ShadowRecord;
 use fluent_llm::decision::{Decision, ThresholdSet};
 

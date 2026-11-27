@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::{
-    run_to_fixpoint, serial_loop_tests, ActOutcome, LoopGuard, MaintenanceQueue, QueueError, Tier,
-    WorkState,
+    ActOutcome, LoopGuard, MaintenanceQueue, QueueError, Tier, WorkState, run_to_fixpoint,
+    serial_loop_tests,
 };
 use crate::offload::{ApplyReport, ApplyVerdict};
 use crate::policy::MaintenancePolicy;

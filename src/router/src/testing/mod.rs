@@ -4,8 +4,8 @@ pub mod mock;
 // M7.3: `vector_index` removed — the seam lives in `search_vector::vector_index`.
 
 pub use mock::{
-    default_transcript, load_transcript_file, transcript_provider_from_entries,
-    MockDispatchContext, MockTranscriptEntry, TranscriptProvider,
+    MockDispatchContext, MockTranscriptEntry, TranscriptProvider, default_transcript,
+    load_transcript_file, transcript_provider_from_entries,
 };
 
 use fluent_types::openai_wire::{RouterMessage, RouterMessageContent, RouterRequest};

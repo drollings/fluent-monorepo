@@ -524,10 +524,11 @@ async fn test_batch_failed_vs_panic_distinct() {
     assert_eq!(summary.failed.len(), 1, "fail_task records as Failed");
     assert_eq!(summary.panicked.len(), 1, "panic_task records as Panicked");
     assert_eq!(summary.cancelled.len(), 0);
-    assert!(summary
-        .failed
-        .iter()
-        .any(|e| matches!(e, SupervisedBatchEvent::Failed { name, .. } if &**name == "fail_task")));
+    assert!(
+        summary.failed.iter().any(
+            |e| matches!(e, SupervisedBatchEvent::Failed { name, .. } if &**name == "fail_task")
+        )
+    );
     assert!(summary.panicked.iter().any(
         |e| matches!(e, SupervisedBatchEvent::Panicked { name, .. } if &**name == "panic_task")
     ));

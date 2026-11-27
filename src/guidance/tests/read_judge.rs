@@ -128,8 +128,8 @@ fn flow_match_arm_agrees_with_judge_on_confident_verdicts() {
     // below-gate divergence is asserted explicitly below, since the
     // judge reports raw confidence for downstream gating while flow
     // abstains inline — a migration must pick exactly one owner.
-    use fluent_llm::client::{block_on, LlmClient};
-    use fluent_llm::decision::{match_arm, FlowAsk, PromptPack};
+    use fluent_llm::client::{LlmClient, block_on};
+    use fluent_llm::decision::{FlowAsk, PromptPack, match_arm};
     use std::sync::Arc;
 
     let pack = PromptPack::new(
@@ -185,8 +185,8 @@ fn flow_abstains_where_judge_reports_raw_confidence() {
     // while flow resolves to `(default, None)`. A migration must move
     // the gate, never duplicate it — both owners firing would
     // double-filter, neither would pass everything through.
-    use fluent_llm::client::{block_on, LlmClient};
-    use fluent_llm::decision::{match_arm, FlowAsk, PromptPack};
+    use fluent_llm::client::{LlmClient, block_on};
+    use fluent_llm::decision::{FlowAsk, PromptPack, match_arm};
     use std::sync::Arc;
 
     let weak = Decision::from_distribution(

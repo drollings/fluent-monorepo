@@ -146,7 +146,8 @@ fn anchorless_prefers_preamble_over_alpha() {
     ];
     let links = vec![verified("doc/d.md#zeta", "doc/d.md", None)];
     let tree = build_nav_tree(&cards, &links);
-    assert!(tree
-        .children_of("doc:doc/d.md#zeta")
-        .contains(&"doc:doc/d.md#preamble"));
+    assert!(
+        tree.children_of("doc:doc/d.md#zeta")
+            .contains(&"doc:doc/d.md#preamble")
+    );
 }

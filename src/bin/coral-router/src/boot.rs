@@ -405,8 +405,8 @@ mod tests {
     /// populated before the pipeline consumes it.
     #[test]
     fn concept_store_exists_before_pipeline_build_when_nlp_enabled() {
-        use fluent_router::config::builder::NlpDeps;
         use fluent_router::config::RouterConfig;
+        use fluent_router::config::builder::NlpDeps;
 
         let config: RouterConfig = serde_json::from_str(
             r#"{

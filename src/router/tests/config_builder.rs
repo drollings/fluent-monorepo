@@ -507,12 +507,16 @@ fn local_backend_for_instance_builds_ledger_and_scratch_backends() {
     config.apply_defaults();
 
     // The named-instance backends build (single LlmClient factory).
-    assert!(config
-        .local_backend_for_instance("swarm", "ledger")
-        .is_some());
-    assert!(config
-        .local_backend_for_instance("swarm", "scratch")
-        .is_some());
+    assert!(
+        config
+            .local_backend_for_instance("swarm", "ledger")
+            .is_some()
+    );
+    assert!(
+        config
+            .local_backend_for_instance("swarm", "scratch")
+            .is_some()
+    );
 
     // The canonical target builder confirms the exact model id each point
     // resolves to on the wire.
@@ -594,13 +598,17 @@ fn local_backend_for_instance_none_for_unknown_instance() {
     }))
     .expect("valid config");
     // A named instance that does not exist -> None (no fabricated lookup).
-    assert!(config
-        .local_backend_for_instance("swarm", "ghost")
-        .is_none());
+    assert!(
+        config
+            .local_backend_for_instance("swarm", "ghost")
+            .is_none()
+    );
     // An unknown model key -> None.
-    assert!(config
-        .local_backend_for_instance("missing", "scratch")
-        .is_none());
+    assert!(
+        config
+            .local_backend_for_instance("missing", "scratch")
+            .is_none()
+    );
 }
 
 #[test]
@@ -637,9 +645,11 @@ fn local_backend_for_instance_entry_params_unchanged_without_profile_params() {
     assert!(obj.get("num_ctx").is_none(), "declaration key stripped");
     assert_eq!(obj.len(), 1, "no profile params to add");
     // The backend itself still builds for the valid named instance.
-    assert!(config
-        .local_backend_for_instance("swarm", "scratch")
-        .is_some());
+    assert!(
+        config
+            .local_backend_for_instance("swarm", "scratch")
+            .is_some()
+    );
 }
 
 #[test]
@@ -1163,10 +1173,12 @@ fn classifier_backend_resolver_resolves_known_key_per_request() {
     assert!(resolve("clf").is_some(), "known key resolves");
     assert!(resolve("unknown-model").is_none(), "unknown key misses");
     // The factory behind the resolver still builds without I/O.
-    assert!(resolve("clf")
-        .expect("resolves")
-        .chat_complete(&[])
-        .is_err());
+    assert!(
+        resolve("clf")
+            .expect("resolves")
+            .chat_complete(&[])
+            .is_err()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

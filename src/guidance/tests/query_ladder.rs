@@ -11,7 +11,7 @@ use crate::search_types::{
     StorageHit,
 };
 use std::collections::HashMap;
-use std::sync::{atomic::AtomicUsize, atomic::Ordering, Mutex};
+use std::sync::{Mutex, atomic::AtomicUsize, atomic::Ordering};
 
 fn file(id: &str) -> FileInfo {
     FileInfo {
@@ -156,12 +156,7 @@ impl RecallStorage for ScriptedStorage {
         let phrases = self.phrases.lock().expect("phrases");
         Ok(entity_ids
             .iter()
-            .map(|id| {
-                (
-                    id.clone(),
-                    phrases.get(id).cloned().unwrap_or_default(),
-                )
-            })
+            .map(|id| (id.clone(), phrases.get(id).cloned().unwrap_or_default()))
             .collect())
     }
 
@@ -179,9 +174,9 @@ impl RecallStorage for ScriptedStorage {
             .iter()
             .filter(|(_, owned)| {
                 subwords.iter().all(|sub| {
-                    owned.iter().any(|phrase| {
-                        phrase.split_whitespace().any(|token| token == sub)
-                    })
+                    owned
+                        .iter()
+                        .any(|phrase| phrase.split_whitespace().any(|token| token == sub))
                 })
             })
             .map(|(id, _)| id)
@@ -278,10 +273,8 @@ impl fluent_llm::embeddings::EmbeddingProvider for CountingEmbedder {
     fn embed_batch(
         &self,
         texts: &[&str],
-    ) -> Result<
-        fluent_llm::embeddings::BatchEmbedding,
-        fluent_llm::embeddings::EmbeddingError,
-    > {
+    ) -> Result<fluent_llm::embeddings::BatchEmbedding, fluent_llm::embeddings::EmbeddingError>
+    {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(fluent_llm::embeddings::BatchEmbedding {
             count: texts.len(),

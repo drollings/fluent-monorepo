@@ -143,7 +143,7 @@ fn m12_zero_revisions_are_fresh() {
 
 #[test]
 fn m12_mtime_skew_partition() {
-    use crate::freshness::{mtime_skew, MtimeSkew};
+    use crate::freshness::{MtimeSkew, mtime_skew};
     use std::time::{Duration, SystemTime};
     let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let at = |secs: u64, nanos: u32| base + Duration::new(secs, nanos);

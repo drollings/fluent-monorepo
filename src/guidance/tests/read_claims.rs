@@ -24,9 +24,11 @@ fn claims_bind_to_named_citations_only() {
     assert_eq!(claims.len(), 2);
     assert!(claims[0].citation.is_some());
     assert!(claims[1].citation.is_none());
-    assert!(claims
-        .iter()
-        .all(|claim| claim.support == Support::Unverified));
+    assert!(
+        claims
+            .iter()
+            .all(|claim| claim.support == Support::Unverified)
+    );
 }
 
 #[test]
@@ -203,13 +205,19 @@ fn filler_with_valid_citation_is_flagged_and_gapped() {
     let mut claims = bind_claims("Quantum baking syndicates flux [C1].", &manifest);
     assert_eq!(claims.len(), 1);
     assert!(claims[0].citation.is_some());
-    let evidence = vec![("src/a.rs:1-3".to_string(), "pub fn alpha_fn() {}".to_string())];
+    let evidence = vec![(
+        "src/a.rs:1-3".to_string(),
+        "pub fn alpha_fn() {}".to_string(),
+    )];
     prefilter_support(&mut claims, &evidence);
     assert_eq!(claims[0].support, Support::Insufficient);
     let (answer, gaps) = gate_answer_with_gaps(&claims);
     assert!(answer.is_none(), "filler never renders");
     assert_eq!(gaps.len(), 1, "{gaps:?}");
-    assert!(gaps[0].contains("insufficient"), "names the reason: {gaps:?}");
+    assert!(
+        gaps[0].contains("insufficient"),
+        "names the reason: {gaps:?}"
+    );
     assert!(
         !gaps[0].contains("Quantum"),
         "gaps never re-render dropped text: {gaps:?}"
@@ -231,10 +239,7 @@ fn fully_supported_answers_render_verbatim_without_gaps() {
         },
     ];
     let (answer, gaps) = gate_answer_with_gaps(&claims);
-    assert_eq!(
-        answer.as_deref(),
-        Some("Alpha adds one. Beta removes two.")
-    );
+    assert_eq!(answer.as_deref(), Some("Alpha adds one. Beta removes two."));
     assert!(gaps.is_empty(), "{gaps:?}");
 }
 
@@ -244,7 +249,10 @@ fn uncited_prose_stays_silent_while_cited_drops_are_gapped() {
     // behavior; only cited drops narrate.
     let manifest = vec![("[C1]".to_string(), "src/a.rs:1-3".to_string())];
     let mut claims = bind_claims("Here is what I found. Alpha adds one [C1].", &manifest);
-    let evidence = vec![("src/a.rs:1-3".to_string(), "pub fn alpha_fn() {}".to_string())];
+    let evidence = vec![(
+        "src/a.rs:1-3".to_string(),
+        "pub fn alpha_fn() {}".to_string(),
+    )];
     prefilter_support(&mut claims, &evidence);
     let (_, gaps) = gate_answer_with_gaps(&claims);
     assert!(

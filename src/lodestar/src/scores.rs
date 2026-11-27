@@ -179,7 +179,7 @@ fn row_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScoreRecord> {
                     4,
                     "verdict".to_string(),
                     rusqlite::types::Type::Text,
-                ))
+                ));
             }
         },
         confidence: row.get(5)?,
@@ -245,14 +245,7 @@ pub fn get_score(
            AND source = ?4 AND model = ?5 AND prompt_shape = ?6",
     )?;
     let mut mapped = statement.query_map(
-        rusqlite::params![
-            doc_hash,
-            file,
-            symbol,
-            source.as_str(),
-            model,
-            prompt_shape
-        ],
+        rusqlite::params![doc_hash, file, symbol, source.as_str(), model, prompt_shape],
         row_of,
     )?;
     Ok(mapped.next().transpose()?)
@@ -279,13 +272,7 @@ pub fn get_score_latest_shape(
          ORDER BY prompt_shape DESC, scored_at DESC LIMIT 1",
     )?;
     let mut mapped = statement.query_map(
-        rusqlite::params![
-            doc_hash,
-            file,
-            symbol,
-            source.as_str(),
-            model
-        ],
+        rusqlite::params![doc_hash, file, symbol, source.as_str(), model],
         row_of,
     )?;
     Ok(mapped.next().transpose()?)

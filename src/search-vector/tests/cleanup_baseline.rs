@@ -1,9 +1,9 @@
 #![allow(clippy::float_cmp)]
 
 use crate::math::{
-    bytes_to_vec, distance_to_similarity, distance_to_similarity_clamped, knn_brute_force,
-    quantized_from_bytes, quantized_to_bytes, rrf_merge, rrf_merge_n, scored_hits,
-    try_bytes_to_vec, vec_to_bytes, QuantizedEmbedding,
+    QuantizedEmbedding, bytes_to_vec, distance_to_similarity, distance_to_similarity_clamped,
+    knn_brute_force, quantized_from_bytes, quantized_to_bytes, rrf_merge, rrf_merge_n, scored_hits,
+    try_bytes_to_vec, vec_to_bytes,
 };
 
 #[test]

@@ -61,9 +61,7 @@ fn pipeline() -> &'static spacy_rs::pipeline::NlpPipeline {
     static PIPELINE: OnceLock<spacy_rs::pipeline::NlpPipeline> = OnceLock::new();
     PIPELINE.get_or_init(|| {
         if let Some(tables) = WARMED.get().and_then(|warmed| warmed.as_ref()) {
-            if let Ok(warmed) =
-                spacy_rs::pipeline::NlpPipeline::en_default_with_tables(tables)
-            {
+            if let Ok(warmed) = spacy_rs::pipeline::NlpPipeline::en_default_with_tables(tables) {
                 return warmed;
             }
         }

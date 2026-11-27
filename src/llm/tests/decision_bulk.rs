@@ -2,8 +2,8 @@
 
 use fluent_llm::client::LlmClient;
 use fluent_llm::decision::{
-    bulk_filter, bulk_rerank, bulk_route, decide_all, decide_all_with_pool, DecidePool, Decision,
-    Question, QuestionSpec,
+    DecidePool, Decision, Question, QuestionSpec, bulk_filter, bulk_rerank, bulk_route, decide_all,
+    decide_all_with_pool,
 };
 
 fn spec(id: &str, options: &str) -> QuestionSpec {
@@ -388,15 +388,17 @@ fn filter_route_fail_closed_on_invalid_thresholds() {
     bad.set_field("act_threshold", "0.5").expect("set act");
     bad.set_field("review_threshold", "0.8")
         .expect("set review");
-    let decisions = vec![Decision::from_distribution(
-        "A",
-        vec![("A".to_string(), 0.99), ("B".to_string(), 0.01)],
-        "m".to_string(),
-        1,
-        0,
-        false,
-    )
-    .expect("canned")];
+    let decisions = vec![
+        Decision::from_distribution(
+            "A",
+            vec![("A".to_string(), 0.99), ("B".to_string(), 0.01)],
+            "m".to_string(),
+            1,
+            0,
+            false,
+        )
+        .expect("canned"),
+    ];
     assert!(bulk_filter(&bad, &decisions).is_empty(), "expected empty");
     assert!(bulk_route(&bad, &decisions).is_none());
 }
@@ -452,7 +454,7 @@ fn rotation_aggregation_merges_masses_by_label() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn aggregated_choice_fans_rotations_and_merges() {
-    use fluent_llm::decision::{decide_aggregated, ScriptedDecideBackend};
+    use fluent_llm::decision::{ScriptedDecideBackend, decide_aggregated};
     use std::sync::Arc;
     let mk = |top: f64| {
         Decision::from_distribution(
@@ -496,7 +498,7 @@ async fn aggregated_choice_fans_rotations_and_merges() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hierarchical_route_tournaments_large_sets() {
-    use fluent_llm::decision::{route_hierarchical, ScriptedDecideBackend};
+    use fluent_llm::decision::{ScriptedDecideBackend, route_hierarchical};
     use std::sync::Arc;
     let win = |label: &str, others: &[&str]| {
         let mut dist = vec![(label.to_string(), 0.9)];
@@ -559,7 +561,7 @@ async fn pool_healthy_after_abort() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_call_helpers_cover_common_cases() {
-    use fluent_llm::decision::{filter_noul, rank_score, route_choice, ScriptedDecideBackend};
+    use fluent_llm::decision::{ScriptedDecideBackend, filter_noul, rank_score, route_choice};
     use std::sync::Arc;
     let yes = || {
         Decision::from_distribution(

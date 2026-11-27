@@ -6,12 +6,12 @@ use fluent_wvr::wrapper::*;
 use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
 use fluent_wvr::test_support::{
-    failing_unit, ok_unit, AdapterHost, CloneableUnit, ConstrainedHost, DepProvider, FieldedHost,
-    MockUnit,
+    AdapterHost, CloneableUnit, ConstrainedHost, DepProvider, FieldedHost, MockUnit, failing_unit,
+    ok_unit,
 };
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 #[test]
 fn retry_call_succeeds_first() {

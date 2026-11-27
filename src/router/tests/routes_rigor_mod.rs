@@ -6,8 +6,8 @@ use crate::config::rounds::{BoundedRounds, EscalationConfidence, SeverityThresho
 use crate::dag_session::DependencySession;
 use crate::instances::stub::StubHandler;
 use crate::test_stubs::StubChatBackend;
-use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
+use fluent_llm::client::ChatBackend;
 use fluent_types::StepStatus;
 
 fn ctx(message: &str) -> RigorContext {
@@ -362,8 +362,8 @@ async fn blue_save_then_rewind_produces_pending_kv_fields() {
     // instance (stub fork receives the POST), then the material-rejection
     // rewind finds real metadata and the session carries pending KV fields
     // (`snapshot`/`instance`/`id_slot`) for the next dispatch.
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
     use crate::kv_cache::{ColdSnapshotIndex, HotSnapshotIndex, SnapshotStore};
 
     // Stub fork: answer the snapshot save + any /instances reads.
@@ -424,8 +424,8 @@ async fn blue_save_then_rewind_produces_pending_kv_fields() {
 async fn blue_save_without_kv_instance_is_a_no_op() {
     // Degradation: with a kv manager + fork but no `kv_instance`,
     // the blue save is skipped (never a crash) and the stub sees no POST.
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
     use crate::kv_cache::{ColdSnapshotIndex, HotSnapshotIndex, SnapshotStore};
 
     let handler: StubHandler = Arc::new(|method, _path, _body| {

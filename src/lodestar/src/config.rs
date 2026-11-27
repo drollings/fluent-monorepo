@@ -137,10 +137,7 @@ pub fn resolve_role(
     let reference = config.models.get(role)?;
     let (provider_name, model) = split_model_ref(reference)?;
     let provider = config.providers.get(provider_name)?;
-    if !provider.enabled
-        || provider.transport != transport
-        || provider.base_url.trim().is_empty()
-    {
+    if !provider.enabled || provider.transport != transport || provider.base_url.trim().is_empty() {
         return None;
     }
     Some(ResolvedEndpoint {
@@ -183,10 +180,7 @@ pub fn find_config_file(workspace: &Path) -> Option<PathBuf> {
 /// [`find_config_file`] with an injectable per-user candidate, so
 /// tests stay hermetic (no ambient home directory reads).
 #[must_use]
-pub fn find_config_file_with(
-    workspace: &Path,
-    user_config: Option<PathBuf>,
-) -> Option<PathBuf> {
+pub fn find_config_file_with(workspace: &Path, user_config: Option<PathBuf>) -> Option<PathBuf> {
     let mut candidates = vec![workspace.join(WORKSPACE_CONFIG_FILENAME)];
     if let Some(user_config) = user_config {
         candidates.push(user_config);
@@ -198,10 +192,7 @@ pub fn find_config_file_with(
 /// when the platform reports no config dir.
 #[must_use]
 pub fn user_config_file() -> Option<PathBuf> {
-    dirs::config_dir().map(|dir| {
-        dir.join(USER_CONFIG_DIR_NAME)
-            .join(USER_CONFIG_FILENAME)
-    })
+    dirs::config_dir().map(|dir| dir.join(USER_CONFIG_DIR_NAME).join(USER_CONFIG_FILENAME))
 }
 
 /// Load config with workspace-first fallback: workspace file, then

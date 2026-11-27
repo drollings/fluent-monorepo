@@ -221,9 +221,11 @@ async fn probe_identity_reports_the_grammar_verdict() {
     assert!(!identity.instances_supported);
 
     // Nothing listening: never adopt on a partial read.
-    assert!(probe_identity(&client, "http://127.0.0.1:1", None)
-        .await
-        .is_none());
+    assert!(
+        probe_identity(&client, "http://127.0.0.1:1", None)
+            .await
+            .is_none()
+    );
 }
 
 fn pinned_profile(name: &str) -> InstanceProfile {

@@ -47,7 +47,7 @@ fn invalid_input_fails_identically_everywhere() {
 
 #[test]
 fn valid_input_yields_same_plan_order() {
-    use crate::dag_match::{plan_matching, PlaceCandidate, PlaceNeed};
+    use crate::dag_match::{PlaceCandidate, PlaceNeed, plan_matching};
     use crate::purpose::{MediaKind, PurposeGate};
     let gate = PurposeGate::exact();
     let needs = vec![PlaceNeed {

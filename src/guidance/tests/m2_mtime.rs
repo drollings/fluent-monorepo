@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use fluent_wvr_testutil::tempdir;
 
-use crate::components::{sweep_sidecars, ComponentVector, SidecarReceipt};
+use crate::components::{ComponentVector, SidecarReceipt, sweep_sidecars};
 use crate::freshness::{mtime_skew_with_granularity, regen_decision};
 use crate::sync::json_store;
 

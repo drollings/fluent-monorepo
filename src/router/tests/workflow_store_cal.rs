@@ -14,7 +14,7 @@
 //! controls leak below the band.
 
 use crate::ledger::workflow_store::{
-    gated_insert_allowed, CALIBRATED_WRITE_CONFIDENCE, CALIBRATED_WRITE_NOVELTY,
+    CALIBRATED_WRITE_CONFIDENCE, CALIBRATED_WRITE_NOVELTY, gated_insert_allowed,
 };
 use common_core::calibration::{calibrate_threshold, sweep_thresholds};
 

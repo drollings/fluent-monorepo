@@ -1,5 +1,5 @@
 use super::*;
-use fluent_wvr::capability::{CapabilitySet, FsCapability, CURRENT_CAPS};
+use fluent_wvr::capability::{CURRENT_CAPS, CapabilitySet, FsCapability};
 use std::ffi::OsString;
 use std::path::Path;
 

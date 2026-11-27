@@ -5,9 +5,9 @@
 //! certify outcome correctness.
 
 use fluent_llm::decision::{
-    authorize, authorize_advisory, authorize_pinned, CalibrationRegistry, CalibrationStatus,
-    CaseOrigin, CaseProvenance, Corpus, CorpusProvenance, GateParams, RegistryEntry, ScoredCase,
-    ThresholdSet,
+    CalibrationRegistry, CalibrationStatus, CaseOrigin, CaseProvenance, Corpus, CorpusProvenance,
+    GateParams, RegistryEntry, ScoredCase, ThresholdSet, authorize, authorize_advisory,
+    authorize_pinned,
 };
 
 fn provenance(dataset: &str) -> CorpusProvenance {
@@ -108,7 +108,7 @@ fn dataset_rotation_returns_to_measuring() {
 
 #[test]
 fn cold_start_holds_drafts_for_review() {
-    use crate::triage::{draft_disposition, DraftDisposition};
+    use crate::triage::{DraftDisposition, draft_disposition};
     let measuring = authorize(&CalibrationRegistry::empty(), "triage", "model-a", 1);
     assert_eq!(
         draft_disposition(&measuring),
@@ -127,7 +127,7 @@ fn cold_start_holds_drafts_for_review() {
 
 #[test]
 fn breaker_trip_maps_to_halted_with_verified_work_kept() {
-    use crate::maintenance::{is_breaker_trip, LoopReport};
+    use crate::maintenance::{LoopReport, is_breaker_trip};
     assert!(is_breaker_trip("repeat failure"));
     assert!(is_breaker_trip("revert rate"));
     assert!(is_breaker_trip("no progress"));

@@ -256,7 +256,7 @@ pub fn parse_explain_params(arguments: &serde_json::Value) -> Result<ExplainPara
         Some(other) => {
             return Err(format!(
                 "unknown freshness '{other}' (eventual|wait_for_fresh)"
-            ))
+            ));
         }
     };
     Ok(ExplainParams {

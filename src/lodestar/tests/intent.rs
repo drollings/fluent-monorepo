@@ -5,7 +5,7 @@
 //! task-value; confidence is producer self-doubt — reported, never
 //! trusted, uncalibrated until the honesty pass.
 
-use super::intent::{classify, Intent};
+use super::intent::{Intent, classify};
 
 /// Hand-labeled goldens. `heldout` marks the split the rules never
 /// tuned on — the only split whose bars mean anything.
@@ -200,8 +200,14 @@ fn blind_goldens() -> Vec<(&'static str, Intent)> {
         ("list callers of IntentVerdict", Intent::CallerSeeking),
         // Definition-seeking (22): where-is across shapes, what-is,
         // define-variants, definition-of variants, does-do.
-        ("where is normalize_calls defined", Intent::DefinitionSeeking),
-        ("where is SupervisedBatch defined", Intent::DefinitionSeeking),
+        (
+            "where is normalize_calls defined",
+            Intent::DefinitionSeeking,
+        ),
+        (
+            "where is SupervisedBatch defined",
+            Intent::DefinitionSeeking,
+        ),
         ("where is SCHEMA_VERSION defined", Intent::DefinitionSeeking),
         (
             "where is edge_affected_files defined",
@@ -214,7 +220,10 @@ fn blind_goldens() -> Vec<(&'static str, Intent)> {
         ),
         ("where is drive_wave defined", Intent::DefinitionSeeking),
         ("where is CallEdge defined", Intent::DefinitionSeeking),
-        ("where is DEFAULT_DEBOUNCE defined", Intent::DefinitionSeeking),
+        (
+            "where is DEFAULT_DEBOUNCE defined",
+            Intent::DefinitionSeeking,
+        ),
         ("where is ComposerInput defined", Intent::DefinitionSeeking),
         ("what is VectorStore", Intent::DefinitionSeeking),
         ("what is DocComment", Intent::DefinitionSeeking),
@@ -231,10 +240,7 @@ fn blind_goldens() -> Vec<(&'static str, Intent)> {
             "show me the definition of filter_eval_leaks",
             Intent::DefinitionSeeking,
         ),
-        (
-            "find the definition of CallEdge",
-            Intent::DefinitionSeeking,
-        ),
+        ("find the definition of CallEdge", Intent::DefinitionSeeking),
         (
             "find the definition of days_to_civil",
             Intent::DefinitionSeeking,
@@ -305,7 +311,9 @@ fn blind_set_routes_at_bar() {
             if *expected == intent && verdict.intent == intent {
                 table.correct += 1;
             } else if *expected == intent {
-                table.misses.push((*query, verdict.intent, verdict.target.clone()));
+                table
+                    .misses
+                    .push((*query, verdict.intent, verdict.target.clone()));
             }
         }
         table
@@ -321,7 +329,10 @@ fn blind_set_routes_at_bar() {
         let table = stats(&goldens, intent);
         let precision = table.correct as f64 / table.predicted.max(1) as f64;
         let recall = table.correct as f64 / table.truth.max(1) as f64;
-        eprintln!("blind {intent:?}: truth={} predicted={} correct={} precision={precision:.3} recall={recall:.3}", table.truth, table.predicted, table.correct);
+        eprintln!(
+            "blind {intent:?}: truth={} predicted={} correct={} precision={precision:.3} recall={recall:.3}",
+            table.truth, table.predicted, table.correct
+        );
         if intent == Intent::Unknown {
             assert_eq!(
                 table.correct, table.truth,
@@ -346,7 +357,10 @@ fn targets_preserve_surface_case() {
     // "pipelinestat"); the index keys surface forms. Targets must
     // name what the index holds, so verdicts surface the token.
     for (query, expected) in [
-        ("what does EntitySimilarityIndex do", "EntitySimilarityIndex"),
+        (
+            "what does EntitySimilarityIndex do",
+            "EntitySimilarityIndex",
+        ),
         ("what calls PipelineStats", "PipelineStats"),
         ("callers of fuse_candidates", "fuse_candidates"),
         ("where is apply_scope_prior defined", "apply_scope_prior"),
@@ -369,8 +383,7 @@ fn warmed_pipeline_matches_fresh_on_goldens_and_blind_set() {
     // the pin lives at verdict level, not just bytes.
     let fresh = spacy_rs::pipeline::NlpPipeline::en_default().expect("pipeline builds");
     let snapshot = fresh.tokenizer().export_compiled().expect("exports");
-    let warmed =
-        spacy_rs::pipeline::NlpPipeline::en_default_with_tables(&snapshot).expect("warms");
+    let warmed = spacy_rs::pipeline::NlpPipeline::en_default_with_tables(&snapshot).expect("warms");
     let mut checked = 0usize;
     for (query, _, _) in goldens() {
         assert_eq!(

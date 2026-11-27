@@ -7,7 +7,7 @@
 //! pipeline only, no endpoint.
 
 use super::*;
-use crate::capability::{calibrate_capability_corpus, CAPABILITY_POINT};
+use crate::capability::{CAPABILITY_POINT, calibrate_capability_corpus};
 use crate::read::engine::{ExplainContext, ExplainRequest, ReadEngine, Synthesizer};
 
 fn corpus_file(dir: &std::path::Path, body: &str) -> std::path::PathBuf {

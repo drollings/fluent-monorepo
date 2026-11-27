@@ -2,14 +2,14 @@
 //! every rung outcome (rule-win, unavailable → fallback, degraded never
 //! cached, sanitize refusal terminal, cache hit, tripped breaker).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::supervise_pure_pipeline;
 use crate::client::block_on;
 use crate::decision::{
-    decide, ladder_plan, Decision, DecisionBreaker, DecisionCache, DecisionError,
-    DecisionTransport, LadderInputs, QuestionSpec, Supervision, ThresholdSet, Verdict,
+    Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport, LadderInputs,
+    QuestionSpec, Supervision, ThresholdSet, Verdict, decide, ladder_plan,
 };
 
 fn canned(label: &str) -> Decision {

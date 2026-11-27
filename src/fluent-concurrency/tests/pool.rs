@@ -1,8 +1,8 @@
 use super::*;
 use crate::tokio_runtime;
 use fluent_wvr::WvrRuntime;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// `run_sync` from a thread with no active runtime must bridge on a runtime
@@ -33,7 +33,9 @@ fn run_sync_no_runtime_keeps_spawned_work_alive() {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    panic!("spawned work was dropped when run_sync returned: the bridge runtime did not outlive the call");
+    panic!(
+        "spawned work was dropped when run_sync returned: the bridge runtime did not outlive the call"
+    );
 }
 
 /// `run_sync` from a thread with no active runtime must bridge on a
@@ -364,19 +366,23 @@ async fn worker_pool_refuses_zero_capacity() {
 #[tokio::test]
 async fn priority_pool_refuses_zero_capacity() {
     let rt = || crate::tokio_runtime();
-    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        PriorityResultPool::<i32, i32, String>::new(rt(), 0, |job: i32| async move { Ok(job) })
-    }))
-    .is_err());
-    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        PriorityResultPool::<i32, i32, String>::with_queue_capacity(
-            rt(),
-            1,
-            0,
-            |job: i32| async move { Ok(job) },
-        )
-    }))
-    .is_err());
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            PriorityResultPool::<i32, i32, String>::new(rt(), 0, |job: i32| async move { Ok(job) })
+        }))
+        .is_err()
+    );
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            PriorityResultPool::<i32, i32, String>::with_queue_capacity(
+                rt(),
+                1,
+                0,
+                |job: i32| async move { Ok(job) },
+            )
+        }))
+        .is_err()
+    );
     PriorityResultPool::<i32, i32, String>::with_queue_capacity(
         rt(),
         1,

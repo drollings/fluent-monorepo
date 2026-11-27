@@ -343,7 +343,7 @@ impl JobScheduler {
             let record = guard.jobs.get_mut(&id)?;
             match record.state {
                 JobState::Succeeded | JobState::Failed | JobState::Cancelled => {
-                    return Some(record.snapshot())
+                    return Some(record.snapshot());
                 }
                 _ => {
                     let (tx, rx) = oneshot::channel();

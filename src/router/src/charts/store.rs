@@ -421,7 +421,7 @@ impl ChartStore {
                 Err(e) => {
                     return Err(ChartError::Index {
                         reason: e.to_string(),
-                    })
+                    });
                 }
             };
             entries.push((chart.name.clone(), doc, embedding));

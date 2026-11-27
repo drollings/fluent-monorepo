@@ -25,11 +25,11 @@
 // Exact asserts on harness outputs are deliberate: the reports are exact ratios.
 #![allow(clippy::float_cmp)]
 
-use common_core::calibration::{calibrate_threshold, CalibrationReport};
+use common_core::calibration::{CalibrationReport, calibrate_threshold};
 use fluent_llm::cache::{CachedResponse, ResponseCache};
 use fluent_llm::openai::drain_sse_lines;
 use fluent_llm::thinking::strip_thinking_blocks;
-use fluent_llm::tokens::{estimate_tokens, TokenBudget};
+use fluent_llm::tokens::{TokenBudget, estimate_tokens};
 
 // ─── M10.1: deterministic 200-sample corpus ────────────────────────────────
 // Fixed-seed LCG (no RNG dependency): the corpus bytes are identical on every

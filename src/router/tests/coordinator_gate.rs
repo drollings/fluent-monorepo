@@ -15,8 +15,8 @@ fn temp_store() -> Arc<ContentNodeStore> {
 }
 
 fn fork_kv() -> SnapshotStore {
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
 
     type SnapshotHandler = Arc<dyn Fn(&str, &str, &str) -> (u16, String) + Send + Sync>;
     let handler: SnapshotHandler = Arc::new(|method, path, _body| {
@@ -106,13 +106,17 @@ async fn closed_gate_falls_through_without_touching_the_backend() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn absent_coordinator_falls_through_regardless_of_gate() {
     let gate = CoordinatorGate::open();
-    assert!(coordinator_dispatch(None, &gate, "s", "m", "hi")
-        .await
-        .is_none());
+    assert!(
+        coordinator_dispatch(None, &gate, "s", "m", "hi")
+            .await
+            .is_none()
+    );
     gate.set_open(false);
-    assert!(coordinator_dispatch(None, &gate, "s", "m", "hi")
-        .await
-        .is_none());
+    assert!(
+        coordinator_dispatch(None, &gate, "s", "m", "hi")
+            .await
+            .is_none()
+    );
 }
 
 #[test]

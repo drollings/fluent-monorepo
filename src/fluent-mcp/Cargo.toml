@@ -1,7 +1,7 @@
 [package]
 name = "fluent-mcp"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
 description = "Federated MCP knowledge-base server: taxonomy, registry, fan-out, and merge over pluggable knowledge sources. Transport only — never retrieval; depends on common-core (foundation) plus fluent-wvr, fluent-concurrency, and fluent-llm, never on guidance or any domain crate."
 autotests = false
 autobenches = false

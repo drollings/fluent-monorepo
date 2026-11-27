@@ -3,7 +3,7 @@
 //! listed, unknown focus empty, depth capped, rebuilds identical.
 //! Hermetic: tempdirs, no model.
 
-use super::graph::{call_web, module_graph, CALL_WEB_SCHEMA, MODULE_GRAPH_SCHEMA};
+use super::graph::{CALL_WEB_SCHEMA, MODULE_GRAPH_SCHEMA, call_web, module_graph};
 
 fn fixture(root: &std::path::Path) {
     std::fs::write(

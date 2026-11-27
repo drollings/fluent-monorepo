@@ -4,7 +4,7 @@
 
 use super::*;
 use guidance_core::query::glob::{
-    matches_file_selection, normalize_selection_glob, FileTypePatterns,
+    FileTypePatterns, matches_file_selection, normalize_selection_glob,
 };
 
 fn types() -> FileTypePatterns {

@@ -123,8 +123,8 @@ async fn control_group_fresh_non_affine_vs_affine_ticks() {
         let _ = g;
         // peek directly from scheduler's LRU
         scheduler2.base_priorities_len(); // ensure something
-                                          // Read via lock: we need to access base_priorities; use effective_priority after aging
-                                          // Simulate by inserting then aging
+        // Read via lock: we need to access base_priorities; use effective_priority after aging
+        // Simulate by inserting then aging
         crate::affinity::AgingConfig::default();
         0
     };

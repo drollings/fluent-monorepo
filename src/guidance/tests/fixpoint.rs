@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::{run_to_fixpoint, serial_loop_tests, ActOutcome, LoopGuard, MaintenanceQueue, Tier};
+use super::{ActOutcome, LoopGuard, MaintenanceQueue, Tier, run_to_fixpoint, serial_loop_tests};
 use crate::offload::{ApplyReport, ApplyVerdict};
 use crate::policy::MaintenancePolicy;
 use fluent_concurrency::stream::StreamAbort;

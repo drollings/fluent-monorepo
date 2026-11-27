@@ -4,10 +4,8 @@
 
 use std::sync::Arc;
 
-use fluent_llm::client::{block_on, LlmClient};
-use fluent_llm::decision::{
-    semantic_if, FlowAsk, PromptPack, Question, ScriptedDecideBackend,
-};
+use fluent_llm::client::{LlmClient, block_on};
+use fluent_llm::decision::{FlowAsk, PromptPack, Question, ScriptedDecideBackend, semantic_if};
 
 fn pack() -> PromptPack {
     PromptPack::new(
@@ -202,7 +200,12 @@ fn pack_aware_noul_and_score_validate() {
     let ask = FlowAsk::ask(0.5).with_pack(noul_pack);
     // Noul path honors the pack template (covered via filter_set spec):
     // direct pack render still validates.
-    let spec = ask.pack.as_ref().expect("pack").to_spec(0.5, 2000).expect("valid");
+    let spec = ask
+        .pack
+        .as_ref()
+        .expect("pack")
+        .to_spec(0.5, 2000)
+        .expect("valid");
     assert_eq!(spec.prompt_template, "Custom yes/no wording.");
 }
 

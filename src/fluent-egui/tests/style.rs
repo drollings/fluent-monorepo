@@ -4,7 +4,7 @@
 
 use super::*;
 
-use crate::fields::{schema_fields, FieldKind, SettingsTab};
+use crate::fields::{FieldKind, SettingsTab, schema_fields};
 use crate::paint::{paint_oscillator, paint_oscillator_styled, parse_hex_color};
 
 fn theme() -> ThemeConfig {

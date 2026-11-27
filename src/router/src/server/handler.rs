@@ -906,7 +906,7 @@ async fn handle_request_inner(
             if !is_local_request(&req) {
                 return Ok(crate::server::responses::forbidden_response());
             }
-            if let Some(ref cache) = cache {
+            if let Some(cache) = cache {
                 cache.invalidate_all();
                 stats.requests.fetch_add(1, Ordering::Relaxed);
                 Ok(crate::server::responses::json_response(
@@ -1060,7 +1060,7 @@ async fn handle_request_inner(
                         "missing cache key",
                     ));
                 }
-                if let Some(ref cache_backend) = cache {
+                if let Some(cache_backend) = cache {
                     cache_backend.invalidate_key_raw(key);
                     stats.requests.fetch_add(1, Ordering::Relaxed);
                     Ok(crate::server::responses::json_response(

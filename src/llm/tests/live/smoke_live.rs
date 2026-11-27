@@ -14,7 +14,7 @@
 //! structural only (well-formed, bounded response text) — never model output
 //! quality.
 
-use fluent_llm::{block_on, ChatMessage, LlmClient};
+use fluent_llm::{ChatMessage, LlmClient, block_on};
 
 /// `LLM_BASE_URL` and `LLM_MODEL` must both be set; otherwise `None`.
 fn live_env() -> Option<(String, String)> {

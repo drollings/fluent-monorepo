@@ -9,7 +9,7 @@ use crate::query::db_storage::GuidanceDbStorage;
 use crate::query::hybrid::plan_from_query;
 use crate::query::planner::QueryPlanner;
 use crate::query::recall::{
-    run_recall_with_policy, score_tie_break, tie_group, RecallPolicy, SearchMode,
+    RecallPolicy, SearchMode, run_recall_with_policy, score_tie_break, tie_group,
 };
 use crate::query::search_db::GuidanceSearchDb;
 
@@ -49,9 +49,8 @@ fn tie_break_calibration_reports_ann_agreement() {
         let planned = QueryPlanner::plan(&golden.query, false);
         let plan = plan_from_query(&golden.query, &planned, 10);
         let policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
-        let output =
-            run_recall_with_policy(&plan, &storage, Some(embedder.as_ref()), None, policy)
-                .expect("recall");
+        let output = run_recall_with_policy(&plan, &storage, Some(embedder.as_ref()), None, policy)
+            .expect("recall");
         let query_text_of_plan = plan
             .routes
             .first()
@@ -64,7 +63,12 @@ fn tie_break_calibration_reports_ann_agreement() {
         let filter = crate::search_types::StorageFilter::default();
         let scores = score_tie_break(embedder.as_ref(), &storage, &filter, &query_text, &ids);
         if scores.len() < 2 {
-            eprintln!("{}: tie of {} with {} scores (partial coverage)", golden.id, ids.len(), scores.len());
+            eprintln!(
+                "{}: tie of {} with {} scores (partial coverage)",
+                golden.id,
+                ids.len(),
+                scores.len()
+            );
             continue;
         }
         let top = scores
@@ -104,7 +108,5 @@ fn tie_break_calibration_reports_ann_agreement() {
     }
     deltas.sort_by(f64::total_cmp);
     let median = deltas.get(deltas.len() / 2).copied().unwrap_or(0.0);
-    eprintln!(
-        "ties={ties} agreement={agreed}/{ties} median_delta={median:.4}",
-    );
+    eprintln!("ties={ties} agreement={agreed}/{ties} median_delta={median:.4}");
 }

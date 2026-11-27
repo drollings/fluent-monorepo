@@ -5,7 +5,7 @@
 //! `#[path]` forwarder, per repo convention. Hermetic: tempdir
 //! workspace, in-memory index, no endpoint.
 
-use super::{is_benchmark_corpus_path, FileSelection};
+use super::{FileSelection, is_benchmark_corpus_path};
 use crate::eval::is_eval_path;
 
 #[test]
@@ -70,8 +70,8 @@ fn stage_workspace() -> tempfile::TempDir {
 fn index_staged(
     root: &std::path::Path,
 ) -> std::sync::Arc<crate::query::search_db::GuidanceSearchDb> {
-    use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
     let db = Arc::new(crate::query::search_db::GuidanceSearchDb::open_in_memory().expect("db"));
     let selection = FileSelection {
         workspace_root: root.to_path_buf(),
@@ -226,7 +226,7 @@ fn no_card_arm_surfaces_measurement_paths() {
 
 #[test]
 fn selection_skips_measurement_paths_before_the_index() {
-    use crate::selection::{select_files, ScanDiagnostics};
+    use crate::selection::{ScanDiagnostics, select_files};
     let dir = stage_workspace();
     let selection = FileSelection {
         workspace_root: dir.path().to_path_buf(),

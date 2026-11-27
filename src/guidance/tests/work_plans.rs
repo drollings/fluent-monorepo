@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::gates::TestReport;
-use crate::journal::{reconcile_intent, Reconcile};
+use crate::journal::{Reconcile, reconcile_intent};
 use crate::plans::{AcceptanceGate, PlanItem, PlanItemState, WorkPlan};
 use crate::seal::BuildVerdict;
 

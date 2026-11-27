@@ -12,8 +12,8 @@
 //! `ConstrainedHost` wrapper stubs (formerly inline in `wrapper.rs`) were
 //! consolidated here so every suite shares one set.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use internment::ArcIntern;
 

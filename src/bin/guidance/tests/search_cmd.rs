@@ -1023,24 +1023,30 @@ fn span_unresolvable_control_stays_unresolved() {
     use guidance_core::ast_parser::resolve_span;
     let dir = span_fixture();
     // Missing files and unknown symbols never invent lines.
-    assert!(resolve_span(
-        &dir.path().join("absent.rs"),
-        "plain_fn",
-        MemberType::FnDecl
-    )
-    .is_none());
-    assert!(resolve_span(
-        &dir.path().join("shapes.rs"),
-        "no_such_symbol",
-        MemberType::FnDecl
-    )
-    .is_none());
-    assert!(resolve_span(
-        &dir.path().join("shapes.rs"),
-        "no_such_symbol",
-        MemberType::Struct
-    )
-    .is_none());
+    assert!(
+        resolve_span(
+            &dir.path().join("absent.rs"),
+            "plain_fn",
+            MemberType::FnDecl
+        )
+        .is_none()
+    );
+    assert!(
+        resolve_span(
+            &dir.path().join("shapes.rs"),
+            "no_such_symbol",
+            MemberType::FnDecl
+        )
+        .is_none()
+    );
+    assert!(
+        resolve_span(
+            &dir.path().join("shapes.rs"),
+            "no_such_symbol",
+            MemberType::Struct
+        )
+        .is_none()
+    );
 }
 
 /// Probe: does `fn {name}` occur inside a `trait ... { ... }` block?

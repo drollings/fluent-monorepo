@@ -121,7 +121,7 @@ fn overlap_counts_predicate_and_role_hits() {
 
 #[test]
 fn rank_prefers_svo_overlap_then_fts_then_id() {
-    use super::{rank_briefs, BriefCandidate};
+    use super::{BriefCandidate, rank_briefs};
     let signals = crate::graph_index::GraphQuerySignals {
         predicate: vec!["index".to_string()],
         roles: vec!["fragment".to_string()],
@@ -158,7 +158,7 @@ fn rank_prefers_svo_overlap_then_fts_then_id() {
 
 #[test]
 fn rank_caps_at_top_briefs_with_id_tiebreak() {
-    use super::{rank_briefs, BriefCandidate, CAPABILITY_TOP_BRIEFS};
+    use super::{BriefCandidate, CAPABILITY_TOP_BRIEFS, rank_briefs};
     let signals = crate::graph_index::GraphQuerySignals::default();
     let candidate = |id: &str| BriefCandidate {
         id: id.to_string(),
@@ -189,7 +189,7 @@ fn rank_caps_at_top_briefs_with_id_tiebreak() {
 
 #[test]
 fn rank_empty_predicate_never_head_matches() {
-    use super::{rank_briefs, BriefCandidate};
+    use super::{BriefCandidate, rank_briefs};
     let signals = crate::graph_index::GraphQuerySignals {
         predicate: vec!["index".to_string()],
         roles: vec![],
@@ -235,7 +235,7 @@ fn judge_labels_do_not_reorder_or_filter_before_calibration() {
     // order comes from SVO+FTS alone; nothing is dropped and nothing
     // moves, however the labels read — promotion waits on the
     // calibrated capability point.
-    use super::{rank_briefs, BriefCandidate};
+    use super::{BriefCandidate, rank_briefs};
     let signals = crate::graph_index::GraphQuerySignals {
         predicate: vec!["route".to_string()],
         roles: vec!["request".to_string()],
@@ -298,7 +298,7 @@ fn judge_labels_do_not_reorder_or_filter_before_calibration() {
 /// order decides; empty input ranks empty (C7).
 #[test]
 fn rank_nan_fts_falls_back_to_id_order() {
-    use super::{rank_briefs, BriefCandidate};
+    use super::{BriefCandidate, rank_briefs};
     let signals = crate::graph_index::GraphQuerySignals::default();
     let candidate = |id: &str, fts: Option<f64>| BriefCandidate {
         id: id.to_string(),

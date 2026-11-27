@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use fluent_llm::decision::{
-    control_fires, evaluate_point, gate_for_point, CaseProvenance, Decision, ScoredCase,
+    CaseProvenance, Decision, ScoredCase, control_fires, evaluate_point, gate_for_point,
 };
 
 use crate::read::navigator::scope_via_match;

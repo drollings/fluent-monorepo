@@ -98,7 +98,7 @@ fn degraded_proposals_never_cacheable() {
 
 #[test]
 fn indexed_cores_match_unindexed_results() {
-    use crate::match_::{match_fts_with_index, match_semantic_with_index, MatchIndex};
+    use crate::match_::{MatchIndex, match_fts_with_index, match_semantic_with_index};
     let gate = PurposeGate::exact();
     let candidates = vec![
         candidate("a", "needle exact token phrase", MediaKind::Text),

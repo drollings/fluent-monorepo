@@ -1,7 +1,7 @@
-use crate::query::search_db::capabilities::{
-    build_capability_fts_match, CapabilityLemma, CapabilityRecord,
-};
 use crate::query::search_db::GuidanceSearchDb;
+use crate::query::search_db::capabilities::{
+    CapabilityLemma, CapabilityRecord, build_capability_fts_match,
+};
 
 fn row(id: &str, purpose: &str) -> CapabilityRecord {
     CapabilityRecord {

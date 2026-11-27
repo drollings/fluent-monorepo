@@ -30,14 +30,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use super::{
-    expand_role_keys, expanded_candidates_for_role, RoleRecency, TargetBackends, TargetMatcher,
+    RoleRecency, TargetBackends, TargetMatcher, expand_role_keys, expanded_candidates_for_role,
 };
 use crate::config::{
     ConfidenceGate, FilterOutcome, FilterScope, InstanceProfile, ModelEntry, PatternEntry,
     RoleEntry, RoleMember, RouteRef, RoutingConfig,
 };
 use crate::filters::{
-    regex_filter::RegexFilter, DeterministicFilterEngine, FilterContext, FilterDecision,
+    DeterministicFilterEngine, FilterContext, FilterDecision, regex_filter::RegexFilter,
 };
 use crate::test_stubs::{CountingBackend, StubChatBackend};
 use fluent_types::model_key::split_model_key;
@@ -418,11 +418,13 @@ fn assessment_script(script: &str) -> Vec<String> {
     } else if let Some(text) = script.strip_prefix("raw:") {
         vec![text.to_string()]
     } else if let Some((complexity, reason)) = script.split_once(':') {
-        vec![serde_json::json!({
-            "complexity": complexity.parse::<u8>().expect("complexity"),
-            "reason": reason,
-        })
-        .to_string()]
+        vec![
+            serde_json::json!({
+                "complexity": complexity.parse::<u8>().expect("complexity"),
+                "reason": reason,
+            })
+            .to_string(),
+        ]
     } else {
         panic!("bad assess script {script}");
     }

@@ -6,7 +6,7 @@ use fluent_wvr::boundary::*;
 use fluent_wvr::prelude::*;
 use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
-use fluent_wvr::coerce::{coerce, Coercion};
+use fluent_wvr::coerce::{Coercion, coerce};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Verdict {

@@ -199,7 +199,6 @@ fn embeddings_cache_default_namespace_key_unchanged() {
 
 #[test]
 fn cached_provider_evicts_when_full() {
-
     // Total capacity is shards × per-shard cap: inserting far more distinct
     // keys than the bound guarantees eviction deterministically (no hash
     // luck involved — `inserted - bound` entries must have been evicted).
@@ -231,10 +230,8 @@ fn cached_provider_evicts_when_full() {
 /// recomputes instead of serving the old name's vectors.
 #[test]
 fn embeddings_cache_isolates_model_names() {
-    let a =
-        CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
-    let b =
-        CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-b"), 16);
+    let a = CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
+    let b = CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-b"), 16);
     let from_a = a.embed("hello").unwrap();
     // Same text, different model: a miss, never a's vector.
     let from_b = b.embed("hello").unwrap();
@@ -255,8 +252,7 @@ fn embeddings_cache_isolates_model_names() {
 /// values are immutable per key, the instance is the epoch.
 #[test]
 fn embeddings_cache_dies_with_its_instance() {
-    let first =
-        CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
+    let first = CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
     let _ = first.embed("hello").unwrap();
     assert_eq!(first.inner.calls().len(), 1);
     drop(first);

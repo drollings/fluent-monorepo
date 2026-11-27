@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod executor;
-pub mod gen;
+pub mod generated;
 pub mod graph;
 pub mod ipc;
 pub mod node;

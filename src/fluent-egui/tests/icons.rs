@@ -1,6 +1,6 @@
 use super::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn counting_cache(cap: usize) -> (IconCache, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));

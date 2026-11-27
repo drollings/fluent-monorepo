@@ -117,12 +117,18 @@ fn update_baseline_records_reason_and_stays_green() {
     let dir = tempfile::tempdir().expect("tempdir");
     let run = fixture_run(dir.path(), 1.0);
     let base = fixture_baseline(dir.path(), 1.0);
+    // The update also refreshes bounds: the live latency probe
+    // jitters run to run, and the bounds step is the designed
+    // home for that noise (2x band + 1ms tolerance). Updating the
+    // exact metric ratchet alone would leave the re-probe to a
+    // coin flip against a zero tolerance.
     let out = scorecard(&[
         "--run",
         &run.to_string_lossy(),
         "--baseline",
         &base.to_string_lossy(),
         "--update-baseline",
+        "--update-bounds",
         "--reason",
         "test promotion",
     ]);

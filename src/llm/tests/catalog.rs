@@ -6,8 +6,8 @@
 //! table field-for-field so mirror drift is caught here, not at download.
 
 use fluent_llm::catalog::{
-    get_embedding_model_catalog_entry, list_embedding_models, EmbeddingBackend,
-    DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT,
+    DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT, EmbeddingBackend, get_embedding_model_catalog_entry,
+    list_embedding_models,
 };
 
 #[test]
@@ -48,7 +48,9 @@ fn gguf_entries_pin_revisions_without_changing_cache_names() {
     assert_eq!(entry.provider, "local");
     assert_eq!(
         entry.uri,
-        Some("hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf#0f741b5a6585bd53aeb15cd1372c56f2a0f65e12")
+        Some(
+            "hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf#0f741b5a6585bd53aeb15cd1372c56f2a0f65e12"
+        )
     );
     assert_eq!(
         entry.cache_file,

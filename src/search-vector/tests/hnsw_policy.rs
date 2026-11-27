@@ -1,4 +1,4 @@
-use crate::hnsw::{AdaptiveHnsw, Dispatch, DEFAULT_HNSW_THRESHOLD};
+use crate::hnsw::{AdaptiveHnsw, DEFAULT_HNSW_THRESHOLD, Dispatch};
 
 #[test]
 fn corpus_constructors_pin_pre_calibration_threshold() {

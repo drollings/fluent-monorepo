@@ -8,10 +8,10 @@
 use std::sync::Arc;
 
 use common_core::golden::compare_series;
-use fluent_llm::client::{block_on, LlmClient};
+use fluent_llm::client::{LlmClient, block_on};
 use fluent_llm::decision::{
-    control_fires, evaluate_point, gate_for_point, match_arm, semantic_if, CaseProvenance,
-    Decision, DecisionError, FlowAsk, ScoredCase, ScriptedDecideBackend,
+    CaseProvenance, Decision, DecisionError, FlowAsk, ScoredCase, ScriptedDecideBackend,
+    control_fires, evaluate_point, gate_for_point, match_arm, semantic_if,
 };
 
 fn provenance() -> CaseProvenance {
@@ -147,7 +147,14 @@ fn controls_stay_silent_at_default_bar() {
         false
     )));
     let err = Err(DecisionError::Unavailable("down".to_string()));
-    let (index, decision) = block_on(match_arm(&client_for(vec![err]), "st", "q?", &arms(), &ask(), 1));
+    let (index, decision) = block_on(match_arm(
+        &client_for(vec![err]),
+        "st",
+        "q?",
+        &arms(),
+        &ask(),
+        1,
+    ));
     assert_eq!(index, 1);
     assert!(decision.is_none());
 }
@@ -176,8 +183,7 @@ fn measured_bars_hold_at_point_eight() {
     let reports = evaluate_point(&cases, &[0.8]);
     assert_eq!(reports.len(), 1);
     let (_, report) = &reports[0];
-    let precision =
-        compare_series(&[Some(report.precision)], &[Some(1.0)], 1e-12);
+    let precision = compare_series(&[Some(report.precision)], &[Some(1.0)], 1e-12);
     assert!(precision.matches, "precision drift: {precision:?}");
     let recall = compare_series(&[Some(report.recall)], &[Some(1.0)], 1e-12);
     assert!(recall.matches, "recall drift: {recall:?}");

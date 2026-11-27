@@ -3,7 +3,7 @@
 //! case-preserving segmentation contract: any refactor of the segmentation
 //! body must keep every vector byte-identical.
 
-use common_core::string::{ascii_alnum_tokens, AsciiAlnumTokens};
+use common_core::string::{AsciiAlnumTokens, ascii_alnum_tokens};
 
 const CORPUS: &[&str] = &[
     "",

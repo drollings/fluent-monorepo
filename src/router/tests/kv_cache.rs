@@ -197,8 +197,8 @@ async fn metadata_only_cold_tier_degrades_gracefully() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn save_snapshot_with_fork_records_metadata_and_posts() {
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
 
     let handler: StubHandler = Arc::new(|method, path, _body| {
         if method == "POST" && path == "/instances/scratch/snapshot" {
@@ -259,8 +259,8 @@ async fn save_snapshot_without_fork_is_noop() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn list_and_delete_delegate_to_fork_when_present() {
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
 
     let handler: StubHandler = Arc::new(|method, path, _body| {
         if method == "GET" && path == "/instances/scratch/snapshots" {
@@ -466,8 +466,8 @@ fn snapshot_identity_unknown_fields_never_reject() {
 /// name the record would land on the base key and collide.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn snapshot_identity_adapter_required_when_lora_attached() {
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
 
     let handler: StubHandler = Arc::new(|method, path, _body| {
         if method == "POST" && path == "/instances/inst/snapshot" {

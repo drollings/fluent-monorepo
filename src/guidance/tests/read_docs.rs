@@ -130,7 +130,7 @@ fn legacy_mapping_is_lossless() {
 
 #[test]
 fn branch_two_pulls_scope_code_by_card_paths() {
-    use super::docs::{branch2_pulls, branch_provenance};
+    use super::docs::{branch_provenance, branch2_pulls};
     // The card's code_paths scope the follow-up pull: matching code in
     // scope surfaces with via-capability provenance, out-of-scope code
     // never enters even when it matches the text.

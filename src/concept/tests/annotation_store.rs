@@ -228,16 +228,20 @@ fn hash_change_invalidates_annotations() {
             ),
         )
         .unwrap();
-    assert!(store
-        .read(ContentHash::from(111u64), "frame:x")
-        .unwrap()
-        .is_some());
+    assert!(
+        store
+            .read(ContentHash::from(111u64), "frame:x")
+            .unwrap()
+            .is_some()
+    );
 
     // Same claim key, different (mutated) content hash: unreachable.
-    assert!(store
-        .read(ContentHash::from(222u64), "frame:x")
-        .unwrap()
-        .is_none());
+    assert!(
+        store
+            .read(ContentHash::from(222u64), "frame:x")
+            .unwrap()
+            .is_none()
+    );
     // Re-derivation under the new hash writes fresh.
     store
         .write(
@@ -259,10 +263,12 @@ fn hash_change_invalidates_annotations() {
     );
     // The old hash's row remains (audit), reachable by history but not by
     // the current read for the new hash.
-    assert!(store
-        .read(ContentHash::from(111u64), "frame:x")
-        .unwrap()
-        .is_some());
+    assert!(
+        store
+            .read(ContentHash::from(111u64), "frame:x")
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[test]
@@ -310,10 +316,12 @@ fn unstamped_write_rejected_and_writes_no_row() {
         matches!(err, DbError::UnstampedContent),
         "typed rejection, got {err:?}"
     );
-    assert!(store
-        .read(ContentHash::UNSTAMPED, "frame:x")
-        .unwrap()
-        .is_none());
+    assert!(
+        store
+            .read(ContentHash::UNSTAMPED, "frame:x")
+            .unwrap()
+            .is_none()
+    );
     assert!(
         store
             .history(ContentHash::UNSTAMPED, "frame:x")

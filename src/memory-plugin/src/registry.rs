@@ -279,11 +279,13 @@ mod tests {
 
         let list = reg.list();
         assert_eq!(list.len(), 2);
-        assert!(list
-            .iter()
-            .any(|(n, active, avail)| *n == "a" && *active && *avail));
-        assert!(list
-            .iter()
-            .any(|(n, active, avail)| *n == "b" && !*active && !*avail));
+        assert!(
+            list.iter()
+                .any(|(n, active, avail)| *n == "a" && *active && *avail)
+        );
+        assert!(
+            list.iter()
+                .any(|(n, active, avail)| *n == "b" && !*active && !*avail)
+        );
     }
 }

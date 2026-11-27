@@ -47,7 +47,7 @@ fn yago_resolve_field_access_stays_fieldless() {
 // owner's score; `oracle_margins` is never touched (E7).
 
 use crate::doc::Doc;
-use crate::llm::{attach, AnnotationSet, AnnotationSource};
+use crate::llm::{AnnotationSet, AnnotationSource, attach};
 use crate::pipeline::PipelineState;
 use crate::triple::PlausibilityFetch;
 use fluent_concept::PlausibilityTriple;

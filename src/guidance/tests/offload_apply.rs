@@ -1,5 +1,5 @@
 use super::apply_verified;
-use super::{gate_argv, is_whitespace_only, ApplyTool, ApplyVerdict, DEFAULT_MAX_ATTEMPTS};
+use super::{ApplyTool, ApplyVerdict, DEFAULT_MAX_ATTEMPTS, gate_argv, is_whitespace_only};
 use fluent_wvr_testutil::tempdir;
 
 // The deterministic applier: stage an isolated copy, run the tool, check

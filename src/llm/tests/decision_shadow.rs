@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use fluent_llm::decision::{
-    instrumented_shadow, shadow_adapter, Decision, ShadowLog, ShadowOutcome, ThresholdSet,
+    Decision, ShadowLog, ShadowOutcome, ThresholdSet, instrumented_shadow, shadow_adapter,
 };
 use fluent_wvr::{WorkContext, WorkOutput, WvrComponent, WvrWorkUnit};
 

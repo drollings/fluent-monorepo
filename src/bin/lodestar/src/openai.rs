@@ -27,32 +27,34 @@ pub fn decision_runner(
     use fluent_llm::decision::{DecideBackend, DecideRequest, DecisionKind, DecisionOption};
     let url = base_url.to_string();
     let model = model.to_string();
-    std::sync::Arc::new(move |state: &str, question: &str, options: &[(String, String)]| {
-        let backend = fluent_llm::decision::SystemOneBackend::new(
-            url.clone(),
-            fluent_llm::decision::DecisionTransport::local_only(),
-        );
-        let request = DecideRequest {
-            prompt: String::new(),
-            state: state.to_string(),
-            question: question.to_string(),
-            options: options
-                .iter()
-                .map(|(label, description)| DecisionOption {
-                    label: label.clone(),
-                    description: description.clone(),
-                })
-                .collect(),
-            kind: DecisionKind::Choice,
-            version: u64::from(lodestar_core::scoring::SCORING_PROMPT_SHAPE_V2),
-            timeout: timeout.max(std::time::Duration::from_millis(1)),
-            model: model.clone(),
-        };
-        match fluent_llm::client::block_on(backend.decide(request)) {
-            Err(fault) => Err(fault.to_string()),
-            Ok(decision) => Ok((decision.label, decision.confidence)),
-        }
-    })
+    std::sync::Arc::new(
+        move |state: &str, question: &str, options: &[(String, String)]| {
+            let backend = fluent_llm::decision::SystemOneBackend::new(
+                url.clone(),
+                fluent_llm::decision::DecisionTransport::local_only(),
+            );
+            let request = DecideRequest {
+                prompt: String::new(),
+                state: state.to_string(),
+                question: question.to_string(),
+                options: options
+                    .iter()
+                    .map(|(label, description)| DecisionOption {
+                        label: label.clone(),
+                        description: description.clone(),
+                    })
+                    .collect(),
+                kind: DecisionKind::Choice,
+                version: u64::from(lodestar_core::scoring::SCORING_PROMPT_SHAPE_V2),
+                timeout: timeout.max(std::time::Duration::from_millis(1)),
+                model: model.clone(),
+            };
+            match fluent_llm::client::block_on(backend.decide(request)) {
+                Err(fault) => Err(fault.to_string()),
+                Ok(decision) => Ok((decision.label, decision.confidence)),
+            }
+        },
+    )
 }
 
 /// Build a runner over any OpenAI-compatible chat endpoint. Each
@@ -138,7 +140,10 @@ mod live_tests {
             },
         };
         eprintln!("STAB {outcome}");
-        assert!(outcome.contains("Verbose"), "reword stays verbose: {outcome}");
+        assert!(
+            outcome.contains("Verbose"),
+            "reword stays verbose: {outcome}"
+        );
     }
 
     /// Drift-case agreement through the decision role: ten
@@ -222,14 +227,8 @@ mod live_tests {
         let mut conf_err = 0.0f64;
         let mut brier = 0.0f64;
         for (doc, known, excerpt, expected) in &goldens {
-            let known: Vec<String> =
-                known.iter().map(std::string::ToString::to_string).collect();
-            let v1 = lodestar_core::scoring::score_comment_with_decision(
-                doc,
-                &known,
-                &[],
-                &decide,
-            );
+            let known: Vec<String> = known.iter().map(std::string::ToString::to_string).collect();
+            let v1 = lodestar_core::scoring::score_comment_with_decision(doc, &known, &[], &decide);
             let v2 = lodestar_core::scoring::score_comment_with_decision(
                 doc,
                 &known,
@@ -269,8 +268,14 @@ mod live_tests {
         eprintln!(
             "DRIFT-AGREE v1={v1_agree:.2} v2={v2_agree:.2} conf_err={conf_err:.3} brier={brier:.3}"
         );
-        assert!(v1_agree < 0.8, "doc-only judging must miss drift cases: {v1_agree:.2}");
-        assert!(v2_agree >= 0.8, "excerpts must carry drift agreement: {v2_agree:.2}");
+        assert!(
+            v1_agree < 0.8,
+            "doc-only judging must miss drift cases: {v1_agree:.2}"
+        );
+        assert!(
+            v2_agree >= 0.8,
+            "excerpts must carry drift agreement: {v2_agree:.2}"
+        );
         // No assert on conf_err or brier: per the decision-API
         // contract, confidence measures concentration, never
         // correctness, and temperature is argmax-invariant — so no
@@ -300,12 +305,8 @@ mod live_tests {
         let mut conf_err = 0.0f64;
         for case in lodestar_core::detectors::comment_corpus() {
             let known: Vec<String> = case.known.iter().cloned().collect();
-            let outcome = lodestar_core::scoring::score_comment_with_decision(
-                case.doc,
-                &known,
-                &[],
-                &decide,
-            );
+            let outcome =
+                lodestar_core::scoring::score_comment_with_decision(case.doc, &known, &[], &decide);
             let expected = match case.label {
                 lodestar_core::detectors::CorpusLabel::Stale => {
                     lodestar_core::scoring::ClosedVerdict::Stale
@@ -339,12 +340,8 @@ mod live_tests {
             "Generated by build script. Do not edit.",
             "Confidential - internal use only.",
         ] {
-            let outcome = lodestar_core::scoring::score_comment_with_decision(
-                control,
-                &[],
-                &[],
-                &decide,
-            );
+            let outcome =
+                lodestar_core::scoring::score_comment_with_decision(control, &[], &[], &decide);
             match &outcome {
                 lodestar_core::scoring::ScoringOutcome::Scored(score) => {
                     assert_ne!(
@@ -358,7 +355,10 @@ mod live_tests {
             eprintln!("M25-CONTROL {control:?} got={outcome:?}");
         }
         let agree = hits as f64 / total.max(1) as f64;
-        eprintln!("M25-AGREE {hits}/{total} = {agree:.3} conf_err={:.3}", conf_err / total.max(1) as f64);
+        eprintln!(
+            "M25-AGREE {hits}/{total} = {agree:.3} conf_err={:.3}",
+            conf_err / total.max(1) as f64
+        );
         // No bar assert: the M25 bar belongs to the JSON path (still
         // byte-identical). This run characterizes the decision
         // envelope for the log — dead-call gaps, aging-rule gaps,
@@ -377,22 +377,14 @@ mod live_tests {
         let base = std::env::var("LODESTAR_OPENAI_BASE_URL").expect("set to run live");
         let model =
             std::env::var("LODESTAR_OPENAI_MODEL").unwrap_or_else(|_| "decision".to_string());
-        let decide = super::decision_runner(
-            &base,
-            &model,
-            std::time::Duration::from_secs(120),
-        );
+        let decide = super::decision_runner(&base, &model, std::time::Duration::from_secs(120));
         let pairs: [(&str, &str, &[&str]); 4] = [
             (
                 "Seals the credential.",
                 "The credential is sealed.",
                 &["seal_credential"],
             ),
-            (
-                "Loads the file.",
-                "Loads the file from disk.",
-                &["load"],
-            ),
+            ("Loads the file.", "Loads the file from disk.", &["load"]),
             (
                 "Calls `gone` to flush the queue.",
                 "Flushes the queue via `gone`.",
@@ -405,17 +397,14 @@ mod live_tests {
             ),
         ];
         let dir = tempfile::tempdir().expect("tempdir");
-        let scores =
-            lodestar_core::scores::open_scores(dir.path()).expect("scores open");
+        let scores = lodestar_core::scores::open_scores(dir.path()).expect("scores open");
         let mut stable = 0usize;
         for (doc, reword, known) in &pairs {
             let known: Vec<String> = known.iter().map(std::string::ToString::to_string).collect();
-            let first = lodestar_core::scoring::score_comment_with_decision(
-                doc, &known, &[], &decide,
-            );
-            let second = lodestar_core::scoring::score_comment_with_decision(
-                reword, &known, &[], &decide,
-            );
+            let first =
+                lodestar_core::scoring::score_comment_with_decision(doc, &known, &[], &decide);
+            let second =
+                lodestar_core::scoring::score_comment_with_decision(reword, &known, &[], &decide);
             match (&first, &second) {
                 (
                     lodestar_core::scoring::ScoringOutcome::Scored(left),
@@ -467,20 +456,20 @@ mod live_tests {
     #[ignore = "dials a real endpoint; never runs in hermetic gates"]
     fn live_calibration_scores_corpus() {
         let base = std::env::var("LODESTAR_OPENAI_BASE_URL").expect("set to run live");
-        let model =
-            std::env::var("LODESTAR_OPENAI_MODEL").unwrap_or_else(|_| "chat".to_string());
+        let model = std::env::var("LODESTAR_OPENAI_MODEL").unwrap_or_else(|_| "chat".to_string());
         let key = std::env::var("LODESTAR_OPENAI_API_KEY").unwrap_or_default();
         let runner = super::openai_runner(&base, &model, &key);
-        let mut rows: Vec<(String, String, Vec<String>)> = lodestar_core::detectors::comment_corpus()
-            .into_iter()
-            .map(|case| {
-                (
-                    case.id.to_string(),
-                    case.doc.to_string(),
-                    case.known.iter().cloned().collect(),
-                )
-            })
-            .collect();
+        let mut rows: Vec<(String, String, Vec<String>)> =
+            lodestar_core::detectors::comment_corpus()
+                .into_iter()
+                .map(|case| {
+                    (
+                        case.id.to_string(),
+                        case.doc.to_string(),
+                        case.known.iter().cloned().collect(),
+                    )
+                })
+                .collect();
         for control in [
             "Copyright 2026 Example Corp. MIT license.",
             "SAFETY: validates input lengths before use.",

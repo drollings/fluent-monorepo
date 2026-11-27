@@ -1,7 +1,7 @@
 //! Generation guard: matching markers serve, anything else refuses.
 
 use crate::index_generation::{
-    generation_of, verify_generation, write_generation, GenerationVerdict,
+    GenerationVerdict, generation_of, verify_generation, write_generation,
 };
 use fluent_wvr_testutil::tempdir;
 

@@ -611,14 +611,7 @@ fn search_json_dir_overrides_configured_mirror() {
     // Without the flag the configured (absent) mirror refuses.
     let out = run(
         dir.path(),
-        &[
-            "search",
-            "e2e_anchor_fn",
-            "--workspace",
-            &root,
-            "--db",
-            &db,
-        ],
+        &["search", "e2e_anchor_fn", "--workspace", &root, "--db", &db],
     );
     assert!(!out.status.success(), "absent mirror must refuse: {out:?}");
 

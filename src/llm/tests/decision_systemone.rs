@@ -1,8 +1,8 @@
 //! Native `/v1/systemone` transport tests.
 
 use crate::decision::{
-    batch_body, decision_from_answer, DecideBackend, DecideRequest, DecisionError, DecisionKind,
-    DecisionOption, SystemOneBackend, SystemOneSupport,
+    DecideBackend, DecideRequest, DecisionError, DecisionKind, DecisionOption, SystemOneBackend,
+    SystemOneSupport, batch_body, decision_from_answer,
 };
 
 fn choice_request(label_a: &str, label_b: &str) -> DecideRequest {
@@ -71,10 +71,12 @@ fn score_answer_maps_legend() {
     });
     let decision = decision_from_answer(&answer, &request, 1).expect("score");
     assert_eq!(decision.label, "100");
-    assert!(decision
-        .distribution
-        .iter()
-        .any(|(label, p)| label == "100" && *p > 0.7));
+    assert!(
+        decision
+            .distribution
+            .iter()
+            .any(|(label, p)| label == "100" && *p > 0.7)
+    );
 }
 
 #[test]

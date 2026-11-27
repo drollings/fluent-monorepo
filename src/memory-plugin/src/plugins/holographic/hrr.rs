@@ -41,7 +41,7 @@ pub fn encode_atom(word: &str, dim: usize) -> Vec<f64> {
     for i in 0..blocks_needed {
         let input = format!("{word}:{i}");
         let digest = sha256_digest(input.as_bytes());
-        for chunk in digest.as_chunks::<2>().0 {
+        for chunk in digest.chunks_exact(2) {
             uint16_values.push(u16::from_le_bytes([chunk[0], chunk[1]]));
         }
     }
@@ -164,10 +164,12 @@ pub fn phases_to_bytes(phases: &[f64]) -> Vec<u8> {
 
 /// Deserialize bytes back to phase vector.
 pub fn bytes_to_phases(data: &[u8]) -> Vec<f64> {
-    data.as_chunks::<8>()
-        .0
-        .iter()
-        .map(|quad| f64::from_le_bytes(*quad))
+    data.chunks_exact(8)
+        .map(|quad| {
+            f64::from_le_bytes([
+                quad[0], quad[1], quad[2], quad[3], quad[4], quad[5], quad[6], quad[7],
+            ])
+        })
         .collect()
 }
 

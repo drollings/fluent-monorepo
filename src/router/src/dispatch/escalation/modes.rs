@@ -337,20 +337,20 @@ impl Ladder {
                     let user_text = user_text.clone();
                     async move {
                         let messages = vec![
-                                ChatMessage {
-                                    role: "system".into(),
-                                    content: format!(
-                                        "You are analyst vote {} of {}. Analyze the request and \
+                            ChatMessage {
+                                role: "system".into(),
+                                content: format!(
+                                    "You are analyst vote {} of {}. Analyze the request and \
                                          output JSON only: {{\"approach\": \"...\", \"confidence\": 0.0-1.0}}",
-                                        task.index + 1,
-                                        task.slots,
-                                    ),
-                                },
-                                ChatMessage {
-                                    role: "user".into(),
-                                    content: user_text,
-                                },
-                            ];
+                                    task.index + 1,
+                                    task.slots,
+                                ),
+                            },
+                            ChatMessage {
+                                role: "user".into(),
+                                content: user_text,
+                            },
+                        ];
                         backend.chat_complete(&messages)
                     }
                 }

@@ -123,15 +123,15 @@ fn prepend_library_path_pins_dir_first_and_keeps_inherited() {
 #[test]
 fn resolve_llama_server_prefers_env_override() {
     let old = std::env::var_os(LLAMA_SERVER_ENV);
-    std::env::set_var(LLAMA_SERVER_ENV, "/custom/llama-server");
+    unsafe { std::env::set_var(LLAMA_SERVER_ENV, "/custom/llama-server") };
     let resolved = resolve_llama_server();
     assert_eq!(
         resolved.as_deref(),
         Some(std::path::Path::new("/custom/llama-server"))
     );
     match old {
-        Some(v) => std::env::set_var(LLAMA_SERVER_ENV, v),
-        None => std::env::remove_var(LLAMA_SERVER_ENV),
+        Some(v) => unsafe { std::env::set_var(LLAMA_SERVER_ENV, v) },
+        None => unsafe { std::env::remove_var(LLAMA_SERVER_ENV) },
     }
 }
 

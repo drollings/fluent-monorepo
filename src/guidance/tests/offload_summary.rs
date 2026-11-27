@@ -1,4 +1,4 @@
-use super::{apply_draft, EscalationPacket, ReviewSummary, TriageClass, DEFAULT_MAX_ATTEMPTS};
+use super::{DEFAULT_MAX_ATTEMPTS, EscalationPacket, ReviewSummary, TriageClass, apply_draft};
 use fluent_wvr_testutil::tempdir;
 
 // Summaries report what changed (file, lint, rewrite, gate output);
@@ -34,10 +34,12 @@ fn applied_change_golden() {
     assert_eq!(entry["rewrite"], "draft content");
     assert!(entry["file"].as_str().expect("file").ends_with("kept.rs"));
     assert_eq!(entry["before_hash"], value["entries"][0]["before_hash"]);
-    assert!(entry["gate_output"]
-        .as_str()
-        .expect("gate")
-        .contains("gate-ok"));
+    assert!(
+        entry["gate_output"]
+            .as_str()
+            .expect("gate")
+            .contains("gate-ok")
+    );
     let text = summary.render();
     assert!(
         text.contains("offload review: 1 kept, 0 reverted"),
@@ -69,15 +71,19 @@ fn reverted_change_golden() {
     assert_eq!(value["reason"], "gate red on every attempt");
     assert_eq!(value["tool"], "draft");
     assert_eq!(value["attempts_used"], DEFAULT_MAX_ATTEMPTS);
-    assert!(value["gate_excerpt"]
-        .as_str()
-        .expect("excerpt")
-        .contains("gate-says-no"));
+    assert!(
+        value["gate_excerpt"]
+            .as_str()
+            .expect("excerpt")
+            .contains("gate-says-no")
+    );
     assert_eq!(value["before_hash"], value["after_hash"]);
-    assert!(value["resume"]
-        .as_str()
-        .expect("resume")
-        .contains("narrow gate"));
+    assert!(
+        value["resume"]
+            .as_str()
+            .expect("resume")
+            .contains("narrow gate")
+    );
     let text = packet.render();
     assert!(
         text.contains("offload escalation: gate red on every attempt"),
@@ -156,10 +162,12 @@ fn refused_policy_golden() {
     assert_eq!(value["class"], "manual");
     assert_eq!(value["attempts_used"], 0);
     assert_eq!(value["gate_excerpt"], "");
-    assert!(value["resume"]
-        .as_str()
-        .expect("resume")
-        .contains("manual review"));
+    assert!(
+        value["resume"]
+            .as_str()
+            .expect("resume")
+            .contains("manual review")
+    );
     let text = packet.render();
     assert!(text.contains("test target refused"), "{text}");
     assert!(text.contains("attempts: 0"), "{text}");

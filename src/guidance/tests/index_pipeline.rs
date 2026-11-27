@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::query::search_db::GuidanceSearchDb;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tempfile::TempDir;
 
 fn selection_for(root: &std::path::Path) -> FileSelection {
@@ -626,9 +626,11 @@ fn embedding_status_input_modes_cover_documented_nodes() {
     assert!(both.contains("Adds one."), "{both}");
     assert!(both.contains("Adds one to the total."), "{both}");
     assert!(gap.is_none());
-    assert!(build_embedding_input("x", None, None, EmbeddingInput::Both)
-        .0
-        .is_none());
+    assert!(
+        build_embedding_input("x", None, None, EmbeddingInput::Both)
+            .0
+            .is_none()
+    );
     assert!(
         build_embedding_input("x", None, Some("S."), EmbeddingInput::Comment)
             .0

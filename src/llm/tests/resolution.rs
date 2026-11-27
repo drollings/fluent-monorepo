@@ -6,7 +6,7 @@
 
 use fluent_llm::catalog::get_embedding_model_catalog_entry;
 use fluent_llm::embeddings::EmbeddingError;
-use fluent_llm::resolution::{resolve_embedding_reference, ResolveEmbeddingReferenceOptions};
+use fluent_llm::resolution::{ResolveEmbeddingReferenceOptions, resolve_embedding_reference};
 use std::collections::HashMap;
 
 fn options() -> ResolveEmbeddingReferenceOptions {

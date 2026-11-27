@@ -8,7 +8,7 @@
 //! JSONL plus scripted backends, no endpoint.
 
 use super::*;
-use fluent_llm::decision::{authorize, Decision, ScriptedDecideBackend};
+use fluent_llm::decision::{Decision, ScriptedDecideBackend, authorize};
 
 fn corpus() -> Vec<LabeledFinding> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -39,9 +39,10 @@ fn findings_corpus_loads_with_labels_and_controls() {
         "controls carry no excerpt: nothing retrievable"
     );
     assert!(rows.iter().any(|row| row.expected_relevant));
-    assert!(rows
-        .iter()
-        .any(|row| !row.expected_relevant && !row.control));
+    assert!(
+        rows.iter()
+            .any(|row| !row.expected_relevant && !row.control)
+    );
     // Malformed gold sets fail loudly, never calibrate quietly.
     assert!(parse_labeled_findings("{\"id\":\"a\",\"query\":\"q\",\"label\":\"maybe\"}").is_err());
     assert!(parse_labeled_findings(

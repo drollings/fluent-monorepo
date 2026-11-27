@@ -339,11 +339,13 @@ fn m4_fail_never_becomes_execution() {
     assert!(!out.is_accept());
     assert!(!WorkError::execution_display("boom").is_retryable());
     assert!(WorkError::Dependency("wait".into()).is_retryable());
-    assert!(WorkError::Timeout {
-        duration: std::time::Duration::from_millis(1),
-        unit: "u".into()
-    }
-    .is_retryable());
+    assert!(
+        WorkError::Timeout {
+            duration: std::time::Duration::from_millis(1),
+            unit: "u".into()
+        }
+        .is_retryable()
+    );
 }
 
 #[test]

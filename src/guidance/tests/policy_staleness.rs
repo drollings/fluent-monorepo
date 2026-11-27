@@ -1,6 +1,6 @@
 //! Policy staleness: version change re-derives exactly affected items.
 
-use super::{policy_fingerprint, policy_stale, MaintenancePolicy};
+use super::{MaintenancePolicy, policy_fingerprint, policy_stale};
 
 #[test]
 fn same_policy_same_fingerprint() {

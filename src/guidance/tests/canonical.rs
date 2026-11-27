@@ -43,8 +43,14 @@ fn phrase_keys_keep_word_order_unlike_concept_keys() {
     // Ordered identity vs sorted linking over the one shared
     // splitter: the same words in a different order are a
     // different phrase but the same concept.
-    assert_eq!(phrase_key("Adds One To Every Total"), "adds one to every total");
-    assert_eq!(phrase_key("  Totals   two\tNumbers\n"), "totals two numbers");
+    assert_eq!(
+        phrase_key("Adds One To Every Total"),
+        "adds one to every total"
+    );
+    assert_eq!(
+        phrase_key("  Totals   two\tNumbers\n"),
+        "totals two numbers"
+    );
     assert_eq!(phrase_key(""), "");
     assert_eq!(phrase_key("   "), "");
     assert_ne!(phrase_key("alpha helper"), phrase_key("helper alpha"));

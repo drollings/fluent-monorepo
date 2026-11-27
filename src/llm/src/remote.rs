@@ -710,7 +710,8 @@ impl RemoteVlEmbedding {
                 "remote VL embedding request returned an error (model={} code={} status={status} retryAfterMs={} providerCode={} providerType={} providerMessage={})",
                 self.reference,
                 error_code(self.reference, "API_ERROR"),
-                parse_retry_after(retry_after.as_deref()).map_or("none".to_string(), |millis| millis.to_string()),
+                parse_retry_after(retry_after.as_deref())
+                    .map_or("none".to_string(), |millis| millis.to_string()),
                 provider.code,
                 provider.kind,
                 provider.message

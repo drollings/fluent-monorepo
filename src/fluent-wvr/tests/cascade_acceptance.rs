@@ -14,8 +14,8 @@
 
 use fluent_wvr::prelude::*;
 use fluent_wvr_testutil::StubComponent;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Axis {

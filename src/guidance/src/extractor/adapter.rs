@@ -23,9 +23,10 @@ impl<'a> NodeView<'a> {
         self.node.utf8_text(self.source).unwrap_or("")
     }
 
-    /// Node type (`kind`).
+    /// Node type (`kind`). Tied to the tree lifetime since
+    /// tree-sitter 0.27; grammar kind strings are static in practice.
     #[must_use]
-    pub fn kind(self) -> &'static str {
+    pub fn kind(self) -> &'a str {
         self.node.kind()
     }
 

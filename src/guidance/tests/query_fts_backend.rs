@@ -68,9 +68,11 @@ fn fts_backend_answers_from_the_index() {
         .expect("search");
     assert!(!stages.is_empty(), "expected non-empty");
     assert!(stages.iter().all(|stage| stage.source == "src/a.ts"));
-    assert!(stages
-        .iter()
-        .any(|stage| stage.content.contains("AlphaSymbol")));
+    assert!(
+        stages
+            .iter()
+            .any(|stage| stage.content.contains("AlphaSymbol"))
+    );
     // Trace provenance rides along.
     assert!(stages.iter().any(|stage| stage.trace.is_some()));
 }

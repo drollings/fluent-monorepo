@@ -1,7 +1,7 @@
 //! Parallelism calibration: controls that must not widen, plus a fixed-corpus
 //! sweep reporting latency vs factor with vector-equality gating.
 
-use super::singleflight_tests::{build_single, SingleCalls};
+use super::singleflight_tests::{SingleCalls, build_single};
 use super::*;
 
 #[tokio::test]

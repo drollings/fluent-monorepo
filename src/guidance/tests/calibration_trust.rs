@@ -192,14 +192,16 @@ fn entries_store_only_on_pass() {
 
     let registry =
         fluent_llm::decision::CalibrationRegistry::load(&registry_path).expect("registry loads");
-    assert!(registry
-        .lookup_pinned(
-            SPAN_CAP_POINT,
-            "unprobed",
-            1,
-            &dataset("span_cap_cases.jsonl")
-        )
-        .is_some());
+    assert!(
+        registry
+            .lookup_pinned(
+                SPAN_CAP_POINT,
+                "unprobed",
+                1,
+                &dataset("span_cap_cases.jsonl")
+            )
+            .is_some()
+    );
     let entry = registry
         .lookup_pinned(
             ANSWER_FLOOR_POINT,

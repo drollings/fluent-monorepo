@@ -40,7 +40,9 @@ fn anchor_threshold_sweep_reports_doc_plane_precision_recall() {
         .join("..")
         .join("..");
     for strict in [false, true] {
-        let policy = DocAnchorPolicy { strict_free_terms: strict };
+        let policy = DocAnchorPolicy {
+            strict_free_terms: strict,
+        };
         let mut queries_hit = 0usize;
         let mut admitted_total = 0usize;
         let mut matching_total = 0usize;

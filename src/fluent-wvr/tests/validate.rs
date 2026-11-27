@@ -1,4 +1,4 @@
-use fluent_wvr::validate::{check_for_execute, WvrValidate};
+use fluent_wvr::validate::{WvrValidate, check_for_execute};
 use fluent_wvr::{WorkError, WorkOutput};
 
 #[test]

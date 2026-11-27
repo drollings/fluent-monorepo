@@ -31,7 +31,7 @@ fn lfm_spans(text: &str) -> (Vec<String>, Vec<(usize, usize)>) {
 /// corpus to exercise every alignment branch.
 /// Tokenizer-gated with the golden corpus below.
 #[cfg(feature = "onnx")]
-const SAMPLE_TOKENIZER: &str = r####"{
+const SAMPLE_TOKENIZER: &str = r###"{
     "version": "1.0",
     "truncation": null,
     "padding": null,
@@ -56,7 +56,7 @@ const SAMPLE_TOKENIZER: &str = r####"{
         "continuing_subword_prefix": "##",
         "max_input_chars_per_word": 100
     }
-}"####;
+}"###;
 
 #[test]
 fn exact_word_mapping() {

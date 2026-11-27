@@ -132,8 +132,7 @@ fn parent_escape_path_filters_match_nothing() {
         GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "escape-node").expect("bound");
 
     let planned = guidance_core::query::planner::QueryPlanner::plan("escape_probe_fn", false);
-    let mut plan =
-        guidance_core::query::hybrid::plan_from_query("escape_probe_fn", &planned, 10);
+    let mut plan = guidance_core::query::hybrid::plan_from_query("escape_probe_fn", &planned, 10);
     plan.include_paths = Some(vec!["../evil".to_string()]);
     let result = node.recall_plan(&plan, guidance_core::query::recall::SearchMode::Fuse);
     match result {
@@ -180,13 +179,21 @@ fn lexically_unclean_workspace_still_confines() {
     let inside = sub.join("inside.rs");
     let text = "pub fn unclean_root_probe_fn() -> u64 {\n    1\n}\n";
     std::fs::write(&inside, text).expect("write");
-    ingest_text_file(db.as_ref(), &file_info("inside", &inside, "inside.rs"), text, None, None)
-        .expect("ingest");
+    ingest_text_file(
+        db.as_ref(),
+        &file_info("inside", &inside, "inside.rs"),
+        text,
+        None,
+        None,
+    )
+    .expect("ingest");
     let unclean = dir.path().join("sub").join("..").join("sub");
-    let node =
-        GuidanceNode::bound(db, Some(unclean), "unclean-node").expect("bound");
+    let node = GuidanceNode::bound(db, Some(unclean), "unclean-node").expect("bound");
     let hits = node.search("unclean_root_probe_fn", 10).expect("search");
-    assert!(!hits.is_empty(), "in-root hit serves through a cleaned root");
+    assert!(
+        !hits.is_empty(),
+        "in-root hit serves through a cleaned root"
+    );
     assert!(
         hits.iter().all(|hit| hit.id == "inside"),
         "out-of-root rows stay filtered: {:?}",
@@ -205,9 +212,8 @@ fn unscoped_name_labels_never_collide_with_paths() {
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     let lonely = Arc::new(GuidanceNode::unscoped(db.clone(), "lonely"));
     GuidanceNode::register(&registry, lonely).expect("unscoped registers");
-    let scoped = Arc::new(
-        GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "scoped").expect("bound"),
-    );
+    let scoped =
+        Arc::new(GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "scoped").expect("bound"));
     GuidanceNode::register(&registry, scoped).expect("scoped registers beside unscoped");
     assert_eq!(registry.len(), 2);
 }

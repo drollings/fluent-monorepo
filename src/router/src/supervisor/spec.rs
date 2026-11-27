@@ -13,7 +13,7 @@ pub const LLAMA_SERVER_BIN: &str = "llama-server";
 pub const LLAMA_SERVER_ENV: &str = "LLAMA_SERVER";
 
 /// How long a freshly-spawned server has to answer `/health`.
-pub(crate) const HEALTH_TIMEOUT: Duration = Duration::from_mins(2);
+pub(crate) const HEALTH_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Poll interval while waiting for `/health`.
 pub(crate) const HEALTH_POLL: Duration = Duration::from_secs(1);

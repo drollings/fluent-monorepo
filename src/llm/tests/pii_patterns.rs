@@ -66,7 +66,7 @@ fn twelve_vs_five_exposure_gap_is_deliberate() {
 
 #[test]
 fn pattern_set_selection_is_explicit_and_additive() {
-    use crate::pii_patterns::{pii_patterns_for, PatternSet};
+    use crate::pii_patterns::{PatternSet, pii_patterns_for};
     let locked = pii_patterns_for(PatternSet::Locked);
     assert_eq!(locked.len(), 5);
     assert!(locked.iter().all(|p| p.locked));

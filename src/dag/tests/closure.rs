@@ -52,14 +52,16 @@ fn test_self_providing_target() {
 
 #[test]
 fn test_strict_missing_provider_errors() {
-    let targets = vec![Target::new()
-        .id(0)
-        .name("orphan".into())
-        .target_type(TargetType::File)
-        .executor(ExecutorKind::Native)
-        .depends(make_bitset(&[99]))
-        .provides(make_bitset(&[0]))
-        .build()];
+    let targets = vec![
+        Target::new()
+            .id(0)
+            .name("orphan".into())
+            .target_type(TargetType::File)
+            .executor(ExecutorKind::Native)
+            .depends(make_bitset(&[99]))
+            .provides(make_bitset(&[0]))
+            .build(),
+    ];
     let reg = make_registry(targets);
     let ctx = ClosureCtx {
         registry: &reg,
@@ -72,14 +74,16 @@ fn test_strict_missing_provider_errors() {
 
 #[test]
 fn test_non_strict_skips_missing_provider() {
-    let targets = vec![Target::new()
-        .id(0)
-        .name("orphan".into())
-        .target_type(TargetType::File)
-        .executor(ExecutorKind::Native)
-        .depends(make_bitset(&[99]))
-        .provides(make_bitset(&[0]))
-        .build()];
+    let targets = vec![
+        Target::new()
+            .id(0)
+            .name("orphan".into())
+            .target_type(TargetType::File)
+            .executor(ExecutorKind::Native)
+            .depends(make_bitset(&[99]))
+            .provides(make_bitset(&[0]))
+            .build(),
+    ];
     let reg = make_registry(targets);
     let ctx = ClosureCtx {
         registry: &reg,

@@ -266,7 +266,7 @@ fn routing_target_typed_preferred_over_json() {
 #[test]
 fn publish_routing_target_both_channels_equal() {
     use crate::pipeline_types::{StageDecision, StageVerdict};
-    use crate::stages::common::{publish_routing_target, ROUTING_TARGET_TYPED_KEY};
+    use crate::stages::common::{ROUTING_TARGET_TYPED_KEY, publish_routing_target};
     use fluent_wvr::WorkContext;
 
     let rt = RoutingTarget::from_model_entry("test", &test_entry());

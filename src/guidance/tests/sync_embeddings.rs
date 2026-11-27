@@ -621,8 +621,8 @@ fn identical_inputs_embed_to_identical_bytes() {
 fn embedding_text_is_deterministic_for_navigable_nodes() {
     // The single home composes the same search text for the same
     // node, twice: sync-time text never wobbles under identical input.
-    use crate::extractor::vector_content::search_terms_for_fragment;
     use crate::extractor::FragmentMetadata;
+    use crate::extractor::vector_content::search_terms_for_fragment;
     use crate::search_types::CodeSymbolType;
     let metadata = Some(FragmentMetadata::Code {
         symbol_type: CodeSymbolType::Function,

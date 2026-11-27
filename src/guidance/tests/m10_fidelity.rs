@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use crate::clippy::{ClippyDiag, ClippyReport};
 use crate::fidelity::{
-    blind_spot_gaps, run_clippy_matrix, safe_to_delete, scan_fidelity, CfgMatrix, DeleteVerdict,
-    FidelityKind, MatrixRunner,
+    CfgMatrix, DeleteVerdict, FidelityKind, MatrixRunner, blind_spot_gaps, run_clippy_matrix,
+    safe_to_delete, scan_fidelity,
 };
 
 fn runner_for(
@@ -101,9 +101,11 @@ fn matrix_verifies_per_file_per_cell() {
         &runner_for(reports, calls),
     );
     assert!(!matrix.cells[0].clean);
-    assert!(matrix.cells[0]
-        .dirty_files
-        .contains(&"src/a.rs".to_string()));
+    assert!(
+        matrix.cells[0]
+            .dirty_files
+            .contains(&"src/a.rs".to_string())
+    );
     assert!(!matrix.verified.contains_key(&file));
 }
 

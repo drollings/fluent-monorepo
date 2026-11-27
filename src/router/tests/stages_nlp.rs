@@ -1,6 +1,6 @@
 use super::*;
-use crate::config::builder::NlpDeps;
 use crate::config::RouterConfig;
+use crate::config::builder::NlpDeps;
 use crate::pipeline::PipelineResult;
 use fluent_concept::ConceptStore;
 use fluent_concept::InMemoryConceptStore;
@@ -781,8 +781,8 @@ fn residual_uncertain_parse_makes_refine_call() {
 #[ignore = "heavy (~18s): calibration sweep building ~24 pipelines; fire/recall essence pinned by residual_certain/uncertain_refine_call tests; run via `make test-heavy`"]
 #[test]
 fn refine_calibration_fire_vs_changed_route() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Case {
         text: &'static str,

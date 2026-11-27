@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::clippy::{attribute_diagnostics, parse_clippy_json, shaping_for, ClippyCtx};
+use crate::clippy::{ClippyCtx, attribute_diagnostics, parse_clippy_json, shaping_for};
 
 const FIXTURE: &str = r#"{"reason": "compiler-message", "message": {"message": "unused import: `foo`", "code": {"code": "unused_imports"}, "level": "warning", "spans": [{"file_name": "src/a.rs", "byte_start": 10, "byte_end": 20, "line_start": 2, "suggested_replacement": "", "suggestion_applicability": "MachineApplicable"}]}}
 {"reason": "build-finished", "success": true}

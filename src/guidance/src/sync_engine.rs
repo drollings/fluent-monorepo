@@ -144,7 +144,7 @@ impl SyncEngine {
         }
     }
 
-    pub fn gen(&mut self, source_path: &Path) -> Result<GuidanceDoc, SyncEngineError> {
+    pub fn generate(&mut self, source_path: &Path) -> Result<GuidanceDoc, SyncEngineError> {
         // Absolutize up front: discovery may hand us a relative path
         // while `source_dir`/`workspace_root` are absolute (or the
         // reverse) — relativization must compare like with like, or
@@ -216,7 +216,7 @@ impl SyncEngine {
     }
 
     fn build_pipeline(ast_parser: &mut AstParser) -> Pipeline<'_, SyncContext, SyncEngineError> {
-        let p = Pipeline::new()
+        Pipeline::new()
             .step(|ctx: &mut SyncContext| {
                 // Fail closed: an out-of-root source has no mirror
                 // path, so there is nothing to save it to.
@@ -259,9 +259,7 @@ impl SyncEngine {
                 crate::freshness::completion_touch(&json_path, &ctx.source_path, ctx.granularity)
                     .map_err(common_core::error::IoError)?;
                 Ok(())
-            });
-
-        p
+            })
     }
 
     pub fn gen_if_stale(&mut self, source_path: &Path) -> Result<bool, SyncEngineError> {
@@ -285,7 +283,7 @@ impl SyncEngine {
             return Ok(false);
         }
 
-        self.gen(source_path)?;
+        self.generate(source_path)?;
         Ok(true)
     }
 
@@ -768,7 +766,7 @@ mod tests {
         let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir.clone(), source_dir);
 
-        let doc = engine.gen(&zig_file).expect("gen");
+        let doc = engine.generate(&zig_file).expect("gen");
         assert_eq!(doc.meta.module.as_str(), "test");
         assert_eq!(doc.members.len(), 1);
         assert_eq!(doc.members[0].name.as_str(), "hello");
@@ -800,7 +798,7 @@ mod tests {
 
         let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir, source_dir);
-        engine.gen(&zig_file).expect("gen");
+        engine.generate(&zig_file).expect("gen");
 
         let status = engine.status().expect("status");
         assert_eq!(status.total_files, 1);
@@ -846,7 +844,7 @@ mod tests {
         let guidance_dir = dir.path().join(".guidance-context");
         let mut engine = SyncEngine::new(guidance_dir, source_dir);
 
-        let doc = engine.gen(&zig_file).expect("gen");
+        let doc = engine.generate(&zig_file).expect("gen");
         assert_eq!(doc.members.len(), 1);
 
         let source_after = std::fs::read_to_string(&zig_file).expect("read");
@@ -873,7 +871,7 @@ mod regen_determinism_tests {
         let guidance_dir = dir.path().join(".guidance-context");
 
         let mut first = SyncEngine::new(guidance_dir.clone(), source_dir.clone());
-        first.gen(&file).expect("first gen");
+        first.generate(&file).expect("first gen");
         let json = guidance_dir.join("src").join("m.rs.json");
         let bytes = std::fs::read(&json).expect("read");
         let mtime = std::fs::metadata(&json)
@@ -885,7 +883,7 @@ mod regen_determinism_tests {
         // Fresh engine, as the pool path constructs per regen.
         let mut second =
             SyncEngine::with_parser(guidance_dir.clone(), source_dir.clone(), AstParser::new());
-        second.gen(&file).expect("second gen");
+        second.generate(&file).expect("second gen");
         assert_eq!(
             std::fs::read(&json).expect("read"),
             bytes,
@@ -925,7 +923,7 @@ mod clock_gate_calibration_tests {
         }
         let mut engine = SyncEngine::new(guidance_dir.clone(), source_dir.clone());
         for file in &paths {
-            engine.gen(file).expect("gen");
+            engine.generate(file).expect("gen");
         }
         // Stored evidence: sha256 of the v1 bytes, as last-ingest records.
         let hashes: std::collections::HashMap<String, String> = paths

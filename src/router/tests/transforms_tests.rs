@@ -4,11 +4,11 @@
 #[allow(clippy::module_inception)]
 mod tests {
     use crate::testing::test_request;
+    use crate::transforms::TransformStrategy;
     use crate::transforms::decompose_hypothetical::DecomposeToAnonymizedHypothetical;
     use crate::transforms::decompose_subtasks::DecomposeToSubtasks;
     use crate::transforms::none::NoTransform;
     use crate::transforms::pii_anonymize::PiiAnonymize;
-    use crate::transforms::TransformStrategy;
     use fluent_types::openai_wire::RouterRequest;
 
     fn make_request(text: &str) -> RouterRequest {
@@ -235,7 +235,7 @@ mod tests {
 
     // ── Shared helper coverage (`crate::transforms` interface) ──
 
-    use crate::transforms::{insert_string_map, rewrite_text_messages, TransformError};
+    use crate::transforms::{TransformError, insert_string_map, rewrite_text_messages};
     use fluent_types::openai_wire::{ContentPart, RouterMessage, RouterMessageContent};
 
     fn request_with(text: &str) -> RouterRequest {

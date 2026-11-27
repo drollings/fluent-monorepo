@@ -3,7 +3,7 @@
 //! purge, concurrent opens, dump envelope, and filter pushdown.
 //! Hermetic: tempdirs, no network, no model.
 
-use super::index::{build_index, dump_jsonl, open_readonly, search, SearchFilter};
+use super::index::{SearchFilter, build_index, dump_jsonl, open_readonly, search};
 use super::perf::gen_corpus;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -165,9 +165,11 @@ fn filter_pushdown_restricts_to_listed_paths() {
     let none = SearchFilter {
         paths: Some(Vec::new()),
     };
-    assert!(search(&conn, "alpha", 10, &none)
-        .expect("search")
-        .is_empty());
+    assert!(
+        search(&conn, "alpha", 10, &none)
+            .expect("search")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -371,8 +373,7 @@ fn edge_change_names_its_defining_files() {
     let conn = open_readonly(&db).expect("open");
     let batch = tables_for(dir.path(), &["b.rs"]);
     let new_calls = super::index::normalized_calls(&batch);
-    let stale: std::collections::BTreeSet<String> =
-        ["b.rs".to_string()].into_iter().collect();
+    let stale: std::collections::BTreeSet<String> = ["b.rs".to_string()].into_iter().collect();
     let affected = super::index::edge_affected_files(
         &conn,
         &new_calls,
@@ -396,8 +397,7 @@ fn match_and_keeps_all_or_drops_filler() {
         vec!["cascade".to_string()],
         vec!["defined".to_string()],
     ];
-    let (and_expr, or_expr) =
-        super::index::build_fts_match_groups(&groups, &[]).expect("match");
+    let (and_expr, or_expr) = super::index::build_fts_match_groups(&groups, &[]).expect("match");
     for filler in ["\"where\"", "\"is\"", "\"defined\""] {
         assert!(
             and_expr.contains(filler),
@@ -414,17 +414,14 @@ fn match_and_keeps_all_or_drops_filler() {
 #[test]
 fn match_filter_never_silences() {
     let groups = vec![vec!["where".to_string()], vec!["is".to_string()]];
-    let (and_expr, or_expr) =
-        super::index::build_fts_match_groups(&groups, &[]).expect("match");
+    let (and_expr, or_expr) = super::index::build_fts_match_groups(&groups, &[]).expect("match");
     assert!(and_expr.contains("\"where\"") && or_expr.contains("\"is\""));
 }
 
 fn dump_fragments(db: &Path) -> Vec<(String, String, String, String)> {
     let conn = open_readonly(db).expect("open");
     let mut statement = conn
-        .prepare(
-            "SELECT id, symbol_name, content_text, doc FROM fragments ORDER BY id",
-        )
+        .prepare("SELECT id, symbol_name, content_text, doc FROM fragments ORDER BY id")
         .expect("prepare");
     statement
         .query_map([], |row| {
@@ -446,8 +443,11 @@ fn fragment_skips_leave_untouched_rows_byte_identical() {
     fixture(dir.path());
     let db = dir.path().join("index.db");
     build(dir.path(), &db, &["a.rs", "b.rs", "c.py"], &[]);
-    std::fs::write(dir.path().join("b.rs"), "fn beta() -> u64 {\n    alpha()\n    2\n}\n")
-        .expect("edit");
+    std::fs::write(
+        dir.path().join("b.rs"),
+        "fn beta() -> u64 {\n    alpha()\n    2\n}\n",
+    )
+    .expect("edit");
     let before = dump_fragments(&db);
     let upserts = tables_for(dir.path(), &["b.rs"]);
     let mut skip = std::collections::BTreeSet::new();
@@ -476,10 +476,7 @@ fn skipped_names_still_insert_when_missing() {
     let report =
         super::index::build_index_with(&db, dir.path(), &upserts, &[], &skip).expect("build");
     assert_eq!(report.fragments_inserted, 1, "missing rows always land");
-    let names: Vec<String> = dump_fragments(&db)
-        .into_iter()
-        .map(|row| row.1)
-        .collect();
+    let names: Vec<String> = dump_fragments(&db).into_iter().map(|row| row.1).collect();
     assert!(names.contains(&"beta".to_string()));
 }
 
@@ -505,5 +502,9 @@ fn preload_parity_holds_with_skip_set() {
         dump_jsonl(&conn, &mut out).expect("dump");
         out
     };
-    assert_eq!(dump(&db_a), dump(&db_b), "preload path lands identical rows");
+    assert_eq!(
+        dump(&db_a),
+        dump(&db_b),
+        "preload path lands identical rows"
+    );
 }

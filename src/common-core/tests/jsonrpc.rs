@@ -25,9 +25,7 @@ fn response_roundtrip() {
     assert!(parsed.error.is_none());
 }
 
-use common_core::jsonrpc::{
-    read_bounded_line, JsonRpcHandler, LineRead, MAX_LINE_BYTES,
-};
+use common_core::jsonrpc::{JsonRpcHandler, LineRead, MAX_LINE_BYTES, read_bounded_line};
 use std::io::{BufReader, Cursor};
 use std::sync::Mutex;
 
@@ -162,7 +160,10 @@ fn process_lines_writes_nothing_for_silent_handlers() {
 fn process_lines_renders_handler_errors_with_null_id() {
     let (calls, out) = drive(b"boom\n", 16);
     assert_eq!(calls, vec!["boom".to_string()]);
-    assert!(out.contains("-32603") && out.contains("\"id\":null"), "{out}");
+    assert!(
+        out.contains("-32603") && out.contains("\"id\":null"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -189,12 +190,18 @@ fn request_id_presence_matrix() {
     assert!(null.id_present, "explicit null is present (echoes null)");
 
     for (line, value) in [
-        (r#"{"jsonrpc":"2.0","id":1,"method":"m"}"#, serde_json::json!(1)),
+        (
+            r#"{"jsonrpc":"2.0","id":1,"method":"m"}"#,
+            serde_json::json!(1),
+        ),
         (
             r#"{"jsonrpc":"2.0","id":"a","method":"m"}"#,
             serde_json::json!("a"),
         ),
-        (r#"{"jsonrpc":"2.0","id":0,"method":"m"}"#, serde_json::json!(0)),
+        (
+            r#"{"jsonrpc":"2.0","id":0,"method":"m"}"#,
+            serde_json::json!(0),
+        ),
     ] {
         let request: JsonRpcRequest = serde_json::from_str(line).expect("parse");
         assert_eq!(request.id, Some(value), "{line}");

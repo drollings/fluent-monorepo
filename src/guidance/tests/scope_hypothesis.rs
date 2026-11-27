@@ -1,7 +1,7 @@
 //! Scope hypothesis (shadow-only): bounded choice over crates, rank
 //! prior never a filter, deterministic funnel fallback when down.
-use crate::query::decision_points::{scope_spec, SCOPE_POINT, SCOPE_VERSION};
-use crate::query::fusion::{apply_scope_prior, fuse_candidates, RecallCandidate};
+use crate::query::decision_points::{SCOPE_POINT, SCOPE_VERSION, scope_spec};
+use crate::query::fusion::{RecallCandidate, apply_scope_prior, fuse_candidates};
 use fluent_llm::decision::ScriptedDecideBackend;
 
 fn candidate(id: &str, path: &str, rank: usize) -> RecallCandidate {

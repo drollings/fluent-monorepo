@@ -8,7 +8,7 @@ use crate::pipeline_types::{StageDecision, StageVerdict};
 
 #[test]
 fn dual_channel_equality() {
-    use crate::stages::common::{publish_routing_target, ROUTING_TARGET_TYPED_KEY};
+    use crate::stages::common::{ROUTING_TARGET_TYPED_KEY, publish_routing_target};
 
     let entry: crate::config::ModelEntry = serde_json::from_value(serde_json::json!({
         "endpoint": "http://localhost:8080/v1/chat/completions",

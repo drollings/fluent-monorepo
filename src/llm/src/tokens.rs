@@ -201,11 +201,17 @@ impl AtomicTokenBudget {
     ///
     /// The release is clamped so usage never goes below zero.
     pub fn release(&self, tokens: u64) {
-        self.used
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |u| {
-                Some(u.saturating_sub(tokens))
-            })
-            .ok();
+        let mut current = self.used.load(Ordering::Acquire);
+        loop {
+            let next = current.saturating_sub(tokens);
+            match self
+                .used
+                .compare_exchange(current, next, Ordering::AcqRel, Ordering::Acquire)
+            {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
+        }
     }
 
     /// Reset usage to zero.

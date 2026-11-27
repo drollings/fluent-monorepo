@@ -394,9 +394,11 @@ fn topology_guard_accept_reject_table() {
 
     // Control: tuning-only change needs no alias and is accepted.
     let tuned = regenerate_description(&live, &[], "root router v2".into()).expect("regen");
-    assert!(holder
-        .reload_topology(tuned, "tuning", &no_aliases())
-        .is_ok());
+    assert!(
+        holder
+            .reload_topology(tuned, "tuning", &no_aliases())
+            .is_ok()
+    );
 
     // Control: pure addition (no live key removed) needs no alias.
     let mut added = live.clone();
@@ -413,9 +415,11 @@ fn topology_guard_accept_reject_table() {
             always_route: false,
         },
     });
-    assert!(holder
-        .reload_topology(added, "addition", &no_aliases())
-        .is_ok());
+    assert!(
+        holder
+            .reload_topology(added, "addition", &no_aliases())
+            .is_ok()
+    );
 
     // Must fire: key removal without an alias is rejected.
     // (Fresh holder per case: each swap changes the live tree the guard
@@ -446,9 +450,11 @@ fn topology_guard_accept_reject_table() {
         ),
         "uncovered rename must be rejected"
     );
-    assert!(holder2
-        .reload_topology(renamed, "rename aliased", &aliases(&[("plan", "project")]))
-        .is_ok());
+    assert!(
+        holder2
+            .reload_topology(renamed, "rename aliased", &aliases(&[("plan", "project")]))
+            .is_ok()
+    );
 
     // Unknown alias targets are rejected: aliases must point at live keys.
     let holder3 = VersionedTree::new(live.clone());
@@ -529,9 +535,9 @@ fn topology_swap_is_atomic_under_concurrent_readers() {
 
 #[test]
 fn topology_reload_emits_audit_record() {
+    use tracing_subscriber::Layer;
     use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::registry;
-    use tracing_subscriber::Layer;
     let dir = tempfile::tempdir().unwrap();
     let audit_path = dir.path().join("audit.log");
     let audit_appender = tracing_appender::rolling::RollingFileAppender::builder()

@@ -46,9 +46,11 @@ fn summary_budget_huge_comments_truncate_with_gaps() {
         packets[0][0].comment.len() <= MAX_SUMMARY_INPUT_CHARS,
         "truncated input must fit the packet"
     );
-    assert!(packets[0][0]
-        .comment
-        .is_char_boundary(packets[0][0].comment.len()));
+    assert!(
+        packets[0][0]
+            .comment
+            .is_char_boundary(packets[0][0].comment.len())
+    );
     assert_eq!(gaps.len(), 1);
     assert_eq!(gaps[0].node_key, "huge");
     assert_eq!(gaps[0].reason, "truncated");

@@ -50,10 +50,12 @@ fn short_circuited_exact_query_still_resolves() {
     let envelope = engine.answer("hello", &doc);
     assert_eq!(envelope.intent, QueryIntent::SingleIdentifier);
     assert!(envelope.resolution.contains("deterministic precheck"));
-    assert!(envelope.stages.iter().any(|stage| stage
-        .member_name
-        .as_deref()
-        .is_some_and(|name| name.contains("hello"))));
+    assert!(envelope.stages.iter().any(|stage| {
+        stage
+            .member_name
+            .as_deref()
+            .is_some_and(|name| name.contains("hello"))
+    }));
 }
 
 #[test]

@@ -11,6 +11,8 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)] // dev-only runner; Bench dominates by design, never hot.
+/// dev-only runner; Bench dominates by design, never hot.
 enum Cmd {
     BuildYago {
         #[arg(long)]
@@ -174,8 +176,6 @@ mod hex {
         b.as_ref().iter().map(|x| format!("{x:02x}")).collect()
     }
 }
-
-use sha2::Digest as _;
 
 #[derive(Subcommand)]
 enum BenchCmd {
@@ -539,7 +539,9 @@ fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
             Ok(())
         }
         BenchCmd::Fetch => {
-            println!("fetch runbook: pin each corpus by commit SHA/tarball hash into $GUIDANCE_BENCH_CACHE (default /tmp/opencode/guidance-bench-cache); keep bench/ free of fetched bytes; never index doc/guidance/eval/.");
+            println!(
+                "fetch runbook: pin each corpus by commit SHA/tarball hash into $GUIDANCE_BENCH_CACHE (default /tmp/opencode/guidance-bench-cache); keep bench/ free of fetched bytes; never index doc/guidance/eval/."
+            );
             Ok(())
         }
         BenchCmd::GenQueries { corpus, out } => {
@@ -554,7 +556,9 @@ fn bench_cmd(cmd: BenchCmd) -> anyhow::Result<()> {
                     "e2e requires --live plus explicit operator invocation (never in CI)"
                 );
             }
-            println!("estimated cost: ≥5 paired runs × 6 arms × (model tokens + wall-clock); pin agent model version, randomize run order, check grader agreement first (§10).");
+            println!(
+                "estimated cost: ≥5 paired runs × 6 arms × (model tokens + wall-clock); pin agent model version, randomize run order, check grader agreement first (§10)."
+            );
             Ok(())
         }
         BenchCmd::Paraphrase {
@@ -655,7 +659,7 @@ fn bench_score_to_out(
     }
     // Per-query scores (lib-owned math; also the unit under `diff`).
     // Aggregates stay byte-comparable with pre-query runs.
-    let query_scores = guidance_bench::score_queries(&scoped, &retrieval);
+    let query_scores = guidance_bench::score_queries(&scoped, retrieval);
     let agg = guidance_bench::aggregate_scores(&query_scores);
     let n = query_scores.len();
     let get = |key: &str| agg.get(key).copied().unwrap_or(0.0);
@@ -665,7 +669,7 @@ fn bench_score_to_out(
     let control_abstain_rate: Option<f64> = agg.get("control_abstain_rate").copied();
     let per_class = guidance_bench::aggregate_by_class(&query_scores);
     let stack_text = std::fs::read_to_string(stack)?;
-    let stack_sha256 = format!("{:x}", sha2::Sha256::digest(stack_text.as_bytes()));
+    let stack_sha256 = common_core::hash::sha256_hex(stack_text.as_bytes());
     let (code_sha, code_dirty) = code_version();
     let run_id = if tier == "all" {
         format!("{}-{}-{}-{}", spec.name, lane, corpus, split)
@@ -853,7 +857,10 @@ fn bench_compare(a: &std::path::Path, b: &std::path::Path, resamples: usize) -> 
     }
     println!(
         "A={:.4} (n={na}) B={:.4} (n={nb}) delta={:+.4} P(B>A)≈{:.3} [seeded bootstrap, aggregate-level]",
-        ma, mb, mb - ma, wins as f64 / resamples.max(1) as f64
+        ma,
+        mb,
+        mb - ma,
+        wins as f64 / resamples.max(1) as f64
     );
     println!("note: per-query CI + FDR arrive with per-query trace capture (Tranche A item 3)");
     Ok(())
@@ -886,6 +893,29 @@ fn bench_diff(a: &std::path::Path, b: &std::path::Path) -> anyhow::Result<()> {
 /// ranked workspace-relative paths from the compact JSON envelope
 /// (stages[].source). Stream-parses the first JSON value so trailing
 /// `###` sections never break the parse.
+/// Spawn a fixture binary, retrying the transient `ETXTBSY` the kernel
+/// can return when `exec` races a just-completed `write+chmod` on the
+/// fixture path under thread pressure (reproduced with unique paths,
+/// so no write/exec overlap is required to trigger it). Only the
+/// text-busy error retries; any other spawn failure returns at once,
+/// and a non-zero exit still fails loudly at the call site.
+fn run_fixture(
+    search_bin: &std::path::Path,
+    args: &[String],
+) -> anyhow::Result<std::process::Output> {
+    let mut attempt = 0;
+    loop {
+        match std::process::Command::new(search_bin).args(args).output() {
+            Err(error) if error.raw_os_error() == Some(libc::ETXTBSY) && attempt < 50 => {
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(error) => return Err(error.into()),
+            Ok(output) => return Ok(output),
+        }
+    }
+}
+
 fn drive_search(
     search_bin: &std::path::Path,
     workspace: &std::path::Path,
@@ -912,9 +942,7 @@ fn drive_search(
         args.push("--ablate".to_string());
         args.push(name.to_string());
     }
-    let output = std::process::Command::new(search_bin)
-        .args(&args)
-        .output()?;
+    let output = run_fixture(search_bin, &args)?;
     if !output.status.success() {
         anyhow::bail!(
             "search failed for {query:?}: {}",
@@ -1056,23 +1084,23 @@ fn drive_shard_batch(
         input_text.push('\n');
     }
     std::fs::write(&input_path, input_text)?;
-    let mut command = std::process::Command::new(search_bin);
-    command.args([
-        "search-batch",
-        "--input",
-        &input_path.to_string_lossy(),
-        "-w",
-        &workspace.to_string_lossy(),
-        "-o",
-        &db.to_string_lossy(),
-        "-l",
-        &limit.to_string(),
-        "--compact",
-    ]);
+    let mut args = vec![
+        "search-batch".to_string(),
+        "--input".to_string(),
+        input_path.to_string_lossy().into_owned(),
+        "-w".to_string(),
+        workspace.to_string_lossy().into_owned(),
+        "-o".to_string(),
+        db.to_string_lossy().into_owned(),
+        "-l".to_string(),
+        limit.to_string(),
+        "--compact".to_string(),
+    ];
     if let Some(name) = ablate {
-        command.args(["--ablate", name]);
+        args.push("--ablate".to_string());
+        args.push(name.to_string());
     }
-    let output = command.output()?;
+    let output = run_fixture(search_bin, &args)?;
     if !output.status.success() {
         anyhow::bail!(
             "batch search failed (input {:?}): {}",
@@ -1504,8 +1532,7 @@ mod harness_tests {
                 seen.extend(shard.iter().map(|q| q.id.as_str()));
             }
             seen.sort_unstable();
-            let mut expected: Vec<&str> =
-                queries.iter().map(|q| q.id.as_str()).collect();
+            let mut expected: Vec<&str> = queries.iter().map(|q| q.id.as_str()).collect();
             expected.sort_unstable();
             assert_eq!(seen, expected, "exact cover at width {jobs}");
         }

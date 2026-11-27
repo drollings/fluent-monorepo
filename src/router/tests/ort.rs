@@ -101,9 +101,11 @@ fn role_fleet_registers_under_role_keys_with_implied_tasks() {
         fluent_llm::onnx_config::OnnxTask::LateInteraction
     );
     // Unconfigured roles are not registered.
-    assert!(!registry
-        .config(fluent_llm::onnx_config::OnnxRole::Pii.registry_key())
-        .is_some());
+    assert!(
+        !registry
+            .config(fluent_llm::onnx_config::OnnxRole::Pii.registry_key())
+            .is_some()
+    );
 }
 
 #[cfg(feature = "onnx")]
@@ -218,8 +220,8 @@ fn doc_for_cat_sat() -> spacy_rs::Doc {
 mod map_annotations_tests {
     use super::*;
     use fluent_onnx::TokenAnnotation;
-    use spacy_rs::pipeline::AnnotateError;
     use spacy_rs::AnnotationValidator;
+    use spacy_rs::pipeline::AnnotateError;
 
     fn valid_annotations() -> Vec<Option<TokenAnnotation>> {
         vec![
@@ -260,7 +262,7 @@ mod map_annotations_tests {
         assert_eq!(set.records()[1].head, 1); // cat → sat
         assert_eq!(set.records()[2].head, 0); // sat → self (root)
         assert_eq!(set.records()[3].head, -1); // . → sat
-                                               // The 7-check gate accepts the mapped set (valid tree, closed vocab).
+        // The 7-check gate accepts the mapped set (valid tree, closed vocab).
         set.validate(&AnnotationValidator::new(), &doc)
             .expect("7-check gate passes");
     }
@@ -459,8 +461,8 @@ fn score_span_resolves_canonical_and_respects_threshold() {
 mod onnx_backend_tests {
     use super::*;
     use crate::test_stubs::{RecordingRunner as FakeRunner, StubVocab as TestVocab};
-    use fluent_llm::client::ChatBackend;
     use fluent_llm::ChatMessage;
+    use fluent_llm::client::ChatBackend;
     use fluent_onnx::LlmParams;
 
     fn one_message() -> Vec<ChatMessage> {
@@ -601,7 +603,6 @@ fn stub_registry() -> Arc<OrtSessionRegistry> {
 #[cfg(feature = "onnx")]
 #[tokio::test]
 async fn onnx_weights_lazy_role_loads_on_first_use_and_releases() {
-    use fluent_llm::runtime::LlmWeights;
     let reg = stub_registry();
     let key = fluent_llm::onnx_config::OnnxRole::Llm.registry_key();
     reg.register_with_lifecycle(

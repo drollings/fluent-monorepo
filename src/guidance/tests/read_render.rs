@@ -44,11 +44,13 @@ fn sections_render_in_roadmap_order() {
         ],
         coverage: None,
         claims: Vec::new(),
-        citations: vec![crate::source_ref::SourceRef::from_workspace(
-            std::path::Path::new("/workspace"),
-            std::path::Path::new("src/a.rs"),
-        )
-        .citation(Some(1), Some(3))],
+        citations: vec![
+            crate::source_ref::SourceRef::from_workspace(
+                std::path::Path::new("/workspace"),
+                std::path::Path::new("src/a.rs"),
+            )
+            .citation(Some(1), Some(3)),
+        ],
         gaps: Vec::new(),
         degraded: false,
         tokens_used: 0,

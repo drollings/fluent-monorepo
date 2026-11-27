@@ -21,10 +21,12 @@ fn subclass_transitivity_derives_ac() {
         trigger_predicate: RDFS_SUBCLASS_OF.to_string(),
     });
     let derived = engine.infer(&[ab, bc]).unwrap();
-    assert!(derived
-        .iter()
-        .any(|t| triple_subject_iri(t).as_deref() == Some("Scientist")
-            && triple_object_iri(t).as_deref() == Some("Agent")));
+    assert!(
+        derived
+            .iter()
+            .any(|t| triple_subject_iri(t).as_deref() == Some("Scientist")
+                && triple_object_iri(t).as_deref() == Some("Agent"))
+    );
 }
 
 fn derived_pairs(derived: &[Triple]) -> Vec<(String, String)> {

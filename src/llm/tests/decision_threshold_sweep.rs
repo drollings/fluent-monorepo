@@ -8,8 +8,8 @@
 //! operating point; the control group (all-degraded inputs) must never
 //! `Act` at any swept threshold.
 
-use common_core::calibration::{default_thresholds, sweep_thresholds, GateBars};
-use fluent_llm::decision::{decide_verdict, Decision, ThresholdSet, Verdict};
+use common_core::calibration::{GateBars, default_thresholds, sweep_thresholds};
+use fluent_llm::decision::{Decision, ThresholdSet, Verdict, decide_verdict};
 
 struct Case {
     confidence: f64,

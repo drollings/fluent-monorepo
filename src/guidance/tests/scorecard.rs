@@ -1,4 +1,4 @@
-use super::{render_human, score_metrics, Baseline, Measured, MetricStatus};
+use super::{Baseline, Measured, MetricStatus, render_human, score_metrics};
 
 // Scorecard math over miniature inputs — no fixture, no subprocess:
 // deltas, ratchet pass/fail, exit codes, and the 40-line cap.

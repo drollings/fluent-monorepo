@@ -1,7 +1,7 @@
 //! AUDIT-H2: describe() schema fidelity.
 
-use fluent_wvr::prelude::*;
 use fluent_wvr::WvrSchemaProvider;
+use fluent_wvr::prelude::*;
 
 #[derive(fluent_wvr::FieldAccess, fluent_wvr::Describable)]
 #[allow(dead_code)]

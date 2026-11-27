@@ -2,7 +2,7 @@ use super::*;
 use crate::vocab::Vocab;
 use fluent_concept::ConceptStore;
 use fluent_concept::InMemoryConceptStore;
-use fluent_types::{local_id_of, NodeId};
+use fluent_types::{NodeId, local_id_of};
 
 fn resolver() -> (
     Arc<InMemoryConceptStore>,

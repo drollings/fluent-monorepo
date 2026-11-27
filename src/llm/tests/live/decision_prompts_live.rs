@@ -3,7 +3,7 @@
 //! paths — compiled only with the `live-ai` feature, `#[ignore]`d, and
 //! skipping cleanly without the env contract.
 
-use fluent_llm::client::{block_on, LlmClient};
+use fluent_llm::client::{LlmClient, block_on};
 use fluent_llm::decision::PromptPack;
 
 fn live_env() -> Option<(String, String)> {

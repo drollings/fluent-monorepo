@@ -6,11 +6,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::maintenance::{is_breaker_trip, run_first_run, LoopGuard, MaintenanceQueue};
+use crate::maintenance::{LoopGuard, MaintenanceQueue, is_breaker_trip, run_first_run};
 use crate::offload::{ApplyReport, ApplyVerdict};
 use crate::policy::MaintenancePolicy;
 use crate::query::context_pack::{
-    build_task_pack_screened, screen_pack_items, ContextItem, PackInput, ScreeningMode,
+    ContextItem, PackInput, ScreeningMode, build_task_pack_screened, screen_pack_items,
 };
 
 fn item(text: &str, source: &str) -> ContextItem {

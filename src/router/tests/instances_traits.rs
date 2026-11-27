@@ -1,14 +1,22 @@
 use super::*;
 use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde_json::Value;
 
 use fluent_llm::onnx_config::{
     OnnxConfig, OnnxFleetConfig, OnnxRoleConfig, OnnxTask, ResidencyPolicy,
 };
 use fluent_llm::onnx_session::OrtSessionRegistry;
+use fluent_llm::runtime::LlmRuntimeError;
 use fluent_llm::testutil::StubSessionLoader;
 
+use crate::config::{RouterConfig, SidecarConfig};
+use crate::instances::client::{InstanceClient, InstanceInfo};
+use crate::instances::manager::InstanceManager;
+use crate::instances::pool::InstancePool;
+
 use super::super::stub::StubServer;
-use crate::config::SidecarConfig;
 
 fn sidecar_policy() -> SidecarConfig {
     SidecarConfig::default()
@@ -225,11 +233,13 @@ async fn fleet_list_models_appends_onnx_rows_with_aliases() {
     assert_eq!(onnx_entry["state"], "loaded");
     assert_eq!(onnx_entry["runtime"], "onnx");
     assert_eq!(onnx_entry["pinned"], true);
-    assert!(onnx_entry["aliases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|a| a == "onnx/llm"));
+    assert!(
+        onnx_entry["aliases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "onnx/llm")
+    );
 }
 
 #[tokio::test]

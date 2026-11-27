@@ -303,10 +303,10 @@ fn walk_code_node(
     out: &mut Vec<OwnedEntity>,
 ) {
     for child in node.children_all() {
-        let is_scope =
-            adapter.scope_types.contains(&child.kind()) && adapter.should_enter_scope(child);
-        let is_entity =
-            adapter.entity_types.contains(&child.kind()) && adapter.should_index_entity(child);
+        let is_scope = adapter.scope_types.iter().any(|t| *t == child.kind())
+            && adapter.should_enter_scope(child);
+        let is_entity = adapter.entity_types.iter().any(|t| *t == child.kind())
+            && adapter.should_index_entity(child);
         if is_entity {
             for resolved in adapter.resolve_entities(child) {
                 let name = adapter.extract_name(resolved);
@@ -545,23 +545,29 @@ fn collect_members(
     entity: NodeView<'_>,
     breadcrumb: &[String],
 ) -> Vec<OutlineMember> {
-    struct Visitor<'a> {
+    struct Visitor<'a, 'k> {
         adapter: &'a TsAdapter,
-        entity_kind: &'static str,
+        entity_kind: &'k str,
         entity_start: usize,
         entity_end: usize,
         breadcrumb: Vec<String>,
         members: Vec<OutlineMember>,
         seen: HashSet<String>,
     }
-    fn visit(view: NodeView<'_>, visitor: &mut Visitor<'_>, depth: u32) {
+    fn visit(view: NodeView<'_>, visitor: &mut Visitor<'_, '_>, depth: u32) {
         if visitor.members.len() >= OUTLINE_MAX_MEMBERS || depth > OUTLINE_WALK_MAX_DEPTH {
             return;
         }
         let is_self = view.kind() == visitor.entity_kind
             && view.node.start_byte() == visitor.entity_start
             && view.node.end_byte() == visitor.entity_end;
-        if !is_self && visitor.adapter.entity_types.contains(&view.kind()) {
+        if !is_self
+            && visitor
+                .adapter
+                .entity_types
+                .iter()
+                .any(|t| *t == view.kind())
+        {
             if visitor.adapter.should_index_entity(view) {
                 for resolved in visitor.adapter.resolve_entities(view) {
                     if visitor.members.len() >= OUTLINE_MAX_MEMBERS {
@@ -637,7 +643,7 @@ fn collect_call_names(node: NodeView<'_>) -> Vec<String> {
     let mut calls = Vec::new();
     let mut seen = HashSet::new();
     fn visit(view: NodeView<'_>, calls: &mut Vec<String>, seen: &mut HashSet<String>) {
-        if CALL_TYPES.contains(&view.kind()) {
+        if CALL_TYPES.iter().any(|t| *t == view.kind()) {
             if let Some(name) = extract_call_name(view) {
                 if seen.insert(name.clone()) {
                     calls.push(name);

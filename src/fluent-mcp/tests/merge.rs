@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::*;
-use crate::fanout::{fan_out, FanoutBudgets, SourceOutcome};
+use crate::fanout::{FanoutBudgets, SourceOutcome, fan_out};
 use crate::registry::SourceRegistry;
 use crate::source::{EmptySource, InMemorySource, RankedHit};
 use crate::taxonomy::{NodeId, Scope, SourceDescriptor};

@@ -395,7 +395,7 @@ fn reclaim_stale_file_heals_and_validates_once() {
 #[test]
 #[cfg(unix)]
 fn reclaim_live_holder_stops_with_the_original_error() {
-    use common_core::io::{bind_unix_listener_with_stale_reclaim, ReclaimBindError};
+    use common_core::io::{ReclaimBindError, bind_unix_listener_with_stale_reclaim};
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("live.sock");
     let live = std::os::unix::net::UnixListener::bind(&path).expect("holder binds");
@@ -422,7 +422,7 @@ fn reclaim_live_holder_stops_with_the_original_error() {
 #[test]
 #[cfg(unix)]
 fn reclaim_validation_failure_returns_the_closure_error() {
-    use common_core::io::{bind_unix_listener_with_stale_reclaim, ReclaimBindError};
+    use common_core::io::{ReclaimBindError, bind_unix_listener_with_stale_reclaim};
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("reappear.sock");
     fs::write(&path, b"stale").unwrap();
@@ -450,7 +450,7 @@ fn reclaim_validation_failure_returns_the_closure_error() {
 #[test]
 #[cfg(unix)]
 fn reclaim_unlinkable_path_maps_remove_failure() {
-    use common_core::io::{bind_unix_listener_with_stale_reclaim, ReclaimBindError};
+    use common_core::io::{ReclaimBindError, bind_unix_listener_with_stale_reclaim};
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("dir.sock");
     fs::create_dir(&path).unwrap();
@@ -467,7 +467,7 @@ fn reclaim_unlinkable_path_maps_remove_failure() {
 #[test]
 #[cfg(unix)]
 fn reclaim_zero_budget_never_unlinks() {
-    use common_core::io::{bind_unix_listener_with_stale_reclaim, ReclaimBindError};
+    use common_core::io::{ReclaimBindError, bind_unix_listener_with_stale_reclaim};
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("capped.sock");
     fs::write(&path, b"stale").unwrap();
@@ -486,7 +486,7 @@ fn reclaim_zero_budget_never_unlinks() {
 #[test]
 #[cfg(unix)]
 fn reclaim_exhaustion_returns_bind_after_one_retry() {
-    use common_core::io::{bind_unix_listener_with_stale_reclaim, ReclaimBindError};
+    use common_core::io::{ReclaimBindError, bind_unix_listener_with_stale_reclaim};
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("race.sock");
     fs::write(&path, b"stale").unwrap();
@@ -509,7 +509,7 @@ fn reclaim_exhaustion_returns_bind_after_one_retry() {
 #[test]
 #[cfg(unix)]
 fn reclaim_non_addrinuse_failure_returns_bind_unchanged() {
-    use common_core::io::{bind_unix_listener_with_stale_reclaim, ReclaimBindError};
+    use common_core::io::{ReclaimBindError, bind_unix_listener_with_stale_reclaim};
     let dir = TempDir::new().unwrap();
     let parent = dir.path().join("parent");
     fs::write(&parent, b"not a dir").unwrap();

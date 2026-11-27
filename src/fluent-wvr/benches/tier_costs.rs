@@ -12,12 +12,12 @@
 
 #![recursion_limit = "256"]
 
-use criterion::{criterion_group, criterion_main, Criterion};
+use criterion::{Criterion, criterion_group, criterion_main};
 use fluent_wvr::prelude::*;
 use std::collections::HashMap;
 use std::hint::black_box;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 // ── Fixtures: the same struct serves Tiers 1–3, so fixtures cannot drift ──
 

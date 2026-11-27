@@ -132,8 +132,7 @@ fn genuine_failures_surface_never_swallowed() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join(".guidance-context.json"), "{}").expect("shadow config");
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
-    let node =
-        GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "pins-err").expect("bound");
+    let node = GuidanceNode::bound(db, Some(dir.path().to_path_buf()), "pins-err").expect("bound");
     let bad = SearchPlan {
         routes: Vec::new(),
         ..Default::default()
@@ -200,8 +199,14 @@ fn serving_resolution_drops_callee_cue() {
     let file = ws_root.join("trap.rs");
     let text = "pub fn pins_callee_trap() -> u64 {\n    1\n}\n";
     std::fs::write(&file, text).expect("write");
-    ingest_text_file(db.as_ref(), &pins_file_info("trap", &file, "trap.rs"), text, None, None)
-        .expect("ingest");
+    ingest_text_file(
+        db.as_ref(),
+        &pins_file_info("trap", &file, "trap.rs"),
+        text,
+        None,
+        None,
+    )
+    .expect("ingest");
     let node = GuidanceNode::bound(db, Some(ws_root), "pins-trap").expect("bound");
     let hits = node.recall_fused("pins_callee_trap", 5).expect("recall");
     assert!(!hits.is_empty(), "fixture must recall");

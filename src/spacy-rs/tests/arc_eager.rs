@@ -134,9 +134,11 @@ fn candidate_actions_noun_before_verb() {
         .collect();
     let actions = st.candidate_actions(&pos, &texts, &flags, &labels, &ortho());
     assert!(actions.iter().any(|a| a.move_type == ArcEagerMove::Shift));
-    assert!(actions
-        .iter()
-        .any(|a| a.move_type == ArcEagerMove::Left && a.label == labels.nsubj));
+    assert!(
+        actions
+            .iter()
+            .any(|a| a.move_type == ArcEagerMove::Left && a.label == labels.nsubj)
+    );
     assert!(actions.iter().any(|a| a.move_type == ArcEagerMove::Reduce));
 }
 
@@ -154,9 +156,11 @@ fn candidate_actions_verb_before_noun() {
         .map(|t| vocab.lexicon().get_or_create(t).flags)
         .collect();
     let actions = st.candidate_actions(&pos, &texts, &flags, &labels, &ortho());
-    assert!(actions
-        .iter()
-        .any(|a| a.move_type == ArcEagerMove::Right && a.label == labels.dobj));
+    assert!(
+        actions
+            .iter()
+            .any(|a| a.move_type == ArcEagerMove::Right && a.label == labels.dobj)
+    );
 }
 
 #[test]

@@ -62,8 +62,8 @@ fn noop_runtime_now_returns_instant() {
 
 #[tokio::test]
 async fn noop_runtime_spawn_runs_caller_future() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     let rt = NoopRuntime;
     let ran = Arc::new(AtomicBool::new(false));
     let moved = Arc::clone(&ran);

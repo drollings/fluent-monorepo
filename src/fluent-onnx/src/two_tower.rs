@@ -87,7 +87,7 @@ impl TwoTowerHead {
                 return Err(OrtError::ConfigParse {
                     path: path.display().to_string(),
                     detail: format!("unknown two-tower head kind `{other}` (expected cosine|dot)"),
-                })
+                });
             }
         };
         // The exports declare a consistency between the head kind, its

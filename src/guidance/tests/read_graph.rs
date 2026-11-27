@@ -5,7 +5,7 @@
 //! an in-memory index, no endpoint, no parsing.
 
 use super::graph::{CallerFilter, GraphPlane};
-use super::symbol::{normalize_symbol_query, GuidanceStructureStore, StructureStore};
+use super::symbol::{GuidanceStructureStore, StructureStore, normalize_symbol_query};
 
 fn seed_db() -> crate::query::search_db::GuidanceSearchDb {
     use crate::query::search_db::{FileRecord, FragmentRecord};

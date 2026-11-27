@@ -58,7 +58,7 @@ fn apply_pending_snapshot_preserves_existing_instance() {
 async fn allocate_on_503_creates_instance_and_retries_once() {
     use crate::config::InstanceProfile;
     use crate::instances::stub::StubServer;
-    use crate::instances::{management_base_url, InstanceClient, InstanceManager, InstancePool};
+    use crate::instances::{InstanceClient, InstanceManager, InstancePool, management_base_url};
     use std::sync::Arc as StdArc;
     use std::sync::Mutex;
 

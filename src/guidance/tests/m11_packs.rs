@@ -1,12 +1,12 @@
 //! Pack and bench pins: deterministic task packs with manifests,
 //! impact with tests-touching, and converged-tree bench counters.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tempfile::TempDir;
 
 use crate::query::context_pack::{
-    build_task_pack, impact_report_with_tests, tests_touching, PackInput,
+    PackInput, build_task_pack, impact_report_with_tests, tests_touching,
 };
 
 fn pack_input() -> PackInput {
@@ -34,11 +34,13 @@ fn packs_are_deterministic_with_manifests() {
         second.0.items.len() + second.0.dropped
     );
     // Priority order survives packing: target first.
-    assert!(first
-        .0
-        .items
-        .first()
-        .is_some_and(|item| item.source == "src/a.rs"));
+    assert!(
+        first
+            .0
+            .items
+            .first()
+            .is_some_and(|item| item.source == "src/a.rs")
+    );
     // Manifest covers every kept item exactly once.
     assert_eq!(first.1.citations.len(), first.0.items.len());
     assert_eq!(first.1.hashes.len(), first.0.items.len());
@@ -147,7 +149,7 @@ impl fluent_llm::embeddings::EmbeddingProvider for CountingEmbedding {
 
 #[test]
 fn bench_counters_on_converged_trees() {
-    use crate::index_pipeline::{index_workspace, IndexOptions};
+    use crate::index_pipeline::{IndexOptions, index_workspace};
     use crate::query::search_db::GuidanceSearchDb;
     use crate::selection::FileSelection;
     use std::sync::atomic::AtomicBool;

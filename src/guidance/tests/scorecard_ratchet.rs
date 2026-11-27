@@ -1,6 +1,6 @@
 use super::{
-    apply_baseline_update, baseline_replays, baseline_to_value, score_metrics, Baseline,
-    BaselineUpdateError, Measured,
+    Baseline, BaselineUpdateError, Measured, apply_baseline_update, baseline_replays,
+    baseline_to_value, score_metrics,
 };
 use std::collections::HashMap;
 

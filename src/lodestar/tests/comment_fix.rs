@@ -4,8 +4,8 @@
 //! Hermetic: tempdirs, hand-built scores, no network, no model.
 
 use super::comment_fix::{
-    is_machine_placeholder, is_test_path, read_drafts, read_receipts, rename_doc_text,
-    revert_comment_fix, run_comment_fix, template_stub, CommentFixConfig,
+    CommentFixConfig, is_machine_placeholder, is_test_path, read_drafts, read_receipts,
+    rename_doc_text, revert_comment_fix, run_comment_fix, template_stub,
 };
 use super::detectors::doc_hash;
 use std::collections::BTreeMap;
@@ -77,7 +77,9 @@ fn seed_model_row(state_dir: &Path, file: &str, symbol: &str, doc: &str, verdict
 #[test]
 fn placeholders_are_machine_owned_and_prose_is_not() {
     assert!(is_machine_placeholder("TODO: add documentation"));
-    assert!(is_machine_placeholder("TODO: add documentation for this function"));
+    assert!(is_machine_placeholder(
+        "TODO: add documentation for this function"
+    ));
     assert!(is_machine_placeholder("xxx"));
     assert!(is_machine_placeholder("Lorem ipsum dolor sit amet"));
     assert!(!is_machine_placeholder("TODO: revisit the cache layer"));
@@ -93,7 +95,9 @@ fn generated_stubs_converge_without_firing_detectors() {
     let stub = template_stub("load");
     assert!(super::detectors::template_markers(&stub).is_empty());
     assert!(super::detectors::todo_markers(&stub).is_empty());
-    assert!(super::detectors::dead_refs(&stub, &["load".to_string()].into_iter().collect()).is_empty());
+    assert!(
+        super::detectors::dead_refs(&stub, &["load".to_string()].into_iter().collect()).is_empty()
+    );
 }
 
 #[test]
@@ -139,7 +143,10 @@ fn template_placeholder_regenerates_stub_with_receipt() {
     let report = run_comment_fix(dir.path(), &state(dir.path()), &config()).expect("runs");
     assert_eq!(report.fixed, vec!["a.rs".to_string()]);
     let after = read(dir.path(), "a.rs");
-    assert!(after.contains(&template_stub("load")), "stub lands:\n{after}");
+    assert!(
+        after.contains(&template_stub("load")),
+        "stub lands:\n{after}"
+    );
     assert!(!after.contains("TODO"), "placeholder gone:\n{after}");
     let receipts = read_receipts(&state(dir.path()));
     assert_eq!(receipts.len(), 1);
@@ -157,7 +164,13 @@ fn human_todo_stays_a_draft_not_an_edit() {
     let body = "/// TODO: revisit the cache layer\nfn run() {}\n";
     let dir = fixture(&[("a.rs", body)]);
     let before = read(dir.path(), "a.rs");
-    seed_model_row(&state(dir.path()), "a.rs", "run", "TODO: revisit the cache layer", "stale");
+    seed_model_row(
+        &state(dir.path()),
+        "a.rs",
+        "run",
+        "TODO: revisit the cache layer",
+        "stale",
+    );
     let report = run_comment_fix(dir.path(), &state(dir.path()), &config()).expect("runs");
     assert!(report.fixed.is_empty());
     assert_eq!(read(dir.path(), "a.rs"), before);
@@ -168,12 +181,18 @@ fn human_todo_stays_a_draft_not_an_edit() {
 fn rename_propagates_proven_mapping_with_receipt() {
     let body = "/// Calls `old` then `old` again.\nfn run() {}\nfn new() {}\n";
     let dir = fixture(&[("a.rs", body)]);
-    let report =
-        run_comment_fix(dir.path(), &state(dir.path()), &with_renames(&[("old", "new")]))
-            .expect("runs");
+    let report = run_comment_fix(
+        dir.path(),
+        &state(dir.path()),
+        &with_renames(&[("old", "new")]),
+    )
+    .expect("runs");
     assert_eq!(report.fixed, vec!["a.rs".to_string()]);
     let after = read(dir.path(), "a.rs");
-    assert!(after.contains("Calls `new` then `new` again."), "renamed:\n{after}");
+    assert!(
+        after.contains("Calls `new` then `new` again."),
+        "renamed:\n{after}"
+    );
     assert!(!after.contains("`old`"), "old token gone:\n{after}");
     let receipts = read_receipts(&state(dir.path()));
     assert_eq!(receipts.len(), 1);
@@ -203,7 +222,13 @@ fn model_ok_against_rule_fire_yields_draft() {
     let body = "/// TODO: add documentation\nfn load() {}\n";
     let dir = fixture(&[("a.rs", body)]);
     std::fs::create_dir_all(state(dir.path())).expect("mkdirs");
-    seed_model_row(&state(dir.path()), "a.rs", "load", "TODO: add documentation", "ok");
+    seed_model_row(
+        &state(dir.path()),
+        "a.rs",
+        "load",
+        "TODO: add documentation",
+        "ok",
+    );
     let before = read(dir.path(), "a.rs");
     let report = run_comment_fix(
         dir.path(),
@@ -214,7 +239,10 @@ fn model_ok_against_rule_fire_yields_draft() {
         },
     )
     .expect("runs");
-    assert!(report.fixed.is_empty(), "conflicting tiers never auto-apply");
+    assert!(
+        report.fixed.is_empty(),
+        "conflicting tiers never auto-apply"
+    );
     assert_eq!(read(dir.path(), "a.rs"), before);
     assert!(report.drafts.iter().any(|draft| draft.symbol == "load"));
 }
@@ -224,7 +252,13 @@ fn stale_model_hash_is_ignored_before_acting() {
     let body = "/// TODO: add documentation\nfn load() {}\n";
     let dir = fixture(&[("a.rs", body)]);
     std::fs::create_dir_all(state(dir.path())).expect("mkdirs");
-    seed_model_row(&state(dir.path()), "a.rs", "load", "some other doc text", "ok");
+    seed_model_row(
+        &state(dir.path()),
+        "a.rs",
+        "load",
+        "some other doc text",
+        "ok",
+    );
     let report = run_comment_fix(
         dir.path(),
         &state(dir.path()),
@@ -234,7 +268,11 @@ fn stale_model_hash_is_ignored_before_acting() {
         },
     )
     .expect("runs");
-    assert_eq!(report.fixed, vec!["a.rs".to_string()], "rule tier acts alone");
+    assert_eq!(
+        report.fixed,
+        vec!["a.rs".to_string()],
+        "rule tier acts alone"
+    );
     assert!(read_receipts(&state(dir.path()))[0].model_verdict.is_none());
 }
 
@@ -243,10 +281,19 @@ fn model_stale_without_live_rule_yields_draft() {
     let body = "/// Loads the file from disk.\nfn load() {}\n";
     let dir = fixture(&[("a.rs", body)]);
     std::fs::create_dir_all(state(dir.path())).expect("mkdirs");
-    seed_model_row(&state(dir.path()), "a.rs", "load", "Loads the file from disk.", "stale");
+    seed_model_row(
+        &state(dir.path()),
+        "a.rs",
+        "load",
+        "Loads the file from disk.",
+        "stale",
+    );
     let before = read(dir.path(), "a.rs");
     let report = run_comment_fix(dir.path(), &state(dir.path()), &config()).expect("runs");
-    assert!(report.fixed.is_empty(), "no live corroboration, no auto-apply");
+    assert!(
+        report.fixed.is_empty(),
+        "no live corroboration, no auto-apply"
+    );
     assert_eq!(read(dir.path(), "a.rs"), before);
     assert!(report.drafts.iter().any(|draft| draft.symbol == "load"));
 }
@@ -276,7 +323,9 @@ fn revert_restores_pre_image_and_journals_revert() {
     assert_eq!(reverted.reverted, vec!["a.rs".to_string()]);
     assert_eq!(read(dir.path(), "a.rs"), body);
     assert!(
-        read_receipts(&state(dir.path())).iter().any(|row| row.class == "comment-revert"),
+        read_receipts(&state(dir.path()))
+            .iter()
+            .any(|row| row.class == "comment-revert"),
         "revert itself is journaled"
     );
     let again = revert_comment_fix(dir.path(), &state(dir.path())).expect("second revert");
@@ -289,12 +338,21 @@ fn revert_after_human_edit_skips_with_warning() {
     let body = "/// TODO: add documentation\nfn load() {}\n";
     let dir = fixture(&[("a.rs", body)]);
     run_comment_fix(dir.path(), &state(dir.path()), &config()).expect("apply");
-    std::fs::write(dir.path().join("a.rs"), "/// Human rewrote this.\nfn load() {}\n")
-        .expect("human edit");
+    std::fs::write(
+        dir.path().join("a.rs"),
+        "/// Human rewrote this.\nfn load() {}\n",
+    )
+    .expect("human edit");
     let reverted = revert_comment_fix(dir.path(), &state(dir.path())).expect("revert");
     assert!(reverted.reverted.is_empty());
-    assert!(!reverted.warnings.is_empty(), "human edit is reported, never clobbered");
-    assert_eq!(read(dir.path(), "a.rs"), "/// Human rewrote this.\nfn load() {}\n");
+    assert!(
+        !reverted.warnings.is_empty(),
+        "human edit is reported, never clobbered"
+    );
+    assert_eq!(
+        read(dir.path(), "a.rs"),
+        "/// Human rewrote this.\nfn load() {}\n"
+    );
 }
 
 #[test]
@@ -311,7 +369,10 @@ fn docstring_style_defers_to_drafts() {
     let body = "def load():\n    \"\"\"TODO: add documentation\"\"\"\n    pass\n";
     let dir = fixture(&[("b.py", body)]);
     let report = run_comment_fix(dir.path(), &state(dir.path()), &config()).expect("runs");
-    assert!(report.fixed.is_empty(), "docstring surgery ships separately");
+    assert!(
+        report.fixed.is_empty(),
+        "docstring surgery ships separately"
+    );
     assert_eq!(read(dir.path(), "b.py"), body);
     assert!(report.drafts.iter().any(|draft| draft.symbol == "load"));
 }

@@ -1,8 +1,8 @@
 use super::*;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 fn png_bytes(payload_len: usize) -> Vec<u8> {
@@ -13,9 +13,9 @@ fn png_bytes(payload_len: usize) -> Vec<u8> {
 
 fn fetch_fn(
     fetch: impl Fn(String) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, ImageError>> + Send>>
-        + Send
-        + Sync
-        + 'static,
+    + Send
+    + Sync
+    + 'static,
 ) -> ImageFetch {
     let fetch: ImageFetch = Arc::new(fetch);
     fetch

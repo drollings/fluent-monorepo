@@ -404,7 +404,7 @@ pub fn parse_sufficiency_cases(text: &str) -> Result<Vec<SufficiencyCase>, Strin
                 return Err(format!(
                     "line {}: unknown expected `{other:?}` (answer|refuse)",
                     index + 1
-                ))
+                ));
             }
         };
         let control = value

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 fn write_sample_tokenizer(dir: &Path) -> PathBuf {
     // A minimal BPE-style tokenizer that splits words on whitespace and
     // punctuation so subword offsets are observable.
-    let json = r####"{
+    let json = r###"{
         "version": "1.0",
         "truncation": null,
         "padding": null,
@@ -27,7 +27,7 @@ fn write_sample_tokenizer(dir: &Path) -> PathBuf {
             "continuing_subword_prefix": "##",
             "max_input_chars_per_word": 100
         }
-    }"####;
+    }"###;
     let path = dir.join("tokenizer.json");
     std::fs::write(&path, json).unwrap();
     path

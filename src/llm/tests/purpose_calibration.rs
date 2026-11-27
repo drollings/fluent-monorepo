@@ -1,4 +1,4 @@
-use crate::decision::{authorize, CalibrationRegistry, CaseProvenance, ScoredCase};
+use crate::decision::{CalibrationRegistry, CaseProvenance, ScoredCase, authorize};
 use crate::purpose::{MediaKind, PurposeGate};
 
 struct Fixture {

@@ -2375,7 +2375,7 @@ fn quick_profile() -> InstanceProfile {
 
 #[test]
 fn residency_admission_load_bytes_adds_kv_window() {
-    use super::manager::{estimated_kv_bytes, KV_BYTES_PER_TOKEN};
+    use super::manager::{KV_BYTES_PER_TOKEN, estimated_kv_bytes};
     assert_eq!(
         estimated_kv_bytes(8192),
         8192 * KV_BYTES_PER_TOKEN,

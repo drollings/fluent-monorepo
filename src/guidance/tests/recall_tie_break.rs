@@ -3,7 +3,9 @@
 //! first: ties record scores, order holds, absent/failing backends
 //! degrade to empty scores.
 
-use crate::query::recall::{run_recall_with_policy, RecallError, RecallPolicy, RecallStorage, SearchMode};
+use crate::query::recall::{
+    RecallError, RecallPolicy, RecallStorage, SearchMode, run_recall_with_policy,
+};
 use crate::search_types::{
     CodeSymbolType, Entity, EntityFragment, EntityMetadata, FileInfo, FragmentContent,
     FragmentSpan, SearchPlan, SearchPlanRoute, SearchPlanRouteMode, StorageFilter, StorageHit,
@@ -19,13 +21,29 @@ struct TieEntity {
 }
 
 const TIED: [TieEntity; 2] = [
-    TieEntity { id: "tie-a", file_id: "file-a", symbol: "run_ladder" },
-    TieEntity { id: "tie-b", file_id: "file-b", symbol: "run_ladder" },
+    TieEntity {
+        id: "tie-a",
+        file_id: "file-a",
+        symbol: "run_ladder",
+    },
+    TieEntity {
+        id: "tie-b",
+        file_id: "file-b",
+        symbol: "run_ladder",
+    },
 ];
 
 const DISTINCT: [TieEntity; 2] = [
-    TieEntity { id: "ent-a", file_id: "file-a", symbol: "alpha_thing" },
-    TieEntity { id: "ent-b", file_id: "file-b", symbol: "beta_thing" },
+    TieEntity {
+        id: "ent-a",
+        file_id: "file-a",
+        symbol: "alpha_thing",
+    },
+    TieEntity {
+        id: "ent-b",
+        file_id: "file-b",
+        symbol: "beta_thing",
+    },
 ];
 
 fn tie_file(id: &str) -> FileInfo {
@@ -74,7 +92,9 @@ fn tie_entity(entity: &TieEntity) -> Entity {
         id: entity.id.to_string(),
         file_id: entity.file_id.to_string(),
         range: FragmentSpan::File,
-        content: FragmentContent::Text { text: String::new() },
+        content: FragmentContent::Text {
+            text: String::new(),
+        },
         metadata: None,
     }
 }
@@ -163,10 +183,7 @@ impl RecallStorage for TieStorage {
         Ok(Vec::new())
     }
 
-    fn get_entity(
-        &self,
-        entity_id: &str,
-    ) -> Result<Option<(Entity, FileInfo)>, RecallError> {
+    fn get_entity(&self, entity_id: &str) -> Result<Option<(Entity, FileInfo)>, RecallError> {
         Ok(self
             .entities
             .iter()
@@ -188,7 +205,9 @@ struct CountingEmbedder {
 
 impl CountingEmbedder {
     fn new() -> Self {
-        Self { calls: AtomicUsize::new(0) }
+        Self {
+            calls: AtomicUsize::new(0),
+        }
     }
 }
 
@@ -238,9 +257,13 @@ fn tied_exact_names_record_ann_scores_without_reorder() {
     let plan = fused_plan("run_ladder");
     let mut policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
     policy.file_cap = None;
-    let output = run_recall_with_policy(&plan, &storage, Some(&embedder), None, policy)
-        .expect("recall");
-    let ids: Vec<&str> = output.hits.iter().map(|hit| hit.entity.id.as_str()).collect();
+    let output =
+        run_recall_with_policy(&plan, &storage, Some(&embedder), None, policy).expect("recall");
+    let ids: Vec<&str> = output
+        .hits
+        .iter()
+        .map(|hit| hit.entity.id.as_str())
+        .collect();
     assert_eq!(ids, vec!["tie-a", "tie-b"], "shadow never reorders");
     assert_eq!(
         output.stats.tie_break,
@@ -257,8 +280,8 @@ fn distinct_symbols_record_no_scores_and_skip_embedding() {
     let plan = fused_plan("alpha_thing beta_thing");
     let mut policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
     policy.file_cap = None;
-    let output = run_recall_with_policy(&plan, &storage, Some(&embedder), None, policy)
-        .expect("recall");
+    let output =
+        run_recall_with_policy(&plan, &storage, Some(&embedder), None, policy).expect("recall");
     assert!(!output.hits.is_empty());
     assert!(output.stats.tie_break.is_empty());
     assert_eq!(
@@ -287,8 +310,8 @@ fn failing_vector_backend_keeps_lexical_hits() {
     let plan = fused_plan("run_ladder");
     let mut policy = RecallPolicy::for_surface(&plan, SearchMode::Fuse);
     policy.file_cap = None;
-    let output = run_recall_with_policy(&plan, &storage, Some(&embedder), None, policy)
-        .expect("recall");
+    let output =
+        run_recall_with_policy(&plan, &storage, Some(&embedder), None, policy).expect("recall");
     assert_eq!(output.hits.len(), 2, "fail-open keeps lexical hits");
     assert!(output.stats.tie_break.is_empty());
 }

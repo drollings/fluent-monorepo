@@ -35,13 +35,14 @@ members = [
 
 [workspace.package]
 version = "0.2.0"
-edition = "2021"
+edition = "2024"
+rust-version = "1.85"
 
 [workspace.dependencies]
 # CLI & FS
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4.6.9", features = ["derive", "color", "env"] }
 clap_complete = "4"
-notify = "7"
+notify = "8.2.2"
 blake3 = "1.8"
 
 # Strings
@@ -49,8 +50,8 @@ smol_str = { version = "0.3", features = ["serde"] }
 internment = { version = "0.8", features = ["arc", "serde"] }
 
 # Data
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = "1.0.154"
 
 # Builders
 bon = "3"
@@ -75,28 +76,34 @@ flatbuffers = "25"
 async-openai = "0.28"
 
 # Parsing
-tree-sitter = "0.25"
+tree-sitter = "0.27.2"
 tree-sitter-zig = "1.1.2"
 tree-sitter-python = "0.25.0"
 tree-sitter-rust = "0.24.2"
-tree-sitter-c = "0.24"
-tree-sitter-cpp = "0.23"
-tree-sitter-go = "0.25"
-tree-sitter-java = "0.23"
-tree-sitter-javascript = "0.25"
-tree-sitter-typescript = "0.23"
+tree-sitter-c = "0.24.2"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-go = "0.25.0"
+tree-sitter-java = "0.23.5"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-typescript = "0.23.2"
 
 # File discovery
-ignore = "0.4"
+ignore = "0.4.34"
 
 # Async
-tokio = { version = "1", features = ["full"] }
-async-trait = "0.1"
+tokio = { version = "1.54.1", features = ["full"] }
+async-trait = "0.1.92"
 
 # HTTP
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+# reqwest 0.13.5 matches codanna. `stream` preserves the SSE/chunked
+# forwarding used by fluent-concurrency (`bytes_stream` is feature-gated).
+# `rustls` is the 0.13 successor of the old `rustls-tls` auto-provider
+# (codanna uses `rustls-no-provider` + manual ring install; we keep the
+# auto provider so the many plaintext-test `Client::new()` call sites
+# don't need a provider installed first).
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls"] }
 base64 = "0.22"
-axum = { version = "0.8", features = ["ws"] }
+axum = { version = "0.8.9", features = ["ws"] }
 hyper = { version = "1", default-features = false, features = ["server", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "server", "http1"] }
 http-body = "1"
@@ -108,7 +115,7 @@ tokio-tungstenite = "0.29"
 
 
 # Testing
-tempfile = "3"
+tempfile = "3.27.0"
 httpmock = "0.7"
 
 # Randomness
@@ -128,7 +135,7 @@ fastrand = "2"
 # `/lib64/libonnxruntime.so.1.28.0` is linked in for GPU inference; it also
 # disables the CPU-prebuilt download, so the loader probes the linked runtime at
 # load time and fails open to CPU with a loud warning when MIGraphX is absent.
-ort = { version = "2.0.0-rc.13", features = ["migraphx", "load-dynamic"] }
+ort = { version = "=2.0.0-rc.15", features = ["migraphx", "load-dynamic"] }
 tokenizers = { version = "0.23.1", default-features = false, features = ["fancy-regex"] }
 
 # Macros
@@ -137,7 +144,7 @@ quote = "1"
 proc-macro2 = "1"
 
 # Domain: protopyne-rs money/time
-chrono = { version = "0.4", features = ["serde"] }
+chrono = { version = "0.4.45", features = ["serde"] }
 rust_decimal = { version = "1", features = ["serde", "maths"] }
 csv = { version = "1" }
 
@@ -146,20 +153,20 @@ csv = { version = "1" }
 libc = "0.2"
 getrandom = "0.2"
 httpdate = "1.0"
-sha2 = "0.10"
-thiserror = "2"
-tracing = "0.1"
-memmap2 = "0.9"
+sha2 = "0.11.1"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+memmap2 = "0.9.12"
 fs2 = "0.4"
 time = "0.3"
-regex = "1"
+regex = "1.13.2"
 # Lookbehind-capable regex engine for the tokenizer's affix patterns
 # (spacy/lang/punctuation.py uses `(?<=...)`), pure Rust, no unsafe.
 fancy-regex = "0.14"
-dashmap = "6"
+dashmap = "6.2.1"
 lru = "0.13"
 which = "4"
-dirs = "6"
+dirs = "7.0.0"
 hnsw_rs = "0.3"
 anndists = "0.1"
 

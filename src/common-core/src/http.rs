@@ -58,7 +58,7 @@ pub fn test_http_client() -> &'static reqwest::Client {
     TEST.get_or_init(|| {
         reqwest::Client::builder()
             .pool_max_idle_per_host(0)
-            .timeout(Duration::from_mins(1))
+            .timeout(Duration::from_secs(60))
             .build()
             .expect("build test reqwest client")
     })

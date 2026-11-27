@@ -1,7 +1,7 @@
 //! Source-scope classification invariants.
 
 use crate::search_types::FileKind;
-use crate::source_scope::{classify, is_fixture_path, SourceScope};
+use crate::source_scope::{SourceScope, classify, is_fixture_path};
 
 #[test]
 fn product_code_is_product() {

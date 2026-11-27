@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
-use fluent_llm::client::{block_on, LlmClient};
+use fluent_llm::client::{LlmClient, block_on};
 use fluent_llm::decision::ScriptedDecideBackend;
 use fluent_llm::decision::{
-    dispatch, dispatch_component, filter_set, handler_fn, mask_and, mask_not, mask_or,
-    partition_set, semantic_all, semantic_any, sort_positions, switch, switch_stable, Decision,
-    DecisionError, FilterFallback, FlowAsk, Ranked, SetItem, SortItem, VTable,
+    Decision, DecisionError, FilterFallback, FlowAsk, Ranked, SetItem, SortItem, VTable, dispatch,
+    dispatch_component, filter_set, handler_fn, mask_and, mask_not, mask_or, partition_set,
+    semantic_all, semantic_any, sort_positions, switch, switch_stable,
 };
 use fluent_wvr::{WorkContext, WorkOutput, WvrComponent, WvrWorkUnit};
 
@@ -416,14 +416,16 @@ fn filter_set_fallback_rules() {
     ));
     assert_eq!(got, vec![0]);
     // Empty input stays empty under either fallback.
-    assert!(block_on(filter_set(
-        &canned(yes(0.9)),
-        &[],
-        "relevant?",
-        &ask,
-        FilterFallback::KeepAll
-    ))
-    .is_empty());
+    assert!(
+        block_on(filter_set(
+            &canned(yes(0.9)),
+            &[],
+            "relevant?",
+            &ask,
+            FilterFallback::KeepAll
+        ))
+        .is_empty()
+    );
 }
 
 #[test]
@@ -585,12 +587,14 @@ fn switch_and_switch_ref_agree_on_winner() {
     use fluent_llm::decision::switch_ref;
     let ask = FlowAsk::ask(0.5);
     let one_shot = VTable::new()
-        .arm(["red"], handler_fn(|d: Decision| async move {
-            format!("R:{}", d.label)
-        }))
-        .arm(["blue"], handler_fn(|_: Decision| async move {
-            "B".to_string()
-        }));
+        .arm(
+            ["red"],
+            handler_fn(|d: Decision| async move { format!("R:{}", d.label) }),
+        )
+        .arm(
+            ["blue"],
+            handler_fn(|_: Decision| async move { "B".to_string() }),
+        );
     let (out, decision) = block_on(switch(
         &client(vec![Ok(choice("blue", 0.9))]),
         "st",
@@ -624,8 +628,14 @@ fn switch_and_switch_ref_agree_on_winner() {
 fn switch_below_gate_resolves_default_without_decision() {
     let ask = FlowAsk::ask(0.8);
     let table = VTable::new()
-        .arm(["red"], handler_fn(|_: Decision| async move { "R".to_string() }))
-        .arm(["blue"], handler_fn(|_: Decision| async move { "B".to_string() }));
+        .arm(
+            ["red"],
+            handler_fn(|_: Decision| async move { "R".to_string() }),
+        )
+        .arm(
+            ["blue"],
+            handler_fn(|_: Decision| async move { "B".to_string() }),
+        );
     let (out, decision) = block_on(switch(
         &client(vec![Ok(choice("blue", 0.6))]),
         "st",
@@ -644,8 +654,14 @@ fn switch_rejects_degraded_high_mass() {
     let mut degraded = choice("blue", 0.95);
     degraded.degraded = true;
     let table = VTable::new()
-        .arm(["red"], handler_fn(|_: Decision| async move { "R".to_string() }))
-        .arm(["blue"], handler_fn(|_: Decision| async move { "B".to_string() }));
+        .arm(
+            ["red"],
+            handler_fn(|_: Decision| async move { "R".to_string() }),
+        )
+        .arm(
+            ["blue"],
+            handler_fn(|_: Decision| async move { "B".to_string() }),
+        );
     let (out, decision) = block_on(switch(
         &client(vec![Ok(degraded)]),
         "st",

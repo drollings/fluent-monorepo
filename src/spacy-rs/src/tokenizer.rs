@@ -251,10 +251,7 @@ fn compile_regexes(config: &TokenizerConfig) -> Result<CompiledRegexes, SpacyErr
 /// members first (registration order), then the remainder. `freeze`
 /// and `import_compiled` share this — the tables never depend on
 /// which path built them.
-fn assemble_tables(
-    matched: &[Arc<SpecialRule>],
-    rest: &[Arc<SpecialRule>],
-) -> FrozenTables {
+fn assemble_tables(matched: &[Arc<SpecialRule>], rest: &[Arc<SpecialRule>]) -> FrozenTables {
     let mut specials = HashMap::new();
     let mut rules = HashMap::new();
     for rule in matched.iter().chain(rest.iter()) {
@@ -459,19 +456,13 @@ impl Tokenizer {
         // Registration order is preserved in both the matcher vec and each
         // first-orth bucket, so phrase-match resolution (including same-span
         // ties) agrees with the pre-freeze scan order.
-        let matched_keys: HashSet<&str> = staged
-            .iter()
-            .map(|rule| rule.key.as_str())
-            .collect();
+        let matched_keys: HashSet<&str> = staged.iter().map(|rule| rule.key.as_str()).collect();
         let mut rest: Vec<(String, Arc<SpecialRule>)> = staged_rules
             .into_iter()
             .filter(|(key, _)| !matched_keys.contains(key.as_str()))
             .collect();
         rest.sort_by(|left, right| left.0.cmp(&right.0));
-        let rest: Vec<Arc<SpecialRule>> = rest
-            .into_iter()
-            .map(|(_, rule)| rule)
-            .collect();
+        let rest: Vec<Arc<SpecialRule>> = rest.into_iter().map(|(_, rule)| rule).collect();
         self.freeze_from(&staged, &rest);
     }
 

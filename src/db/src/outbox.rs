@@ -121,7 +121,9 @@ pub fn claim_batch(
     }
     let ids: Vec<i64> = rows.iter().map(|e| e.id).collect();
     let placeholders = crate::sqlite::in_clause_or_null(ids.len());
-    let sql = format!("UPDATE outbox SET claimed_at_ms = ?1, attempts = attempts + 1 WHERE id IN ({placeholders})");
+    let sql = format!(
+        "UPDATE outbox SET claimed_at_ms = ?1, attempts = attempts + 1 WHERE id IN ({placeholders})"
+    );
     let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(ids.len() + 1);
     params.push(rusqlite::types::Value::Integer(now_ms));
     for id in &ids {

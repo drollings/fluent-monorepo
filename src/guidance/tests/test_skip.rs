@@ -14,7 +14,7 @@ fn gen_refuses_test_paths() {
     std::fs::write(&test_file, "pub fn foo() void {}").expect("write");
     let guidance_dir = dir.path().join(".guidance");
     let mut engine = SyncEngine::new(guidance_dir, source_dir);
-    let error = engine.gen(&test_file).expect_err("test path refused");
+    let error = engine.generate(&test_file).expect_err("test path refused");
     assert!(error.to_string().contains("test path skipped"), "{error}");
 }
 

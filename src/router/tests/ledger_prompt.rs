@@ -1,8 +1,8 @@
 use super::*;
 use std::sync::Arc;
 
-use crate::node_store::new_node;
 use crate::node_store::ContentNodeStore;
+use crate::node_store::new_node;
 use fluent_knowledge::views::{Lod, ParallelLedger};
 use fluent_types::NodeId;
 

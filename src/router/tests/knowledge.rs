@@ -1,6 +1,6 @@
 use super::*;
-use fluent_wvr::capability::CURRENT_CAPS;
 use fluent_wvr::CapabilitySet;
+use fluent_wvr::capability::CURRENT_CAPS;
 use std::sync::Arc;
 
 fn caps() -> CapabilitySet {

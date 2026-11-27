@@ -18,8 +18,8 @@ use common_core::score::{ScoreDimension, ScoreMatrix};
 use common_core::string::contains_token;
 #[allow(unused_imports)]
 use common_core::{
-    retry_async, BitSetDrift, CapabilityInterner, ConcurrentRegistry, KeyedRegistry,
-    LatencyHistogram, LoadCache,
+    BitSetDrift, CapabilityInterner, ConcurrentRegistry, KeyedRegistry, LatencyHistogram,
+    LoadCache, retry_async,
 };
 
 const VISION: &str = include_str!("../../../doc/common-core/VISION.md");

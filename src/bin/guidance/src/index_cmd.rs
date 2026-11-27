@@ -97,10 +97,10 @@ pub fn run_index(
                 continue;
             }
             let mut engine = SyncEngine::new(guidance_dir.clone(), src_dir.clone());
-            let (gen, fail) = engine
+            let (done_count, fail) = engine
                 .gen_scoped(src_dir)
                 .map_err(|error| format!("index failed: {error}"))?;
-            generated += gen;
+            generated += done_count;
             failed += fail;
         }
         return Ok((generated, failed));

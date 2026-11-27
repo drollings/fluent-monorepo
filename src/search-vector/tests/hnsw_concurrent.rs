@@ -8,8 +8,8 @@
 
 use super::HnswIndex;
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use crate::math::{try_bytes_to_vec, vec_to_bytes};

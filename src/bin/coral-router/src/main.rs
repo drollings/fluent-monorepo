@@ -516,7 +516,7 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
                 None => {
                     return Err(
                         "--host requires --port or a port in config server.bind_addr".into(),
-                    )
+                    );
                 }
             }
         }

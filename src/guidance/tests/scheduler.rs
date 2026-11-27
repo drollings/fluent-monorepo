@@ -5,8 +5,8 @@
 use crate::scheduler::{
     BoxFuture, JobContext, JobError, JobReason, JobRun, JobScheduler, JobState, SubmitJob,
 };
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 fn run_ok() -> JobRun {

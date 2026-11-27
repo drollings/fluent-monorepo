@@ -1,7 +1,7 @@
 //! Decision types + pure policy tests (tests-first).
 
 use fluent_llm::decision::{
-    decide_verdict, normalized_inverse_entropy, Decision, DecisionError, ThresholdSet, Verdict,
+    Decision, DecisionError, ThresholdSet, Verdict, decide_verdict, normalized_inverse_entropy,
 };
 
 fn sample_distribution() -> Vec<(String, f64)> {
@@ -200,24 +200,30 @@ fn noul_verdict_is_directional_in_p_yes() {
 
 #[test]
 fn invalid_thresholds_rejected() {
-    assert!(ThresholdSet {
-        act: 1.5,
-        review: 0.5
-    }
-    .validate()
-    .is_err());
-    assert!(ThresholdSet {
-        act: 0.5,
-        review: 0.8
-    }
-    .validate()
-    .is_err());
-    assert!(ThresholdSet {
-        act: 0.8,
-        review: 0.5
-    }
-    .validate()
-    .is_ok());
+    assert!(
+        ThresholdSet {
+            act: 1.5,
+            review: 0.5
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        ThresholdSet {
+            act: 0.5,
+            review: 0.8
+        }
+        .validate()
+        .is_err()
+    );
+    assert!(
+        ThresholdSet {
+            act: 0.8,
+            review: 0.5
+        }
+        .validate()
+        .is_ok()
+    );
 }
 
 #[test]

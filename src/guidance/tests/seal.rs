@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::clippy::ClippyReport;
 use crate::fidelity::CfgMatrix;
 use crate::gates::TestReport;
-use crate::seal::{budgets, discover_packages, run_seal, BuildVerdict, ExitCode, SealCtx};
+use crate::seal::{BuildVerdict, ExitCode, SealCtx, budgets, discover_packages, run_seal};
 
 fn matrix_stub(
     reports: std::collections::HashMap<String, ClippyReport>,

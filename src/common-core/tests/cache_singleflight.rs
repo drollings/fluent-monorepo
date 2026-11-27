@@ -6,8 +6,8 @@
 
 use common_core::cache::*;
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Arc, Barrier,
+    atomic::{AtomicUsize, Ordering},
 };
 use std::time::{Duration, Instant};
 

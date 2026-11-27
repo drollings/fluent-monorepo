@@ -1,4 +1,4 @@
-use fluent_concurrency::scope::{scoped, Scope, ScopeCloseReport};
+use fluent_concurrency::scope::{Scope, ScopeCloseReport, scoped};
 use fluent_wvr::{CapabilitySet, FsCapability};
 
 #[tokio::test]

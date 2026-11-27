@@ -664,7 +664,7 @@ impl DependencySession {
 /// How often the server sweeps expired KV snapshot *metadata* from the cold
 /// tier. The TTL is days (7 by default); hourly is plenty and keeps the
 /// in-memory index bounded without hot-path cost.
-pub const SESSION_SNAPSHOT_SWEEP_INTERVAL: Duration = Duration::from_hours(1);
+pub const SESSION_SNAPSHOT_SWEEP_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// Process-wide registry of `DependencySession`s keyed by `session_id`.
 ///

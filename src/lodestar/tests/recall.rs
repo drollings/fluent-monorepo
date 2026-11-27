@@ -2,7 +2,7 @@
 //! cascades, fusion arithmetic, deep-vector floors, and per-route
 //! tripwires. Hermetic: tempdirs, stub vectors, no model.
 
-use super::recall::{fuse, recall, Route, RouteHits, RRF_K};
+use super::recall::{RRF_K, Route, RouteHits, fuse, recall};
 use std::path::Path;
 
 fn fixture(root: &Path) {
@@ -180,7 +180,7 @@ fn limit_truncates_after_fusion() {
     assert_eq!(out.hits.len(), 1);
 }
 
-use super::recall::{recall_with, RecallConfig};
+use super::recall::{RecallConfig, recall_with};
 
 fn plural_fixture(root: &Path) {
     std::fs::write(root.join("app.rs"), "fn file() {}\nfn keeper() {}\n").expect("write");
@@ -436,9 +436,8 @@ fn edge_overlap_promotes_query_named_edges() {
     let (conn, _) = build(dir.path());
     let keeper = overlap_scored(&overlap_id(&conn, "keeper"), 1.0, 1);
     let wicket = overlap_scored(&overlap_id(&conn, "wicket"), 1.0, 2);
-    let (hits, report) =
-        super::recall::promote_edge_overlap(&conn, "wicket", vec![keeper, wicket])
-            .expect("promote");
+    let (hits, report) = super::recall::promote_edge_overlap(&conn, "wicket", vec![keeper, wicket])
+        .expect("promote");
     assert_eq!(hits[0].id, overlap_id(&conn, "keeper"));
     assert_eq!(report.promoted, 1);
     let keeper = overlap_scored(&overlap_id(&conn, "keeper"), 1.0, 1);
@@ -461,8 +460,7 @@ fn edge_overlap_is_a_permutation_and_empty_safe() {
     let keeper = overlap_scored(&overlap_id(&conn, "keeper"), 0.5, 1);
     let plain = overlap_scored(&overlap_id(&conn, "uniquesym"), 1.0, 2);
     let (hits, _) =
-        super::recall::promote_edge_overlap(&conn, "wicket", vec![keeper, plain])
-            .expect("promote");
+        super::recall::promote_edge_overlap(&conn, "wicket", vec![keeper, plain]).expect("promote");
     let mut ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
     ids.sort_unstable();
     let keeper_id = overlap_id(&conn, "keeper");
@@ -533,10 +531,22 @@ fn doc_confined_recall_is_a_subset_of_phrase_recall() {
     for query in ["keeper wicket", "loads the thing", "zzzqqq"] {
         let groups = super::lemma::lemma_groups(query);
         let cjk = common_core::string::cjk_bigrams(query);
-        let phrase = super::index::search_expanded(&conn, &groups, &cjk, 10, &super::index::SearchFilter::all())
-            .expect("phrase");
-        let doc = super::index::search_expanded_doc(&conn, &groups, &cjk, 10, &super::index::SearchFilter::all())
-            .expect("doc");
+        let phrase = super::index::search_expanded(
+            &conn,
+            &groups,
+            &cjk,
+            10,
+            &super::index::SearchFilter::all(),
+        )
+        .expect("phrase");
+        let doc = super::index::search_expanded_doc(
+            &conn,
+            &groups,
+            &cjk,
+            10,
+            &super::index::SearchFilter::all(),
+        )
+        .expect("doc");
         let phrase_ids: std::collections::BTreeSet<String> =
             phrase.into_iter().map(|hit| hit.id).collect();
         for hit in doc {

@@ -467,7 +467,7 @@ fn list_shape(ty: &syn::Type, meta: &FieldMeta) -> Result<Option<ListShape>, syn
                     return Err(syn::Error::new_spanned(
                         ty,
                         "`items` on Vec<T> requires an element type",
-                    ))
+                    ));
                 }
             };
             let len = meta.items.ok_or_else(|| {
@@ -491,7 +491,7 @@ fn list_shape(ty: &syn::Type, meta: &FieldMeta) -> Result<Option<ListShape>, syn
                     return Err(syn::Error::new_spanned(
                         &array.len,
                         "`[T; N]` needs a literal length",
-                    ))
+                    ));
                 }
             };
             if let Some(declared) = meta.items {

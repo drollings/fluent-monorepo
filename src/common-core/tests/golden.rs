@@ -1,4 +1,4 @@
-use common_core::golden::{compare_series, MismatchKind};
+use common_core::golden::{MismatchKind, compare_series};
 
 fn some(v: &[f64]) -> Vec<Option<f64>> {
     v.iter().copied().map(Some).collect()

@@ -118,10 +118,13 @@ fn human_prose_stays_byte_identical_with_drafts() {
         body
     );
     let drafts = report.get("drafts").expect("drafts");
-    assert!(drafts.as_array().expect("array").iter().any(|draft| draft
-        .get("symbol")
-        .and_then(|symbol| symbol.as_str())
-        == Some("run")));
+    assert!(
+        drafts
+            .as_array()
+            .expect("array")
+            .iter()
+            .any(|draft| draft.get("symbol").and_then(|symbol| symbol.as_str()) == Some("run"))
+    );
 }
 
 #[test]

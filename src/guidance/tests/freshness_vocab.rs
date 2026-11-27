@@ -150,11 +150,13 @@ fn strict_serves_fresh_and_default_serves_labelled() {
 fn helpers_name_the_axis() {
     assert!(Freshness::Pending { revision: 9 }.is_pending());
     assert!(!Freshness::Fresh { revision: 9 }.is_pending());
-    assert!(Freshness::DependentStale {
-        indexed_revision: 7,
-        dirty_revision: 7,
-    }
-    .is_dependent_stale());
+    assert!(
+        Freshness::DependentStale {
+            indexed_revision: 7,
+            dirty_revision: 7,
+        }
+        .is_dependent_stale()
+    );
     assert!(!Freshness::Fresh { revision: 7 }.is_dependent_stale());
     assert!(Freshness::Fresh { revision: 7 }.is_fresh());
     assert!(!Freshness::Pending { revision: 9 }.is_fresh());

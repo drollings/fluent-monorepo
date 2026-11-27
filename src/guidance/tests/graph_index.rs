@@ -3,9 +3,9 @@
 //! L4 re-rank with role-coverage tiebreak.
 
 use crate::ast_parser::AstParser;
+use crate::extractor::ExtractSource;
 use crate::extractor::adapter::{format_for_extension, resolve_adapter};
 use crate::extractor::code::harvest_file_entities;
-use crate::extractor::ExtractSource;
 use crate::graph_index::{
     ContextDirection, ContextFamily, GraphIndex, GraphQuerySignals, HarvestInput,
 };
@@ -962,12 +962,16 @@ fn shallow_expansion_covers_dependencies_and_stays_depth_one() {
         "{from_a:?}"
     );
     let from_b = graph.expand_shallow(&["/repo/b.rs".to_string()]);
-    assert!(from_b
-        .iter()
-        .any(|e| e.file == "/repo/a.rs" && e.direction == ContextDirection::Dependent));
-    assert!(from_b
-        .iter()
-        .any(|e| e.file == "/repo/ext.rs" && e.direction == ContextDirection::Dependency));
+    assert!(
+        from_b
+            .iter()
+            .any(|e| e.file == "/repo/a.rs" && e.direction == ContextDirection::Dependent)
+    );
+    assert!(
+        from_b
+            .iter()
+            .any(|e| e.file == "/repo/ext.rs" && e.direction == ContextDirection::Dependency)
+    );
 }
 
 #[test]
@@ -1322,9 +1326,11 @@ fn dot_slash_spelling_resolves_to_original_spelling() {
     );
     assert_eq!(edge.tier, crate::graph_index::EdgeTier::Resolved);
     // The resolved file joins the dependents closure under the same spelling.
-    assert!(graph
-        .dependents_closure(&["./src/pkg/src/a.rs".to_string()])
-        .contains(&"./src/pkg/src/sub/b.rs".to_string()));
+    assert!(
+        graph
+            .dependents_closure(&["./src/pkg/src/a.rs".to_string()])
+            .contains(&"./src/pkg/src/sub/b.rs".to_string())
+    );
 }
 
 #[test]

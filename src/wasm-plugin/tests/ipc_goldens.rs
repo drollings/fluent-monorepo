@@ -7,7 +7,7 @@
 //! errors — the old codec's silent-empty behavior must never reappear.
 
 use super::*;
-use crate::gen;
+use crate::generated;
 
 fn request_fixture() -> ExecuteRequestData {
     ExecuteRequestData {
@@ -122,18 +122,18 @@ fn oversized_buffer_is_rejected_without_parsing() {
 fn version_mismatch_is_rejected() {
     // A v2 envelope on a v1 decoder: build manually via the table API.
     let mut fbb = flatbuffers::FlatBufferBuilder::new();
-    let table = gen::create_execute_request(
+    let table = generated::create_execute_request(
         &mut fbb,
-        &gen::ExecuteRequestArgs {
+        &generated::ExecuteRequestArgs {
             target: 1,
             input: None,
             fuel: 0,
             deadline_ms: 0,
         },
     );
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION + 1,
             kind: KIND_REQUEST,
             request: Some(table),
@@ -154,9 +154,9 @@ fn version_mismatch_is_rejected() {
 fn kind_without_table_is_rejected() {
     // Discriminator says request, but no table is present.
     let mut fbb = flatbuffers::FlatBufferBuilder::new();
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION,
             kind: KIND_REQUEST,
             request: None,
@@ -177,27 +177,27 @@ fn kind_without_table_is_rejected() {
 fn extra_tables_are_rejected() {
     // Two tables present under one kind: discriminator-inconsistent.
     let mut fbb = flatbuffers::FlatBufferBuilder::new();
-    let req = gen::create_execute_request(
+    let req = generated::create_execute_request(
         &mut fbb,
-        &gen::ExecuteRequestArgs {
+        &generated::ExecuteRequestArgs {
             target: 1,
             input: None,
             fuel: 0,
             deadline_ms: 0,
         },
     );
-    let res = gen::create_execute_result(
+    let res = generated::create_execute_result(
         &mut fbb,
-        &gen::ExecuteResultArgs {
+        &generated::ExecuteResultArgs {
             status: 0,
             output: None,
             provides: None,
             consumed_fuel: 0,
         },
     );
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION,
             kind: KIND_REQUEST,
             request: Some(req),
@@ -217,9 +217,9 @@ fn extra_tables_are_rejected() {
 #[test]
 fn unknown_kind_is_rejected() {
     let mut fbb = flatbuffers::FlatBufferBuilder::new();
-    let root = gen::create_envelope(
+    let root = generated::create_envelope(
         &mut fbb,
-        &gen::EnvelopeArgs {
+        &generated::EnvelopeArgs {
             version: IPC_VERSION,
             kind: 99,
             request: None,

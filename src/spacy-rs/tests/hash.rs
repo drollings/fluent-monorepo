@@ -70,7 +70,7 @@ fn block_boundary_handling() {
 
 #[test]
 fn murmur_copies_agree_across_crates() {
-    use fluent_types::{id_for_namespace, lemma_id_for_str, InterlinguaNamespace};
+    use fluent_types::{InterlinguaNamespace, id_for_namespace, lemma_id_for_str};
 
     let vectors = [
         "",

@@ -187,7 +187,12 @@ impl WvrFieldAccess for IndicatorStyle {
                 FieldError::parse(LINE_WIDTH_FIELD, format!("invalid line width: {value}"))
             })?;
             if !width.is_finite() || !(MIN_LINE_WIDTH..=MAX_LINE_WIDTH).contains(&width) {
-                return Err(FieldError::constraint(LINE_WIDTH_FIELD, format!("must be finite and sit within [{MIN_LINE_WIDTH}, {MAX_LINE_WIDTH}]: {value}")));
+                return Err(FieldError::constraint(
+                    LINE_WIDTH_FIELD,
+                    format!(
+                        "must be finite and sit within [{MIN_LINE_WIDTH}, {MAX_LINE_WIDTH}]: {value}"
+                    ),
+                ));
             }
             self.line_width = width;
             return Ok(());

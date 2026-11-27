@@ -30,18 +30,66 @@ fn embed_unchanged_requires_a_stored_vector() {
         updated_at: 0,
     };
     // Ready + same bytes + same embedder + stored vector: skip.
-    assert!(embed_unchanged(Some(&row("ready")), "h", "e:1", false, true));
+    assert!(embed_unchanged(
+        Some(&row("ready")),
+        "h",
+        "e:1",
+        false,
+        true
+    ));
     // Same receipt but the vector row is gone (vector-less commit):
     // must re-embed, never skip. This is the silent-loss pin.
-    assert!(!embed_unchanged(Some(&row("ready")), "h", "e:1", false, false));
+    assert!(!embed_unchanged(
+        Some(&row("ready")),
+        "h",
+        "e:1",
+        false,
+        false
+    ));
     // Failed/skipped keep their existing skip semantics (retry
     // policy untouched): vector presence does not change them.
-    assert!(embed_unchanged(Some(&row("failed")), "h", "e:1", false, false));
-    assert!(embed_unchanged(Some(&row("skipped")), "h", "e:1", false, false));
-    assert!(embed_unchanged(Some(&row("failed")), "h", "e:1", false, true));
+    assert!(embed_unchanged(
+        Some(&row("failed")),
+        "h",
+        "e:1",
+        false,
+        false
+    ));
+    assert!(embed_unchanged(
+        Some(&row("skipped")),
+        "h",
+        "e:1",
+        false,
+        false
+    ));
+    assert!(embed_unchanged(
+        Some(&row("failed")),
+        "h",
+        "e:1",
+        false,
+        true
+    ));
     // Rescope-all and mismatches always re-embed.
-    assert!(!embed_unchanged(Some(&row("ready")), "h", "e:1", true, true));
-    assert!(!embed_unchanged(Some(&row("ready")), "other", "e:1", false, true));
-    assert!(!embed_unchanged(Some(&row("ready")), "h", "other:1", false, true));
+    assert!(!embed_unchanged(
+        Some(&row("ready")),
+        "h",
+        "e:1",
+        true,
+        true
+    ));
+    assert!(!embed_unchanged(
+        Some(&row("ready")),
+        "other",
+        "e:1",
+        false,
+        true
+    ));
+    assert!(!embed_unchanged(
+        Some(&row("ready")),
+        "h",
+        "other:1",
+        false,
+        true
+    ));
     assert!(!embed_unchanged(None, "h", "e:1", false, true));
 }

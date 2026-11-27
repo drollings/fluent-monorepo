@@ -1209,3 +1209,159 @@
   near-misses guidance silent 8/13 vs lodestar serving 13/13
   (abstain 0.0) — the scored metric stays vacuous-at-1.0 for
   both by design; the abstain-rate gap is the honest signal.
+
+## P1 — call-membership-scoped recall route, disabled (unit-green, reverted with P2)
+
+- What shipped (then deleted): `Route::Graph`, `CallerScopedConfig`
+  (default off), `caller_file_allow_list` (exact callee match via
+  the verbs callers path, fail-closed), `caller_scoped_phrase`
+  (broad expansion through the path-filter pushdown, `None` on
+  every decline) in `recall.rs`. Nothing in any serving path
+  called it.
+- Tests: allow-list goldens, caller-only posting golden, four
+  decline rows, disabled-never-fires, determinism — green on
+  first pass. Smoke 358 passed.
+- Verdict: code removed under P2's bars (below). No serving
+  behavior ever changed.
+
+## P2 — graph-vote fusion calibration (REVERT: weight inert, misses out of reach)
+
+- Harness: hidden `--ablate graph15/20/30` on the bench
+  `search` path (flag off everywhere else), `fuse_weighted`
+  composing the shared `rrf_term`, fused caller arm behind a
+  disabled default. Unit goldens green (monotonic bonus, neutral
+  replay, tiebreak, control pins, decline-replay, verbatim
+  composition, multi-caller promotion).
+- Measured (fresh 1741-file monorepo index, shared scorer):
+  probe twins byte-identical 36/36 at every weight (caller class
+  saturated at rank 1 — no discriminating headroom); 192 baseline
+  nDCG 0.6128, relational r@10 24/30 = 0.80 — all weights
+  0.6112 (noise), relational still 24/30 (bar ≥26/30). Eleven
+  relational queries reordered identically at 1.5/2.0/3.0 (4 to
+  rank 1, 5 from rank 1, net zero): the second posting moves
+  ranks, its weight does not discriminate. Six misses sit
+  outside the fused arm's reach (ladder-served junk on
+  unresolvable targets, definition fallbacks on missing edges
+  from higher-order passing, partial goldens). Non-relational
+  classes identical.
+- Reading: the verbs arm already restricts to verified callers,
+  so a second opinion only re-orders near-ties — E6's lesson one
+  level up. The relational gap looks like steering/coverage, not
+  fusion order.
+- Verdict: REVERT byte-clean (`git diff` empty on both crates;
+  post-revert smoke 353 green). Cost: calibration compute only.
+
+## P3 — prefer-symbol duplicate route + file cap, disabled (unit-green, reverted with P4)
+
+- What shipped (then deleted): `Route::Symbol`,
+  `SymbolCapConfig` (default off), `has_identifier_atoms`
+  (lemma chunking over shared `is_identifier_shaped`),
+  `search_expanded_symbol` + `build_fts_match_groups_symbol`
+  (symbol column only, same flood budget),
+  `cap_files_keep_best` (order-preserving, ranks re-based),
+  `recall_with_capped` (phrase rung searches at depth, fuses
+  broad+symbol, caps only when the firing rung is Phrase).
+  No serving path called them.
+- Tests: definition-beats-mention only with both postings,
+  decline byte-identical on prose, disabled replays recall
+  byte-for-byte, cap keeps best-ranked per file, adaptive
+  agreement pins — green. Smoke 362 passed.
+- Verdict: code removed under P4's bars (below). No serving
+  behavior ever changed.
+
+## P4 — literal shaping calibration (REVERT: package regresses both legs)
+
+- Harness: 4 hidden ablate variants (cap 1/2 × fixed-200 /
+  adaptive-200→2000-until-50), probe-36 ×5 + 192 ×5, shared
+  scorer, P2's index reused (query-side only).
+- Measured: probe literals 4/4 held, controls silent, 0 flips
+  (one doc-hit rank move). 192 literal r@10 0.4706 → 0.4412
+  (cap 1) / 0.4118 (cap 2) — bar ≥0.52; nDCG 0.2941 → 0.2392 /
+  0.2310 — bar ≥0.344, the drop itself past MDE the wrong way.
+  Nine literal rank moves (7 demotions, 2 promotions, 1 out).
+  Adaptive ≡ fixed byte-identical on all 228 rows: deepening past
+  the match count is a no-op for fixed MATCH expressions
+  (measured, not assumed) — fixed wins on cost. Timing: batch
+  380 ms vs 409 ms / 36 queries (noise).
+- Reading: cap monotonicity (cap 2 loses more than cap 1)
+  implicates the cap eating clustered occurrences; the demotion
+  pattern implicates the duplicate promoting definitions over
+  use-site goldens. The prefer_symbol shape is
+  definition-seeking; this literal class grades occurrences.
+- rg backstop: skipped with quantified reason — exactly 1
+  empty-recall literal row exists (unindexable punctuation
+  fragment, +0.029 r@10 ceiling); the best-case combined package
+  still misses both bars, so no wrapper was built.
+- Verdict: REVERT byte-clean (`git diff` empty on all tracked
+  files). Cost: calibration compute only.
+
+## P5 — subject-naming meter + grounding audit (KEEP: shadow evidence infrastructure)
+
+- What shipped (stays): `subject_atoms` (target atoms, filler
+  targets fall back to expanded terms), `subject_coverage`
+  (fraction naming via symbol/verified edges/doc, empty sets
+  0.0), `verified_edges` (one query pair every naming reader
+  composes), `grounding_audit` (per-hit enriched vs stripped
+  counts) in `gate.rs` — report-only, nothing wired to any
+  serving path (pure addition, +596/−0).
+- Measured (E7 fixture + frozen 13 negatives/probe controls via
+  env-gated ignored harness): silence 8×0.0; resolving verbs
+  rows 1.0; clean E7 rows 1.0 (9 rows); flagged rows pinned
+  (access-tokens 1/2, what-seals 4/5 — prose junk grounds
+  enriched-only, stripped 0); gate-emptied miss 0.0. Audit:
+  junk enriched=2 stripped=0 beside golden 3/3, deterministic.
+  Battery: all 13 negatives + 6 controls serve non-empty;
+  16/19 kept sets name nothing.
+- Load-bearing finding for any future gate: verdict targets
+  misroute on caller rows (target "which") and filler targets
+  ("a") — the meter falls back to query terms there, which
+  makes caller rows trivially 1.0 and blinds a gate on exactly
+  those rows. Resolve subjects (index lookup, not raw verdict
+  targets) before gating.
+- Verdict: KEEP shadow. Lint clean, `lodestar-test` 422 passed.
+
+## P6 — abstention gate calibration (SHADOW: measured, not earned)
+
+- What shipped (stays, default off): `require_subject_naming`
+  flag on `RecallGate`, `apply_naming_abstention` (+
+  `NamingReport`) emptying naming-zero kept sets in both route
+  arms with merged keep/drop accounting, calibrated via a hidden
+  `--ablate naming` switch (removed post-decision).
+- Measured: hermetic decoy 13-row disabled 0/13 silent /
+  enabled 13/13; E7 rows unchanged under the gate (hermetic +
+  full suite 427 green on the flipped tree). Probe Full vs
+  Naming: nDCG 0.9342→0.8231 with exactly 4 moves (pq27–30
+  literal hit→abstain); controls 6/6; rest byte-identical. 192
+  Full vs Naming: nDCG 0.6128→0.5971; negatives 0/13→10/13
+  silent (bar ≥6 met); flips doc-001 + lit-001 miss→abstain and
+  lit-003/004/019 hit→abstain (5 flips, 3 served goldens lost);
+  literal r@10 16→13; relational 24→24; other classes unchanged.
+- Reading: structural naming separates identity questions but
+  not occurrence questions — literal/doc goldens are use-sites
+  that ground without naming. The silence gap (10/13 within
+  reach) is not closable without flipping served occurrence
+  answers to abstentions.
+- Verdict: SHADOW permanently ("measured, not earned") — the
+  0-flip bar fails. No revert (meter + gate stay, default off).
+
+## P7 — parity docs, log, handoff (KEEP)
+
+- VISION known-limits rewritten with the P1–P6 numbers
+  (reverted shaping attempts named with reasons; shadow meter
+  and gate characterized; served silence unchanged at 0/13
+  frozen plausibles with probe gibberish 6/6).
+- ARCHITECTURE gate row extended with the meter/audit/naming
+  pass (hand-verified against `src/`); no new modules anywhere
+  in P1–P6 (the coverage test pins it); no new stores.
+- This log carries the per-milestone entries above (no second
+  log). Hygiene green via the suite (no golden text in shipped
+  code; frozen strings live only in hermetic tests).
+- HANDOFF: tree holds P5's shadow meter + P6's default-off gate
+  only; everything else reverted byte-clean. Frozen batteries
+  untouched throughout (36 + 192); MDE 0.05 held on every delta;
+  one mechanism per change. Next: occurrence-aware evidence
+  (use-site promotion) or scoped application are new mechanisms
+  with their own bars — explicitly out of this roadmap. The
+  verdict-target wart ("which"/"a") belongs to routing (M32
+  territory), not gating. Repo-wide gates stay on human
+  command; all session work uncommitted.

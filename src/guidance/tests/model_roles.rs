@@ -1,6 +1,6 @@
 use super::super::config::{
-    calibration_path, default_decision_role, generative_endpoint, load_config, ModelRole,
-    ModelTransport, ProjectConfig, Provider,
+    ModelRole, ModelTransport, ProjectConfig, Provider, calibration_path, default_decision_role,
+    generative_endpoint, load_config,
 };
 
 fn provider(base: &str, enabled: bool) -> Provider {

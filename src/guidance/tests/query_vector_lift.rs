@@ -6,7 +6,7 @@
 
 use crate::query::gate::RecallGate;
 use crate::query::recall::{
-    run_recall_with_policy, RecallOutput, RecallPolicy, RecallStorage, SummaryMode,
+    RecallOutput, RecallPolicy, RecallStorage, SummaryMode, run_recall_with_policy,
 };
 use crate::search_types::{
     Entity, EntityFragment, FileInfo, FragmentContent, FragmentSpan, SearchPlan, SearchPlanRoute,
@@ -270,8 +270,7 @@ fn paraphrase_lifts_recall_without_control_lift() {
     );
     let storage = LiftStorage::new();
     let on_paraphrase =
-        run_recall_with_policy(&plan_for(paraphrase), &storage, None, None, off)
-            .expect("recall");
+        run_recall_with_policy(&plan_for(paraphrase), &storage, None, None, off).expect("recall");
     assert!(
         hit_ids(&on_paraphrase).contains(&"entity-a"),
         "concept rung finds the paraphrase: {:?}",
@@ -279,8 +278,7 @@ fn paraphrase_lifts_recall_without_control_lift() {
     );
     let storage = LiftStorage::new();
     let off_control =
-        run_recall_with_policy(&plan_lexical(control), &storage, None, None, off)
-            .expect("recall");
+        run_recall_with_policy(&plan_lexical(control), &storage, None, None, off).expect("recall");
     let storage = LiftStorage::new();
     let on_control =
         run_recall_with_policy(&plan_for(control), &storage, None, None, off).expect("recall");
@@ -306,14 +304,8 @@ fn exact_queries_keep_working_with_vectors_on() {
         file_cap: None,
     };
     let storage = LiftStorage::new();
-    let output = run_recall_with_policy(
-        &plan_for("alpha router"),
-        &storage,
-        None,
-        None,
-        on,
-    )
-    .expect("recall");
+    let output = run_recall_with_policy(&plan_for("alpha router"), &storage, None, None, on)
+        .expect("recall");
     assert!(
         hit_ids(&output).contains(&"entity-a"),
         "exact query still grounded: {:?}",

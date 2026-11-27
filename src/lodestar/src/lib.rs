@@ -1,4 +1,7 @@
-#![forbid(unsafe_code)]
+#![cfg_attr(not(test), forbid(unsafe_code))]
+// Test builds allow explicitly-scoped `unsafe` for process-env
+// manipulation (`std::env::set_var` is `unsafe` in edition 2024).
+#![deny(unsafe_code)]
 
 //! `lodestar-core`: monorepo-native best-of-breed code intelligence.
 //!
@@ -161,6 +164,8 @@ mod architecture_tests;
 
 #[cfg(test)]
 #[path = "../tests/pipeline.rs"]
+// SAFETY scope: env-var setup only; production code stays `deny(unsafe_code)`.
+#[allow(unsafe_code)]
 mod pipeline_tests;
 
 #[cfg(test)]
@@ -270,15 +275,3 @@ mod route_tests;
 #[cfg(test)]
 #[path = "../tests/harness.rs"]
 mod harness_tests;
-
-
-
-
-
-
-
-
-
-
-
-

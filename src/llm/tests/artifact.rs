@@ -5,10 +5,10 @@
 
 use async_trait::async_trait;
 use fluent_llm::artifact::{
-    model_artifact_url, resolve_model_artifacts, snapshot_fingerprint, snapshot_lock_path,
-    snapshot_marker_path, ArtifactBody, ArtifactError, ArtifactFetchError, ArtifactFetchResponse,
-    ArtifactFetcher, DownloadProgressReporter, EmbeddingProgress, FailureKind, ModelArtifact,
-    ModelArtifactSource, ResolveArtifactsOptions, ResolvedModelArtifacts, SourceKind,
+    ArtifactBody, ArtifactError, ArtifactFetchError, ArtifactFetchResponse, ArtifactFetcher,
+    DownloadProgressReporter, EmbeddingProgress, FailureKind, ModelArtifact, ModelArtifactSource,
+    ResolveArtifactsOptions, ResolvedModelArtifacts, SourceKind, model_artifact_url,
+    resolve_model_artifacts, snapshot_fingerprint, snapshot_lock_path, snapshot_marker_path,
 };
 use fluent_llm::artifact_lock::LockOptions;
 use std::collections::HashMap;
@@ -165,7 +165,7 @@ impl ArtifactFetcher for StubMirror {
             )),
             Some(StubBehavior::Cancelled) => Err(ArtifactFetchError::Cancelled),
             Some(StubBehavior::Hang) => {
-                tokio::time::sleep(Duration::from_hours(1)).await;
+                tokio::time::sleep(Duration::from_secs(3600)).await;
                 unreachable!("header deadline must fire first")
             }
             None => Err(ArtifactFetchError::Network(format!(

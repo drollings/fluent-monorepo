@@ -40,5 +40,9 @@ fn plan_failures_stay_typed_and_coded() {
     assert!(!error.is_empty());
     assert_eq!(error.code(), Some(codes::EMPTY_ROUTES));
     let empty = RecallError::empty("x");
-    assert_eq!(empty.code(), None, "empty is a recall signal, not a plan code");
+    assert_eq!(
+        empty.code(),
+        None,
+        "empty is a recall signal, not a plan code"
+    );
 }

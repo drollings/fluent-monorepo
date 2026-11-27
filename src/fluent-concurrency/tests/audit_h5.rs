@@ -5,8 +5,8 @@
 //! than `crate::` paths so the suite also reads as an external-consumer
 //! characterization.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use fluent_wvr::prelude::*;

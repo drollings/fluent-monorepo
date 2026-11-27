@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use spacy_rs::llm::attach;
 use spacy_rs::{
-    extract_routing_signals, hash_utf8, AnnotationResult, AnnotationSet, AnnotationSource, Doc,
-    LexiconConfig, LlmFetchSync, NlpPipeline, ParseConfidence, RefineMode, RefinePolicy,
-    Sentencizer, Vocab,
+    AnnotationResult, AnnotationSet, AnnotationSource, Doc, LexiconConfig, LlmFetchSync,
+    NlpPipeline, ParseConfidence, RefineMode, RefinePolicy, Sentencizer, Vocab,
+    extract_routing_signals, hash_utf8,
 };
 
 fn vocab() -> Arc<Vocab> {
@@ -326,12 +326,14 @@ fn primary_signal_falls_back_to_first_when_no_confidence() {
     let ann = annotation_for(&doc);
     let primary = ann.primary_signal().expect("one signal");
     assert_eq!(primary.predicate, "show");
-    assert!(ann.signals[0]
-        .interlingua
-        .as_ref()
-        .unwrap()
-        .confidence
-        .is_none());
+    assert!(
+        ann.signals[0]
+            .interlingua
+            .as_ref()
+            .unwrap()
+            .confidence
+            .is_none()
+    );
 }
 
 // ── Ladder round-trip: spacy-rs produces the inputs, the ledger consumes ──

@@ -1,8 +1,8 @@
 //! Role-split proving ground: legacy surfaces are composites over the new
 //! roles, and a role-first adapter drives the residency engine identically.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::runtime::{
     ContextLifecycle, EvictionPolicy, LlmContext, LlmKVCache, LlmResidencyEngine, LlmResidencyRow,

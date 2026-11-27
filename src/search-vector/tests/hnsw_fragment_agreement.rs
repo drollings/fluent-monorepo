@@ -23,7 +23,7 @@
 //! defect). Kill rule: HNSW materially worse than q8 parks adoption.
 
 use super::*;
-use crate::math::{knn_brute_force_q8, QuantizedEmbedding};
+use crate::math::{QuantizedEmbedding, knn_brute_force_q8};
 
 const FRAG_N: usize = 2048;
 const FRAG_DIM: usize = 64;

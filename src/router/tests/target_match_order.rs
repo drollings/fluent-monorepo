@@ -182,9 +182,11 @@ fn empty_group_returns_none_without_calls() {
         std::time::Duration::ZERO,
     );
     let routing = routing_with("default", &[]);
-    assert!(matcher
-        .match_target("local", "default", &routing, &[], Some(3), "hello")
-        .is_none());
+    assert!(
+        matcher
+            .match_target("local", "default", &routing, &[], Some(3), "hello")
+            .is_none()
+    );
     assert_eq!(backend.calls(), 0);
 }
 

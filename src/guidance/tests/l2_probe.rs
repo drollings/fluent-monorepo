@@ -14,7 +14,7 @@
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
 use guidance_core::query::ingest::{default_en_pipeline, ingest_text_file};
-use guidance_core::query::recall::{run_recall, RecallStorage};
+use guidance_core::query::recall::{RecallStorage, run_recall};
 use guidance_core::query::search_db::GuidanceSearchDb;
 use guidance_core::query::strategy::QueryIntent;
 use guidance_core::search_types::{FileInfo, SearchPlan, StorageFilter};
@@ -142,8 +142,5 @@ fn l2_inflected_recall_beats_lexical_only() {
         fused_mean, fts_mean,
         "fused must equal lexical with no discovery route"
     );
-    assert_eq!(
-        fused_mean, 0.2,
-        "only the literal control hits top-3"
-    );
+    assert_eq!(fused_mean, 0.2, "only the literal control hits top-3");
 }

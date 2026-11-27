@@ -3,7 +3,7 @@
 //! Included via `#[path]` forwarder, per repo convention. Hermetic:
 //! fixture files, no network, no model.
 
-use super::extract::{plugins, CodeSymbol, Language, LanguagePlugin, SymbolKind};
+use super::extract::{CodeSymbol, Language, LanguagePlugin, SymbolKind, plugins};
 use std::sync::Arc;
 
 fn fixture(lang: &str, name: &str) -> (String, String) {
@@ -282,10 +282,12 @@ fn markdown_yields_no_calls_or_imports() {
     let plugin = plugin_for("markdown");
     let (_, calls) = plugin.parse("guide.md", &text).expect("parse");
     assert!(calls.is_empty());
-    assert!(plugin
-        .imports("guide.md", &text)
-        .expect("imports")
-        .is_empty());
+    assert!(
+        plugin
+            .imports("guide.md", &text)
+            .expect("imports")
+            .is_empty()
+    );
     assert!(!plugin.is_comment("atx_heading"));
     assert!(!plugin.is_string("paragraph"));
 }

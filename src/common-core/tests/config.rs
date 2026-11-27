@@ -40,7 +40,7 @@ fn load_json_or_default_warns_on_malformed_existing_file() {
 
     let result = load_json_or_default::<TestConfig>(&path);
     assert_eq!(result.name, "default"); // falls back
-                                        // Warning should have been printed to stderr; structural test only.
+    // Warning should have been printed to stderr; structural test only.
 }
 
 #[test]

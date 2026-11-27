@@ -6,8 +6,8 @@ use crate::ledger::nlp::record_parse_node;
 use crate::node_store::ContentNodeStore;
 use fluent_llm::LlmError;
 use spacy_rs::routing::RoutingSignal;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn parse_signal(predicate_id: i64) -> RoutingSignal {
     RoutingSignal {

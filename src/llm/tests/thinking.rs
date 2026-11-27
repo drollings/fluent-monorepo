@@ -7,7 +7,7 @@
 //! control group. Behavior is byte-identical to the removed
 //! `common_core::string` shims (M11 deleted them with `parity_new_eq_old`).
 
-use fluent_llm::thinking::{strip_think_block, strip_thinking_blocks, StreamingThinkFilter};
+use fluent_llm::thinking::{StreamingThinkFilter, strip_think_block, strip_thinking_blocks};
 
 // ── Moved from router/tests/streaming.rs:141-156 ──────────────────────────
 

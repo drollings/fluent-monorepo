@@ -1,6 +1,9 @@
 //! LLM Router & Agent Orchestration Framework
 //!
-#![forbid(unsafe_code)]
+#![cfg_attr(not(test), forbid(unsafe_code))]
+// Test builds allow explicitly-scoped `unsafe` for process-env
+// manipulation (`std::env::set_var` is `unsafe` in edition 2024).
+#![deny(unsafe_code)]
 //!
 //! ## Modules
 //! - `pipeline_types` — `StageDecision`, `PipelineStage`, `StageVerdict`
@@ -73,6 +76,8 @@ mod config_route_tests;
 mod deprecated_baseline;
 #[cfg(test)]
 #[path = "../tests/server_http_tests.rs"]
+// SAFETY scope: env-var setup only; production code stays `deny(unsafe_code)`.
+#[allow(unsafe_code)]
 mod server_http_tests;
 #[cfg(test)]
 #[path = "../tests/server_tests.rs"]
@@ -82,6 +87,8 @@ mod server_tests;
 mod stage_tests;
 #[cfg(test)]
 #[path = "../tests/supervisor_integration_tests.rs"]
+// SAFETY scope: env-var setup only; production code stays `deny(unsafe_code)`.
+#[allow(unsafe_code)]
 mod supervisor_integration_tests;
 #[cfg(test)]
 pub(crate) mod test_stubs;

@@ -12,10 +12,10 @@ use crate::dispatch::backend::DispatchBackend;
 use crate::dispatch::backend::StreamHandle;
 use crate::server::dispatch::render_prompt;
 use crate::testing::mock::TranscriptProvider;
+use fluent_types::ContextHit;
 use fluent_types::openai_wire::{
     RouterMessage, RouterMessageContent, RouterRequest, RouterResponse,
 };
-use fluent_types::ContextHit;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;

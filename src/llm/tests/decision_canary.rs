@@ -1,6 +1,6 @@
 //! Canary fingerprint tests (tests-first).
 
-use fluent_llm::decision::{canary_signature, canary_suite, verify_canary, Decision};
+use fluent_llm::decision::{Decision, canary_signature, canary_suite, verify_canary};
 
 fn measured(top: &str, mass: f64) -> Decision {
     let other = 1.0 - mass;

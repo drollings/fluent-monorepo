@@ -285,7 +285,9 @@ pub async fn speedtest(
     args: &SpeedtestArgs,
 ) -> CliResult {
     let base = router_base_url(api_url, config_path);
-    let client = Client::builder().timeout(Duration::from_mins(10)).build()?;
+    let client = Client::builder()
+        .timeout(Duration::from_secs(600))
+        .build()?;
     let config = load_config(config_path);
 
     let model_name = resolve_speedtest_model(config.as_ref(), &args.model);

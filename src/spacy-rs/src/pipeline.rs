@@ -2281,8 +2281,7 @@ impl NlpPipeline {
         tables: &crate::tokenizer::CompiledTables,
     ) -> Result<Self, PipelineError> {
         let vocab = Arc::new(Vocab::new(lang::en::lexicon_config()));
-        let tokenizer =
-            Tokenizer::import_compiled(&vocab, &lang::en::tokenizer_config(), tables)?;
+        let tokenizer = Tokenizer::import_compiled(&vocab, &lang::en::tokenizer_config(), tables)?;
         Self::new(vocab, tokenizer, AnnotationValidator::new())
     }
 

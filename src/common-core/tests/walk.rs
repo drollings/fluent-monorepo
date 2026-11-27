@@ -1,4 +1,4 @@
-use common_core::walk::{sniff_is_binary, walk_files, walk_files_filtered, SkipReason, WalkFilter};
+use common_core::walk::{SkipReason, WalkFilter, sniff_is_binary, walk_files, walk_files_filtered};
 use std::collections::HashSet;
 use tempfile::TempDir;
 

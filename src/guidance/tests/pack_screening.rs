@@ -5,7 +5,7 @@
 //! silently drops.
 
 use crate::query::context_pack::{
-    build_task_pack, build_task_pack_screened, screen_pack_items, PackInput, ScreeningMode,
+    PackInput, ScreeningMode, build_task_pack, build_task_pack_screened, screen_pack_items,
 };
 
 fn input_with(texts: &[&str]) -> PackInput {

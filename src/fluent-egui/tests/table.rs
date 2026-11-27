@@ -38,11 +38,7 @@ fn reference_window(
             any = true;
         }
     }
-    if any {
-        (start, end)
-    } else {
-        (total, total)
-    }
+    if any { (start, end) } else { (total, total) }
 }
 
 #[test]

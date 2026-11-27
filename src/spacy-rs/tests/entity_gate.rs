@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use crate::doc::Doc;
 use crate::entity_gate::{
-    stamp_gated, verify_stamps, EntityStampGate, KeepReason, StampCandidate, StampOutcome,
+    EntityStampGate, KeepReason, StampCandidate, StampOutcome, stamp_gated, verify_stamps,
 };
 use crate::labels::Upos;
 use crate::lexeme::LexiconConfig;
-use crate::llm::{attach, AnnotationSet};
+use crate::llm::{AnnotationSet, attach};
 use crate::routing::extract_routing_signals;
 use crate::sentencizer::Sentencizer;
 use crate::vocab::Vocab;
@@ -55,10 +55,11 @@ fn concept_set(doc: &Doc) -> Vec<InterlinguaId> {
 fn parse_leaves_entity_ids_unstamped_by_default() {
     // Candidates-only default: no pipeline path stamps at parse time.
     let doc = paris_doc();
-    assert!(doc
-        .tokens()
-        .iter()
-        .all(|t| t.interlingua_entity_id.is_none()));
+    assert!(
+        doc.tokens()
+            .iter()
+            .all(|t| t.interlingua_entity_id.is_none())
+    );
 }
 
 #[test]

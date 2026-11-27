@@ -101,18 +101,21 @@ async fn test_e2e_panic_cascade_with_independent_neighbors() {
         2,
         "both child and child2 should be cancelled"
     );
-    assert!(summary
-        .panicked
-        .iter()
-        .any(|e| matches!(e, SupervisedBatchEvent::Panicked { name, .. } if &**name == "parent")));
-    assert!(summary
-        .cancelled
-        .iter()
-        .any(|e| matches!(e, SupervisedBatchEvent::Cancelled { name, .. } if &**name == "child")));
-    assert!(summary
-        .cancelled
-        .iter()
-        .any(|e| matches!(e, SupervisedBatchEvent::Cancelled { name, .. } if &**name == "child2")));
+    assert!(
+        summary.panicked.iter().any(
+            |e| matches!(e, SupervisedBatchEvent::Panicked { name, .. } if &**name == "parent")
+        )
+    );
+    assert!(
+        summary.cancelled.iter().any(
+            |e| matches!(e, SupervisedBatchEvent::Cancelled { name, .. } if &**name == "child")
+        )
+    );
+    assert!(
+        summary.cancelled.iter().any(
+            |e| matches!(e, SupervisedBatchEvent::Cancelled { name, .. } if &**name == "child2")
+        )
+    );
 }
 
 /// E2E Cycle Resiliency: verify that a circular dependency does not hang
@@ -158,12 +161,16 @@ async fn test_e2e_cycle_resiliency() {
         1,
         "B should be cancelled due to cycle detection"
     );
-    assert!(summary
-        .failed
-        .iter()
-        .any(|e| matches!(e, SupervisedBatchEvent::Failed { name, .. } if &**name == "A")));
-    assert!(summary
-        .cancelled
-        .iter()
-        .any(|e| matches!(e, SupervisedBatchEvent::Cancelled { name, .. } if &**name == "B")));
+    assert!(
+        summary
+            .failed
+            .iter()
+            .any(|e| matches!(e, SupervisedBatchEvent::Failed { name, .. } if &**name == "A"))
+    );
+    assert!(
+        summary
+            .cancelled
+            .iter()
+            .any(|e| matches!(e, SupervisedBatchEvent::Cancelled { name, .. } if &**name == "B"))
+    );
 }

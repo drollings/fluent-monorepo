@@ -26,9 +26,11 @@ mod server_tests {
         let config = ServerConfig::default();
         let server = RouterServer::new(pipelines, routes, models, &config, None);
         assert_eq!(server.name(), "router.server");
-        assert!(server
-            .provides()
-            .contains(&ArcIntern::from("http.endpoint")));
+        assert!(
+            server
+                .provides()
+                .contains(&ArcIntern::from("http.endpoint"))
+        );
     }
 
     #[test]

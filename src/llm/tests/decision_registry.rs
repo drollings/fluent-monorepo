@@ -1,7 +1,7 @@
 //! Calibration registry tests (tests-first).
 
 use fluent_llm::decision::{
-    authorize, authorize_pinned, CalibrationRegistry, CaseOrigin, GateParams, RegistryEntry,
+    CalibrationRegistry, CaseOrigin, GateParams, RegistryEntry, authorize, authorize_pinned,
 };
 use std::path::PathBuf;
 
@@ -86,7 +86,7 @@ fn unpinned_lookup_never_authorizes_rotated_dataset() {
 
 #[test]
 fn gate_params_make_recall_floor_explicit() {
-    use fluent_llm::decision::{gate_for_point_with, ScoredCase};
+    use fluent_llm::decision::{ScoredCase, gate_for_point_with};
     let provenance = fluent_llm::decision::CaseProvenance::human("test", "2026-11-08");
     let mk = |score: f64, expected: bool| ScoredCase {
         score,

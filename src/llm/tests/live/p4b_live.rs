@@ -7,8 +7,8 @@
 //! skips cleanly without it (skip-not-fail). Assertions are structural only.
 
 use fluent_llm::artifact::{
-    resolve_model_artifacts, ModelArtifact, ModelArtifactSource, ReqwestArtifactFetcher,
-    ResolveArtifactsOptions, SourceKind,
+    ModelArtifact, ModelArtifactSource, ReqwestArtifactFetcher, ResolveArtifactsOptions,
+    SourceKind, resolve_model_artifacts,
 };
 use fluent_llm::artifact_lock::LockOptions;
 use fluent_llm::catalog::get_embedding_model_catalog_entry;

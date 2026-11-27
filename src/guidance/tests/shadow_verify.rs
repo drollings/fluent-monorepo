@@ -1,10 +1,10 @@
 //! Shadow-verify pins: individual checks, merged verification, and
 //! bisection to the single culprit.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::shadow::{bisect_culprit, verify_merged, Bisect, ShadowPatch};
+use crate::shadow::{Bisect, ShadowPatch, bisect_culprit, verify_merged};
 
 fn patch(file: &str, after: &str) -> ShadowPatch {
     ShadowPatch {

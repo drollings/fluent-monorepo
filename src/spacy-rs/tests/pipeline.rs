@@ -728,12 +728,14 @@ async fn resolve_stage_stamps_ids_and_never_writes_the_store() {
     // The doc still extracts routing signals with interlingua frames.
     let signals = crate::routing::extract_routing_signals(&doc);
     assert_eq!(signals.len(), 1);
-    assert!(signals[0]
-        .interlingua
-        .as_ref()
-        .unwrap()
-        .predicate_id
-        .is_some());
+    assert!(
+        signals[0]
+            .interlingua
+            .as_ref()
+            .unwrap()
+            .predicate_id
+            .is_some()
+    );
 }
 
 #[test]
@@ -2730,11 +2732,7 @@ fn async_sync_refine_agree() {
         match first {
             Some(idx) => {
                 let c = refined_covs[idx].unwrap();
-                if c >= base_cov {
-                    Some(idx)
-                } else {
-                    None
-                }
+                if c >= base_cov { Some(idx) } else { None }
             }
             None => None,
         }
@@ -3945,14 +3943,16 @@ fn llm_rung_propagates_parse_error_while_refiner_keeps_base() {
     )
     .expect_err("rung propagates parse errors");
     assert!(matches!(err, AnnotateError::Rejected(_)));
-    assert!(run_refiner_sync(
-        LlmRung::new(stub_fetch("not json".into()), validator()).into_refiner(),
-        &doc,
-        &base,
-        &[],
-    )
-    .expect("refiner never errors")
-    .is_none());
+    assert!(
+        run_refiner_sync(
+            LlmRung::new(stub_fetch("not json".into()), validator()).into_refiner(),
+            &doc,
+            &base,
+            &[],
+        )
+        .expect("refiner never errors")
+        .is_none()
+    );
 }
 
 #[test]
@@ -3966,14 +3966,16 @@ fn llm_rung_propagates_gate_rejection_while_refiner_keeps_base() {
     )
     .expect_err("rung propagates gate rejections");
     assert!(matches!(err, AnnotateError::Rejected(_)));
-    assert!(run_refiner_sync(
-        LlmRung::new(stub_fetch(TWO_TOKEN_WRONG_COUNT.into()), validator()).into_refiner(),
-        &doc,
-        &base,
-        &[],
-    )
-    .expect("refiner never errors")
-    .is_none());
+    assert!(
+        run_refiner_sync(
+            LlmRung::new(stub_fetch(TWO_TOKEN_WRONG_COUNT.into()), validator()).into_refiner(),
+            &doc,
+            &base,
+            &[],
+        )
+        .expect("refiner never errors")
+        .is_none()
+    );
 }
 
 #[test]
@@ -4005,14 +4007,16 @@ fn encoder_rung_propagates_closure_error_while_refiner_keeps_base() {
     let err = run_rung_sync(EncoderRung::new(failing_encoder(), validator()), &doc)
         .expect_err("rung propagates encoder errors");
     assert!(matches!(err, AnnotateError::Encoder(_)));
-    assert!(run_refiner_sync(
-        EncoderRung::new(failing_encoder(), validator()).into_refiner(),
-        &doc,
-        &base,
-        &[],
-    )
-    .expect("refiner never errors")
-    .is_none());
+    assert!(
+        run_refiner_sync(
+            EncoderRung::new(failing_encoder(), validator()).into_refiner(),
+            &doc,
+            &base,
+            &[],
+        )
+        .expect("refiner never errors")
+        .is_none()
+    );
 }
 
 #[test]
@@ -4025,14 +4029,16 @@ fn encoder_rung_propagates_gate_rejection_while_refiner_keeps_base() {
     )
     .expect_err("rung propagates gate rejections");
     assert!(matches!(err, AnnotateError::Rejected(_)));
-    assert!(run_refiner_sync(
-        EncoderRung::new(encoder_of(TWO_TOKEN_WRONG_COUNT), validator()).into_refiner(),
-        &doc,
-        &base,
-        &[],
-    )
-    .expect("refiner never errors")
-    .is_none());
+    assert!(
+        run_refiner_sync(
+            EncoderRung::new(encoder_of(TWO_TOKEN_WRONG_COUNT), validator()).into_refiner(),
+            &doc,
+            &base,
+            &[],
+        )
+        .expect("refiner never errors")
+        .is_none()
+    );
 }
 
 #[test]

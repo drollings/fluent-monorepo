@@ -1,4 +1,4 @@
-use super::{evaluate_with_metrics, DecisionMetrics, LadderOutcome};
+use super::{DecisionMetrics, LadderOutcome, evaluate_with_metrics};
 use fluent_llm::decision::{Decision, DecisionBreaker, DecisionCache, DecisionError};
 
 fn canned(label: &str) -> Decision {

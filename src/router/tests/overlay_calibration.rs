@@ -5,9 +5,9 @@ use crate::config::builder::{
     OVERLAY_DISAMBIGUATION_FLOOR_DEFAULT, OVERLAY_REDIRECT_THRESHOLD_DEFAULT,
 };
 use crate::pipeline_types::NlpConfidenceSummary;
-use crate::stages::overlay::{should_redirect_on_hint, ResidualSelector};
-use spacy_rs::routing::{InterlinguaSignal, RoutingSignal};
+use crate::stages::overlay::{ResidualSelector, should_redirect_on_hint};
 use spacy_rs::AnnotationSource;
+use spacy_rs::routing::{InterlinguaSignal, RoutingSignal};
 
 fn signal_with(conf: f64) -> RoutingSignal {
     RoutingSignal {

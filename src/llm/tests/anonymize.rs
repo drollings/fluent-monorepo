@@ -221,7 +221,7 @@ fn redaction_spans_round_trip_through_apply() {
 
 #[test]
 fn model_review_restores_rejected_spans() {
-    use crate::client::{block_on, LlmClient};
+    use crate::client::{LlmClient, block_on};
     use crate::decision::{Decision, DecisionError, FlowAsk, ScriptedDecideBackend};
     use std::sync::Arc;
 
@@ -297,7 +297,7 @@ fn model_review_restores_rejected_spans() {
 
 #[test]
 fn review_gate_denied_fails_closed_without_sending() {
-    use crate::client::{block_on, LlmClient};
+    use crate::client::{LlmClient, block_on};
     use crate::decision::{FlowAsk, ScriptedDecideBackend};
     use std::sync::Arc;
 
@@ -418,7 +418,7 @@ fn review_minimizes_values_with_truncation_and_delimiters() {
     assert_eq!(crate::MAX_REVIEW_VALUE_CHARS, 200);
     // A 500-char token still round-trips through review without panic;
     // the stubbed confirm keeps it redacted.
-    use crate::client::{block_on, LlmClient};
+    use crate::client::{LlmClient, block_on};
     use crate::decision::{Decision, FlowAsk, ScriptedDecideBackend};
     use std::sync::Arc;
     let long_token: String = "a".repeat(500);

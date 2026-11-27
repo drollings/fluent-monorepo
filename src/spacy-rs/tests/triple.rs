@@ -1,6 +1,6 @@
 use super::*;
 use crate::interlingua::InterlinguaResolver;
-use crate::llm::{attach, AnnotationSet};
+use crate::llm::{AnnotationSet, attach};
 use crate::sentencizer::Sentencizer;
 use crate::vocab::Vocab;
 use fluent_concept::{ConceptStore, InMemoryConceptStore};

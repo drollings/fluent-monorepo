@@ -1,5 +1,5 @@
 use super::DEFAULT_MAX_ATTEMPTS;
-use super::{apply_draft, is_test_path, ApplyTool, ApplyVerdict, TriageClass};
+use super::{ApplyTool, ApplyVerdict, TriageClass, apply_draft, is_test_path};
 use fluent_wvr_testutil::tempdir;
 
 // Generative drafts land only through policy gates: an auto-applicable

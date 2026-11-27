@@ -4,8 +4,8 @@
 use fluent_wvr_testutil::tempdir;
 
 use crate::fix::{
-    apply_suggestions, apply_verified_patch, format_rust, parse_clippy_suggestions, recipe_import,
-    recipe_mut, ApplyCtx,
+    ApplyCtx, apply_suggestions, apply_verified_patch, format_rust, parse_clippy_suggestions,
+    recipe_import, recipe_mut,
 };
 
 fn apply_ctx<'a>(pre_hash: &str) -> ApplyCtx<'a> {

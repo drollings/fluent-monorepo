@@ -137,7 +137,9 @@ fn self_assessment_prompt_embeds_user_text() {
     let prompt = build_self_assessment_prompt("what is 2+2?");
     assert!(prompt.contains("0 (trivial) to 10 (requires the most capable model available)"));
     assert!(prompt.contains("User request: what is 2+2?"));
-    assert!(prompt.contains(r#"{"complexity": <integer 0-10>, "reason": "<brief justification>"}"#));
+    assert!(
+        prompt.contains(r#"{"complexity": <integer 0-10>, "reason": "<brief justification>"}"#)
+    );
     assert!(prompt.ends_with("Only output JSON, no other text."));
 }
 
@@ -485,9 +487,11 @@ fn fallbacks_are_group_tail_then_cross_group() {
 fn empty_candidates_is_none() {
     let routing = routing_with("default", &[]);
     let matcher = matcher_with(vec![]);
-    assert!(matcher
-        .match_target("local", "default", &routing, &[], Some(3), "hello")
-        .is_none());
+    assert!(
+        matcher
+            .match_target("local", "default", &routing, &[], Some(3), "hello")
+            .is_none()
+    );
 }
 
 // ── Availability-sentinel expansion (`last` / `any`) ────────────────────

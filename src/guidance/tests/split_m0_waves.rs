@@ -1,6 +1,6 @@
 //! Draft-rung contract: validity, budget, and transport break.
 
-use super::{parse_draft_fence, run_model_draft_rung, GenerativeEndpoint, MODEL_DRAFT_ATTEMPTS};
+use super::{GenerativeEndpoint, MODEL_DRAFT_ATTEMPTS, parse_draft_fence, run_model_draft_rung};
 
 #[test]
 fn draft_budgets_scale_with_file_size() {

@@ -2,7 +2,7 @@
 //! handled first. Until calibration authorizes filtering, must-drop
 //! rows demote but survive; must-keep rows are never lost.
 use super::*;
-use crate::query::decision_points::{rerank_spec, RERANK_POINT, RERANK_VERSION};
+use crate::query::decision_points::{RERANK_POINT, RERANK_VERSION, rerank_spec};
 use crate::read::decide::{CandidateVerdict, FindingLabel};
 use fluent_llm::decision::{Decision, DecisionError, ScriptedDecideBackend};
 

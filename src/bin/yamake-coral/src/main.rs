@@ -277,8 +277,11 @@ fn main() {
                             } else {
                                 overlap as f64 / ap.target_names.len() as f64 * 100.0
                             };
-                            println!("OK  classic={} ambig={} overlap={overlap} ({classic_pct:.0}%/{ambig_pct:.0}%)",
-                                cp.target_names.len(), ap.target_names.len());
+                            println!(
+                                "OK  classic={} ambig={} overlap={overlap} ({classic_pct:.0}%/{ambig_pct:.0}%)",
+                                cp.target_names.len(),
+                                ap.target_names.len()
+                            );
                         }
                         ("ambiguous", _, Ok(ap)) => {
                             println!(

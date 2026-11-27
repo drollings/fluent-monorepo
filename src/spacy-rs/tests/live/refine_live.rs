@@ -22,8 +22,8 @@ use spacy_rs::pipeline::{
     RefineSeams,
 };
 use spacy_rs::{AnnotationSource, LlmRefinePrompt};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The live-endpoint URL; unset (or empty) skips the test.
 fn live_url() -> Option<String> {

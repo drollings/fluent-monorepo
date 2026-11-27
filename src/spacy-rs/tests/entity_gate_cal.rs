@@ -17,11 +17,11 @@ use std::sync::Arc;
 
 use crate::doc::Doc;
 use crate::entity_gate::{
-    stamp_gated, EntityStampGate, KeepReason, StampCandidate, StampOutcome,
-    CALIBRATED_SCORE_THRESHOLD,
+    CALIBRATED_SCORE_THRESHOLD, EntityStampGate, KeepReason, StampCandidate, StampOutcome,
+    stamp_gated,
 };
 use crate::lexeme::LexiconConfig;
-use crate::llm::{attach, AnnotationSet};
+use crate::llm::{AnnotationSet, attach};
 use crate::sentencizer::Sentencizer;
 use crate::vocab::Vocab;
 use fluent_types::{InterlinguaId, InterlinguaNamespace};

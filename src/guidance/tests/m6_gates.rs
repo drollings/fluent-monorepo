@@ -1,7 +1,7 @@
 //! Per-gate pins: each gate rejects its fixture and names its ID;
 //! prose and test bytes are invariant across every applier path.
 
-use crate::gates::{gates_passed, run_gates, BuildReport, ChangedFile, GateCtx, TestReport};
+use crate::gates::{BuildReport, ChangedFile, GateCtx, TestReport, gates_passed, run_gates};
 
 fn ctx<'a>() -> GateCtx<'a> {
     GateCtx {

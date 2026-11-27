@@ -1,5 +1,5 @@
 use super::*;
-use crate::node_store::{new_node, ContentNodeStore};
+use crate::node_store::{ContentNodeStore, new_node};
 use crate::summarization::Summarizer;
 use crate::test_support::capture_logs;
 use fluent_knowledge::views::Lod;

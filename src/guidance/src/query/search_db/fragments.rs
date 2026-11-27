@@ -100,7 +100,7 @@ pub(crate) struct NodeSyncFingerprint {
     /// Member-doc file count.
     pub(crate) file_count: usize,
     /// GEN manifest hash over the sidecar headers.
-    pub(crate) gen: String,
+    pub(crate) gen_hash: String,
 }
 
 /// First line of a file without parsing it: the GEN manifest reads
@@ -132,7 +132,7 @@ pub(crate) fn node_sync_fingerprint(json_files: &[std::path::PathBuf]) -> NodeSy
     NodeSyncFingerprint {
         max_mtime_ns,
         file_count: json_files.len(),
-        gen: common_core::hash::blake3_hex(manifest.as_bytes()),
+        gen_hash: common_core::hash::blake3_hex(manifest.as_bytes()),
     }
 }
 
@@ -821,7 +821,7 @@ impl super::GuidanceSearchDb {
             Some(NodeSyncFingerprint {
                 max_mtime_ns: parts.next()?.parse().ok()?,
                 file_count: parts.next()?.parse().ok()?,
-                gen: parts.next()?.to_string(),
+                gen_hash: parts.next()?.to_string(),
             })
         }))
     }
@@ -833,7 +833,7 @@ impl super::GuidanceSearchDb {
     ) -> Result<(), VectorDbError> {
         let value = format!(
             "{}:{}:{}",
-            fingerprint.max_mtime_ns, fingerprint.file_count, fingerprint.gen
+            fingerprint.max_mtime_ns, fingerprint.file_count, fingerprint.gen_hash
         );
         self.docs
             .sqlite_store()

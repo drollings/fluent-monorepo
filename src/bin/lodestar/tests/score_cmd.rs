@@ -124,11 +124,8 @@ fn score_persists_verdicts_and_converges_on_rerun() {
         let port = listener.local_addr().expect("port").port();
         let body = canned.clone();
         let handle = std::thread::spawn(move || {
-            listener
-                .set_nonblocking(true)
-                .expect("nonblocking accept");
-            let deadline =
-                std::time::Instant::now() + std::time::Duration::from_secs(15);
+            listener.set_nonblocking(true).expect("nonblocking accept");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
             let mut served = 0;
             while served < expected {
                 match listener.accept() {
@@ -150,9 +147,7 @@ fn score_persists_verdicts_and_converges_on_rerun() {
                         let _ = stream.write_all(reply.as_bytes());
                         served += 1;
                     }
-                    Err(error)
-                        if error.kind() == std::io::ErrorKind::WouldBlock =>
-                    {
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         if std::time::Instant::now() > deadline {
                             break;
                         }
@@ -183,8 +178,7 @@ fn score_persists_verdicts_and_converges_on_rerun() {
     );
     assert_eq!(stub.join().expect("stub joins"), 2);
     assert!(out.status.success(), "score must exit 0: {out:?}");
-    let summary: serde_json::Value =
-        serde_json::from_slice(&out.stdout).expect("summary is JSON");
+    let summary: serde_json::Value = serde_json::from_slice(&out.stdout).expect("summary is JSON");
     assert_eq!(summary["scored"], 2);
     assert_eq!(summary["unjudged"], 0);
     let db = rusqlite::Connection::open(home.join("scores.db")).expect("scores.db");
@@ -220,8 +214,7 @@ fn score_persists_verdicts_and_converges_on_rerun() {
         &[("LODESTAR_OPENAI_API_KEY", "test-key")],
     );
     assert!(out.status.success(), "rescore must exit 0: {out:?}");
-    let summary: serde_json::Value =
-        serde_json::from_slice(&out.stdout).expect("summary is JSON");
+    let summary: serde_json::Value = serde_json::from_slice(&out.stdout).expect("summary is JSON");
     assert_eq!(summary["reused"], 2, "converged rows reuse: {summary:?}");
     assert_eq!(summary["scored"], 0);
     assert_eq!(summary["unjudged"], 0);

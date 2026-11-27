@@ -467,7 +467,7 @@ async fn complete_sends_bearer_token_from_api_key_env() {
 
     // Preserve the previous env value so the test restores it.
     let old = std::env::var("TEST_LLAMA_CPP_API_KEY").ok();
-    std::env::set_var("TEST_LLAMA_CPP_API_KEY", "s3cret-token");
+    unsafe { std::env::set_var("TEST_LLAMA_CPP_API_KEY", "s3cret-token") };
 
     let backend = OpenAiChatBackend::new(reqwest::Client::new(), format!("http://{addr}"))
         .with_api_key(Some("TEST_LLAMA_CPP_API_KEY".to_string()));
@@ -485,8 +485,8 @@ async fn complete_sends_bearer_token_from_api_key_env() {
 
     // Restore env.
     match old {
-        Some(v) => std::env::set_var("TEST_LLAMA_CPP_API_KEY", v),
-        None => std::env::remove_var("TEST_LLAMA_CPP_API_KEY"),
+        Some(v) => unsafe { std::env::set_var("TEST_LLAMA_CPP_API_KEY", v) },
+        None => unsafe { std::env::remove_var("TEST_LLAMA_CPP_API_KEY") },
     }
 
     let auth = seen.lock().unwrap().clone();
@@ -541,7 +541,7 @@ async fn complete_omits_auth_when_api_key_env_missing() {
 
     // No env var set: the backend must still complete the request.
     let old = std::env::var("TEST_LLAMA_CPP_MISSING_KEY").ok();
-    std::env::remove_var("TEST_LLAMA_CPP_MISSING_KEY");
+    unsafe { std::env::remove_var("TEST_LLAMA_CPP_MISSING_KEY") };
 
     let backend = OpenAiChatBackend::new(reqwest::Client::new(), format!("http://{addr}"))
         .with_api_key(Some("TEST_LLAMA_CPP_MISSING_KEY".to_string()));
@@ -561,7 +561,7 @@ async fn complete_omits_auth_when_api_key_env_missing() {
     );
 
     if let Some(v) = old {
-        std::env::set_var("TEST_LLAMA_CPP_MISSING_KEY", v);
+        unsafe { std::env::set_var("TEST_LLAMA_CPP_MISSING_KEY", v) };
     }
 }
 

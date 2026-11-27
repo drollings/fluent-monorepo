@@ -2,8 +2,8 @@
 #![allow(clippy::float_cmp)]
 use super::*;
 use crate::config::{
-    detect_device_vram_total, resolve_inference_point, InstanceProfile, WorkflowExtractionMode,
-    DEFAULT_LEDGER_MAX_SUMMARY_TOKENS,
+    DEFAULT_LEDGER_MAX_SUMMARY_TOKENS, InstanceProfile, WorkflowExtractionMode,
+    detect_device_vram_total, resolve_inference_point,
 };
 
 #[test]

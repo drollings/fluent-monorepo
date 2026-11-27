@@ -241,6 +241,20 @@ pub fn route_gated_with_verdict(
         hits,
     } = routed.output;
     let (kept, report) = super::gate::apply_gate(conn, hits, query, gate).map_err(gate_fault)?;
+    // Honest abstention travels with the gate: kept sets naming
+    // nothing are served empty. Disabled replays byte-identically.
+    let target = routed.verdict.target.clone();
+    let (kept, naming) =
+        super::gate::apply_naming_abstention(conn, kept, query, target.as_deref(), gate)
+            .map_err(gate_fault)?;
+    let report = if naming.abstained {
+        super::gate::GateReport {
+            kept: 0,
+            dropped: report.dropped + naming.examined,
+        }
+    } else {
+        report
+    };
     if !kept.is_empty() || routed.route == ServedRoute::Ladder {
         let (kept, overlap) = super::recall::promote_edge_overlap(conn, query, kept)?;
         return Ok(GatedRecall {
@@ -266,6 +280,17 @@ pub fn route_gated_with_verdict(
     } = ladder;
     let (kept, report) =
         super::gate::apply_gate(conn, ladder_hits, query, gate).map_err(gate_fault)?;
+    let (kept, naming) =
+        super::gate::apply_naming_abstention(conn, kept, query, target.as_deref(), gate)
+            .map_err(gate_fault)?;
+    let report = if naming.abstained {
+        super::gate::GateReport {
+            kept: 0,
+            dropped: report.dropped + naming.examined,
+        }
+    } else {
+        report
+    };
     let (kept, overlap) = super::recall::promote_edge_overlap(conn, query, kept)?;
     Ok(GatedRecall {
         routed: RoutedRecall {

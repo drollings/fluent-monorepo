@@ -1,6 +1,6 @@
 //! Two-layer question API tests (tests-first).
 
-use fluent_llm::decision::{render_prompt, DecisionOptions, Question, QuestionSpec};
+use fluent_llm::decision::{DecisionOptions, Question, QuestionSpec, render_prompt};
 use fluent_wvr::{WvrDescribable, WvrFieldAccess};
 
 fn spec() -> QuestionSpec {
@@ -168,7 +168,7 @@ fn rotation_fields_default_to_none() {
 
 #[test]
 fn rotation_reorders_deterministically() {
-    use fluent_llm::decision::{rotated_options, Question};
+    use fluent_llm::decision::{Question, rotated_options};
     let s = spec();
     let options = vec!["A".to_string(), "B".to_string(), "C".to_string()];
     let once = rotated_options(&options, "rotate", 7, 3);

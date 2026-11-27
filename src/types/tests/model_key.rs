@@ -14,9 +14,9 @@
 //! `provider_split_agrees_except_on_empty_halves` (the divergence row is
 //! contractual; only the file split went away).
 
-use crate::instance_id::{is_valid_instance_name, InstanceId, InstanceIdError};
+use crate::instance_id::{InstanceId, InstanceIdError, is_valid_instance_name};
 use crate::model_key::split_model_key;
-use crate::model_ref::{model_name, parse_model_ref, ModelRef};
+use crate::model_ref::{ModelRef, model_name, parse_model_ref};
 
 #[test]
 fn routing_split_boundaries() {

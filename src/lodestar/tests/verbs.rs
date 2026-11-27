@@ -77,9 +77,11 @@ fn symbol_is_empty_on_unknown_names() {
     assert!(symbol(&conn, "missing").expect("search").is_empty());
     assert!(callers(&conn, "missing").expect("search").is_empty());
     assert!(calls(&conn, "missing").expect("search").is_empty());
-    assert!(implementations(&conn, "missing")
-        .expect("search")
-        .is_empty());
+    assert!(
+        implementations(&conn, "missing")
+            .expect("search")
+            .is_empty()
+    );
 }
 
 #[test]

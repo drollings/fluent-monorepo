@@ -29,16 +29,20 @@ fn chat_template_empty_messages_still_opens_assistant() {
 #[test]
 fn params_determinism() {
     assert!(LlmParams::default().is_deterministic());
-    assert!(LlmParams {
-        temperature: 0.0,
-        do_sample: true,
-    }
-    .is_deterministic());
-    assert!(!LlmParams {
-        temperature: 0.8,
-        do_sample: true,
-    }
-    .is_deterministic());
+    assert!(
+        LlmParams {
+            temperature: 0.0,
+            do_sample: true,
+        }
+        .is_deterministic()
+    );
+    assert!(
+        !LlmParams {
+            temperature: 0.8,
+            do_sample: true,
+        }
+        .is_deterministic()
+    );
 }
 
 #[test]

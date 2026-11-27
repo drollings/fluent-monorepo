@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::file_kind::{
-    code_format_for_extension, is_binary_extension, kind_format_for_extension, named_file_kind,
-    CODE_EXTENSIONS, SOURCE_EXTENSIONS,
+    CODE_EXTENSIONS, SOURCE_EXTENSIONS, code_format_for_extension, is_binary_extension,
+    kind_format_for_extension, named_file_kind,
 };
 
 #[test]

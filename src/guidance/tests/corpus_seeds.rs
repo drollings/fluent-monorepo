@@ -1,4 +1,4 @@
-use fluent_llm::decision::{gate_for_point_with, CalibrationRegistry, GateParams};
+use fluent_llm::decision::{CalibrationRegistry, GateParams, gate_for_point_with};
 
 // Seed corpora stay loadable and passing: the files calibrations run
 // from are pinned here, hermetically, before any live run.

@@ -124,8 +124,8 @@ async fn determinism_cap1_vs_cap_n_resorted_identical() {
 #[tokio::test]
 async fn pool_bound_inflight_never_exceeds_cap() {
     use std::sync::{
-        atomic::{AtomicUsize, Ordering},
         Arc,
+        atomic::{AtomicUsize, Ordering},
     };
     let cap = 4usize;
     let live = Arc::new(AtomicUsize::new(0));
@@ -224,8 +224,8 @@ async fn control_group_cap1_matches_sequential_loop() {
 #[tokio::test]
 async fn submit_fails_fast_when_full_while_backpressure_waits() {
     use fluent_concurrency::pool::PoolError;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     let gate = Arc::new(tokio::sync::Notify::new());
     let started = Arc::new(AtomicBool::new(false));

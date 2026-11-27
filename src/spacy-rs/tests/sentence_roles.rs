@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::frame::extract_frames;
 use crate::interlingua::InterlinguaResolver;
-use crate::llm::{attach, AnnotationSet};
+use crate::llm::{AnnotationSet, attach};
 use crate::routing::extract_routing_signals;
 use crate::sentencizer::Sentencizer;
 use crate::triple::extract_triples;

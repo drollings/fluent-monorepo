@@ -215,8 +215,12 @@ pub fn code_excerpt(path: &str, text: &str, start_line: u32, end_line: u32) -> S
         return String::new();
     }
     let count = lines.len() as u32;
-    let first = start_line.saturating_sub(EXCERPT_CONTEXT_LINES as u32).max(1);
-    let last = end_line.saturating_add(EXCERPT_CONTEXT_LINES as u32).min(count);
+    let first = start_line
+        .saturating_sub(EXCERPT_CONTEXT_LINES as u32)
+        .max(1);
+    let last = end_line
+        .saturating_add(EXCERPT_CONTEXT_LINES as u32)
+        .min(count);
     if first > last || first > count {
         return String::new();
     }
@@ -394,7 +398,9 @@ pub fn score_comment_with_decision(
                 _ => return ScoringOutcome::Unjudged(format!("unknown label {label:?}")),
             };
             if !(0.0..=1.0).contains(&confidence) || !confidence.is_finite() {
-                return ScoringOutcome::Unjudged(format!("confidence {confidence} outside 0.0..=1.0"));
+                return ScoringOutcome::Unjudged(format!(
+                    "confidence {confidence} outside 0.0..=1.0"
+                ));
             }
             ScoringOutcome::Scored(ModelScore {
                 verdict,

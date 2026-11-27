@@ -139,7 +139,7 @@ impl CodewordAnonymizer {
         // Store codeword → original-value mappings
         {
             let mut map = common_core::sync::lock(&self.mapping);
-            for (_, _, ref codeword, ref original) in &substitutions {
+            for (_, _, codeword, original) in &substitutions {
                 map.entry(codeword.clone())
                     .or_insert_with(|| original.clone());
             }

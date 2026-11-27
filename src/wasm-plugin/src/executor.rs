@@ -184,7 +184,7 @@ mod tests {
     use crate::node::WasmWorkUnit;
     use crate::runtime::{WasmError, WasmPlugin, WasmRuntime};
     use fluent_concurrency::batch::SupervisedBatchConfig;
-    use fluent_wvr::capability::{check_capability, FsCapability};
+    use fluent_wvr::capability::{FsCapability, check_capability};
     use fluent_wvr::prelude::*;
     use std::collections::HashMap;
     use std::sync::Mutex;

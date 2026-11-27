@@ -221,14 +221,8 @@ fn write_items_commits_phrase_postings_beside_lemmas() {
         crate::query::concept_vector::CONCEPT_VECTOR_Q8_BYTES_PER_FRAGMENT,
         "q8-only, no f32 copy"
     );
-    let decoded =
-        search_vector::math::quantized_from_bytes(&concepts[0].q8).expect("q8 decodes");
-    let norm: f32 = decoded
-        .to_f32()
-        .iter()
-        .map(|x| x * x)
-        .sum::<f32>()
-        .sqrt();
+    let decoded = search_vector::math::quantized_from_bytes(&concepts[0].q8).expect("q8 decodes");
+    let norm: f32 = decoded.to_f32().iter().map(|x| x * x).sum::<f32>().sqrt();
     assert!((norm - 1.0).abs() < 0.05, "unit length survives q8: {norm}");
 }
 

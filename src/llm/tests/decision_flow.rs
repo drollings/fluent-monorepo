@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use fluent_llm::client::{block_on, LlmClient};
+use fluent_llm::client::{LlmClient, block_on};
 use fluent_llm::decision::{
-    descend_tree, match_arm, rerank_items, semantic_if, Decision, DecisionError, FlowAsk,
-    RerankItem, ScriptedDecideBackend, TreeLevel,
+    Decision, DecisionError, FlowAsk, RerankItem, ScriptedDecideBackend, TreeLevel, descend_tree,
+    match_arm, rerank_items, semantic_if,
 };
 
 fn choice(label: &str, confidence: f64) -> Decision {
@@ -62,7 +62,13 @@ fn deciding_pairs_model_with_backend_atomically() {
     let backend = Arc::new(ScriptedDecideBackend::canned(choice("yes", 0.9)));
     let probe = Arc::clone(&backend);
     let client = LlmClient::deciding("http://127.0.0.1:9", "paired", backend);
-    assert!(block_on(semantic_if(&client, "st", "q?", &FlowAsk::ask(0.5), false)));
+    assert!(block_on(semantic_if(
+        &client,
+        "st",
+        "q?",
+        &FlowAsk::ask(0.5),
+        false
+    )));
     let requests = probe.requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
     assert_eq!(requests[0].model, "paired", "{requests:?}");
@@ -353,14 +359,7 @@ fn match_arm_many_tournaments_over_cap() {
         Ok(choice("a10", 0.9)),
         Ok(choice("a1", 0.9)),
     ];
-    let (index, decision) = block_on(match_arm_many(
-        &client(script),
-        "st",
-        "q?",
-        &arms,
-        &ask,
-        0,
-    ));
+    let (index, decision) = block_on(match_arm_many(&client(script), "st", "q?", &arms, &ask, 0));
     assert_eq!(index, 1);
     assert_eq!(decision.expect("winner").label, "a1");
 }

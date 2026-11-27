@@ -6,8 +6,8 @@
 use crate::change_set::ChangeSetSnapshot;
 use crate::coordinator::{EnqueueReason, IndexCoordinator, ReconciliationProof, RootRuntime};
 use crate::scheduler::{BoxFuture, JobError, JobScheduler, JobState};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 struct StubRuntime {

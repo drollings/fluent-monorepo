@@ -18,7 +18,7 @@ use bytes::Bytes;
 use common_core::sync::lock;
 use http_body_util::BodyExt;
 use http_body_util::Full;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 use crate::config::RouterConfig;
@@ -28,9 +28,10 @@ use crate::server::handler::ServerDeps;
 use crate::server::serve_http;
 use crate::testing::mock::{MockDispatchContext, MockTranscriptEntry, TranscriptProvider};
 use crate::tests::common::{
-    install_audit_capture, make_config, mock_for, post_chat, rigor_test_deps, spawn_mock_upstream,
-    spawn_test_server, spawn_test_server_with_deps, spawn_test_server_with_ledger,
-    spawn_test_server_with_sessions, test_deps, test_deps_with_ledger, TestServer,
+    TestServer, install_audit_capture, make_config, mock_for, post_chat, rigor_test_deps,
+    spawn_mock_upstream, spawn_test_server, spawn_test_server_with_deps,
+    spawn_test_server_with_ledger, spawn_test_server_with_sessions, test_deps,
+    test_deps_with_ledger,
 };
 use fluent_llm::client::ChatBackend;
 
@@ -40,7 +41,7 @@ use fluent_llm::client::ChatBackend;
 /// An execution backend feeds the two chart targets (reproduce - root_cause)
 /// so an exact hit executes server-side.
 async fn spawn_plan_server() -> TestServer {
-    use crate::charts::store::{chart_from_str, ChartStore};
+    use crate::charts::store::{ChartStore, chart_from_str};
     use crate::routes::plan::PlanRoute;
     use crate::test_stubs::StubChatBackend;
     use search_vector::hnsw::HnswIndexHandle;
@@ -2055,7 +2056,7 @@ async fn instances_api_key_auth_401_without_200_with() {
     // Register the key in a uniquely-named env var so parallel tests can't
     // clobber each other; removed after the test.
     let key_var = "ROUTER_TEST_API_KEY_9f7c";
-    std::env::set_var(key_var, "s3cret-key");
+    unsafe { std::env::set_var(key_var, "s3cret-key") };
 
     let config = make_config("http://127.0.0.1:1", false, false, 5000, 2000);
     let pipelines = Arc::new(config.build_all_pipelines_with_backend(None));

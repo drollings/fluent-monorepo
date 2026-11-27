@@ -4,13 +4,13 @@
 use std::sync::{Arc, Mutex};
 
 use super::{
-    run_to_fixpoint, run_to_fixpoint_with_breaker, serial_loop_tests, ActOutcome, BreakerConfig,
-    LoopBreaker, LoopGuard, LoopReport, MaintenanceQueue, Tier,
+    ActOutcome, BreakerConfig, LoopBreaker, LoopGuard, LoopReport, MaintenanceQueue, Tier,
+    run_to_fixpoint, run_to_fixpoint_with_breaker, serial_loop_tests,
 };
+use crate::offload::{ApplyReport, ApplyVerdict, DEFAULT_MAX_ATTEMPTS, OffloadError};
 use crate::offload::{
-    apply_draft, apply_draft_expected, apply_verified_expected, ApplyTool, TriageClass,
+    ApplyTool, TriageClass, apply_draft, apply_draft_expected, apply_verified_expected,
 };
-use crate::offload::{ApplyReport, ApplyVerdict, OffloadError, DEFAULT_MAX_ATTEMPTS};
 use crate::policy::MaintenancePolicy;
 use fluent_concurrency::stream::StreamAbort;
 use fluent_wvr_testutil::tempdir;

@@ -4,7 +4,7 @@
 //! (T7); these pin the contracts that make it safe. Hermetic:
 //! virtual timestamps, tempdirs, no network.
 
-use super::watch::{Debouncer, DEFAULT_DEBOUNCE};
+use super::watch::{DEFAULT_DEBOUNCE, Debouncer};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

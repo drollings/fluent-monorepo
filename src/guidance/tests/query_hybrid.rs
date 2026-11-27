@@ -157,10 +157,12 @@ fn stages_carry_provenance_vocabulary() {
     assert_eq!(trace.matched_by, "fts");
     assert_eq!(trace.rank, 1);
     assert!(!trace.recall.is_empty(), "expected non-empty");
-    assert!(output
-        .timings
-        .iter()
-        .any(|entry| entry.name == "search_total"));
+    assert!(
+        output
+            .timings
+            .iter()
+            .any(|entry| entry.name == "search_total")
+    );
 }
 
 #[test]

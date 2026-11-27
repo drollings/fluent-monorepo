@@ -469,7 +469,7 @@ pub(crate) fn kahn_sort<K: Ord + Clone + Hash>(
     // E) log V) instead of O(V² log V).
     let mut queue: BinaryHeap<Reverse<K>> = in_degree
         .iter()
-        .filter(|(_, &deg)| deg == 0)
+        .filter(|&(_, &deg)| deg == 0)
         .map(|(k, _)| Reverse(k.clone()))
         .collect();
 

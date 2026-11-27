@@ -9,7 +9,7 @@
 //! no endpoint.
 
 use super::*;
-use crate::read::claims::{bind_claims, gate_answer, Claim, Support};
+use crate::read::claims::{Claim, Support, bind_claims, gate_answer};
 
 fn corpus() -> Vec<ClaimCase> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -25,15 +25,21 @@ fn verdict_score(support: Support) -> f64 {
 fn claims_corpus_loads_with_contradictions_and_controls() {
     let cases = corpus();
     assert_eq!(cases.len(), 34, "{} rows", cases.len());
-    assert!(cases
-        .iter()
-        .any(|case| case.expected == ExpectedSupport::Supported));
-    assert!(cases
-        .iter()
-        .any(|case| case.expected == ExpectedSupport::Contradicted));
-    assert!(cases
-        .iter()
-        .any(|case| case.expected == ExpectedSupport::Insufficient));
+    assert!(
+        cases
+            .iter()
+            .any(|case| case.expected == ExpectedSupport::Supported)
+    );
+    assert!(
+        cases
+            .iter()
+            .any(|case| case.expected == ExpectedSupport::Contradicted)
+    );
+    assert!(
+        cases
+            .iter()
+            .any(|case| case.expected == ExpectedSupport::Insufficient)
+    );
     // Citation-present-but-unsupported controls: the Q2 SKILL.md
     // consolidation sentence names a real path yet states no excerpt.
     assert!(
@@ -61,14 +67,18 @@ fn claims_corpus_loads_with_contradictions_and_controls() {
         "q3 router-decide contradiction must be measured"
     );
     // Malformed gold sets fail loudly.
-    assert!(parse_claim_cases(
-        "{\"id\":\"a\",\"sentence\":\"x (s:1).\",\"citation\":\"s:1\",\"expected\":\"maybe\"}"
-    )
-    .is_err());
-    assert!(parse_claim_cases(
-        "{\"id\":\"a\",\"sentence\":\"x.\",\"citation\":\"\",\"expected\":\"supported\"}"
-    )
-    .is_err());
+    assert!(
+        parse_claim_cases(
+            "{\"id\":\"a\",\"sentence\":\"x (s:1).\",\"citation\":\"s:1\",\"expected\":\"maybe\"}"
+        )
+        .is_err()
+    );
+    assert!(
+        parse_claim_cases(
+            "{\"id\":\"a\",\"sentence\":\"x.\",\"citation\":\"\",\"expected\":\"supported\"}"
+        )
+        .is_err()
+    );
     assert!(parse_claim_cases(
         "{\"id\":\"a\",\"sentence\":\"x (s:1).\",\"citation\":\"t:2\",\"expected\":\"supported\"}"
     )
@@ -275,7 +285,7 @@ fn support_judge_labels_entailment_per_claim() {
 
 #[test]
 fn scripted_support_verdicts_clear_and_hold_the_bars() {
-    use crate::read::calibration::{measure_support, support_verdict_score, SUPPORT_BARS};
+    use crate::read::calibration::{SUPPORT_BARS, measure_support, support_verdict_score};
     let cases = corpus();
     // Perfect verdicts (match hand labels) clear every bar and store.
     let verdict = measure_support(&cases, |case| match case.expected {

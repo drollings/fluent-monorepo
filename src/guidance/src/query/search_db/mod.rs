@@ -270,10 +270,11 @@ mod summary_tests;
 mod graph_edge_tests;
 
 #[cfg(test)]
-#[path = "../../../tests/query_phrases.rs"]
-mod phrase_tests;#[cfg(test)]
 #[path = "../../../tests/file_status.rs"]
 mod file_status_tests;
+#[cfg(test)]
+#[path = "../../../tests/query_phrases.rs"]
+mod phrase_tests;
 
 #[cfg(test)]
 #[path = "../../../tests/node_sync.rs"]

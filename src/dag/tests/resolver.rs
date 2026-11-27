@@ -57,14 +57,16 @@ fn test_diamond_graph() {
 
 #[test]
 fn test_missing_dependency_strict() {
-    let targets = vec![Target::new()
-        .id(0)
-        .name("orphan".into())
-        .target_type(TargetType::File)
-        .executor(ExecutorKind::Native)
-        .depends(make_bitset(&[0, 1]))
-        .provides(make_bitset(&[2]))
-        .build()];
+    let targets = vec![
+        Target::new()
+            .id(0)
+            .name("orphan".into())
+            .target_type(TargetType::File)
+            .executor(ExecutorKind::Native)
+            .depends(make_bitset(&[0, 1]))
+            .provides(make_bitset(&[2]))
+            .build(),
+    ];
     let reg = make_registry(targets);
     let resolver = DependencyResolver::new(&reg).with_strict(true);
     assert!(resolver.resolve(&["orphan"]).is_err());
@@ -440,14 +442,16 @@ fn test_narrow_one_loser_re_enters_via_different_cap() {
 
 #[test]
 fn test_non_strict_allows_unresolved_deps() {
-    let targets = vec![Target::new()
-        .id(0)
-        .name("orphan".into())
-        .target_type(TargetType::File)
-        .executor(ExecutorKind::Native)
-        .depends(make_bitset(&[0, 1]))
-        .provides(make_bitset(&[2]))
-        .build()];
+    let targets = vec![
+        Target::new()
+            .id(0)
+            .name("orphan".into())
+            .target_type(TargetType::File)
+            .executor(ExecutorKind::Native)
+            .depends(make_bitset(&[0, 1]))
+            .provides(make_bitset(&[2]))
+            .build(),
+    ];
     let reg = make_registry(targets);
     let resolver = DependencyResolver::new(&reg).with_strict(false);
     let plan = resolver.resolve(&["orphan"]).expect("non-strict resolve");
@@ -574,14 +578,16 @@ fn test_multiple_providers_for_capability() {
 
 #[test]
 fn test_self_providing_chain() {
-    let targets = vec![Target::new()
-        .id(0)
-        .name("self_provider".into())
-        .target_type(TargetType::File)
-        .executor(ExecutorKind::Native)
-        .depends(make_bitset(&[0]))
-        .provides(make_bitset(&[0]))
-        .build()];
+    let targets = vec![
+        Target::new()
+            .id(0)
+            .name("self_provider".into())
+            .target_type(TargetType::File)
+            .executor(ExecutorKind::Native)
+            .depends(make_bitset(&[0]))
+            .provides(make_bitset(&[0]))
+            .build(),
+    ];
     let reg = make_registry(targets);
     let resolver = DependencyResolver::new(&reg);
     let plan = resolver
@@ -774,14 +780,16 @@ fn test_resolve_perf_diamond_deep() {
 
 #[test]
 fn test_resolve_strict_missing_dependency_errors() {
-    let targets = vec![Target::new()
-        .id(0)
-        .name("consumer".into())
-        .target_type(TargetType::File)
-        .executor(ExecutorKind::Native)
-        .depends(make_bitset(&[99]))
-        .provides(BitVec::new())
-        .build()];
+    let targets = vec![
+        Target::new()
+            .id(0)
+            .name("consumer".into())
+            .target_type(TargetType::File)
+            .executor(ExecutorKind::Native)
+            .depends(make_bitset(&[99]))
+            .provides(BitVec::new())
+            .build(),
+    ];
     let reg = make_registry(targets);
     let resolver = DependencyResolver::new(&reg).with_strict(true);
     let err = resolver.resolve(&["consumer"]).unwrap_err();
@@ -790,14 +798,16 @@ fn test_resolve_strict_missing_dependency_errors() {
 
 #[test]
 fn test_resolve_non_strict_skips_missing() {
-    let targets = vec![Target::new()
-        .id(0)
-        .name("consumer".into())
-        .target_type(TargetType::File)
-        .executor(ExecutorKind::Native)
-        .depends(make_bitset(&[99]))
-        .provides(BitVec::new())
-        .build()];
+    let targets = vec![
+        Target::new()
+            .id(0)
+            .name("consumer".into())
+            .target_type(TargetType::File)
+            .executor(ExecutorKind::Native)
+            .depends(make_bitset(&[99]))
+            .provides(BitVec::new())
+            .build(),
+    ];
     let reg = make_registry(targets);
     let resolver = DependencyResolver::new(&reg).with_strict(false);
     let plan = resolver

@@ -949,7 +949,7 @@ fn staging_freshness_and_cap_costs() {
     // M7c freshness + cap proof (hermetic, 768-dim production shape).
     // Bars: stage→retrievable ≤100ms, memtable scan at cap <5ms,
     // staging 600 vectors <100ms. Actuals print for the log.
-    use crate::query::search_db::fragments::{StagedMemtable, STAGED_MEMTABLE_CAP};
+    use crate::query::search_db::fragments::{STAGED_MEMTABLE_CAP, StagedMemtable};
     use std::time::Instant;
     const D768: usize = 768;
     let mut state = 0xF0E5u64;
@@ -1384,7 +1384,10 @@ fn fragment_hnsw_golden_parity_with_ann() {
         std::env::var("GUIDANCE_EMBED_URL").unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
     let dump_src = std::path::Path::new(&ws).join(".guidance.db.frag-hnsw");
     if !dump_src.join("manifest.json").exists() {
-        eprintln!("fragment_hnsw_golden_parity_with_ann: no built dump at {} — run `guidance sync` first; skipping", dump_src.display());
+        eprintln!(
+            "fragment_hnsw_golden_parity_with_ann: no built dump at {} — run `guidance sync` first; skipping",
+            dump_src.display()
+        );
         return;
     }
     // Work on a copy: the probe never writes the live scratch tree.
@@ -1532,11 +1535,7 @@ fn ndcg_at_10(ranked: &[String], relevant: &[(String, i64)]) -> f64 {
         .enumerate()
         .map(|(i, rel)| (2f64.powf(*rel) - 1.0) / ((i + 2) as f64).log2())
         .sum();
-    if idcg == 0.0 {
-        1.0
-    } else {
-        dcg / idcg
-    }
+    if idcg == 0.0 { 1.0 } else { dcg / idcg }
 }
 
 fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {

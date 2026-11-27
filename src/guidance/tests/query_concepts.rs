@@ -2,7 +2,7 @@
 //! at scale, and q8-only shape. Included via `#[path]` forwarder in
 //! `query/search_db/concepts.rs`, per repo convention.
 
-use crate::query::concept_vector::{concept_query_vector, CONCEPT_VECTOR_DIMS};
+use crate::query::concept_vector::{CONCEPT_VECTOR_DIMS, concept_query_vector};
 use crate::query::search_db::GuidanceSearchDb;
 use std::sync::Arc;
 
@@ -50,7 +50,7 @@ fn seed_file(db: &GuidanceSearchDb, file: &str) {
 fn concept_vectors_replace_per_file_and_decode() {
     use crate::query::concept_vector::fragment_concept_vector;
     use crate::query::search_db::ConceptVectorRow;
-    use search_vector::math::{quantized_from_bytes, QuantizedEmbedding};
+    use search_vector::math::{QuantizedEmbedding, quantized_from_bytes};
     let db = Arc::new(GuidanceSearchDb::open_in_memory().expect("db"));
     seed_file(&db, "a");
     let row = |text: &str| {
@@ -209,8 +209,7 @@ fn storage_search_concepts_ranks_covering_entity_first() {
     assert!(!hits.is_empty(), "covering entity serves");
     assert_eq!(hits[0].fragment.id, "fa", "alpha ranks first: {hits:?}");
     assert!(
-        hits[0].score
-            >= f64::from(crate::query::concept_vector::CONCEPT_SIMILARITY_FLOOR),
+        hits[0].score >= f64::from(crate::query::concept_vector::CONCEPT_SIMILARITY_FLOOR),
         "floor-passing score: {}",
         hits[0].score
     );

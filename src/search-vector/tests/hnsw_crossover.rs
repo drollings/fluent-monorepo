@@ -1,4 +1,4 @@
-use crate::hnsw::{make_hnsw, HnswParams};
+use crate::hnsw::{HnswParams, make_hnsw};
 use crate::math::{knn_brute_force, vec_to_bytes};
 
 const DIMS: usize = 768;

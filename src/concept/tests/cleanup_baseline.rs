@@ -1,5 +1,5 @@
 use super::*;
-use fluent_types::{local_id_of, InterlinguaId, InterlinguaNamespace};
+use fluent_types::{InterlinguaId, InterlinguaNamespace, local_id_of};
 
 fn cid(h: i64) -> InterlinguaId {
     InterlinguaId::new(InterlinguaNamespace::YagoClass, local_id_of(h))

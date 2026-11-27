@@ -615,7 +615,7 @@ fn stage_fixture_docs() -> (PathBuf, Vec<fluent_types::GuidanceDoc>) {
     names.sort();
     let mut docs = Vec::new();
     for file in &names {
-        docs.push((file.clone(), engine.gen(file).expect("fixture parses")));
+        docs.push((file.clone(), engine.generate(file).expect("fixture parses")));
     }
     let _ = std::fs::remove_dir_all(&guidance);
     (root, docs.into_iter().map(|(_, doc)| doc).collect())
@@ -1646,7 +1646,7 @@ fn measure_sync_hashes() -> Vec<Measured> {
     std::thread::sleep(std::time::Duration::from_millis(1200));
     let mut engine = SyncEngine::new(dir.join(".guidance-context"), src.clone());
     for name in ["a.rs", "b.rs"] {
-        engine.gen(&src.join(name)).expect("gen");
+        engine.generate(&src.join(name)).expect("gen");
     }
     let probe = crate::sync_engine::CountingProbe::default();
     let status = engine.status_with(&probe).expect("status");

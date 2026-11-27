@@ -14,9 +14,9 @@ use super::*;
 use crate::extractor::{ChunkOptions, ExtractSource};
 use crate::query::db_storage::GuidanceDbStorage;
 use crate::query::hybrid::plan_from_query;
-use crate::query::ingest::{ingest_text_file, LazyNlp};
+use crate::query::ingest::{LazyNlp, ingest_text_file};
 use crate::query::planner::QueryPlanner;
-use crate::query::recall::{run_recall_with_policy, RecallPolicy, SearchMode};
+use crate::query::recall::{RecallPolicy, SearchMode, run_recall_with_policy};
 use crate::query::search_db::GuidanceSearchDb;
 use crate::search_types::FileInfo;
 
@@ -284,7 +284,7 @@ fn evidence_text_of(hit: &crate::search_types::SearchHit) -> String {
 
 #[test]
 fn parallel_explain_renders_provenance_tagged_contrast() {
-    use fluent_knowledge::contrast::{render_contrast, ContrastRow};
+    use fluent_knowledge::contrast::{ContrastRow, render_contrast};
     // Parallel explain: the same behavior asked in both KBs, each
     // answered from its own index; the contrast pairs them by rank
     // with provenance on every row — no synthesis, juxtaposition.

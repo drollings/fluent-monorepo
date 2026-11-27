@@ -40,7 +40,7 @@ fn gguf_entry(
 
 #[test]
 fn ls_markdown_shape_is_pinned() {
-    use crate::cli::commands::filesystem::{render_config_listing, ConfigListing, RouteRow};
+    use crate::cli::commands::filesystem::{ConfigListing, RouteRow, render_config_listing};
     let listing = ConfigListing {
         routes: vec![
             RouteRow {
@@ -95,7 +95,7 @@ fn ls_markdown_shape_is_pinned() {
 
 #[test]
 fn ls_markdown_escapes_pipes() {
-    use crate::cli::commands::filesystem::{render_config_listing, ConfigListing, RouteRow};
+    use crate::cli::commands::filesystem::{ConfigListing, RouteRow, render_config_listing};
     let listing = ConfigListing {
         routes: vec![RouteRow {
             route: "a|b".into(),
@@ -115,7 +115,7 @@ fn ls_markdown_escapes_pipes() {
 
 #[test]
 fn ls_json_round_trips_losslessly() {
-    use crate::cli::commands::filesystem::{render_config_json, ConfigListing, RouteRow};
+    use crate::cli::commands::filesystem::{ConfigListing, RouteRow, render_config_json};
     let listing = ConfigListing {
         routes: vec![RouteRow {
             route: "local".into(),
@@ -167,7 +167,7 @@ fn ls_missing_file_errors() {
 
 #[test]
 fn ls_lists_fixture_config_sections() {
-    use crate::cli::commands::filesystem::{load_listing, RouteRow};
+    use crate::cli::commands::filesystem::{RouteRow, load_listing};
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/ls_fixture.json");
     let listing = load_listing(&path).expect("fixture loads");
     // Both routes ride the `quick` role, whose `models` chain lists `m1`
@@ -200,7 +200,7 @@ fn ls_lists_fixture_config_sections() {
 
 #[test]
 fn ls_sentinel_fallback_levels_render_as_dashes() {
-    use crate::cli::commands::filesystem::{listing_from_config, RouteRow};
+    use crate::cli::commands::filesystem::{RouteRow, listing_from_config};
     use crate::config::RouterConfig;
     let cfg = RouterConfig::from_json_str(
         r#"{

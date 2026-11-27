@@ -1,6 +1,6 @@
 use crate::decision::shadow::{ShadowLog, ShadowOutcome};
-use crate::decision::{canary_signature, Decision};
-use crate::match_::{pipeline, MatchCandidate, MatchQuery, MatchThresholds};
+use crate::decision::{Decision, canary_signature};
+use crate::match_::{MatchCandidate, MatchQuery, MatchThresholds, pipeline};
 use crate::purpose::{MediaKind, PurposeGate};
 
 fn candidate(id: &str, text: &str, kind: MediaKind) -> MatchCandidate {

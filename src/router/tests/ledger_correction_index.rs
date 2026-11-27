@@ -28,9 +28,10 @@ fn record_and_query_roundtrip() {
     let back = idx.query_previous_corrections(lemma, None).expect("query");
     assert_eq!(back, corrections());
     // A different lemma has no cached correction.
-    assert!(idx
-        .query_previous_corrections(InterlinguaId::from_stored_u64(0x0300_0000_0000_0002), None)
-        .is_none());
+    assert!(
+        idx.query_previous_corrections(InterlinguaId::from_stored_u64(0x0300_0000_0000_0002), None)
+            .is_none()
+    );
 }
 
 #[test]

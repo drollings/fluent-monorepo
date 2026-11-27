@@ -1,6 +1,6 @@
 use super::*;
-use crate::query::search_db::fragments::{FileRecord, FragmentRecord};
 use crate::query::search_db::GuidanceSearchDb;
+use crate::query::search_db::fragments::{FileRecord, FragmentRecord};
 
 fn file_a() -> FileRecord {
     FileRecord {

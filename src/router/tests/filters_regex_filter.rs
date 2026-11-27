@@ -58,9 +58,10 @@ fn hard_reject_matches_first_pattern() {
 #[test]
 fn hard_reject_none_when_no_match() {
     let f = RegexFilter::from_entry(&entry("b", FilterOutcome::HardReject, &["secret"])).unwrap();
-    assert!(f
-        .evaluate(&FilterContext::pipeline("nothing here".into()))
-        .is_none());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("nothing here".into()))
+            .is_none()
+    );
 }
 
 #[test]
@@ -70,13 +71,15 @@ fn hard_reject_respects_scope() {
     let mut e = entry("b", FilterOutcome::HardReject, &["secret"]);
     e.scope = vec![FilterScope::FrontierBound];
     let f = RegexFilter::from_entry(&e).unwrap();
-    assert!(f
-        .evaluate(&FilterContext::pipeline("secret".into()))
-        .is_none());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("secret".into()))
+            .is_none()
+    );
     // It fires when the active scopes include FrontierBound.
-    assert!(f
-        .evaluate(&FilterContext::frontier("secret".into()))
-        .is_some());
+    assert!(
+        f.evaluate(&FilterContext::frontier("secret".into()))
+            .is_some()
+    );
 }
 
 #[test]
@@ -89,13 +92,15 @@ fn hard_reject_with_luhn_gate() {
     e.confidence_gate = ConfidenceGate::LuhnValid;
     let f = RegexFilter::from_entry(&e).unwrap();
     // "1234-5678-9012-3456" fails Luhn -> not rejected.
-    assert!(f
-        .evaluate(&FilterContext::pipeline("card 1234-5678-9012-3456".into()))
-        .is_none());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("card 1234-5678-9012-3456".into()))
+            .is_none()
+    );
     // "4111-1111-1111-1111" is Luhn-valid -> rejected.
-    assert!(f
-        .evaluate(&FilterContext::pipeline("card 4111-1111-1111-1111".into()))
-        .is_some());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("card 4111-1111-1111-1111".into()))
+            .is_some()
+    );
 }
 
 #[test]
@@ -127,9 +132,10 @@ fn output_filter_collects_all_matches() {
 fn output_filter_none_when_no_matches() {
     let f =
         RegexFilter::from_entry(&entry("code", FilterOutcome::OutputFilter, &["\\d{4}"])).unwrap();
-    assert!(f
-        .evaluate(&FilterContext::pipeline("no digits".into()))
-        .is_none());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("no digits".into()))
+            .is_none()
+    );
 }
 
 #[test]
@@ -179,9 +185,10 @@ fn soft_redirect_emits_route_decision() {
         other => panic!("expected soft redirect, got {other:?}"),
     }
     // No match → no decision.
-    assert!(f
-        .evaluate(&FilterContext::pipeline("hello".into()))
-        .is_none());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("hello".into()))
+            .is_none()
+    );
 }
 
 #[test]
@@ -196,11 +203,13 @@ fn soft_redirect_luhn_invalid_does_not_redirect() {
     let f = RegexFilter::from_entry(&e).unwrap();
     // Luhn-invalid number: the match is regex-shaped but not a card — no
     // redirect.
-    assert!(f
-        .evaluate(&FilterContext::pipeline("card 1234-5678-9012-3456".into()))
-        .is_none());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("card 1234-5678-9012-3456".into()))
+            .is_none()
+    );
     // Luhn-valid number redirects.
-    assert!(f
-        .evaluate(&FilterContext::pipeline("card 4111-1111-1111-1111".into()))
-        .is_some());
+    assert!(
+        f.evaluate(&FilterContext::pipeline("card 4111-1111-1111-1111".into()))
+            .is_some()
+    );
 }

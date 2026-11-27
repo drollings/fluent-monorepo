@@ -4,7 +4,7 @@
 //! via `#[path]` forwarder, per repo convention. Hermetic: tempdirs,
 //! virtual time for the timeout test, no network, no model.
 
-use super::pipeline::{drive_wave, run_pipeline, run_stages, ParseUnit, PipelineStats};
+use super::pipeline::{ParseUnit, PipelineStats, drive_wave, run_pipeline, run_stages};
 use fluent_wvr::{CapabilitySet, WorkContext, WorkError, WorkOutput, WvrRuntime, WvrWorkUnit};
 use internment::ArcIntern;
 use std::path::Path;
@@ -402,17 +402,16 @@ async fn parse_shards_merge_deterministically() {
         "c.py".to_string(),
         "d.rs".to_string(),
     ];
-    std::env::set_var("LODESTAR_PARSE_SHARDS", "1");
-    let (one_f, one_t, one_s) =
-        super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
-            .await
-            .expect("one shard holds");
-    std::env::set_var("LODESTAR_PARSE_SHARDS", "4");
+    unsafe { std::env::set_var("LODESTAR_PARSE_SHARDS", "1") };
+    let (one_f, one_t, one_s) = super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
+        .await
+        .expect("one shard holds");
+    unsafe { std::env::set_var("LODESTAR_PARSE_SHARDS", "4") };
     let (four_f, four_t, four_s) =
         super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
             .await
             .expect("four shards hold");
-    std::env::remove_var("LODESTAR_PARSE_SHARDS");
+    unsafe { std::env::remove_var("LODESTAR_PARSE_SHARDS") };
     assert_eq!(one_f, four_f, "fragments byte-identical across shards");
     assert_eq!(
         one_t.iter().map(|t| &t.path).collect::<Vec<_>>(),
@@ -420,25 +419,20 @@ async fn parse_shards_merge_deterministically() {
     );
     assert_eq!(one_s.files_parsed, four_s.files_parsed);
     assert_eq!(one_s.errors, four_s.errors);
-    let (_again_f, _, _) =
-        super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
-            .await
-            .expect("default shards hold");
+    let (_again_f, _, _) = super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
+        .await
+        .expect("default shards hold");
 }
 
 #[tokio::test]
 async fn parse_shard_isolation_holds() {
     let dir = fixture(&[("a.rs", "pub fn a() {}\n")]);
-    let rels = vec![
-        "a.rs".to_string(),
-        "missing.rs".to_string(),
-    ];
-    std::env::set_var("LODESTAR_PARSE_SHARDS", "2");
-    let (fragments, _, stats) =
-        super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
-            .await
-            .expect("wave succeeds despite missing file");
-    std::env::remove_var("LODESTAR_PARSE_SHARDS");
+    let rels = vec!["a.rs".to_string(), "missing.rs".to_string()];
+    unsafe { std::env::set_var("LODESTAR_PARSE_SHARDS", "2") };
+    let (fragments, _, stats) = super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
+        .await
+        .expect("wave succeeds despite missing file");
+    unsafe { std::env::remove_var("LODESTAR_PARSE_SHARDS") };
     assert_eq!(fragments.len(), 1);
     assert_eq!(stats.files_parsed, 1);
     assert_eq!(stats.errors.len(), 1);

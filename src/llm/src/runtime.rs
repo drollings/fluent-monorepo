@@ -664,22 +664,21 @@ impl LlmResidencyEngine {
             // never displayed; `ps` renders unknown as `-`). The RAM pool
             // keeps the all-memory accounting (onnx `weights_bytes` is
             // RAM-resident and carries no VRAM split).
-            let resident: u64 = match pool {
-                MemoryPool::Vram => rows.iter().map(|r| r.model_bytes).max().unwrap_or_else(|| {
-                    if w.is_loaded() {
-                        w.weights_bytes()
-                    } else {
-                        0
+            let resident: u64 =
+                match pool {
+                    MemoryPool::Vram => rows
+                        .iter()
+                        .map(|r| r.model_bytes)
+                        .max()
+                        .unwrap_or_else(|| if w.is_loaded() { w.weights_bytes() } else { 0 }),
+                    MemoryPool::Ram => {
+                        if w.is_loaded() {
+                            w.weights_bytes()
+                        } else {
+                            0
+                        }
                     }
-                }),
-                MemoryPool::Ram => {
-                    if w.is_loaded() {
-                        w.weights_bytes()
-                    } else {
-                        0
-                    }
-                }
-            };
+                };
             used = used.saturating_add(resident);
             let mut unpinned: Vec<&LlmResidencyRow> = Vec::new();
             let mut pinned_rows: Vec<&LlmResidencyRow> = Vec::new();

@@ -155,7 +155,7 @@ fn residency_rows_report_each_context() {
     let row = &rows[0];
     assert_eq!(row.context_key, "onnx/llm:default");
     assert_eq!(row.runtime, LlmRuntime::Onnx);
-    assert_eq!(row.state, "loaded");
+    assert_eq!(row.state.as_str(), "loaded");
     assert_eq!(row.vram_bytes, 0, "RAM-resident context");
     assert_eq!(row.n_ctx, 64);
     assert_eq!(row.parallel, 1);
@@ -169,7 +169,7 @@ fn residency_rows_report_each_context() {
         .iter()
         .find(|r| r.context_key.ends_with(":idle"))
         .unwrap();
-    assert_eq!(idle.state, "sleeping");
+    assert_eq!(idle.state.as_str(), "sleeping");
     assert_eq!(idle.total_bytes, 0);
 }
 

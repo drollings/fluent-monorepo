@@ -69,8 +69,7 @@ pub struct CatalogEntry {
 
 pub const DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT: &str =
     "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings";
-pub const DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT: &str =
-    "https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding";
+pub const DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT: &str = "https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding";
 
 /// Builtin local default: first search without an index builds this, never an
 /// implicit remote model.
@@ -285,7 +284,9 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
         dimension: 768,
         metric: "cosine",
         max_batch_size: 16,
-        uri: Some("hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf#0f741b5a6585bd53aeb15cd1372c56f2a0f65e12"),
+        uri: Some(
+            "hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf#0f741b5a6585bd53aeb15cd1372c56f2a0f65e12",
+        ),
         cache_file: Some("hf_ggml-org_embeddinggemma-300M-Q8_0.gguf"),
         sources: Some(ArtifactSources {
             hugging_face: ArtifactMirror(
@@ -322,7 +323,9 @@ pub static EMBEDDING_MODEL_CATALOG: &[CatalogEntry] = &[
         dimension: 1024,
         metric: "cosine",
         max_batch_size: 8,
-        uri: Some("hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf#370f27d7550e0def9b39c1f16d3fbaa13aa67728"),
+        uri: Some(
+            "hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf#370f27d7550e0def9b39c1f16d3fbaa13aa67728",
+        ),
         cache_file: Some("hf_Qwen_Qwen3-Embedding-0.6B-Q8_0.gguf"),
         sources: Some(ArtifactSources {
             hugging_face: ArtifactMirror(

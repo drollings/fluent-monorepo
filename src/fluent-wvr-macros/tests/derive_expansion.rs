@@ -8,8 +8,8 @@
 //! (concrete + generic) on real fixture types, then assert the generated
 //! behavior.
 
-use fluent_wvr::prelude::*;
 use fluent_wvr::FieldError;
+use fluent_wvr::prelude::*;
 use internment::ArcIntern;
 use std::sync::Arc;
 

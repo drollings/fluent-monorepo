@@ -3,7 +3,7 @@
 //! and filter pushdown. Hermetic: stub vectors, no model, no network.
 
 use super::index::SearchFilter;
-use super::vectors::{backfill, dispatch, search_exact, store_vectors, Memtable, StoredVector};
+use super::vectors::{Memtable, StoredVector, backfill, dispatch, search_exact, store_vectors};
 use std::path::Path;
 
 fn fixture_db(dir: &Path) {
@@ -137,9 +137,11 @@ fn empty_query_and_zero_limit_return_empty() {
     fixture_db(dir.path());
     let read = read_only(dir.path());
     let staged = Memtable::default();
-    assert!(search_exact(&read, &staged, &[], 10, &SearchFilter::all())
-        .expect("search")
-        .is_empty());
+    assert!(
+        search_exact(&read, &staged, &[], 10, &SearchFilter::all())
+            .expect("search")
+            .is_empty()
+    );
     let query = stub_embed("alpha");
     assert!(
         search_exact(&read, &staged, &query, 0, &SearchFilter::all())
@@ -301,9 +303,11 @@ fn vector_filter_pushdown_restricts_paths() {
     let none = SearchFilter {
         paths: Some(Vec::new()),
     };
-    assert!(search_exact(&read, &staged, &query, 10, &none)
-        .expect("search")
-        .is_empty());
+    assert!(
+        search_exact(&read, &staged, &query, 10, &none)
+            .expect("search")
+            .is_empty()
+    );
 }
 
 #[test]

@@ -4,9 +4,9 @@
 
 use crate::grounding::GroundingResult;
 use crate::query::context_pack::{ContextItem, ContextPack};
-use crate::stage_stats::{CitationStats, PackStats, RecallStats, TraceSummary};
 use crate::query_engine::{OutputFormat, QueryEngine};
 use crate::read::engine::TraceRow;
+use crate::stage_stats::{CitationStats, PackStats, RecallStats, TraceSummary};
 use fluent_types::StageKind;
 
 fn trace_row(plane: &str, candidate: &str, outcome: &str) -> TraceRow {
@@ -51,7 +51,11 @@ fn trace_summary_splits_admitted_and_dropped_with_reasons() {
     let summary = TraceSummary::from_rows(&rows);
     assert_eq!(summary.admitted, 2);
     assert_eq!(summary.dropped.len(), 2);
-    assert!(summary.dropped.contains(&("c".to_string(), "dropped:irrelevant".to_string())));
+    assert!(
+        summary
+            .dropped
+            .contains(&("c".to_string(), "dropped:irrelevant".to_string()))
+    );
     let code = summary
         .per_plane
         .iter()
@@ -64,8 +68,14 @@ fn trace_summary_splits_admitted_and_dropped_with_reasons() {
 fn pack_stats_counts_kept_and_dropped() {
     let pack = ContextPack {
         items: vec![
-            ContextItem { text: "a".to_string(), source: "x".to_string() },
-            ContextItem { text: "b".to_string(), source: "y".to_string() },
+            ContextItem {
+                text: "a".to_string(),
+                source: "x".to_string(),
+            },
+            ContextItem {
+                text: "b".to_string(),
+                source: "y".to_string(),
+            },
         ],
         dropped: 2,
     };

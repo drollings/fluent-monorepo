@@ -75,13 +75,8 @@ async fn harness_report_shapes_hold() {
     let conn = super::index::open_readonly(&state.path().join(super::index::INDEX_FILE))
         .expect("index opens");
     for query in ["bump", "f100_1", "value"] {
-        let hits = super::index::search(
-            &conn,
-            query,
-            10,
-            &super::index::SearchFilter::all(),
-        )
-        .expect("bench queries hold");
+        let hits = super::index::search(&conn, query, 10, &super::index::SearchFilter::all())
+            .expect("bench queries hold");
         let _ = hits.len();
     }
 }

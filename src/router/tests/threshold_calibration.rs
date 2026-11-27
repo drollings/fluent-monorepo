@@ -343,7 +343,7 @@ fn m5d_workflow_gates_split_axes() {
     // artifact must be blocked by [B], and high-cosine-but-unverified replay
     // must be blocked until verified.
     use fluent_router::ledger::workflow_store::{
-        gated_insert_allowed, InMemoryWorkflowStore, WorkflowEntry, WorkflowStore,
+        InMemoryWorkflowStore, WorkflowEntry, WorkflowStore, gated_insert_allowed,
     };
     // (i) 20 high-`assembler_confidence` but task-wrong workflows must NOT
     // insert (proves [A] ≠ correctness: confidence opens nothing alone).

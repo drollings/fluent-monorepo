@@ -118,7 +118,7 @@ async fn batch_default_fans_per_question_in_order() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn backend_sees_redacted_prompt() {
-    use fluent_llm::decision::{anonymize_hook, DecisionTransport};
+    use fluent_llm::decision::{DecisionTransport, anonymize_hook};
     let backend = Arc::new(ScriptedDecideBackend::canned(canned("X")));
     let mut client = LlmClient::new("http://127.0.0.1:9", "m");
     client.decider.decide_backend = Some(backend.clone());

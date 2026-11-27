@@ -1,6 +1,6 @@
 use super::*;
 use crate::concept_store::ConceptStore;
-use fluent_types::{local_id_of, ConceptMetadata, InterlinguaId, InterlinguaNamespace, NodeId};
+use fluent_types::{ConceptMetadata, InterlinguaId, InterlinguaNamespace, NodeId, local_id_of};
 
 fn lid(h: i64) -> InterlinguaId {
     InterlinguaId::new(InterlinguaNamespace::SpacyLemma, local_id_of(h))

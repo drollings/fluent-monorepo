@@ -340,7 +340,10 @@ fn phrase_records_name_code_symbols_whole() {
         "{names:?}"
     );
     assert!(names.contains(&("does alpha", "doc")), "{names:?}");
-    assert!(rows.iter().all(|row| row.file_id == "file-1" && row.fragment_id == "frag-1"));
+    assert!(
+        rows.iter()
+            .all(|row| row.file_id == "file-1" && row.fragment_id == "frag-1")
+    );
 }
 
 /// Markdown headings and scopeless symbols degrade gracefully:

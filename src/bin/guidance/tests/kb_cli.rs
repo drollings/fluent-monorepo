@@ -40,11 +40,15 @@ fn kb_reports_files_members_and_commands() {
     assert!(value["members"].as_u64().unwrap() >= 1, "{value}");
     assert_eq!(value["schema"], 1);
     let query = value["query"].as_array().expect("query hints");
-    assert!(query
-        .iter()
-        .any(|c| c.as_str().unwrap_or("").contains("search")));
+    assert!(
+        query
+            .iter()
+            .any(|c| c.as_str().unwrap_or("").contains("search"))
+    );
     let maintain = value["maintain"].as_array().expect("maintain hints");
-    assert!(maintain
-        .iter()
-        .any(|c| c.as_str().unwrap_or("").contains("run")));
+    assert!(
+        maintain
+            .iter()
+            .any(|c| c.as_str().unwrap_or("").contains("run"))
+    );
 }

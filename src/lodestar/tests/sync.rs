@@ -4,8 +4,8 @@
 //! concurrent-sync safety. Hermetic: tempdirs, no network, no model.
 
 use super::sync::{
-    decide, is_eval_excluded, run_sync, run_sync_with, select, SyncConfig, SyncError,
-    AUDIT_FILE, MANIFEST_FILE, RECEIPTS_FILE, SCHEMA_VERSION,
+    AUDIT_FILE, MANIFEST_FILE, RECEIPTS_FILE, SCHEMA_VERSION, SyncConfig, SyncError, decide,
+    is_eval_excluded, run_sync, run_sync_with, select,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -421,7 +421,13 @@ async fn state_dir_holds_no_ann_artifacts() {
         .collect();
     names.sort_unstable();
     names.retain(|name| !name.ends_with("-wal") && !name.ends_with("-shm"));
-    names.retain(|name| name != "query_hits.jsonl" || !std::fs::read_to_string(state(dir.path()).join(name)).unwrap_or_default().trim().is_empty());
+    names.retain(|name| {
+        name != "query_hits.jsonl"
+            || !std::fs::read_to_string(state(dir.path()).join(name))
+                .unwrap_or_default()
+                .trim()
+                .is_empty()
+    });
     assert_eq!(
         names,
         vec![
@@ -528,7 +534,12 @@ async fn receipts_carry_content_hashes() {
     sync(dir.path()).await;
     let rows = read_receipts(&state(dir.path()));
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].get("content_hash").and_then(|v| v.as_str()).is_some_and(|h| !h.is_empty()));
+    assert!(
+        rows[0]
+            .get("content_hash")
+            .and_then(|v| v.as_str())
+            .is_some_and(|h| !h.is_empty())
+    );
 }
 
 #[test]
@@ -697,7 +708,12 @@ async fn lying_clock_drift_is_caught_by_the_audit() {
 #[tokio::test]
 async fn query_hit_drift_is_caught_in_one_sync() {
     let bodies: Vec<(String, String)> = (0..12)
-        .map(|i| (format!("m{i:02}.rs"), format!("fn f{i:02}() -> u64 {{\n    {i}\n}}\n")))
+        .map(|i| {
+            (
+                format!("m{i:02}.rs"),
+                format!("fn f{i:02}() -> u64 {{\n    {i}\n}}\n"),
+            )
+        })
         .collect();
     let refs: Vec<(&str, &str)> = bodies
         .iter()
@@ -707,13 +723,10 @@ async fn query_hit_drift_is_caught_in_one_sync() {
     sync(dir.path()).await;
     let cursor = audit_cursor_of(&state(dir.path()));
     let sorted: Vec<String> = bodies.iter().map(|(path, _)| path.clone()).collect();
-    let sample: std::collections::BTreeSet<String> = super::sync::audit_selection(
-        &sorted,
-        cursor,
-        super::sync::AUDIT_SAMPLE,
-    )
-    .into_iter()
-    .collect();
+    let sample: std::collections::BTreeSet<String> =
+        super::sync::audit_selection(&sorted, cursor, super::sync::AUDIT_SAMPLE)
+            .into_iter()
+            .collect();
     let victim = bodies
         .iter()
         .map(|(path, _)| path.clone())
@@ -805,10 +818,22 @@ async fn converged_resync_skips_index_and_state_writes() {
     let report = sync(dir.path()).await;
     assert_eq!(report.fragments_rewritten, 0);
     assert_eq!(report.changed, 0);
-    assert_eq!(stamp(super::index::INDEX_FILE), index_before, "no index work");
+    assert_eq!(
+        stamp(super::index::INDEX_FILE),
+        index_before,
+        "no index work"
+    );
     assert_eq!(stamp(MANIFEST_FILE), manifest_before, "no manifest rewrite");
-    assert_eq!(stamp(super::sync::STATES_FILE), states_before, "no states rewrite");
-    assert_eq!(stamp(super::sync::RECEIPTS_FILE), receipts_before, "no receipts rewrite");
+    assert_eq!(
+        stamp(super::sync::STATES_FILE),
+        states_before,
+        "no states rewrite"
+    );
+    assert_eq!(
+        stamp(super::sync::RECEIPTS_FILE),
+        receipts_before,
+        "no receipts rewrite"
+    );
 }
 
 #[test]
@@ -839,8 +864,8 @@ async fn query_hits_compact_and_consume_and_clear() {
     super::sync::record_query_hit(&home, "a.rs").expect("hit records");
     let report = sync(dir.path()).await;
     assert_eq!(report.changed, 0);
-    let after = std::fs::read_to_string(home.join(super::sync::QUERY_HITS_FILE))
-        .unwrap_or_default();
+    let after =
+        std::fs::read_to_string(home.join(super::sync::QUERY_HITS_FILE)).unwrap_or_default();
     assert!(
         after.trim().is_empty(),
         "successful sync consumes telemetry"
@@ -856,7 +881,11 @@ fn audit_walk_covers_corpus_within_bound() {
     let mut seen = std::collections::BTreeSet::new();
     let rounds = files.len().div_ceil(super::sync::AUDIT_SAMPLE);
     for cursor in 0..rounds as u64 {
-        seen.extend(super::sync::audit_selection(&files, cursor, super::sync::AUDIT_SAMPLE));
+        seen.extend(super::sync::audit_selection(
+            &files,
+            cursor,
+            super::sync::AUDIT_SAMPLE,
+        ));
     }
     assert_eq!(seen.len(), files.len(), "rotation walks the corpus");
 }
@@ -903,7 +932,6 @@ fn quantum_gate_matches_exact_on_zero_and_hashes_inside() {
     assert_eq!(outside.stale, vec!["a.rs".to_string()]);
 }
 
-
 #[test]
 fn caller_less_batches_carry_no_caller_attached_calls() {
     let plugins = super::extract::plugins();
@@ -931,7 +959,16 @@ async fn caller_less_edit_leaves_neighbor_fragments_untouched() {
     let report = sync(dir.path()).await;
     assert_eq!(report.changed, 1);
     let after = fragment_bytes(&state(dir.path()));
-    let b_before: Vec<_> = before.into_iter().filter(|(id, _, _)| id.starts_with("b.rs")).collect();
-    let b_after: Vec<_> = after.into_iter().filter(|(id, _, _)| id.starts_with("b.rs")).collect();
-    assert_eq!(b_before, b_after, "caller-less edit never moves neighbor rows");
+    let b_before: Vec<_> = before
+        .into_iter()
+        .filter(|(id, _, _)| id.starts_with("b.rs"))
+        .collect();
+    let b_after: Vec<_> = after
+        .into_iter()
+        .filter(|(id, _, _)| id.starts_with("b.rs"))
+        .collect();
+    assert_eq!(
+        b_before, b_after,
+        "caller-less edit never moves neighbor rows"
+    );
 }

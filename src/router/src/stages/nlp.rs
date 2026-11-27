@@ -191,7 +191,7 @@ impl NlpStage {
                         StageVerdict::Skipped,
                         format!("no user message: {e}"),
                     ),
-                )
+                );
             }
         };
         if text.trim().is_empty() {

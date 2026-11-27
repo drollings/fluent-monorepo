@@ -2,9 +2,9 @@
 //! the shared backoff/retry drivers: identical symbols, identical behavior,
 //! zero reimplementation.
 
-use crate::retry::{backoff_ms, capped_backoff_ms, PollWithBackoff};
-use std::sync::atomic::{AtomicU32, Ordering};
+use crate::retry::{PollWithBackoff, backoff_ms, capped_backoff_ms};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[test]
 fn reexport_is_the_same_function() {

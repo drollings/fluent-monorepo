@@ -1061,7 +1061,7 @@ fn interlingua_filter_can_hard_reject() {
 
 #[test]
 fn final_decision_returns_same_target_both_channels() {
-    use crate::stages::tree::decisions::{final_decision, TreeOutcome};
+    use crate::stages::tree::decisions::{TreeOutcome, final_decision};
 
     let entry: crate::config::ModelEntry = serde_json::from_value(serde_json::json!({
         "endpoint": "http://localhost:8080/v1/chat/completions",

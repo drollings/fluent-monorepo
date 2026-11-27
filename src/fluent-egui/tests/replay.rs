@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-use crate::{cache_key, PaneConfig};
+use crate::{PaneConfig, cache_key};
 
 fn pane_values(fill: f64) -> Vec<Option<f64>> {
     vec![None, Some(fill), Some(fill + 1.0), None, Some(fill + 2.0)]

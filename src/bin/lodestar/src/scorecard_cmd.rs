@@ -392,12 +392,14 @@ mod tests {
         )
         .expect("write");
         let rows = measured_from_run(&path).expect("parse");
-        assert!(rows
-            .iter()
-            .any(|m| m.name == "accuracy.identifier" && (m.value - 0.8).abs() < f64::EPSILON));
-        assert!(rows
-            .iter()
-            .any(|m| m.name == "controls.abstain_rate" && (m.value - 1.0).abs() < f64::EPSILON));
+        assert!(
+            rows.iter()
+                .any(|m| m.name == "accuracy.identifier" && (m.value - 0.8).abs() < f64::EPSILON)
+        );
+        assert!(
+            rows.iter()
+                .any(|m| m.name == "controls.abstain_rate" && (m.value - 1.0).abs() < f64::EPSILON)
+        );
     }
 
     #[test]

@@ -129,7 +129,9 @@ fn metadata_borrowed_reader_matches_owned() {
     assert_eq!(borrowed.rewritten_request(), owned.rewritten_request());
     assert_eq!(borrowed.response(), Some("done"));
     assert_eq!(borrowed.fallback(), Some(true));
-    assert!(StageMetadata::metadata_ref(&serde_json::Value::Null)
-        .response()
-        .is_none());
+    assert!(
+        StageMetadata::metadata_ref(&serde_json::Value::Null)
+            .response()
+            .is_none()
+    );
 }

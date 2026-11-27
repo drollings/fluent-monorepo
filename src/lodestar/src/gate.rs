@@ -22,6 +22,9 @@ pub struct RecallGate {
     pub vector_margin: f64,
     /// False lets an all-dropped set empty (abstain path).
     pub fail_open: bool,
+    /// Whether the naming pass may empty the kept set. Read only by
+    /// that pass — `apply_gate` never names, so it never reads this.
+    pub require_subject_naming: bool,
 }
 
 impl Default for RecallGate {
@@ -30,6 +33,7 @@ impl Default for RecallGate {
             min_matched_terms: 0,
             vector_margin: 1.0,
             fail_open: true,
+            require_subject_naming: false,
         }
     }
 }
@@ -70,7 +74,8 @@ pub enum Surface {
 }
 
 /// Policy for one surface: floor from the query length, strictness
-/// from the surface. One mapping, no per-call-site derivation.
+/// from the surface. One mapping, no per-call-site derivation. The
+/// naming pass stays off everywhere until its calibration earns it.
 #[must_use]
 pub fn policy_for_surface(query_terms: usize, surface: Surface) -> RecallGate {
     let floor = scaled_min_terms(query_terms);
@@ -79,11 +84,13 @@ pub fn policy_for_surface(query_terms: usize, surface: Surface) -> RecallGate {
             min_matched_terms: floor,
             vector_margin: 1.0,
             fail_open: false,
+            require_subject_naming: false,
         },
         Surface::Vector => RecallGate {
             min_matched_terms: floor,
             vector_margin: 1.0,
             fail_open: true,
+            require_subject_naming: false,
         },
     }
 }
@@ -319,6 +326,250 @@ pub fn rank_dropped(
         .collect()
 }
 
+/// Resolved subject atoms for the naming meter: the intent
+/// target's atoms when they name anything, else the query's
+/// expanded terms — the same set the gate grounds on. Filler-only
+/// targets ("which", "a") fall through: frame words are never
+/// subjects. One atomizer for both seats, filler-blind throughout.
+#[must_use]
+pub fn subject_atoms(query: &str, target: Option<&str>) -> Vec<String> {
+    if let Some(name) = target.filter(|name| !name.trim().is_empty()) {
+        let mut atoms = std::collections::BTreeSet::new();
+        for token in common_core::string::tokens_with_camel_subtokens(name) {
+            if !common_core::string::is_filler_word(&token) {
+                atoms.insert(token);
+            }
+        }
+        if !atoms.is_empty() {
+            return atoms.into_iter().collect();
+        }
+    }
+    super::lemma::expanded_terms(query)
+}
+
+/// Subject-naming coverage of one hit set: the fraction of hits
+/// whose symbol, verified edge names, or doc shares an atom with
+/// the subject. Evidence is names plus verified edges plus doc —
+/// never denormalized related-name text. Empty sets cover nothing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SubjectCoverage {
+    /// Hits examined.
+    pub examined: usize,
+    /// Hits naming the subject.
+    pub naming: usize,
+    /// Naming fraction (`0.0` when empty).
+    pub fraction: f64,
+}
+
+/// Verified edge names around fragments: outgoing callees matched
+/// by (file, enclosing symbol) plus incoming callers matched by
+/// callee name. One query pair — every naming reader composes this,
+/// never a second derivation.
+fn verified_edges(
+    conn: &rusqlite::Connection,
+    id_file: &std::collections::HashMap<String, (String, String)>,
+) -> Result<std::collections::HashMap<String, Vec<String>>, GateError> {
+    let pairs: Vec<serde_json::Value> = id_file
+        .values()
+        .map(|(path, name)| serde_json::json!([path, name]))
+        .collect();
+    let mut statement = conn
+        .prepare(
+            "SELECT file_path, caller_symbol, callee FROM calls
+              WHERE (file_path, caller_symbol) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))",
+        )
+        .map_err(super::index::IndexError::from)?;
+    let rows = statement
+        .query_map([serde_json::json!(pairs).to_string()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(super::index::IndexError::from)?;
+    let mut outgoing: std::collections::HashMap<(String, String), Vec<String>> =
+        std::collections::HashMap::new();
+    for row in rows {
+        let (path, caller, callee): (String, Option<String>, String) =
+            row.map_err(super::index::IndexError::from)?;
+        if let Some(caller) = caller {
+            outgoing.entry((path, caller)).or_default().push(callee);
+        }
+    }
+    let names: std::collections::BTreeSet<&str> =
+        id_file.values().map(|(_, name)| name.as_str()).collect();
+    let names_json: serde_json::Value = serde_json::json!(names.into_iter().collect::<Vec<_>>());
+    let mut incoming_statement = conn
+        .prepare(
+            "SELECT callee, caller_symbol FROM calls
+              WHERE callee IN (SELECT value FROM json_each(?1))
+                AND caller_symbol IS NOT NULL",
+        )
+        .map_err(super::index::IndexError::from)?;
+    let incoming_rows = incoming_statement
+        .query_map([names_json.to_string()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(super::index::IndexError::from)?;
+    let mut incoming: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for row in incoming_rows {
+        let (callee, caller): (String, String) = row.map_err(super::index::IndexError::from)?;
+        incoming.entry(callee).or_default().push(caller);
+    }
+    let mut edge_names: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for (id, (path, name)) in id_file {
+        let mut edges = Vec::new();
+        if let Some(callees) = outgoing.get(&(path.clone(), name.clone())) {
+            edges.extend(callees.iter().cloned());
+        }
+        if let Some(callers) = incoming.get(name) {
+            edges.extend(callers.iter().cloned());
+        }
+        edge_names.insert(id.clone(), edges);
+    }
+    Ok(edge_names)
+}
+
+/// Coverage of a hit set against the resolved subject. Pure over
+/// the index — same bytes, same fraction.
+pub fn subject_coverage(
+    conn: &rusqlite::Connection,
+    hits: &[super::recall::RecallHit],
+    query: &str,
+    target: Option<&str>,
+) -> Result<SubjectCoverage, GateError> {
+    let coverage = SubjectCoverage {
+        examined: hits.len(),
+        naming: 0,
+        fraction: 0.0,
+    };
+    if hits.is_empty() {
+        return Ok(coverage);
+    }
+    let subject = subject_atoms(query, target);
+    if subject.is_empty() {
+        return Ok(coverage);
+    }
+    let ids: serde_json::Value =
+        serde_json::json!(hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>());
+    let mut id_rows = conn
+        .prepare(
+            "SELECT id, file_path, symbol_name, doc FROM fragments
+              WHERE id IN (SELECT value FROM json_each(?1))",
+        )
+        .map_err(super::index::IndexError::from)?;
+    let id_name: std::collections::HashMap<String, (String, String, String)> = id_rows
+        .query_map([ids.to_string()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ),
+            ))
+        })
+        .map_err(super::index::IndexError::from)?
+        .collect::<Result<_, _>>()
+        .map_err(super::index::IndexError::from)?;
+    let id_file: std::collections::HashMap<String, (String, String)> = id_name
+        .iter()
+        .map(|(id, (path, name, _))| (id.clone(), (path.clone(), name.clone())))
+        .collect();
+    let edge_names = verified_edges(conn, &id_file)?;
+    let mut naming = 0;
+    for hit in hits {
+        let (symbol, doc) = match id_name.get(&hit.id) {
+            Some((_, symbol, doc)) => (symbol.as_str(), doc.as_str()),
+            None => ("", ""),
+        };
+        let edge_text: String = edge_names
+            .get(&hit.id)
+            .map_or_else(String::new, |edges| edges.join(" "));
+        if !grounded_atoms(symbol, &edge_text, doc, &subject).is_empty() {
+            naming += 1;
+        }
+    }
+    Ok(SubjectCoverage {
+        examined: hits.len(),
+        naming,
+        fraction: naming as f64 / hits.len() as f64,
+    })
+}
+
+/// One audited hit: grounded counts under gate evidence beside
+/// counts under stripped evidence (symbol, verified edges, doc).
+/// Junk grounds enriched-only; goldens ground both ways.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroundingAuditRow {
+    /// Fragment id.
+    pub id: String,
+    /// Atoms grounded with related-name/lemma appendages.
+    pub enriched: usize,
+    /// Atoms grounded without them.
+    pub stripped: usize,
+}
+
+/// Enriched-vs-stripped grounding audit for one hit set. Pure —
+/// same bytes, same rows. Reports alongside the gate; narrows
+/// nothing. Determinism is pinned, not assumed.
+#[must_use = "the audit is evidence, never a side effect"]
+pub fn grounding_audit(
+    conn: &rusqlite::Connection,
+    hits: &[super::recall::RecallHit],
+    query: &str,
+) -> Result<Vec<GroundingAuditRow>, GateError> {
+    let terms = super::lemma::expanded_terms(query);
+    if hits.is_empty() || terms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let evidence = hit_evidence(conn, hits)?;
+    let files: std::collections::HashMap<String, (String, String)> = {
+        let ids: serde_json::Value =
+            serde_json::json!(hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>());
+        let mut id_rows = conn
+            .prepare(
+                "SELECT id, file_path, symbol_name FROM fragments
+                  WHERE id IN (SELECT value FROM json_each(?1))",
+            )
+            .map_err(super::index::IndexError::from)?;
+        let mapped = id_rows
+            .query_map([ids.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    (row.get::<_, String>(1)?, row.get::<_, String>(2)?),
+                ))
+            })
+            .map_err(super::index::IndexError::from)?;
+        mapped
+            .collect::<Result<_, _>>()
+            .map_err(super::index::IndexError::from)?
+    };
+    let id_name: std::collections::HashMap<String, (String, String)> = files;
+    let edge_names = verified_edges(conn, &id_name)?;
+    let mut rows = Vec::new();
+    for hit in hits {
+        let (name, content, doc) = evidence
+            .get(&hit.id)
+            .map(|(name, content, doc)| (name.as_str(), content.as_str(), doc.as_str()))
+            .unwrap_or_default();
+        let enriched = grounded_atoms(name, content, doc, &terms).len();
+        let edge_text: String = edge_names
+            .get(&hit.id)
+            .map_or_else(String::new, |edges| edges.join(" "));
+        let stripped = grounded_atoms(name, &edge_text, doc, &terms).len();
+        rows.push(GroundingAuditRow {
+            id: hit.id.clone(),
+            enriched,
+            stripped,
+        });
+    }
+    Ok(rows)
+}
+
 /// Strongest content grounding across a hit set: the max over hits
 /// of non-filler query atoms the fragment evidence mentions. The
 /// resolution-aware abstention reads this, never per-hit floors —
@@ -408,4 +659,58 @@ pub fn apply_gate(
         dropped: drop.len(),
     };
     Ok((kept, report))
+}
+
+/// Honest-abstention outcome: what the naming pass did, for logs
+/// and calibration reports. Travels beside the gate report —
+/// never inside the keep/drop math until earned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NamingReport {
+    /// Hits examined.
+    pub examined: usize,
+    /// Hits naming the subject.
+    pub naming: usize,
+    /// Whether the pass emptied a non-empty kept set.
+    pub abstained: bool,
+}
+
+/// Abstain unless the kept set names the subject: kept sets naming
+/// nothing are served empty. Disabled (or fail-open, or empty input)
+/// replays the input exactly — the route layer calls this
+/// unconditionally, so off means byte-identical serving. The verdict
+/// target selects the subject; without one the query terms do.
+pub fn apply_naming_abstention(
+    conn: &rusqlite::Connection,
+    kept: Vec<super::recall::RecallHit>,
+    query: &str,
+    target: Option<&str>,
+    gate: &RecallGate,
+) -> Result<(Vec<super::recall::RecallHit>, NamingReport), GateError> {
+    let report = NamingReport {
+        examined: kept.len(),
+        naming: kept.len(),
+        abstained: false,
+    };
+    if !gate.require_subject_naming || gate.fail_open || kept.is_empty() {
+        return Ok((kept, report));
+    }
+    let coverage = subject_coverage(conn, &kept, query, target)?;
+    if coverage.naming > 0 {
+        return Ok((
+            kept,
+            NamingReport {
+                examined: coverage.examined,
+                naming: coverage.naming,
+                abstained: false,
+            },
+        ));
+    }
+    Ok((
+        Vec::new(),
+        NamingReport {
+            examined: coverage.examined,
+            naming: 0,
+            abstained: true,
+        },
+    ))
 }

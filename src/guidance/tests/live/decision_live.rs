@@ -7,9 +7,9 @@
 //!
 //! Env contract: `LLM_BASE_URL` + `LLM_MODEL` (see `tests/live/README.md`).
 
-use fluent_llm::client::{block_on, LlmClient};
+use fluent_llm::client::{LlmClient, block_on};
 use fluent_llm::decision::{
-    canary_signature, canary_suite, verify_canary, DecideRequest, DecisionKind, DecisionOption,
+    DecideRequest, DecisionKind, DecisionOption, canary_signature, canary_suite, verify_canary,
 };
 
 fn live_env() -> Option<(String, String)> {

@@ -47,10 +47,7 @@ fn spelling_variants_converge_where_raw_surface_splits() {
         "raw surface splits the spellings"
     );
     let unrelated = concept_query_vector("zebra qqq");
-    assert!(
-        cosine(&camel, &unrelated).abs() < 0.35,
-        "junk stays flat"
-    );
+    assert!(cosine(&camel, &unrelated).abs() < 0.35, "junk stays flat");
 }
 
 #[test]

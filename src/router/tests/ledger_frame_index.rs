@@ -28,9 +28,10 @@ fn res(id: i64) -> Resolution {
 fn record_and_query_roundtrip_per_ambiguity_kind() {
     let (_store, idx) = open_index();
     let p = pid(7);
-    assert!(idx
-        .preferred_sense(p, AmbiguityKind::PredicatePolysemy)
-        .is_none());
+    assert!(
+        idx.preferred_sense(p, AmbiguityKind::PredicatePolysemy)
+            .is_none()
+    );
     idx.record_preferred_sense(p, AmbiguityKind::PredicatePolysemy, res(1))
         .expect("record");
     let back = idx
@@ -38,13 +39,15 @@ fn record_and_query_roundtrip_per_ambiguity_kind() {
         .expect("query");
     assert_eq!(back, res(1));
     // A different ambiguity kind is a distinct pattern.
-    assert!(idx
-        .preferred_sense(p, AmbiguityKind::AttachmentNearTie)
-        .is_none());
+    assert!(
+        idx.preferred_sense(p, AmbiguityKind::AttachmentNearTie)
+            .is_none()
+    );
     // A different predicate is a distinct pattern.
-    assert!(idx
-        .preferred_sense(pid(8), AmbiguityKind::PredicatePolysemy)
-        .is_none());
+    assert!(
+        idx.preferred_sense(pid(8), AmbiguityKind::PredicatePolysemy)
+            .is_none()
+    );
 }
 
 #[test]
@@ -56,8 +59,8 @@ fn sense_rows_do_not_collide_with_correction_rows() {
 
     // A correction-cache row for the same predicate uses role='correction'
     // and must not be visible as a sense resolution.
-    use crate::ledger::correction_index::upsert_correction_row;
     use crate::ledger::correction_index::CorrectionRow;
+    use crate::ledger::correction_index::upsert_correction_row;
     store
         .with_conn(|conn| {
             upsert_correction_row(
@@ -71,9 +74,10 @@ fn sense_rows_do_not_collide_with_correction_rows() {
         })
         .expect("correction row");
 
-    assert!(idx
-        .preferred_sense(p, AmbiguityKind::PredicatePolysemy)
-        .is_some());
+    assert!(
+        idx.preferred_sense(p, AmbiguityKind::PredicatePolysemy)
+            .is_some()
+    );
     // The role columns are distinct — no accidental collision.
     let count: i64 = store
         .query_row(
