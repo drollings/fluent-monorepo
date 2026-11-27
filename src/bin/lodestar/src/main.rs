@@ -6,6 +6,7 @@
 //! contract, and the scorecard ratchet. Real retrieval lands later.
 
 mod openai;
+mod score;
 mod scorecard_cmd;
 mod serve;
 
@@ -83,6 +84,12 @@ impl Ablate {
     version,
     about = "Monorepo-native best-of-breed code intelligence"
 )]
+/// Monorepo-native best-of-breed code intelligence.
+///
+/// Deploy knobs resolve CLI flag, then environment
+/// (`LODESTAR_ROOT`, `LODESTAR_STATE_DIR`, `LODESTAR_LIMIT`), then
+/// built-in default. Machine output goes to stdout; diagnostics
+/// and errors go to stderr; processes hold no state between runs.
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -234,6 +241,46 @@ enum Commands {
         /// Report-only: compute verdicts, write nothing.
         #[arg(long)]
         check: bool,
+    },
+    /// Repair comment docs in place: allowlisted mechanical classes
+    /// only (template placeholders, proven renames) with receipts;
+    /// human prose yields review drafts, never edits. Reads live
+    /// bytes plus the earned scores; never runs inside sync or query.
+    FixComments {
+        /// Workspace root to repair.
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// Synced state dir (scores, journal, drafts).
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Report-only: compute verdicts, write nothing.
+        #[arg(long)]
+        check: bool,
+        /// Honor stored rows only from this model.
+        #[arg(long)]
+        model: Option<String>,
+        /// Proven rename mapping (`OLD=NEW`, repeatable).
+        #[arg(long, value_parser = parse_rename)]
+        rename: Vec<(String, String)>,
+        /// Restore pre-images from the journal instead of repairing.
+        #[arg(long)]
+        revert: bool,
+    },
+    /// Score documented symbols: deterministic plus model verdicts,
+    /// persisted hash-keyed with provenance tiers. Explicit
+    /// offline command only — never runs inside sync or query.
+    Score {
+        /// Synced state dir (reads the index, writes scores.db).
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        /// Model id (flag wins, else LODESTAR_OPENAI_MODEL).
+        #[arg(long)]
+        model: Option<String>,
+        /// OpenAI-compatible base URL (flag wins, else
+        /// LODESTAR_OPENAI_BASE_URL). API key comes from
+        /// LODESTAR_OPENAI_API_KEY only — never a flag.
+        #[arg(long)]
+        base_url: Option<String>,
     },
     /// Module discovery graph: files plus resolved import edges as
     /// versioned JSON (the machine contract for graph consumers).
@@ -449,6 +496,37 @@ fn resolve_state_dir(flag: Option<PathBuf>) -> PathBuf {
     }
     eprintln!("error: state dir required: pass --state-dir or set LODESTAR_STATE_DIR");
     std::process::exit(2);
+}
+
+/// Model id: flag, environment, or a usage error. No silent
+/// default — scoring must name its judge.
+fn resolve_model(flag: Option<String>) -> String {
+    if let Some(model) = flag.or_else(|| std::env::var("LODESTAR_OPENAI_MODEL").ok()) {
+        return model;
+    }
+    eprintln!("error: model required: pass --model or set LODESTAR_OPENAI_MODEL");
+    std::process::exit(2);
+}
+
+/// Endpoint base URL: flag, environment, or a usage error.
+/// Secrets never ride flags — the key is env-only by design.
+fn resolve_base_url(flag: Option<String>) -> String {
+    if let Some(url) = flag.or_else(|| std::env::var("LODESTAR_OPENAI_BASE_URL").ok()) {
+        return url;
+    }
+    eprintln!("error: base URL required: pass --base-url or set LODESTAR_OPENAI_BASE_URL");
+    std::process::exit(2);
+}
+
+/// Proven rename mapping for comment repairs: `OLD=NEW`, both
+/// sides non-empty. Malformed mappings are usage errors, never guesses.
+fn parse_rename(text: &str) -> Result<(String, String), String> {
+    match text.split_once('=') {
+        Some((old, new)) if !old.is_empty() && !new.is_empty() => {
+            Ok((old.to_string(), new.to_string()))
+        }
+        _ => Err(format!("bad --rename {text:?} (want OLD=NEW)")),
+    }
 }
 
 /// Row cap: flag, numeric environment, or the built-in ten. A
@@ -730,6 +808,52 @@ fn main() {
                 json,
             });
             std::process::exit(code);
+        }
+        Some(Commands::FixComments {
+            root,
+            state_dir,
+            check,
+            model,
+            rename,
+            revert,
+        }) => {
+            if check && revert {
+                eprintln!("error: --check and --revert exclude each other");
+                std::process::exit(2);
+            }
+            match serve::serve_fix_comments(
+                &resolve_root(root),
+                &resolve_state_dir(state_dir),
+                check,
+                model,
+                &rename,
+                revert,
+            ) {
+                Ok(text) => println!("{text}"),
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Some(Commands::Score {
+            state_dir,
+            model,
+            base_url,
+        }) => {
+            let api_key = std::env::var("LODESTAR_OPENAI_API_KEY").unwrap_or_default();
+            match score::serve_score(
+                &resolve_state_dir(state_dir),
+                &resolve_base_url(base_url),
+                &resolve_model(model),
+                &api_key,
+            ) {
+                Ok(text) => println!("{text}"),
+                Err(message) => {
+                    eprintln!("error: {message}");
+                    std::process::exit(1);
+                }
+            }
         }
     }
 }

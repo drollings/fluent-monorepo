@@ -308,3 +308,31 @@ fn markdown_preface_becomes_a_stem_named_section() {
         .collect();
     assert_eq!(names, vec![("notes", 1, 2), ("First", 3, 4)]);
 }
+
+#[test]
+fn rust_const_and_mod_items_become_symbols() {
+    let (path, text) = fixture("rust", "const_mod.rs");
+    let plugin = plugin_for("rust");
+    let (mut symbols, _) = plugin.parse(&path, &text).expect("parse");
+    symbols.sort_by_key(|a| a.start_line);
+    let names: Vec<(&str, SymbolKind, u32, u32)> = symbols
+        .iter()
+        .map(|symbol| {
+            (
+                symbol.name.as_str(),
+                symbol.kind,
+                symbol.start_line,
+                symbol.end_line,
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            ("DEFAULT_TIMEOUT_MS", SymbolKind::Constant, 2, 2),
+            ("cascade", SymbolKind::Module, 4, 4),
+            ("inline_mod", SymbolKind::Module, 6, 8),
+            ("inner", SymbolKind::Function, 7, 7),
+        ]
+    );
+}

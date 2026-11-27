@@ -45,6 +45,14 @@ path = "tests/concurrent_cmd.rs"
 name = "env_cmd"
 path = "tests/env_cmd.rs"
 
+[[test]]
+name = "score_cmd"
+path = "tests/score_cmd.rs"
+
+[[test]]
+name = "fix_comments_cmd"
+path = "tests/fix_comments_cmd.rs"
+
 [dependencies]
 lodestar-core = { path = "../../lodestar" }
 common-core = { path = "../../common-core", features = ["http"] }

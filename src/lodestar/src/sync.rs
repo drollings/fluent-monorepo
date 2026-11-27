@@ -400,6 +400,8 @@ pub(crate) fn receipt_kind(kind: crate::extract::SymbolKind) -> &'static str {
         crate::extract::SymbolKind::Function => "function",
         crate::extract::SymbolKind::Class => "class",
         crate::extract::SymbolKind::Method => "method",
+        crate::extract::SymbolKind::Module => "module",
+        crate::extract::SymbolKind::Constant => "constant",
         crate::extract::SymbolKind::Section => "section",
     }
 }

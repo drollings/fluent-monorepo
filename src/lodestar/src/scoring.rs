@@ -141,6 +141,48 @@ pub fn parse_model_response(text: &str) -> Result<ModelScore, String> {
     outcome?.ok_or_else(|| "no parseable verdict".to_string())
 }
 
+/// Prompt for one doc with known symbols: the task definition
+/// plus the closed set plus the JSON shape. The criteria name
+/// what counts as stale (missing references, unfilled template
+/// placeholders, contradiction) because the model cannot judge a
+/// standard it was never given; the verdict itself still comes
+/// from the model. Additive companion: the doc-only prompt stays
+/// for callers without symbol context.
+#[must_use]
+pub fn scoring_prompt_with_context(doc: &str, known: &[String]) -> String {
+    format!(
+        "Judge whether this code comment matches its code. Reply with JSON only: \
+         {{\"verdict\": \"stale\" | \"ok\" | \"verbose\", \"spans\": \
+         [{{\"start_line\": N, \"end_line\": M}}], \"confidence\": 0.0-1.0, \
+         \"note\": \"...\"}}. A comment is `stale` if it references symbols \
+         not in the known-symbols list, contains an unfilled template placeholder \
+         (TODO: add documentation, XXX, TBD, lorem ipsum), or contradicts the code. \
+         It is `ok` if it accurately describes the code using known symbols. It is \
+         `verbose` if accurate but wordy and redundant. Known symbols: {}. \
+         Comment:\n{}",
+        known.join(", "),
+        doc
+    )
+}
+
+/// Score one doc with known symbols through a runner: same
+/// transport/schema degradation as [`score_comment`], with the
+/// criteria-carrying prompt above.
+#[must_use]
+pub fn score_comment_with_context(
+    doc: &str,
+    known: &[String],
+    runner: &ScoreRunner,
+) -> ScoringOutcome {
+    let prompt = scoring_prompt_with_context(doc, known);
+    match runner(&prompt) {
+        Err(fault) => ScoringOutcome::Unjudged(format!("transport: {fault}")),
+        Ok(raw) => match parse_model_response(&raw) {
+            Ok(score) => ScoringOutcome::Scored(score),
+            Err(reason) => ScoringOutcome::Unjudged(format!("schema: {reason}")),
+        },
+    }
+}
 /// Prompt for one doc: the closed set plus the exact JSON shape.
 /// The model fills fields; the parser decides what counts.
 #[must_use]

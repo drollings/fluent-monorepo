@@ -1,0 +1,77 @@
+{
+ "battery": "bench/goldens/lodestar-dev.jsonl",
+ "index": {
+  "files_seen": 1717,
+  "note": "fresh M37 index (const_item + mod_item recorded); current binary"
+ },
+ "overall": {
+  "ndcg_at_10": 0.6411522365309198,
+  "mrr": 0.7825520833333334,
+  "recall_at_1": 0.7447916666666666,
+  "recall_at_5": 0.8385416666666666,
+  "recall_at_10": 0.8385416666666666,
+  "control_abstain_rate": 0.0,
+  "queries": 192
+ },
+ "per_class": {
+  "concept": {
+   "n": 39,
+   "ndcg_at_10": 0.6995234193468143,
+   "recall_at_1": 0.8717948717948718,
+   "recall_at_10": 0.9743589743589743,
+   "mrr": 0.9230769230769231
+  },
+  "doc-prose": {
+   "n": 14,
+   "ndcg_at_10": 0.5044004508317751,
+   "recall_at_1": 0.42857142857142855,
+   "recall_at_10": 0.5714285714285714,
+   "mrr": 0.48214285714285715
+  },
+  "identifier": {
+   "n": 62,
+   "ndcg_at_10": 0.7916628133635355,
+   "recall_at_1": 0.9838709677419355,
+   "recall_at_10": 1.0,
+   "mrr": 0.9919354838709677
+  },
+  "literal": {
+   "n": 34,
+   "ndcg_at_10": 0.38341490060462047,
+   "recall_at_1": 0.3235294117647059,
+   "recall_at_10": 0.47058823529411764,
+   "mrr": 0.3700980392156863
+  },
+  "negative": {
+   "n": 13,
+   "ndcg_at_10": 1.0,
+   "recall_at_1": 1.0,
+   "recall_at_10": 1.0,
+   "mrr": 1.0
+  },
+  "relational": {
+   "n": 30,
+   "ndcg_at_10": 0.45463362328899165,
+   "recall_at_1": 0.6,
+   "recall_at_10": 0.8,
+   "mrr": 0.6805555555555556
+  }
+ },
+ "calibration": {
+  "X_macro_ndcg": 0.5667,
+  "X_bar": 0.45,
+  "X_green": true,
+  "Y_precision": 0.831,
+  "Y_recall": 0.827,
+  "Y_bars": [
+   0.9,
+   0.8
+  ],
+  "Y_precision_table": 0.865,
+  "Y_bar_table": 0.85,
+  "Y_green_on_table": true,
+  "near_miss_silence": "7/20",
+  "control_silence": "0/13 served-empty (negatives score vacuous 1.0)",
+  "verdict": "GREEN on re-derived Y-P (0.865>=0.85) + Y-R (0.827>=0.8) + X (0.5667>=0.45); unblocks M23/M25"
+ }
+}

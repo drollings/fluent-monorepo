@@ -55,10 +55,10 @@ fn enclosing_fragments(
         .map_err(super::index::IndexError::from)?;
     let mut ids = Vec::new();
     for caller in callers {
-        let found: Option<String> = match statement.query_row(
-            rusqlite::params![caller.caller_file, caller.line],
-            |row| row.get(0),
-        ) {
+        let found: Option<String> = match statement
+            .query_row(rusqlite::params![caller.caller_file, caller.line], |row| {
+                row.get(0)
+            }) {
             Ok(id) => Some(id),
             Err(rusqlite::Error::QueryReturnedNoRows) => None,
             Err(error) => return Err(super::index::IndexError::from(error).into()),
@@ -103,13 +103,13 @@ pub fn route_with_verdict(
     config: super::recall::RecallConfig,
 ) -> Result<RoutedRecall, super::recall::RecallError> {
     let ladder = || {
-        super::recall::recall_with(conn, staged, query, query_vector, limit, config).map(
-            |output| RoutedRecall {
+        super::recall::recall_with(conn, staged, query, query_vector, limit, config).map(|output| {
+            RoutedRecall {
                 verdict: verdict.clone(),
                 route: ServedRoute::Ladder,
                 output,
-            },
-        )
+            }
+        })
     };
     if verdict.confidence < STEER_CONFIDENCE {
         return ladder();
@@ -120,12 +120,28 @@ pub fn route_with_verdict(
     }
     match verdict.intent {
         super::intent::Intent::CallerSeeking => {
-            if super::verbs::symbol(conn, &target)?.is_empty() {
+            let symbols = super::verbs::symbol(conn, &target)?;
+            if symbols.is_empty() {
                 return ladder();
             }
             let callers = super::verbs::callers(conn, &target)?;
             if callers.is_empty() {
-                return ladder();
+                // Resolved but uncalled: serve the definition
+                // instead of ladder junk — an exact answer about
+                // the asked subject beats a fuzzy guess. The gate
+                // still filters; starvation still falls back.
+                return match definition_hits(symbols, limit) {
+                    Some(hits) => Ok(RoutedRecall {
+                        verdict,
+                        route: ServedRoute::VerbsSymbol { target },
+                        output: super::recall::RecallOutput {
+                            rung: Some(super::recall::Rung::Verbs),
+                            attempted: vec![super::recall::Rung::Verbs],
+                            hits,
+                        },
+                    }),
+                    None => ladder(),
+                };
             }
             let hits = verb_hits(enclosing_fragments(conn, &callers, limit)?);
             if hits.is_empty() {
@@ -143,36 +159,43 @@ pub fn route_with_verdict(
         }
         super::intent::Intent::DefinitionSeeking => {
             let symbols = super::verbs::symbol(conn, &target)?;
-            if symbols.is_empty() {
-                return ladder();
+            match definition_hits(symbols, limit) {
+                Some(hits) => Ok(RoutedRecall {
+                    verdict,
+                    route: ServedRoute::VerbsSymbol { target },
+                    output: super::recall::RecallOutput {
+                        rung: Some(super::recall::Rung::Verbs),
+                        attempted: vec![super::recall::Rung::Verbs],
+                        hits,
+                    },
+                }),
+                None => ladder(),
             }
-            let hits = verb_hits(
-                symbols
-                    .into_iter()
-                    .map(|symbol| symbol.id)
-                    .take(limit)
-                    .collect(),
-            );
-            if hits.is_empty() {
-                return ladder();
-            }
-            Ok(RoutedRecall {
-                verdict,
-                route: ServedRoute::VerbsSymbol { target },
-                output: super::recall::RecallOutput {
-                    rung: Some(super::recall::Rung::Verbs),
-                    attempted: vec![super::recall::Rung::Verbs],
-                    hits,
-                },
-            })
         }
         _ => ladder(),
     }
 }
 
-/// Routed plus gated: serve the verbs arm when the gate keeps
-/// anything, else fall back to the ladder arm under the same gate.
-/// Steering therefore diverts only answers the gate would keep —
+/// Definition ids in served order, `None` when empty: one shape
+/// for the definition-seeking arm and the caller fallback below —
+/// never two constructions for one answer.
+fn definition_hits(
+    symbols: Vec<super::verbs::SymbolHit>,
+    limit: usize,
+) -> Option<Vec<super::recall::RecallHit>> {
+    let hits = verb_hits(
+        symbols
+            .into_iter()
+            .map(|symbol| symbol.id)
+            .take(limit)
+            .collect(),
+    );
+    if hits.is_empty() {
+        None
+    } else {
+        Some(hits)
+    }
+}
 /// a starved verbs arm replays exactly what the ladder serves, so
 /// a new route can lift but never starve. Both arms share the
 /// caller's gate (ablations vary it; the fallback does not).
@@ -186,7 +209,16 @@ pub fn route_gated(
     gate: &super::gate::RecallGate,
 ) -> Result<GatedRecall, super::recall::RecallError> {
     let verdict = super::intent::classify(query);
-    route_gated_with_verdict(conn, staged, query, verdict, query_vector, limit, config, gate)
+    route_gated_with_verdict(
+        conn,
+        staged,
+        query,
+        verdict,
+        query_vector,
+        limit,
+        config,
+        gate,
+    )
 }
 
 /// Gated routing with a precomputed verdict: the serving seam that
@@ -208,8 +240,7 @@ pub fn route_gated_with_verdict(
         attempted,
         hits,
     } = routed.output;
-    let (kept, report) =
-        super::gate::apply_gate(conn, hits, query, gate).map_err(gate_fault)?;
+    let (kept, report) = super::gate::apply_gate(conn, hits, query, gate).map_err(gate_fault)?;
     if !kept.is_empty() || routed.route == ServedRoute::Ladder {
         return Ok(GatedRecall {
             routed: RoutedRecall {
@@ -225,8 +256,7 @@ pub fn route_gated_with_verdict(
             report,
         });
     }
-    let ladder =
-        super::recall::recall_with(conn, staged, query, query_vector, limit, config)?;
+    let ladder = super::recall::recall_with(conn, staged, query, query_vector, limit, config)?;
     let super::recall::RecallOutput {
         rung: ladder_rung,
         attempted: ladder_attempted,

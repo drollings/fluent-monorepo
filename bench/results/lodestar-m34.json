@@ -1,0 +1,77 @@
+{
+ "battery": "bench/goldens/lodestar-dev.jsonl",
+ "index": {
+  "files_seen": 1714,
+  "note": "M31 index reused; M34 is query-side (gate grounding) only"
+ },
+ "overall": {
+  "ndcg_at_10": 0.5489580572225693,
+  "mrr": 0.6729166666666666,
+  "recall_at_1": 0.6302083333333334,
+  "recall_at_5": 0.7395833333333334,
+  "recall_at_10": 0.7447916666666666,
+  "control_abstain_rate": 0.0,
+  "queries": 192
+ },
+ "per_class": {
+  "concept": {
+   "n": 39,
+   "ndcg_at_10": 0.3968897306477051,
+   "recall_at_1": 0.48717948717948717,
+   "recall_at_10": 0.6410256410256411,
+   "mrr": 0.5435897435897435
+  },
+  "doc-prose": {
+   "n": 14,
+   "ndcg_at_10": 0.5044004508317751,
+   "recall_at_1": 0.42857142857142855,
+   "recall_at_10": 0.5714285714285714,
+   "mrr": 0.48214285714285715
+  },
+  "identifier": {
+   "n": 62,
+   "ndcg_at_10": 0.7120620825145947,
+   "recall_at_1": 0.8870967741935484,
+   "recall_at_10": 0.9354838709677419,
+   "mrr": 0.9086021505376345
+  },
+  "literal": {
+   "n": 34,
+   "ndcg_at_10": 0.37074794301422653,
+   "recall_at_1": 0.3235294117647059,
+   "recall_at_10": 0.4411764705882353,
+   "mrr": 0.36274509803921573
+  },
+  "negative": {
+   "n": 13,
+   "ndcg_at_10": 1.0,
+   "recall_at_1": 1.0,
+   "recall_at_10": 1.0,
+   "mrr": 1.0
+  },
+  "relational": {
+   "n": 30,
+   "ndcg_at_10": 0.4368787333813152,
+   "recall_at_1": 0.5666666666666667,
+   "recall_at_10": 0.8,
+   "mrr": 0.6527777777777778
+  }
+ },
+ "calibration": {
+  "X_macro_ndcg": 0.4842,
+  "X_bar": 0.45,
+  "X_green": true,
+  "Y_precision": 0.734,
+  "Y_recall": 0.726,
+  "Y_bars": [
+   0.9,
+   0.8
+  ],
+  "Y_green": false,
+  "floor_policy": "scaled_min_terms (n/2 clamp 1-3) CONFIRMED (offline floor sweep 0/1/2/3 evaluated, incumbent optimal)",
+  "vector_margin": "keep-all, moot (no query vectors serve; nothing to calibrate)",
+  "near_miss_silence": "7/20",
+  "control_silence": "0/13 served-empty (negatives score vacuous 1.0)",
+  "verdict": "SPLIT: X green, Y red; M23/M25 remain blocked on Y"
+ }
+}

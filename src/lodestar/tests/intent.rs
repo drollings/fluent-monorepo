@@ -37,6 +37,11 @@ fn goldens() -> Vec<(&'static str, Intent, bool)> {
             false,
         ),
         ("what does run do", Intent::DefinitionSeeking, false),
+        // Snake_case subjects head the query with "what" instead
+        // of the symbol — same intent, different parse seat.
+        ("what does query_row do", Intent::DefinitionSeeking, false),
+        ("what does save_sync do", Intent::DefinitionSeeking, false),
+        ("what does root_panes do", Intent::DefinitionSeeking, false),
         // Definition-seeking (held-out).
         ("where is load defined", Intent::DefinitionSeeking, true),
         ("what is Widget", Intent::DefinitionSeeking, true),
@@ -276,29 +281,34 @@ fn blind_goldens() -> Vec<(&'static str, Intent)> {
 
 #[test]
 fn blind_set_routes_at_bar() {
-    fn stats(
-        goldens: &[(&'static str, Intent)],
-        intent: Intent,
-    ) -> (usize, usize, usize, Vec<(&'static str, Intent, Option<String>)>) {
-        let mut truth = 0;
-        let mut predicted = 0;
-        let mut correct = 0;
-        let mut misses = Vec::new();
+    struct BlindStats<'a> {
+        truth: usize,
+        predicted: usize,
+        correct: usize,
+        misses: Vec<(&'a str, Intent, Option<String>)>,
+    }
+    fn stats<'a>(goldens: &'a [(&'static str, Intent)], intent: Intent) -> BlindStats<'a> {
+        let mut table = BlindStats {
+            truth: 0,
+            predicted: 0,
+            correct: 0,
+            misses: Vec::new(),
+        };
         for (query, expected) in goldens {
             let verdict = classify(query);
             if *expected == intent {
-                truth += 1;
+                table.truth += 1;
             }
             if verdict.intent == intent {
-                predicted += 1;
+                table.predicted += 1;
             }
             if *expected == intent && verdict.intent == intent {
-                correct += 1;
+                table.correct += 1;
             } else if *expected == intent {
-                misses.push((*query, verdict.intent, verdict.target.clone()));
+                table.misses.push((*query, verdict.intent, verdict.target.clone()));
             }
         }
-        (truth, predicted, correct, misses)
+        table
     }
     let goldens = blind_goldens();
     let mut all_misses = Vec::new();
@@ -308,19 +318,24 @@ fn blind_set_routes_at_bar() {
         Intent::Conceptual,
         Intent::Unknown,
     ] {
-        let (truth, predicted, correct, misses) = stats(&goldens, intent);
-        let precision = correct as f64 / predicted.max(1) as f64;
-        let recall = correct as f64 / truth.max(1) as f64;
-        eprintln!("blind {intent:?}: truth={truth} predicted={predicted} correct={correct} precision={precision:.3} recall={recall:.3}");
+        let table = stats(&goldens, intent);
+        let precision = table.correct as f64 / table.predicted.max(1) as f64;
+        let recall = table.correct as f64 / table.truth.max(1) as f64;
+        eprintln!("blind {intent:?}: truth={} predicted={} correct={} precision={precision:.3} recall={recall:.3}", table.truth, table.predicted, table.correct);
         if intent == Intent::Unknown {
-            assert_eq!(correct, truth, "blind controls stay silent: {misses:?}");
+            assert_eq!(
+                table.correct, table.truth,
+                "blind controls stay silent: {:?}",
+                table.misses
+            );
         } else {
             assert!(
                 precision >= 0.8 && recall >= 0.8,
-                "blind per-intent bars (0.8/0.8): {intent:?} p={precision:.3} r={recall:.3} : {misses:?}"
+                "blind per-intent bars (0.8/0.8): {intent:?} p={precision:.3} r={recall:.3} : {:?}",
+                table.misses
             );
         }
-        all_misses.extend(misses);
+        all_misses.extend(table.misses);
     }
     eprintln!("blind misses ({}): {all_misses:?}", all_misses.len());
 }

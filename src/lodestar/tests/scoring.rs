@@ -104,3 +104,18 @@ fn prompt_carries_the_doc_and_the_closed_set() {
     assert!(prompt.contains("Calls `gone`."));
     assert!(prompt.contains("stale") && prompt.contains("ok") && prompt.contains("verbose"));
 }
+
+#[test]
+fn contextual_prompt_names_criteria_and_known_symbols() {
+    let prompt = super::scoring::scoring_prompt_with_context(
+        "Calls `gone`.",
+        &["here".to_string(), "gone".to_string()],
+    );
+    assert!(prompt.contains("Calls `gone`."));
+    assert!(prompt.contains("here") && prompt.contains("gone"));
+    assert!(prompt.contains("stale") && prompt.contains("ok") && prompt.contains("verbose"));
+    assert!(
+        prompt.contains("template placeholder") || prompt.contains("placeholder"),
+        "criteria name what counts as stale: {prompt}"
+    );
+}

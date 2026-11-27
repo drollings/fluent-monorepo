@@ -295,7 +295,7 @@ fn floor_and_grounding_share_one_tokenization() {
     fixture(dir.path());
     let conn = index_db(dir.path());
     let hits = vec![RecallHit {
-        id: "app.rs\0zebra_crossing\05".to_string(),
+        id: format!("app.rs\0zebra_crossing\0{}", 5),
         score: 1.0,
         rank: 1,
         routes: vec![Route::Verbs],
@@ -377,4 +377,61 @@ fn content_atoms_still_ground() {
     let (kept, report) = apply_gate(&conn, hits, "keeper thing", &gate).expect("gate");
     assert_eq!(kept.len(), 1);
     assert_eq!(report.dropped, 0);
+}
+
+fn hit_ids(conn: &rusqlite::Connection, symbols: &[&str]) -> Vec<RecallHit> {
+    symbols
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let id: String = conn
+                .query_row(
+                    "SELECT id FROM fragments WHERE symbol_name = ?1",
+                    [*name],
+                    |row| row.get(0),
+                )
+                .expect("symbol row");
+            RecallHit {
+                id,
+                score: 1.0 / (index as f64 + 1.0),
+                rank: index + 1,
+                routes: vec![Route::Lexical],
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn max_grounded_atoms_reports_the_strongest_hit() {
+    // Keeper names both symbols (definition plus call), wicket
+    // names one, zebra none of the query's: the set grounds two.
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let conn = index_db(dir.path());
+    let hits = hit_ids(&conn, &["keeper", "wicket", "zebra_crossing"]);
+    assert_eq!(
+        super::gate::max_grounded_atoms(&conn, &hits, "keeper wicket").expect("max"),
+        2
+    );
+    assert_eq!(
+        super::gate::max_grounded_atoms(&conn, &[], "keeper wicket").expect("max"),
+        0,
+        "empty sets ground nothing"
+    );
+}
+
+#[test]
+fn grounded_atoms_name_content_without_filler() {
+    let atoms = super::gate::grounded_atoms(
+        "apply_scope_prior",
+        "fn apply_scope_prior() { where is it }",
+        "",
+        &[
+            "where".to_string(),
+            "apply_scope_prior".to_string(),
+            "defined".to_string(),
+        ],
+    );
+    let atoms: Vec<String> = atoms.into_iter().collect();
+    assert_eq!(atoms, vec!["apply".to_string(), "prior".to_string(), "scope".to_string()]);
 }

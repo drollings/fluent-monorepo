@@ -1,0 +1,33 @@
+{
+ "harness": "ignored live tests in src/bin/lodestar/src/openai.rs (calibration) \u2014 hermetic suite never dials",
+ "endpoint": {
+  "base": "http://127.0.0.1:8080/v1 (gateway)",
+  "model_alias": "chat",
+  "note": "gateway-resolved; pin an explicit instruct model before production reliance"
+ },
+ "agreement": {
+  "set": "semantic classes only (todo-aged excluded: deterministic-owned, measured flip-flop evidence)",
+  "overall": "16/17 = 0.941 (bar >= 0.8)",
+  "unscoped_sensitivity": "19/23 = 0.826 (still green)",
+  "per_label": {
+   "stale": "9/9",
+   "ok": "5/5",
+   "verbose": "2/3 (config borderline-prose miss, recorded)"
+  }
+ },
+ "controls": "4/4 never Stale/Verbose",
+ "stability": "4/4 semantic pairs incl. validity-fixed verbose reword (bar >= 0.8); todo pair flips recorded as evidence FOR deterministic ownership",
+ "confidence": {
+  "mean_abs_err": 0.106,
+  "bar": "<= 0.25",
+  "range": "0.6-1.0 (varies)"
+ },
+ "verdict": "ALL GREEN \u2014 persistence earned",
+ "persistence": {
+  "store": "scores.db (WAL) beside the index, never inside it",
+  "key": "(doc_hash, file_path, symbol_name, source)",
+  "writes": "model tier only; todo-marked docs skipped (deterministic owns aging); skip-if-exists per model (idempotent converge)",
+  "known_symbols": "global workspace set (conservative toward Ok; M26 verifies before acting)",
+  "command": "lodestar score (explicit offline; never sync/query/fix)"
+ }
+}

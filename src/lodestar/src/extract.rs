@@ -12,6 +12,12 @@ pub enum SymbolKind {
     Function,
     Class,
     Method,
+    /// Module declaration (`mod foo;` or inline): the file that
+    /// names the namespace, not the namespace's contents.
+    Module,
+    /// Named constant or static: queryable definitions like
+    /// functions, never callees.
+    Constant,
     /// Markdown document section (heading span, no calls).
     Section,
 }
@@ -267,6 +273,28 @@ impl RustExtractor {
                     symbols.push(CodeSymbol {
                         name: name.to_string(),
                         kind: SymbolKind::Class,
+                        start_line,
+                        end_line,
+                    });
+                }
+            }
+            "const_item" => {
+                if let Some(name) = field_text(node, text, "name") {
+                    let (start_line, end_line) = line_span(node);
+                    symbols.push(CodeSymbol {
+                        name: name.to_string(),
+                        kind: SymbolKind::Constant,
+                        start_line,
+                        end_line,
+                    });
+                }
+            }
+            "mod_item" => {
+                if let Some(name) = field_text(node, text, "name") {
+                    let (start_line, end_line) = line_span(node);
+                    symbols.push(CodeSymbol {
+                        name: name.to_string(),
+                        kind: SymbolKind::Module,
                         start_line,
                         end_line,
                     });
@@ -660,6 +688,13 @@ impl LanguagePlugin for PythonPlugin {
 /// are tracked so fenced `#` lines never split. No tree-sitter
 /// grammar exists on this path by design: headings are line syntax,
 // which keeps prose out of the grammar-audit fixtures.
+/// Markdown section splitter: ATX headings outside fenced code
+/// blocks delimit fragments; leading prose becomes a stem-named
+/// preface. Deliberately not a CommonMark parser — indented code
+/// blocks and lazy continuations are out of scope, fenced blocks
+/// are tracked so fenced `#` lines never split. No tree-sitter
+/// grammar exists on this path by design: headings are line syntax,
+/// which keeps prose out of the grammar-audit fixtures.
 fn markdown_sections(text: &str, stem: &str) -> Vec<CodeSymbol> {
     let lines: Vec<&str> = text.lines().collect();
     let mut bounds: Vec<(usize, String)> = Vec::new();

@@ -580,6 +580,39 @@ fn sync_and_report(root: &Path, state: &Path, runtime: &tokio::runtime::Runtime,
     }
 }
 
+/// Standalone comment-fix loop: allowlisted mechanical repairs
+/// (template placeholders, proven renames) over live bytes plus
+/// the earned scores, with receipts and review drafts. Never runs
+/// inside sync or query — the binary calls it only from the
+/// `fix-comments` verb below.
+pub fn serve_fix_comments(
+    root: &Path,
+    state: &Path,
+    dry_run: bool,
+    model: Option<String>,
+    renames: &[(String, String)],
+    revert: bool,
+) -> Result<String, String> {
+    if revert {
+        let report = lodestar_core::comment_fix::revert_comment_fix(root, state)
+            .map_err(|error| error.to_string())?;
+        return serde_json::to_string_pretty(&report).map_err(|error| error.to_string());
+    }
+    let mut proven = BTreeMap::new();
+    for (old, new) in renames {
+        proven.insert(old.clone(), new.clone());
+    }
+    let config = lodestar_core::comment_fix::CommentFixConfig {
+        extensions: lodestar_core::fix::FixConfig::default_languages().extensions,
+        dry_run,
+        model,
+        renames: proven,
+    };
+    let report = lodestar_core::comment_fix::run_comment_fix(root, state, &config)
+        .map_err(|error| error.to_string())?;
+    serde_json::to_string_pretty(&report).map_err(|error| error.to_string())
+}
+
 /// Standalone fix loop: format/lint waves with journaled intents
 /// over live bytes plus receipts. Never runs inside sync or query —
 /// the binary calls it only from the `fix` verb below.

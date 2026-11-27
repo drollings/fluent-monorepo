@@ -107,6 +107,11 @@ pub mod route;
 /// query never import it (a read never mutates).
 pub mod fix;
 
+/// Mechanical comment repairs over calibrated verdicts: template
+/// placeholders and proven renames auto-apply with receipts;
+/// human prose yields drafts and stays byte-identical.
+pub mod comment_fix;
+
 /// Deterministic comment detectors with zero model involvement:
 /// dead references, signature drift, TODO aging, duplication via
 /// content simhash, and template placeholders. Pure over live bytes
@@ -117,6 +122,11 @@ pub mod detectors;
 /// verdicts, strict schema parsing, stub runners in tests. Verdicts
 /// stay advisory; nothing persists and nothing steers here.
 pub mod scoring;
+
+/// Earned-persistence store for calibrated comment verdicts:
+/// hash-keyed rows with provenance tiers, written only by
+/// explicit offline commands — never by sync, query, or fix.
+pub mod scores;
 
 /// Headless graph facades over the synced index: module discovery
 /// and call webs as versioned JSON. One facade feeds both frontends
@@ -208,6 +218,10 @@ mod graph_tests;
 mod fix_tests;
 
 #[cfg(test)]
+#[path = "../tests/comment_fix.rs"]
+mod comment_fix_tests;
+
+#[cfg(test)]
 #[path = "../tests/no_local_inference.rs"]
 mod no_local_inference_tests;
 
@@ -220,12 +234,20 @@ mod detectors_tests;
 mod scoring_tests;
 
 #[cfg(test)]
+#[path = "../tests/scores.rs"]
+mod scores_tests;
+
+#[cfg(test)]
 #[path = "../tests/hermetic.rs"]
 mod hermetic_tests;
 
 #[cfg(test)]
 #[path = "../tests/route.rs"]
 mod route_tests;
+
+
+
+
 
 
 

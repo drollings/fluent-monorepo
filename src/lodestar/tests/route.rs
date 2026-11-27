@@ -98,15 +98,23 @@ fn unresolvable_target_falls_back_to_ladder() {
 }
 
 #[test]
-fn uncalled_symbol_falls_back_to_ladder() {
+fn uncalled_symbol_serves_definition() {
+    // Nobody calls gamma, but gamma resolves: the router serves
+    // the definition instead of ladder junk — an exact answer
+    // about the asked subject beats a fuzzy guess. The gate
+    // still filters; starvation still falls back.
     let dir = tempfile::tempdir().expect("tempdir");
     fixture_db(dir.path());
     let routed = routed(dir.path(), "callers of gamma");
     assert_eq!(
         routed.route,
-        ServedRoute::Ladder,
-        "a symbol nobody calls serves the ladder, never an empty verbs answer"
+        ServedRoute::VerbsSymbol {
+            target: "gamma".to_string()
+        },
+        "resolved but uncalled serves its definition"
     );
+    let files = paths(dir.path(), &routed);
+    assert_eq!(files, vec!["b.rs".to_string()]);
 }
 
 #[test]
@@ -266,13 +274,19 @@ fn near_miss_queries_serve_empty() {
 
 #[test]
 fn uncalled_symbol_serves_no_junk() {
-    // Gamma exists but nobody calls it: the ladder arm serves, and
-    // whatever it keeps must come from the fixture files — the
-    // gate may keep the definition it grounds, never a stranger.
+    // Gamma exists but nobody calls it: the verbs arm serves its
+    // definition, and whatever the gate keeps must come from the
+    // fixture files — the gate may keep the definition it
+    // grounds, never a stranger.
     let dir = tempfile::tempdir().expect("tempdir");
     fixture_db(dir.path());
     let gated = gated(dir.path(), "callers of gamma");
-    assert_eq!(gated.routed.route, ServedRoute::Ladder);
+    assert_eq!(
+        gated.routed.route,
+        ServedRoute::VerbsSymbol {
+            target: "gamma".to_string()
+        }
+    );
     let conn = super::index::open_readonly(&dir.path().join("index.db")).expect("open");
     for hit in &gated.kept {
         let path: String = conn
@@ -284,5 +298,40 @@ fn uncalled_symbol_serves_no_junk() {
             path == "a.rs" || path == "b.rs",
             "kept stays inside the fixture: {path}"
         );
+    }
+}
+
+fn const_mod_db(dir: &std::path::Path) {
+    std::fs::write(
+        dir.join("a.rs"),
+        "pub const MAX: u64 = 1;\npub mod helpers;\nfn user() -> u64 {\n    MAX\n}\n",
+    )
+    .expect("write");
+    let db = dir.join("index.db");
+    let plugins = super::extract::plugins();
+    let text = std::fs::read_to_string(dir.join("a.rs")).expect("read");
+    let table = super::extract::extract_file(&plugins, "a.rs", &text)
+        .expect("extract")
+        .expect("claimed");
+    super::index::build_index(&db, dir, &[("a.rs".to_string(), table)], &[]).expect("build");
+}
+
+#[test]
+fn definition_seeking_serves_const_and_module() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    const_mod_db(dir.path());
+    for (query, target) in [
+        ("where is MAX defined", "MAX"),
+        ("where is helpers defined", "helpers"),
+    ] {
+        let routed = routed(dir.path(), query);
+        assert_eq!(
+            routed.route,
+            ServedRoute::VerbsSymbol {
+                target: target.to_string()
+            },
+            "{query} steers to the definition"
+        );
+        assert_eq!(paths(dir.path(), &routed), vec!["a.rs".to_string()]);
     }
 }

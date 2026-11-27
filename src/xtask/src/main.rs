@@ -1237,7 +1237,16 @@ fn bench_run_live(
                 handles.push(scope.spawn(move || {
                     let mut partial: std::collections::HashMap<String, Vec<String>> =
                         std::collections::HashMap::new();
-                    drive_shard(search_bin, workspace, db, limit, shard, batch, ablate, &mut partial)?;
+                    drive_shard(
+                        search_bin,
+                        workspace,
+                        db,
+                        limit,
+                        shard,
+                        batch,
+                        ablate,
+                        &mut partial,
+                    )?;
                     Ok::<_, anyhow::Error>(partial)
                 }));
             }

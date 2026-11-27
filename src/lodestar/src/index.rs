@@ -222,9 +222,7 @@ fn span_text(text: &str, start_line: u32, end_line: u32) -> String {
 /// drift apart. `caller` is `None` for module-level calls, which
 /// still index as rows but name no fragment.
 #[must_use]
-pub fn normalized_calls(
-    upserts: &[(String, crate::extract::FileSymbols)],
-) -> Vec<CallRow> {
+pub fn normalized_calls(upserts: &[(String, crate::extract::FileSymbols)]) -> Vec<CallRow> {
     let mut batch = Vec::new();
     for (rel, table) in upserts {
         for call in &table.calls {
@@ -497,6 +495,8 @@ pub fn build_index(
                     crate::extract::SymbolKind::Function => "function",
                     crate::extract::SymbolKind::Class => "class",
                     crate::extract::SymbolKind::Method => "method",
+                    crate::extract::SymbolKind::Module => "module",
+                    crate::extract::SymbolKind::Constant => "constant",
                     crate::extract::SymbolKind::Section => "section",
                 };
                 let content = span_text(&text, symbol.start_line, symbol.end_line);

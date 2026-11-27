@@ -28,8 +28,21 @@ pub static STOP_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 pub static FILLER_WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     let mut s = STOP_WORDS.clone();
     for w in &[
-        "what", "where", "when", "how", "why", "which", "who", "whom", "whose", "defined",
-        "definition", "define", "defining", "caller", "callers",
+        "what",
+        "where",
+        "when",
+        "how",
+        "why",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        "defined",
+        "definition",
+        "define",
+        "defining",
+        "caller",
+        "callers",
     ] {
         s.insert(w);
     }

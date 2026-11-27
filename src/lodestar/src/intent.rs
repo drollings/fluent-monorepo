@@ -82,9 +82,7 @@ pub fn classify(query: &str) -> IntentVerdict {
             signal.direct_object.clone(),
         );
     }
-    if signal.predicate == "caller"
-        && (has_of_arg(&signal) || !signal.dependents.is_empty())
-    {
+    if signal.predicate == "caller" && (has_of_arg(&signal) || !signal.dependents.is_empty()) {
         return verdict(Intent::CallerSeeking, 0.85, &signal, of_arg(&signal));
     }
     if signal.direct_object.as_deref() == Some("caller") && has_of_arg(&signal) {
@@ -107,12 +105,25 @@ pub fn classify(query: &str) -> IntentVerdict {
             Some(signal.predicate.clone()),
         );
     }
+    // Snake_case subjects head the query with "what" instead of the
+    // symbol (no subject slot): the topic sits in dependents beside
+    // the do-auxiliaries. Same intent, different parse seat.
+    if signal.predicate == "what" && signal.subject.is_none() && signal.direct_object.is_none() {
+        let target = signal
+            .dependents
+            .iter()
+            .find(|dependent| *dependent != "do" && *dependent != "does" && *dependent != "did")
+            .cloned();
+        if target.is_some() {
+            return verdict(Intent::DefinitionSeeking, 0.75, &signal, target);
+        }
+    }
     if signal.qualifiers.iter().any(|q| q == "where") {
         return verdict(
             Intent::DefinitionSeeking,
             0.8,
             &signal,
-            where_target(&signal),
+            Some(where_target(&signal)),
         );
     }
     if signal.direct_object.as_deref() == Some("definition") && has_of_arg(&signal) {
@@ -180,21 +191,21 @@ fn of_arg(signal: &spacy_rs::routing::RoutingSignal) -> Option<String> {
 /// copula or the construction word itself, else the content
 /// dependent. Single-word symbols surface as the predicate;
 /// snake_case drops to a dependent and SCREAMING to the object.
-fn where_target(signal: &spacy_rs::routing::RoutingSignal) -> Option<String> {
+fn where_target(signal: &spacy_rs::routing::RoutingSignal) -> String {
     if let Some(object) = signal.direct_object.clone() {
-        return Some(object);
+        return object;
     }
     if signal.predicate != "be" && signal.predicate != "defined" {
-        return Some(signal.predicate.clone());
+        return signal.predicate.clone();
     }
     if let Some(symbol) = signal
         .dependents
         .iter()
         .find(|dependent| *dependent != "be" && *dependent != "defined")
     {
-        return Some(symbol.clone());
+        return symbol.clone();
     }
-    Some(signal.predicate.clone())
+    signal.predicate.clone()
 }
 
 fn verdict(

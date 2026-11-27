@@ -8,6 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// One doc comment attached to a symbol: path, symbol, span start,
 /// and the stripped prose (comment markers removed, order kept).
+/// `doc_start`/`doc_end` are the 1-based source lines the doc covers
+/// (line runs above the item plus, for Python, the leading `"""`
+/// block); `from_docstring` marks quote-block content, whose
+/// quote/indent surgery stays deferred.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocComment {
     /// Workspace-relative owning file.
@@ -18,6 +22,12 @@ pub struct DocComment {
     pub start_line: u32,
     /// Stripped doc text, one line per source line.
     pub text: String,
+    /// 1-based first source line covered by this doc.
+    pub doc_start: u32,
+    /// 1-based last source line covered by this doc.
+    pub doc_end: u32,
+    /// Whether any text came from a `"""` block.
+    pub from_docstring: bool,
 }
 
 /// Index doc text by (symbol, start line): one home for the
@@ -60,6 +70,7 @@ pub fn extract_doc_comments(
     let mut docs = Vec::new();
     for symbol in by_start.values() {
         let mut prose: Vec<String> = Vec::new();
+        let mut run_top: Option<usize> = None;
         if symbol.start_line >= 2 {
             let mut above: Vec<String> = Vec::new();
             let mut index = symbol.start_line as usize - 2;
@@ -73,7 +84,10 @@ pub fn extract_doc_comments(
                     None
                 };
                 match body {
-                    Some(line) => above.push(line),
+                    Some(line) => {
+                        above.push(line);
+                        run_top = Some(index);
+                    }
                     None => break,
                 }
                 if index == 0 {
@@ -84,15 +98,32 @@ pub fn extract_doc_comments(
             above.reverse();
             prose.extend(above);
         }
+        let mut from_docstring = false;
+        let mut docstring_span: Option<(u32, u32)> = None;
         if is_py {
-            prose.extend(leading_docstring(&lines, symbol.start_line as usize));
+            let (ds_lines, ds_extent) = leading_docstring(&lines, symbol.start_line as usize);
+            from_docstring = !ds_lines.is_empty();
+            docstring_span = ds_extent.map(|(start, end)| (start as u32 + 1, end as u32 + 1));
+            prose.extend(ds_lines);
         }
         if !prose.is_empty() {
+            let run_span = run_top.map(|top| (top as u32 + 1, symbol.start_line - 1));
+            let (doc_start, doc_end) = match (run_span, docstring_span) {
+                (Some((run_start, _)), Some((ds_start, ds_end))) => {
+                    (run_start.min(ds_start), ds_end.max(symbol.start_line - 1))
+                }
+                (Some((run_start, run_end)), None) => (run_start, run_end),
+                (None, Some((ds_start, ds_end))) => (ds_start, ds_end),
+                (None, None) => (symbol.start_line, symbol.start_line),
+            };
             docs.push(DocComment {
                 path: path.to_string(),
                 symbol: symbol.name.clone(),
                 start_line: symbol.start_line,
                 text: prose.join("\n"),
+                doc_start,
+                doc_end,
+                from_docstring,
             });
         }
     }
@@ -100,8 +131,10 @@ pub fn extract_doc_comments(
 }
 
 /// First-statement `"""`/`'''` block at or after a 1-based line:
-/// the Python docstring convention, quotes stripped.
-fn leading_docstring(lines: &[&str], start_line: usize) -> Vec<String> {
+/// the Python docstring convention, quotes stripped. Returns the
+/// lines plus the 0-based inclusive extent of the quotes block
+/// (for edit ranges; text is byte-identical to before).
+fn leading_docstring(lines: &[&str], start_line: usize) -> (Vec<String>, Option<(usize, usize)>) {
     let mut out = Vec::new();
     let mut index = start_line;
     while index < lines.len() {
@@ -116,20 +149,23 @@ fn leading_docstring(lines: &[&str], start_line: usize) -> Vec<String> {
                     out.push(body[..end].to_string());
                 } else {
                     out.push(body.to_string());
-                    for follow in lines.iter().skip(index + 1) {
+                    let mut end_index = index;
+                    for (offset, follow) in lines.iter().enumerate().skip(index + 1) {
+                        end_index = offset;
                         if let Some(end) = follow.find(quote) {
                             out.push(follow[..end].trim().to_string());
                             break;
                         }
                         out.push(follow.trim().to_string());
                     }
+                    return (out, Some((index, end_index)));
                 }
-                return out;
+                return (out, Some((index, index)));
             }
         }
-        return out;
+        return (out, None);
     }
-    out
+    (out, None)
 }
 
 /// Code-reference shapes in prose: backticked spans, `a::b` paths,
@@ -356,6 +392,12 @@ fn ymd_to_days(date: &str) -> Option<i64> {
     Some(era * 146_097 + doe - 719_468)
 }
 
+/// Bar for TODO aging: markers at least this old count as
+/// stale. Six months separates the hand-labeled stale cases
+/// (explicit 2021 dates, undated old files) from the fresh and
+/// future controls — calibrated in M23, shared by scoring.
+pub const STALE_TODO_DAYS: i64 = 180;
+
 /// Age of one marker in days: its explicit date wins, else the
 /// file's age. All inputs are caller-measured days, never clocks.
 #[must_use]
@@ -511,14 +553,74 @@ pub fn comment_corpus() -> Vec<CorpusCase> {
         CorpusLabel::Stale,
     );
     push(
+        "stale-dead-call",
+        "Refresh with refresh_cache() before serving.",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-dead-quoted",
+        "See `OldParser` for the legacy path.",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
         "stale-placeholder",
         "TODO: add documentation for this function",
         &[],
         CorpusLabel::Stale,
     );
     push(
+        "stale-template-xxx",
+        "XXX: remove this hack before release",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-template-tbd",
+        "TBD: decide the retry policy",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
         "stale-todo",
         "FIXME(2021-03-04): drop the legacy path",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-todo-undated",
+        "TODO: revisit the cache layer",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-dead-missing-mod",
+        "See `pipeline::run` for details.",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-dead-verb",
+        "Call fetch_all() twice.",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-lorem",
+        "Lorem ipsum dolor sit amet",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-todo-old-file",
+        "TODO: clean up the temp dir",
+        &[],
+        CorpusLabel::Stale,
+    );
+    push(
+        "stale-todo-explicit-2",
+        "HACK(2019-05-01): remove workaround",
         &[],
         CorpusLabel::Stale,
     );
@@ -539,6 +641,44 @@ pub fn comment_corpus() -> Vec<CorpusCase> {
         "Returns the row count; empty input yields zero.",
         &[],
         CorpusLabel::Ok,
+    );
+    push(
+        "ok-grounded-multi",
+        "Collects into a `Vec`.",
+        &["Vec"],
+        CorpusLabel::Ok,
+    );
+    push(
+        "ok-todo-fresh",
+        "TODO: revisit this tomorrow",
+        &[],
+        CorpusLabel::Ok,
+    );
+    push(
+        "ok-todo-future",
+        "FIXME(2099-01-01): far-future cleanup",
+        &[],
+        CorpusLabel::Ok,
+    );
+    push(
+        "ok-parens",
+        "Returns (ok, err) tuples.",
+        &[],
+        CorpusLabel::Ok,
+    );
+    push(
+        "ok-quoted-covered",
+        "Emits `Row` records.",
+        &["Row"],
+        CorpusLabel::Ok,
+    );
+    push(
+        "verbose-config",
+        "Parses the configuration file at startup. The configuration \
+         controls timeouts, retries, and logging. Invalid configuration \
+         fails fast with a clear message.",
+        &[],
+        CorpusLabel::Verbose,
     );
     for (id, doc) in [
         (

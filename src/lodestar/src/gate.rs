@@ -166,19 +166,17 @@ pub enum GateError {
     Index(#[from] super::index::IndexError),
 }
 
-/// How many significant query atoms one fragment's evidence
-/// mentions. Atom-set intersection with camelCase sub-tokens over
-/// the symbol name plus content plus doc — never substring. Atoms,
-/// not terms: the floor counts split terms, so grounding must too.
-/// Both sides skip filler words (one shared list with MATCH):
-/// frame overlap is not evidence, so a question-shaped query can
-/// no longer keep its own echo. The doc column counts because
-/// retrieval matches against it: a gate blind to an indexed field
-/// drops what indexing added.
-fn matched_term_count(name: &str, content: &str, doc: &str, query_terms: &[String]) -> usize {
-    if query_terms.is_empty() {
-        return 0;
-    }
+/// Grounded content atoms for one fragment: non-filler query
+/// atoms present in the fragment's name, content, or doc. The
+/// shared atomizer both sides — never substrings, never filler.
+/// The floor counts these; weighted follow-ups rank by them.
+#[must_use]
+pub fn grounded_atoms(
+    name: &str,
+    content: &str,
+    doc: &str,
+    query_terms: &[String],
+) -> std::collections::BTreeSet<String> {
     let mut tokens = std::collections::BTreeSet::new();
     for token in common_core::string::tokens_with_camel_subtokens(name)
         .into_iter()
@@ -196,7 +194,16 @@ fn matched_term_count(name: &str, content: &str, doc: &str, query_terms: &[Strin
     atoms
         .into_iter()
         .filter(|atom| !common_core::string::is_filler_word(atom) && tokens.contains(atom))
-        .count()
+        .collect()
+}
+
+/// How many significant query atoms one fragment's evidence
+/// mentions: the grounded set's size. The floor counts these.
+fn matched_term_count(name: &str, content: &str, doc: &str, query_terms: &[String]) -> usize {
+    if query_terms.is_empty() {
+        return 0;
+    }
+    grounded_atoms(name, content, doc, query_terms).len()
 }
 
 /// Best finite vector score across vector-routed hits. Non-finite
@@ -212,25 +219,14 @@ fn best_vector_score(hits: &[super::recall::RecallHit]) -> Option<f64> {
         })
 }
 
-/// Drop ungated hits after fusion. A gate that would drop everything
-/// drops nothing when fail-open, and empties honestly when strict.
-pub fn apply_gate(
+/// Hit evidence for grounding: name plus text plus doc per id,
+/// fetched in one query — the set is already limit-cut, so this
+/// stays proportional. Doc counts because retrieval matches it: a
+/// gate blind to an indexed field drops what indexing added.
+fn hit_evidence(
     conn: &rusqlite::Connection,
-    hits: Vec<super::recall::RecallHit>,
-    query: &str,
-    gate: &RecallGate,
-) -> Result<(Vec<super::recall::RecallHit>, GateReport), GateError> {
-    // Query terms expand the same way the index did: surface plus
-    // rule lemmas, so grounding sees what recall saw.
-    let query_terms = super::lemma::expanded_terms(query);
-    if gate.is_keep_all() || hits.is_empty() || query_terms.is_empty() {
-        let kept = hits.len();
-        return Ok((hits, GateReport { kept, dropped: 0 }));
-    }
-    // Hit content for grounding: name plus text plus doc, fetched
-    // per hit — the set is already limit-cut, so this stays
-    // proportional. Doc counts because retrieval matches it: a
-    // gate blind to an indexed field drops what indexing added.
+    hits: &[super::recall::RecallHit],
+) -> Result<std::collections::HashMap<String, (String, String, String)>, GateError> {
     let mut statement = conn
         .prepare(
             "SELECT id, symbol_name, content_text, doc FROM fragments WHERE id IN (SELECT value FROM json_each(?1))",
@@ -252,6 +248,56 @@ pub fn apply_gate(
     let evidence: std::collections::HashMap<String, (String, String, String)> = mapped
         .collect::<Result<_, _>>()
         .map_err(super::index::IndexError::from)?;
+    Ok(evidence)
+}
+
+/// Strongest content grounding across a hit set: the max over hits
+/// of non-filler query atoms the fragment evidence mentions. The
+/// resolution-aware abstention reads this, never per-hit floors —
+/// one strong hit among weak ones serves; only uniformly weak
+/// sets abstain. Missing rows ground nothing (fail-closed).
+#[must_use = "grounding is a measurement, never a side effect"]
+pub fn max_grounded_atoms(
+    conn: &rusqlite::Connection,
+    hits: &[super::recall::RecallHit],
+    query: &str,
+) -> Result<usize, GateError> {
+    let query_terms = super::lemma::expanded_terms(query);
+    if hits.is_empty() || query_terms.is_empty() {
+        return Ok(0);
+    }
+    let evidence = hit_evidence(conn, hits)?;
+    let mut best = 0;
+    for hit in hits {
+        let (name, content, doc) = evidence
+            .get(&hit.id)
+            .map(|(name, content, doc)| (name.as_str(), content.as_str(), doc.as_str()))
+            .unwrap_or_default();
+        best = best.max(matched_term_count(name, content, doc, &query_terms));
+    }
+    Ok(best)
+}
+
+/// Drop ungated hits after fusion. A gate that would drop everything
+/// drops nothing when fail-open, and empties honestly when strict.
+pub fn apply_gate(
+    conn: &rusqlite::Connection,
+    hits: Vec<super::recall::RecallHit>,
+    query: &str,
+    gate: &RecallGate,
+) -> Result<(Vec<super::recall::RecallHit>, GateReport), GateError> {
+    // Query terms expand the same way the index did: surface plus
+    // rule lemmas, so grounding sees what recall saw.
+    let query_terms = super::lemma::expanded_terms(query);
+    if gate.is_keep_all() || hits.is_empty() || query_terms.is_empty() {
+        let kept = hits.len();
+        return Ok((hits, GateReport { kept, dropped: 0 }));
+    }
+    // Hit content for grounding: name plus text plus doc, fetched
+    // per hit — the set is already limit-cut, so this stays
+    // proportional. Doc counts because retrieval matches it: a
+    // gate blind to an indexed field drops what indexing added.
+    let evidence = hit_evidence(conn, &hits)?;
     let best = best_vector_score(&hits);
     let mut drop = std::collections::HashSet::new();
     for hit in &hits {
