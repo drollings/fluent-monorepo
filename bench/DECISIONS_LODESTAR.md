@@ -1178,3 +1178,34 @@
   suspects with a live tree. The config now selects judges with
   no code change; the map coverage test pins docs to tree.
 - All session work uncommitted, per convention — a human commits.
+
+## Cross-tool comparison correction + lodestar-vs-guidance (2026-11-27)
+
+- Correction: the E6/E7 "192 0/192 moved, nDCG 0.0677" supporting
+  numbers were vacuous — run-live was handed the state *dir* as
+  `--db` while lodestar search opens the DB *file*, failing into
+  the silent empty envelope on every query (all-empty vs
+  all-empty). E6/E7 verdicts stand on their other bars (probe
+  twins, 20-set, hermetic pins); only the 192 supporting line
+  was void. Re-ran correctly (`--db <state>/index.db`):
+  lodestar nDCG 0.6126 on lodestar-dev.
+- Apples-to-apples, same machine, same day. Probe-36 (shared
+  fixture, all four lanes): lodestar == guidance exactly per
+  class (ident 8/8, callers 5/5, concept 5/7, doc-prose 6/6,
+  literal 4/4, controls 6/6 silent); codanna 23 hits + 1
+  control fail; atlas identifiers-only (8 hits, rest honest
+  abstentions). Index: lodestar 30 ms, guidance 110 ms, atlas
+  ~35 ms, codanna ~1 s.
+- 192 lodestar-dev, both tools, fresh lodestar index + repo
+  guidance index (one overlapping file verified already
+  current): overall tie within MDE (lodestar 0.6126 vs
+  guidance 0.6296, Δ 0.017 < 0.05). Class splits above MDE:
+  lodestar takes concept (+0.16 nDCG) and doc-prose (0.33 vs
+  0.0 unservable); guidance takes relational (+0.24) and
+  literal (+0.16); identifier mixed (lodestar r@1/r@10 higher,
+  guidance nDCG slightly higher). 188-row guidance-dev subset
+  replicates the pattern (0.6117 vs 0.6275).
+- Controls: probe gibberish 6/6 silent both; plausible 192
+  near-misses guidance silent 8/13 vs lodestar serving 13/13
+  (abstain 0.0) — the scored metric stays vacuous-at-1.0 for
+  both by design; the abstain-rate gap is the honest signal.

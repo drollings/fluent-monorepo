@@ -421,12 +421,14 @@ async fn state_dir_holds_no_ann_artifacts() {
         .collect();
     names.sort_unstable();
     names.retain(|name| !name.ends_with("-wal") && !name.ends_with("-shm"));
+    names.retain(|name| name != "query_hits.jsonl" || !std::fs::read_to_string(state(dir.path()).join(name)).unwrap_or_default().trim().is_empty());
     assert_eq!(
         names,
         vec![
             "audit.json".to_string(),
             "files.json".to_string(),
             "generation.json".to_string(),
+            "granularity.json".to_string(),
             "index.db".to_string(),
             "manifest.jsonl".to_string(),
             "receipts.jsonl".to_string(),
@@ -809,3 +811,127 @@ async fn converged_resync_skips_index_and_state_writes() {
     assert_eq!(stamp(super::sync::RECEIPTS_FILE), receipts_before, "no receipts rewrite");
 }
 
+#[test]
+fn query_hits_cap_dedups_and_evicts_deterministically() {
+    let hits: std::collections::BTreeSet<String> =
+        (0..300).map(|i| format!("m{i:03}.rs")).collect();
+    let capped = super::sync::capped_query_hits(hits);
+    assert_eq!(capped.len(), super::sync::QUERY_HITS_CAP);
+    let hits2: std::collections::BTreeSet<String> =
+        (0..300).map(|i| format!("m{i:03}.rs")).collect();
+    assert_eq!(capped, super::sync::capped_query_hits(hits2));
+}
+
+#[tokio::test]
+async fn query_hits_compact_and_consume_and_clear() {
+    let dir = fixture(&[("a.rs", "pub fn alpha() {}\n")]);
+    sync(dir.path()).await;
+    let home = state(dir.path());
+    for i in 0..300 {
+        super::sync::record_query_hit(&home, &format!("m{i:03}.rs")).expect("hit records");
+    }
+    let text = std::fs::read_to_string(home.join(super::sync::QUERY_HITS_FILE)).expect("hits");
+    let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
+    assert!(
+        lines <= super::sync::QUERY_HITS_CAP * 2 + 10,
+        "compaction bounds growth: {lines}"
+    );
+    super::sync::record_query_hit(&home, "a.rs").expect("hit records");
+    let report = sync(dir.path()).await;
+    assert_eq!(report.changed, 0);
+    let after = std::fs::read_to_string(home.join(super::sync::QUERY_HITS_FILE))
+        .unwrap_or_default();
+    assert!(
+        after.trim().is_empty(),
+        "successful sync consumes telemetry"
+    );
+    super::sync::record_query_hit(&home, "a.rs").expect("re-serve");
+    let hits = super::sync::load_query_hits(&home);
+    assert!(hits.contains("a.rs"), "re-served path reappears");
+}
+
+#[test]
+fn audit_walk_covers_corpus_within_bound() {
+    let files: Vec<String> = (0..24).map(|i| format!("m{i:02}.rs")).collect();
+    let mut seen = std::collections::BTreeSet::new();
+    let rounds = files.len().div_ceil(super::sync::AUDIT_SAMPLE);
+    for cursor in 0..rounds as u64 {
+        seen.extend(super::sync::audit_selection(&files, cursor, super::sync::AUDIT_SAMPLE));
+    }
+    assert_eq!(seen.len(), files.len(), "rotation walks the corpus");
+}
+
+#[test]
+fn granularity_probe_is_stable_and_power_of_ten() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let home = state(dir.path());
+    std::fs::create_dir_all(&home).expect("mkdirs");
+    let first = super::sync::probe_granularity(&home);
+    let second = super::sync::probe_granularity(&home);
+    assert_eq!(first, second, "cached quantum is stable");
+    assert!(
+        first == 1 || first == 1_000 || first == 1_000_000 || first == 2_000_000_000,
+        "quantum is a known granularity: {first}"
+    );
+}
+
+#[test]
+fn quantum_gate_matches_exact_on_zero_and_hashes_inside() {
+    let prior: BTreeMap<String, super::sync::FileState> = [(
+        "a.rs".to_string(),
+        super::sync::FileState {
+            size_bytes: 10,
+            mtime_ns: 1_000_000_000,
+            hash: "h".to_string(),
+        },
+    )]
+    .into_iter()
+    .collect();
+    let exact = super::sync::decide(&prior, &[("a.rs".to_string(), 10, 1_000_000_000)]);
+    assert_eq!(exact.unchanged, vec!["a.rs".to_string()]);
+    let drifted = super::sync::decide_with_quantum(
+        &prior,
+        &[("a.rs".to_string(), 10, 1_000_000_001)],
+        1_000_000,
+    );
+    assert_eq!(drifted.stale, vec!["a.rs".to_string()]);
+    let outside = super::sync::decide_with_quantum(
+        &prior,
+        &[("a.rs".to_string(), 10, 2_000_000_000)],
+        1_000_000,
+    );
+    assert_eq!(outside.stale, vec!["a.rs".to_string()]);
+}
+
+
+#[test]
+fn caller_less_batches_carry_no_caller_attached_calls() {
+    let plugins = super::extract::plugins();
+    let text = "fn alpha() -> u64 {\n    1\n}\n";
+    let table = super::extract::extract_file(&plugins, "a.rs", text)
+        .expect("extract")
+        .expect("claimed");
+    let batch = vec![("a.rs".to_string(), table)];
+    let calls = super::index::normalized_calls(&batch);
+    assert!(
+        calls.iter().all(|call| call.caller.is_none()),
+        "pure computation carries no caller-attached edge"
+    );
+}
+
+#[tokio::test]
+async fn caller_less_edit_leaves_neighbor_fragments_untouched() {
+    let dir = fixture(&[
+        ("a.rs", "fn alpha() -> u64 {\n    1\n}\n"),
+        ("b.rs", "fn beta() -> u64 {\n    2\n}\n"),
+    ]);
+    sync(dir.path()).await;
+    let before = fragment_bytes(&state(dir.path()));
+    std::fs::write(dir.path().join("a.rs"), "fn alpha() -> u64 {\n    9\n}\n").expect("edit");
+    let report = sync(dir.path()).await;
+    assert_eq!(report.changed, 1);
+    let after = fragment_bytes(&state(dir.path()));
+    let b_before: Vec<_> = before.into_iter().filter(|(id, _, _)| id.starts_with("b.rs")).collect();
+    let b_after: Vec<_> = after.into_iter().filter(|(id, _, _)| id.starts_with("b.rs")).collect();
+    assert_eq!(b_before, b_after, "caller-less edit never moves neighbor rows");
+}

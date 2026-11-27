@@ -108,6 +108,7 @@ pub fn no_match_reason(attempted: &[super::recall::Rung]) -> String {
         rungs.push(match rung {
             Rung::Precise => "precise match",
             Rung::Phrase => "corroborating phrase",
+            Rung::Doc => "doc-confined phrase",
             Rung::Vector => "approximate concept",
             Rung::Verbs => "verbs lookup",
         });
@@ -146,6 +147,7 @@ pub fn abstention_reason(
         attempted_names.push(match rung {
             super::recall::Rung::Precise => "precise",
             super::recall::Rung::Phrase => "phrase",
+            super::recall::Rung::Doc => "doc",
             super::recall::Rung::Vector => "vector",
             super::recall::Rung::Verbs => "verbs",
         });
@@ -249,6 +251,72 @@ fn hit_evidence(
         .collect::<Result<_, _>>()
         .map_err(super::index::IndexError::from)?;
     Ok(evidence)
+}
+
+/// Rank dropped hits for near-miss reporting: per-hit grounded-atom
+/// counts over the same evidence the gate reads, sorted descending
+/// with id tiebreak, capped at `limit`. Reporting only — the caller
+/// serves nothing from this list, it renders as gaps. Returns display
+/// rows shaped `path:symbol (n grounded atoms)`.
+#[must_use]
+pub fn rank_dropped(
+    conn: &rusqlite::Connection,
+    hits: &[super::recall::RecallHit],
+    query: &str,
+    limit: usize,
+) -> Vec<String> {
+    if hits.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let query_terms = super::lemma::expanded_terms(query);
+    if query_terms.is_empty() {
+        return Vec::new();
+    }
+    let Ok(evidence) = hit_evidence(conn, hits) else {
+        return Vec::new();
+    };
+    let ids: serde_json::Value =
+        serde_json::json!(hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>());
+    let names: std::collections::HashMap<String, (String, String)> = (|| {
+        let mut statement = conn
+            .prepare(
+                "SELECT id, file_path, symbol_name FROM fragments
+                  WHERE id IN (SELECT value FROM json_each(?1))",
+            )
+            .ok()?;
+        let rows = statement
+            .query_map([ids.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    (row.get::<_, String>(1)?, row.get::<_, String>(2)?),
+                ))
+            })
+            .ok()?;
+        rows.collect::<Result<_, _>>().ok()
+    })()
+    .unwrap_or_default();
+    let mut scored: Vec<(usize, String, String)> = hits
+        .iter()
+        .map(|hit| {
+            let (name, content, doc) = evidence
+                .get(&hit.id)
+                .map(|(name, content, doc)| (name.as_str(), content.as_str(), doc.as_str()))
+                .unwrap_or_default();
+            let count = matched_term_count(name, content, doc, &query_terms);
+            let display = names.get(&hit.id).map_or_else(
+                || hit.id.clone(),
+                |(path, symbol)| format!("{path}:{symbol}"),
+            );
+            (count, display, hit.id.clone())
+        })
+        .collect();
+    scored.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.2.cmp(&right.2)));
+    scored
+        .into_iter()
+        .take(limit)
+        .filter(|(count, _, _)| *count > 0)
+        .map(|(count, display, _)| format!("{display} ({count} grounded atoms)"))
+        .collect()
 }
 
 /// Strongest content grounding across a hit set: the max over hits

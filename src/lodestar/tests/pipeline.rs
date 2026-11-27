@@ -387,3 +387,59 @@ async fn timeout_cancels_a_never_ready_unit() {
         other => panic!("expected Cancelled(Timeout), got {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn parse_shards_merge_deterministically() {
+    let dir = fixture(&[
+        ("b.rs", "pub fn b() {}\n"),
+        ("a.rs", "pub fn a() {}\n"),
+        ("c.py", "def c():\n    pass\n"),
+        ("d.rs", "pub fn d() {}\n"),
+    ]);
+    let rels = vec![
+        "a.rs".to_string(),
+        "b.rs".to_string(),
+        "c.py".to_string(),
+        "d.rs".to_string(),
+    ];
+    std::env::set_var("LODESTAR_PARSE_SHARDS", "1");
+    let (one_f, one_t, one_s) =
+        super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
+            .await
+            .expect("one shard holds");
+    std::env::set_var("LODESTAR_PARSE_SHARDS", "4");
+    let (four_f, four_t, four_s) =
+        super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
+            .await
+            .expect("four shards hold");
+    std::env::remove_var("LODESTAR_PARSE_SHARDS");
+    assert_eq!(one_f, four_f, "fragments byte-identical across shards");
+    assert_eq!(
+        one_t.iter().map(|t| &t.path).collect::<Vec<_>>(),
+        four_t.iter().map(|t| &t.path).collect::<Vec<_>>()
+    );
+    assert_eq!(one_s.files_parsed, four_s.files_parsed);
+    assert_eq!(one_s.errors, four_s.errors);
+    let (_again_f, _, _) =
+        super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
+            .await
+            .expect("default shards hold");
+}
+
+#[tokio::test]
+async fn parse_shard_isolation_holds() {
+    let dir = fixture(&[("a.rs", "pub fn a() {}\n")]);
+    let rels = vec![
+        "a.rs".to_string(),
+        "missing.rs".to_string(),
+    ];
+    std::env::set_var("LODESTAR_PARSE_SHARDS", "2");
+    let (fragments, _, stats) =
+        super::pipeline::parse_files(dir.path(), &rels, runtime(), &caps())
+            .await
+            .expect("wave succeeds despite missing file");
+    std::env::remove_var("LODESTAR_PARSE_SHARDS");
+    assert_eq!(fragments.len(), 1);
+    assert_eq!(stats.files_parsed, 1);
+    assert_eq!(stats.errors.len(), 1);
+}

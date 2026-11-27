@@ -472,3 +472,78 @@ fn edge_overlap_is_a_permutation_and_empty_safe() {
     assert_eq!(ids, want, "promotion reorders, never drops");
     assert_eq!(hits[0].id, overlap_id(&conn, "keeper"));
 }
+
+#[test]
+fn fuse_all_with_no_query_vector_never_attempts_vector() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    super::perf::gen_corpus(dir.path(), 7, 12).expect("gen");
+    let state = tempfile::tempdir().expect("tempdir");
+    let rt = fluent_concurrency::tokio_runtime();
+    let caps = fluent_wvr::CapabilitySet::new();
+    let report = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("rt")
+        .block_on(super::sync::run_sync(dir.path(), state.path(), rt, &caps))
+        .expect("sync");
+    assert!(report.files_seen > 0);
+    let conn =
+        super::index::open_readonly(&state.path().join(super::index::INDEX_FILE)).expect("open");
+    let staged = super::vectors::Memtable::default();
+    for config in [
+        super::recall::RecallConfig::Full,
+        super::recall::RecallConfig::FuseAll,
+    ] {
+        let out = super::recall::recall_with(&conn, &staged, "bump value", None, 10, config)
+            .expect("recall");
+        assert!(
+            !out.attempted.contains(&super::recall::Rung::Vector),
+            "{config:?} with no query vector never attempts Vector"
+        );
+    }
+}
+
+#[test]
+fn with_doc_suppresses_doc_behind_precise() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, staged) = build(dir.path());
+    let out = recall_with(
+        &conn,
+        &staged,
+        "uniquesym",
+        None,
+        10,
+        super::recall::RecallConfig::WithDoc,
+    )
+    .expect("recall");
+    assert_eq!(out.attempted, vec![super::recall::Rung::Precise]);
+    assert_eq!(out.rung, Some(super::recall::Rung::Precise));
+    assert!(
+        !out.attempted.contains(&super::recall::Rung::Doc),
+        "exact answers never wait behind prose"
+    );
+}
+
+#[test]
+fn doc_confined_recall_is_a_subset_of_phrase_recall() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, _) = build(dir.path());
+    for query in ["keeper wicket", "loads the thing", "zzzqqq"] {
+        let groups = super::lemma::lemma_groups(query);
+        let cjk = common_core::string::cjk_bigrams(query);
+        let phrase = super::index::search_expanded(&conn, &groups, &cjk, 10, &super::index::SearchFilter::all())
+            .expect("phrase");
+        let doc = super::index::search_expanded_doc(&conn, &groups, &cjk, 10, &super::index::SearchFilter::all())
+            .expect("doc");
+        let phrase_ids: std::collections::BTreeSet<String> =
+            phrase.into_iter().map(|hit| hit.id).collect();
+        for hit in doc {
+            assert!(
+                phrase_ids.contains(&hit.id),
+                "doc-confined adds no recall beyond phrase with the same expansion"
+            );
+        }
+    }
+}

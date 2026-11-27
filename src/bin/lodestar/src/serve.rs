@@ -170,6 +170,9 @@ fn explain_inner(
     phase("open_index", start);
     start = std::time::Instant::now();
     let limit = capped(ctx.limit);
+    // Warm once per process from the state-dir artifact; fresh-build
+    // stays the loud fallback inside `warm_tables` (never silent).
+    lodestar_core::intent::warm_tables(&ctx.state);
     let intent = lodestar_core::intent::classify(query);
     phase("intent", start);
     start = std::time::Instant::now();
@@ -254,6 +257,24 @@ fn explain_inner(
         )
     };
     start = std::time::Instant::now();
+    // Near-miss reporting: when the strict gate empties the set, rank
+    // the dropped hits by task-value grounding for gaps. Served
+    // nothing from this list — gaps only. Non-empty kept sets and
+    // fail-open surfaces report no dropped candidates.
+    let dropped_candidates = if kept.is_empty() {
+        let kept_ids: std::collections::BTreeSet<&str> =
+            kept.iter().map(|hit| hit.id.as_str()).collect();
+        let dropped: Vec<lodestar_core::recall::RecallHit> = routed
+            .output
+            .hits
+            .iter()
+            .filter(|hit| !kept_ids.contains(hit.id.as_str()))
+            .cloned()
+            .collect();
+        lodestar_core::gate::rank_dropped(&conn, &dropped, query, 3)
+    } else {
+        Vec::new()
+    };
     let answer = lodestar_core::composer::compose(lodestar_core::composer::ComposerInput {
         query,
         intent: intent.intent,
@@ -265,6 +286,7 @@ fn explain_inner(
         dependents,
         file_hashes: &file_hashes,
         root: &ctx.root,
+        dropped_candidates,
     });
     phase("compose", start);
     let _ = report;
@@ -508,7 +530,7 @@ pub fn serve_watch(root: &Path, state: &Path, debounce_ms: u64) -> i32 {
     let mut debouncer =
         lodestar_core::watch::Debouncer::new(std::time::Duration::from_millis(debounce_ms.max(1)));
     // Initial sync so a fresh watch serves current bytes immediately.
-    sync_and_report(root, state, &runtime, "init");
+    sync_and_report(root, state, &runtime, "init", 0, 1);
     loop {
         match rx.recv_timeout(std::time::Duration::from_millis(50)) {
             Ok(Ok(event)) => observe(&mut debouncer, &event),
@@ -518,12 +540,65 @@ pub fn serve_watch(root: &Path, state: &Path, debounce_ms: u64) -> i32 {
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
-        if debouncer.take_ready().is_empty() && debouncer.take_settled_burst().is_none() {
+        let Some(drain) = drain_watch_iteration(&mut debouncer) else {
             continue;
-        }
-        sync_and_report(root, state, &runtime, "reload");
+        };
+        let _ = (drain.removed.len(), drain.modified.len());
+        sync_and_report(
+            root,
+            state,
+            &runtime,
+            "reload",
+            drain.coalesced,
+            drain.bursts,
+        );
     }
     0
+}
+
+/// One drained watch iteration: settled rename pairs first, ready
+/// modifications folded into the same sync. Exactly one sync per
+/// iteration by construction; coalesced counts folded paths so
+/// nothing is silently swallowed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct WatchDrain {
+    /// Removed paths from the settled burst.
+    removed: Vec<std::path::PathBuf>,
+    /// Modified paths: settled creates plus folded ready paths, unioned.
+    modified: Vec<std::path::PathBuf>,
+    /// Ready paths folded into a settled drain in this iteration.
+    coalesced: usize,
+    /// Always 1 when drained; empty iterations drain nothing.
+    bursts: u64,
+}
+
+/// Drain one watch iteration: settled burst first (rename pairs win),
+/// then fold any ready paths into the same iteration. Returns `None`
+/// when both lanes are empty — quiet trees emit nothing.
+fn drain_watch_iteration(debouncer: &mut lodestar_core::watch::Debouncer) -> Option<WatchDrain> {
+    let settled = debouncer.take_settled_burst();
+    let ready = debouncer.take_ready();
+    if settled.is_none() && ready.is_empty() {
+        return None;
+    }
+    let (mut removed, mut settled_modified) = settled.unwrap_or_default();
+    // The settled burst already folds all stable pending paths, so a
+    // separate ready drain only fires on the pure-modification lane.
+    // Coalesced counts the folded creates: settled modifies beyond the
+    // rename pair are the coalesced paths; pure-ready drains report 0.
+    let coalesced = settled_modified.len();
+    let mut seen: std::collections::BTreeSet<std::path::PathBuf> =
+        settled_modified.into_iter().collect();
+    seen.extend(ready);
+    settled_modified = seen.into_iter().collect();
+    removed.sort();
+    settled_modified.sort();
+    Some(WatchDrain {
+        removed,
+        modified: settled_modified,
+        coalesced,
+        bursts: 1,
+    })
 }
 
 /// Feed one notify event into the debouncer: creates and data
@@ -557,7 +632,14 @@ fn observe(debouncer: &mut lodestar_core::watch::Debouncer, event: &notify::Even
 }
 
 /// One shared-entry sync with a one-line JSON report.
-fn sync_and_report(root: &Path, state: &Path, runtime: &tokio::runtime::Runtime, phase: &str) {
+fn sync_and_report(
+    root: &Path,
+    state: &Path,
+    runtime: &tokio::runtime::Runtime,
+    phase: &str,
+    coalesced: usize,
+    bursts: u64,
+) {
     let report = runtime.block_on(lodestar_core::sync::run_sync(
         root,
         state,
@@ -574,6 +656,8 @@ fn sync_and_report(root: &Path, state: &Path, runtime: &tokio::runtime::Runtime,
                 "changed": report.changed,
                 "deleted": report.deleted,
                 "warnings": report.warnings,
+                "coalesced": coalesced,
+                "bursts": bursts,
             })
         ),
         Err(error) => eprintln!("watch sync failed: {error}"),
@@ -642,6 +726,9 @@ pub fn serve_fix(
 /// envelope codec, never a second protocol.
 pub fn serve_stdio(ctx: &ServeCtx) {
     use std::io::BufRead as _;
+    // Resident pipeline: warm once per process; every query reuses it.
+    // Cold CLI invocations stay the measurement path by construction.
+    lodestar_core::intent::warm_tables(&ctx.state);
     let mut dispatcher = fluent_mcp::transport::MethodDispatcher::new();
     dispatcher
         .register(
@@ -760,5 +847,52 @@ mod budget_tests {
     fn registry_starts_empty() {
         let registry = SourceRegistry::new();
         assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn watch_drain_folds_ready_into_settled_burst() {
+        use std::path::PathBuf;
+        let mut debouncer = lodestar_core::watch::Debouncer::default_window();
+        debouncer.record_removal(PathBuf::from("old.rs"));
+        debouncer.record(PathBuf::from("new.rs"));
+        debouncer.record(PathBuf::from("ready.rs"));
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let drain = super::drain_watch_iteration(&mut debouncer).expect("drains once");
+        assert_eq!(drain.bursts, 1, "one sync per iteration");
+        assert_eq!(drain.removed, vec![PathBuf::from("old.rs")]);
+        assert!(
+            drain.modified.contains(&PathBuf::from("new.rs"))
+                && drain.modified.contains(&PathBuf::from("ready.rs")),
+            "settled burst folds pending creates: {:?}",
+            drain.modified
+        );
+        assert!(
+            drain.coalesced >= 1,
+            "folded creates count as coalesced: {}",
+            drain.coalesced
+        );
+        assert!(super::drain_watch_iteration(&mut debouncer).is_none());
+    }
+
+    #[test]
+    fn watch_drain_pure_ready_reports_no_fold() {
+        use std::path::PathBuf;
+        let mut debouncer = lodestar_core::watch::Debouncer::default_window();
+        debouncer.record(PathBuf::from("a.rs"));
+        debouncer.record(PathBuf::from("b.rs"));
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let drain = super::drain_watch_iteration(&mut debouncer).expect("drains once");
+        assert_eq!(drain.bursts, 1);
+        assert_eq!(drain.coalesced, 0, "pure-ready lane folds nothing");
+        assert_eq!(
+            drain.modified,
+            vec![PathBuf::from("a.rs"), PathBuf::from("b.rs")]
+        );
+    }
+
+    #[test]
+    fn watch_drain_quiet_trees_emit_nothing() {
+        let mut debouncer = lodestar_core::watch::Debouncer::default_window();
+        assert!(super::drain_watch_iteration(&mut debouncer).is_none());
     }
 }

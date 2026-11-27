@@ -95,3 +95,32 @@ fn export_import_round_trips_canonical() {
         "canonical form is stable across the round trip"
     );
 }
+
+#[test]
+fn warmed_pipeline_matches_fresh_on_goldens_and_controls() {
+    let fresh = spacy_rs::pipeline::NlpPipeline::en_default().expect("fresh builds");
+    let snapshot = fresh.tokenizer().export_compiled().expect("exports");
+    let dir = tempfile::tempdir().expect("tempdir");
+    super::compiled_tables::save_tables(dir.path(), &snapshot).expect("save");
+    let back = super::compiled_tables::load_tables(dir.path()).expect("loads");
+    let warmed = spacy_rs::pipeline::NlpPipeline::en_default_with_tables(&back)
+        .expect("warmed builds");
+    let queries = [
+        "who calls bump",
+        "where is alpha defined",
+        "how does sync decide",
+        "what calls load",
+        "asdf qwerty",
+        "alpha",
+        "",
+    ];
+    for query in queries {
+        let fresh_verdict = super::intent::classify_with(&fresh, query);
+        let warmed_verdict = super::intent::classify_with(&warmed, query);
+        assert_eq!(
+            (fresh_verdict.intent, fresh_verdict.target),
+            (warmed_verdict.intent, warmed_verdict.target),
+            "warmed agrees with fresh on {query:?}"
+        );
+    }
+}

@@ -517,6 +517,25 @@ pub fn build_index_with(
                     .insert(caller.clone());
             }
         }
+        let preloaded_names: BTreeMap<String, Vec<String>> = if skip.is_empty() {
+            BTreeMap::new()
+        } else {
+            let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            let mut scan = tx
+                .prepare("SELECT file_path, symbol_name FROM fragments")
+                .map_err(|error| IndexError::Db(error.to_string()))?;
+            let rows = scan
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|error| IndexError::Db(error.to_string()))?;
+            for row in rows {
+                let (file, name): (String, String) =
+                    row.map_err(|error| IndexError::Db(error.to_string()))?;
+                map.entry(file).or_default().push(name);
+            }
+            map
+        };
         for (rel, table) in upserts {
             let text = std::fs::read_to_string(root.join(rel))
                 .map_err(|error| IndexError::Io(format!("{rel}: {error}")))?;
@@ -529,15 +548,25 @@ pub fn build_index_with(
             // Overloads share a name, so a skipped name with anything
             // but exactly one stored and one fresh row rewrites fully
             // instead of guessing which overload is current.
+            // Single preload when the skip set is non-empty: one
+            // full-table scan replaces N per-file queries; the per-file
+            // query below stays as the fallback for the empty-skip path
+            // (a second source of truth is forbidden).
             let mut skipped: BTreeSet<&str> = BTreeSet::new();
-            if table.symbols.iter().any(|symbol| {
-                skip.contains(&(rel.clone(), symbol.name.clone()))
-            }) {
-                let stored: Vec<String> = existing_names
-                    .query_map([rel], |row| row.get(0))
-                    .map_err(|error| IndexError::Db(error.to_string()))?
-                    .collect::<Result<_, _>>()
-                    .map_err(|error| IndexError::Db(error.to_string()))?;
+            if table
+                .symbols
+                .iter()
+                .any(|symbol| skip.contains(&(rel.clone(), symbol.name.clone())))
+            {
+                let stored: Vec<String> = if let Some(pre) = preloaded_names.get(rel) {
+                    pre.clone()
+                } else {
+                    existing_names
+                        .query_map([rel], |row| row.get(0))
+                        .map_err(|error| IndexError::Db(error.to_string()))?
+                        .collect::<Result<_, _>>()
+                        .map_err(|error| IndexError::Db(error.to_string()))?
+                };
                 for symbol in &table.symbols {
                     let name = symbol.name.as_str();
                     if skip.contains(&(rel.clone(), symbol.name.clone()))
@@ -820,6 +849,92 @@ pub fn search_expanded(
     filter: &SearchFilter,
 ) -> Result<Vec<IndexHit>, IndexError> {
     let Some((and_expr, or_expr)) = build_fts_match_groups(groups, cjk) else {
+        return Ok(Vec::new());
+    };
+    let mut rungs = Vec::new();
+    if and_expr != or_expr {
+        rungs.push(and_expr);
+    }
+    rungs.push(or_expr);
+    search_rungs(conn, rungs, limit, filter)
+}
+
+/// Doc-confined `MATCH` pair: same grouped AND-then-flat-OR shape as
+/// [`build_fts_match_groups`] but scoped to the `doc` column only, so
+/// prose-grounded questions recall without exact answers starving
+/// behind prose. Same filler flood budget on the OR. CJK axis rides
+/// along unchanged; doc prose rarely carries CJK, so the bigram arm
+/// usually contributes nothing here.
+#[must_use]
+pub fn build_fts_match_groups_doc(
+    groups: &[Vec<String>],
+    cjk: &[String],
+) -> Option<(String, String)> {
+    use common_core::string::fts_quote;
+    let live: Vec<&Vec<String>> = {
+        let kept: Vec<&Vec<String>> = groups
+            .iter()
+            .filter(|group| !is_filler_group(group))
+            .collect();
+        if kept.is_empty() {
+            groups.iter().collect()
+        } else {
+            kept
+        }
+    };
+    let mut group_ands = Vec::new();
+    for group in groups {
+        let or: Vec<String> = group.iter().map(|term| fts_quote(term)).collect();
+        group_ands.push(format!("{{doc}} : ({})", or.join(" OR ")));
+    }
+    let mut flat: Vec<String> = Vec::new();
+    for group in live {
+        if group.is_empty() {
+            continue;
+        }
+        flat.extend(group.iter().cloned());
+    }
+    flat.sort_unstable();
+    flat.dedup();
+    let mut and_expr = group_ands.join(" AND ");
+    let mut or_expr = if flat.is_empty() {
+        String::new()
+    } else {
+        let or: Vec<String> = flat.iter().map(|term| fts_quote(term)).collect();
+        format!("{{doc}} : ({})", or.join(" OR "))
+    };
+    if !cjk.is_empty() {
+        let bigram_or: Vec<String> = cjk.iter().map(|bigram| fts_quote(bigram)).collect();
+        let bigram_and = bigram_or.join(" AND ");
+        let bigram_or = bigram_or.join(" OR ");
+        if and_expr.is_empty() {
+            and_expr = format!("cjk_text : ({bigram_and})");
+        } else {
+            and_expr = format!("({and_expr}) OR cjk_text : ({bigram_and})");
+        }
+        if or_expr.is_empty() {
+            or_expr = format!("cjk_text : ({bigram_or})");
+        } else {
+            or_expr = format!("({or_expr}) OR cjk_text : ({bigram_or})");
+        }
+    }
+    if and_expr.is_empty() {
+        return None;
+    }
+    Some((and_expr, or_expr))
+}
+
+/// Doc-confined recall over caller-built groups: AND-first precision,
+/// OR fallback — the same ladder as [`search_expanded`], doc column
+/// only, one execution path for both.
+pub fn search_expanded_doc(
+    conn: &rusqlite::Connection,
+    groups: &[Vec<String>],
+    cjk: &[String],
+    limit: usize,
+    filter: &SearchFilter,
+) -> Result<Vec<IndexHit>, IndexError> {
+    let Some((and_expr, or_expr)) = build_fts_match_groups_doc(groups, cjk) else {
         return Ok(Vec::new());
     };
     let mut rungs = Vec::new();

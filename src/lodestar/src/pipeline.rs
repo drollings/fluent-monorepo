@@ -160,6 +160,109 @@ pub struct ParseUnit {
     provides: Vec<ArcIntern<str>>,
 }
 
+/// One parse shard: same contract as `ParseUnit` over a disjoint rel
+/// subset. Pure and single-threaded by construction — parallelism
+/// comes from fanning N shards through one supervised wave, never
+/// from threads inside `execute`.
+pub struct ParseBatchUnit {
+    root: PathBuf,
+    files: Vec<String>,
+    shard: usize,
+    depends: Vec<ArcIntern<str>>,
+    provides: Vec<ArcIntern<str>>,
+}
+
+impl ParseBatchUnit {
+    /// Parse exactly `files` under `root` as shard `shard`.
+    #[must_use]
+    pub fn new(root: PathBuf, files: Vec<String>, shard: usize) -> Self {
+        Self {
+            root,
+            files,
+            shard,
+            depends: vec![asset(ASSET_FILES)],
+            provides: vec![asset(ASSET_FRAGMENTS), asset(ASSET_SYMBOLS)],
+        }
+    }
+
+    fn fragments_key(&self) -> String {
+        format!("{FRAGMENTS_KEY}.{}", self.shard)
+    }
+
+    fn symbols_key(&self) -> String {
+        format!("{}.{}", crate::extract::FILE_SYMBOLS_KEY, self.shard)
+    }
+
+    fn stats_key(&self) -> String {
+        format!("{STATS_KEY}.{}", self.shard)
+    }
+}
+
+impl WvrWorkUnit for ParseBatchUnit {
+    fn name(&self) -> &str {
+        // Unique per shard without leaking shard ids into reports:
+        // the name lives only in batch events, merged away by the caller.
+        // Leak-free static names cannot be unique, so borrow a static
+        // per small shard count via a fixed table.
+        const NAMES: [&str; 64] = [
+            "parse-00", "parse-01", "parse-02", "parse-03", "parse-04", "parse-05", "parse-06",
+            "parse-07", "parse-08", "parse-09", "parse-10", "parse-11", "parse-12", "parse-13",
+            "parse-14", "parse-15", "parse-16", "parse-17", "parse-18", "parse-19", "parse-20",
+            "parse-21", "parse-22", "parse-23", "parse-24", "parse-25", "parse-26", "parse-27",
+            "parse-28", "parse-29", "parse-30", "parse-31", "parse-32", "parse-33", "parse-34",
+            "parse-35", "parse-36", "parse-37", "parse-38", "parse-39", "parse-40", "parse-41",
+            "parse-42", "parse-43", "parse-44", "parse-45", "parse-46", "parse-47", "parse-48",
+            "parse-49", "parse-50", "parse-51", "parse-52", "parse-53", "parse-54", "parse-55",
+            "parse-56", "parse-57", "parse-58", "parse-59", "parse-60", "parse-61", "parse-62",
+            "parse-63",
+        ];
+        NAMES[self.shard % NAMES.len()]
+    }
+
+    fn depends(&self) -> &[ArcIntern<str>] {
+        &self.depends
+    }
+
+    fn provides(&self) -> &[ArcIntern<str>] {
+        &self.provides
+    }
+
+    fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+        let mut stats = PipelineStats::default();
+        let mut fragments = Vec::with_capacity(self.files.len());
+        let mut tables = Vec::with_capacity(self.files.len());
+        let plugins = crate::extract::plugins();
+        for rel in &self.files {
+            let path = self.root.join(rel);
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    fragments.push(Fragment {
+                        path: rel.clone(),
+                        size_bytes: bytes.len() as u64,
+                        hash: common_core::hash::blake3_hex(&bytes),
+                    });
+                    stats.files_parsed += 1;
+                    if let Ok(text) = std::str::from_utf8(&bytes) {
+                        match crate::extract::extract_file(&plugins, rel, text) {
+                            Ok(Some(table)) => tables.push(table),
+                            Ok(None) => {}
+                            Err(error) => stats.errors.push(format!("{rel}: extract: {error}")),
+                        }
+                    }
+                }
+                Err(error) => {
+                    stats.errors.push(format!("{rel}: cannot read: {error}"));
+                }
+            }
+        }
+        let count = fragments.len();
+        ctx.outputs.set(self.fragments_key(), fragments);
+        ctx.outputs.set(self.symbols_key(), tables);
+        ctx.outputs.set(self.stats_key(), stats);
+        Ok(WorkOutput::ok(format!("parsed {count} fragments")))
+    }
+}
+
 impl ParseUnit {
     /// Parse whatever discovery recorded.
     #[must_use]
@@ -554,10 +657,30 @@ fn event_names(events: &[fluent_concurrency::batch::SupervisedBatchEvent]) -> Ve
         .collect()
 }
 
+/// Shard count for `parse_files`: cores capped by input size,
+/// overridable for tests via `LODESTAR_PARSE_SHARDS`. Throughput
+/// knob only — never a quality bar.
+fn parse_shard_count(rels_len: usize) -> usize {
+    if rels_len == 0 {
+        return 1;
+    }
+    if let Ok(raw) = std::env::var("LODESTAR_PARSE_SHARDS") {
+        if let Ok(n) = raw.parse::<usize>() {
+            if n >= 1 {
+                return n.min(rels_len);
+            }
+        }
+    }
+    let cores = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    cores.min(rels_len).max(1)
+}
+
 /// Run one parse wave over exactly `rels`: the shared seam the
-/// change-gated sync composes instead of re-reading files. Seeds the
-/// store, drives a single supervised wave, and returns fragments,
-/// symbol tables, and stats together.
+/// change-gated sync composes instead of re-reading files. Shards
+/// deterministically (sorted, chunked), drives one supervised wave of
+/// `ParseBatchUnit`s, and merges fragments, symbol tables, and stats
+/// in shard order. Single-file and empty inputs behave byte-identically
+/// to one shard.
 pub async fn parse_files(
     root: &Path,
     rels: &[String],
@@ -571,11 +694,24 @@ pub async fn parse_files(
     ),
     PipelineError,
 > {
+    let mut sorted = rels.to_vec();
+    sorted.sort();
+    let shards = parse_shard_count(sorted.len());
+    let chunk = sorted.len().div_ceil(shards).max(1);
     let outputs = fluent_wvr::store::OutputStore::default();
     outputs.set(ROOT_KEY, root.to_path_buf());
-    outputs.set(FILES_KEY, rels.to_vec());
-    let unit: Arc<dyn WvrWorkUnit> = Arc::new(ParseUnit::new());
-    let summary = drive_wave(vec![unit], &outputs, rt, caps).await?;
+    outputs.set(FILES_KEY, sorted.clone());
+    let mut units: Vec<Arc<dyn WvrWorkUnit>> = Vec::with_capacity(shards);
+    let mut shard_files: Vec<Vec<String>> = Vec::with_capacity(shards);
+    for (index, group) in sorted.chunks(chunk).enumerate() {
+        shard_files.push(group.to_vec());
+        units.push(Arc::new(ParseBatchUnit::new(
+            root.to_path_buf(),
+            group.to_vec(),
+            index,
+        )));
+    }
+    let summary = drive_wave(units, &outputs, rt, caps).await?;
     if let Some(name) = event_names(&summary.failed).into_iter().next() {
         return Err(PipelineError::StageFailed(name));
     }
@@ -585,19 +721,33 @@ pub async fn parse_files(
     if let Some(name) = event_names(&summary.cancelled).into_iter().next() {
         return Err(PipelineError::StageCancelled(name));
     }
-    let fragments: Vec<Fragment> = outputs
-        .get::<Vec<Fragment>>(FRAGMENTS_KEY)
-        .map(|arc| (*arc).clone())
-        .ok_or_else(|| PipelineError::StoreLost(FRAGMENTS_KEY.to_string()))?;
-    let tables: Vec<crate::extract::FileSymbols> = outputs
-        .get::<Vec<crate::extract::FileSymbols>>(crate::extract::FILE_SYMBOLS_KEY)
-        .map(|arc| (*arc).clone())
-        .ok_or_else(|| PipelineError::StoreLost(crate::extract::FILE_SYMBOLS_KEY.to_string()))?;
-    let stats: PipelineStats = outputs
-        .get::<PipelineStats>(STATS_KEY)
-        .map(|arc| (*arc).clone())
-        .ok_or_else(|| PipelineError::StoreLost(STATS_KEY.to_string()))?;
-    Ok((fragments, tables, stats))
+    let mut fragments = Vec::with_capacity(sorted.len());
+    let mut tables = Vec::new();
+    let mut merged = PipelineStats::default();
+    for index in 0..shard_files.len() {
+        let fkey = format!("{FRAGMENTS_KEY}.{index}");
+        let skey = format!("{}.{index}", crate::extract::FILE_SYMBOLS_KEY);
+        let tkey = format!("{STATS_KEY}.{index}");
+        if let Some(list) = outputs.get::<Vec<Fragment>>(&fkey) {
+            fragments.extend((*list).clone());
+        }
+        if let Some(list) = outputs.get::<Vec<crate::extract::FileSymbols>>(&skey) {
+            tables.extend((*list).clone());
+        }
+        if let Some(stats) = outputs.get::<PipelineStats>(&tkey) {
+            merged.files_parsed += stats.files_parsed;
+            merged.errors.extend(stats.errors.iter().cloned());
+        }
+    }
+    fragments.sort_by(|a, b| a.path.cmp(&b.path));
+    tables.sort_by(|a, b| a.path.cmp(&b.path));
+    merged.errors.sort();
+    merged.files_seen = sorted.len();
+    merged.stages_run = vec!["parse".to_string()];
+    outputs.set(FRAGMENTS_KEY, fragments.clone());
+    outputs.set(crate::extract::FILE_SYMBOLS_KEY, tables.clone());
+    outputs.set(STATS_KEY, merged.clone());
+    Ok((fragments, tables, merged))
 }
 
 /// Run the full discover → write wave over `root`, writing the

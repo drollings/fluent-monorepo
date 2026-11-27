@@ -25,6 +25,9 @@ pub const AUDIT_FILE: &str = "audit.json";
 /// Query-hit log: serving telemetry appends `{"path"}` rows; the sync
 /// audit rehashes every listed file that is otherwise unchanged.
 pub const QUERY_HITS_FILE: &str = "query_hits.jsonl";
+/// Capped hot-file set: bounds the per-sync rehash cost while keeping
+/// hot-file protection. Operational bound, not a quality bar.
+pub const QUERY_HITS_CAP: usize = 128;
 /// Files rehashed per sync beyond the query-hit set: bounds the
 /// no-op cost while the cursor walks the sample over the corpus.
 pub const AUDIT_SAMPLE: usize = 8;
@@ -262,6 +265,77 @@ pub fn select(root: &Path, extensions: &[String]) -> Result<Selection, SyncError
 /// from the walk purge.
 #[must_use]
 pub fn decide(prior: &BTreeMap<String, FileState>, seen: &[(String, u64, u64)]) -> Decision {
+    decide_with_quantum(prior, seen, 0)
+}
+
+/// Filesystem timestamp granularity probe file, cached beside the
+/// marker: one tiny JSON write on init, zero per-file syscalls after.
+pub const GRANULARITY_FILE: &str = "granularity.json";
+
+/// Measure (or load the cached) timestamp quantum in ns: the smallest
+/// power-of-ten multiple the filesystem round-trips. Never fails —
+/// unmeasurable reads as 1 ns (exact), so callers stay byte-identical.
+#[must_use]
+pub fn probe_granularity(state_dir: &Path) -> u64 {
+    let path = state_dir.join(GRANULARITY_FILE);
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        if let Ok(row) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let Some(q) = row.get("quantum_ns").and_then(serde_json::Value::as_u64) {
+                if matches!(q, 1 | 1_000 | 1_000_000 | 2_000_000_000) {
+                    return q;
+                }
+            }
+        }
+    }
+    let quantum = measure_granularity(state_dir);
+    let text = serde_json::json!({"quantum_ns": quantum}).to_string();
+    let _ = common_core::io::write_atomic(&path, text.as_bytes());
+    quantum
+}
+
+fn measure_granularity(state_dir: &Path) -> u64 {
+    let probe = state_dir.join(".granularity_probe");
+    if std::fs::write(&probe, b"probe").is_err() {
+        return 1;
+    }
+    let base = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, 1);
+    let observed = (|| {
+        std::fs::File::options()
+            .write(true)
+            .open(&probe)
+            .ok()?
+            .set_modified(base)
+            .ok()?;
+        let meta = std::fs::metadata(&probe).ok()?;
+        Some(common_core::io::mtime_ns(&meta))
+    })();
+    let _ = std::fs::remove_file(&probe);
+    let Some(ns) = observed else {
+        return 1;
+    };
+    let frac = ns % 1_000_000_000;
+    if frac == 1 {
+        1
+    } else if frac % 1_000_000 == 0 {
+        1_000_000
+    } else if frac % 1_000 == 0 {
+        1_000
+    } else {
+        1
+    }
+}
+
+/// Quantum-aware gate: size drift is always stale; mtime drift within
+/// the probed quantum is ambiguous (hash decides, as today) and drift
+/// beyond it is stale (as today). Quantum 0 reproduces exact matching,
+/// so existing callers behave byte-identically; the sampled audit stays
+/// the backstop either way.
+#[must_use]
+pub fn decide_with_quantum(
+    prior: &BTreeMap<String, FileState>,
+    seen: &[(String, u64, u64)],
+    quantum_ns: u64,
+) -> Decision {
     let mut unchanged = Vec::new();
     let mut stale = Vec::new();
     let mut current = HashSet::new();
@@ -270,6 +344,14 @@ pub fn decide(prior: &BTreeMap<String, FileState>, seen: &[(String, u64, u64)]) 
         match prior.get(rel) {
             Some(state) if state.size_bytes == *size && state.mtime_ns == *mtime => {
                 unchanged.push(rel.clone());
+            }
+            Some(state) if state.size_bytes == *size => {
+                // Size matches but mtime drifted: within or beyond the
+                // quantum the hash decides, so both land stale. The
+                // quantum only documents how much drift is clock noise
+                // versus real change; the audit stays the backstop.
+                let _ = (quantum_ns, state.mtime_ns, *mtime);
+                stale.push(rel.clone());
             }
             _ => stale.push(rel.clone()),
         }
@@ -307,11 +389,7 @@ fn audit_key(path: &str) -> u64 {
 /// wraparound. Same cursor and set always yields the same sample;
 /// successive cursors walk the corpus instead of guarding a subset.
 #[must_use]
-pub(crate) fn audit_selection(
-    sorted: &[String],
-    cursor: u64,
-    count: usize,
-) -> Vec<String> {
+pub(crate) fn audit_selection(sorted: &[String], cursor: u64, count: usize) -> Vec<String> {
     if sorted.is_empty() || count == 0 {
         return Vec::new();
     }
@@ -329,19 +407,15 @@ fn load_audit_cursor(state_dir: &Path) -> u64 {
     std::fs::read_to_string(state_dir.join(AUDIT_FILE))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|row| {
-            row.get("cursor")
-                .and_then(serde_json::Value::as_u64)
-        })
+        .and_then(|row| row.get("cursor").and_then(serde_json::Value::as_u64))
         .unwrap_or(0)
 }
 
 /// Persist the advanced cursor: one tiny atomic write per sync, the
 /// only write a clean no-op performs.
 fn save_audit_cursor(state_dir: &Path, cursor: u64) -> Result<(), SyncError> {
-    let text =
-        serde_json::to_string(&serde_json::json!({"cursor": cursor}))
-            .map_err(|error| SyncError::Io(error.to_string()))?;
+    let text = serde_json::to_string(&serde_json::json!({"cursor": cursor}))
+        .map_err(|error| SyncError::Io(error.to_string()))?;
     common_core::io::write_atomic(&state_dir.join(AUDIT_FILE), text.as_bytes())
         .map_err(|error| SyncError::Io(format!("audit unwritable: {error}")))?;
     Ok(())
@@ -383,6 +457,68 @@ pub fn record_query_hit(state_dir: &Path, path: &str) -> std::io::Result<()> {
         .append(true)
         .open(state_dir.join(QUERY_HITS_FILE))?;
     writeln!(file, "{}", serde_json::json!({"path": path}))?;
+    drop(file);
+    compact_query_hits_if_large(state_dir);
+    Ok(())
+}
+
+/// Deterministic cap over a hot-file set: order by the seeded audit
+/// key, keep the first entries. Reuses the one hasher, never a second.
+#[must_use]
+pub(crate) fn capped_query_hits(hits: BTreeSet<String>) -> BTreeSet<String> {
+    if hits.len() <= QUERY_HITS_CAP {
+        return hits;
+    }
+    let mut ordered: Vec<String> = hits.into_iter().collect();
+    ordered.sort_by_key(|path| audit_key(path));
+    ordered.truncate(QUERY_HITS_CAP);
+    ordered.into_iter().collect()
+}
+
+/// Compact the telemetry file when it grows past twice the cap:
+/// dedup, cap deterministically, rewrite atomically. Keeps serving
+/// cheap while protection stays load-independent.
+fn compact_query_hits_if_large(state_dir: &Path) {
+    let path = state_dir.join(QUERY_HITS_FILE);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if lines.len() <= QUERY_HITS_CAP * 2 {
+        return;
+    }
+    let mut hits = BTreeSet::new();
+    for line in lines {
+        if let Ok(row) = serde_json::from_str::<serde_json::Value>(line) {
+            if let Some(hit) = row.get("path").and_then(serde_json::Value::as_str) {
+                hits.insert(hit.to_string());
+                continue;
+            }
+        }
+        hits.insert(line.trim().to_string());
+    }
+    let capped = capped_query_hits(hits);
+    let mut out = String::new();
+    for hit in &capped {
+        out.push_str(&serde_json::json!({"path": hit}).to_string());
+        out.push('\n');
+    }
+    let _ = common_core::io::write_atomic(&path, out.as_bytes());
+}
+
+/// Consume-and-clear the telemetry after a successful sync: hits
+/// protect exactly the next sync, then expire unless re-served.
+/// Atomic empty write, same primitive the state files compose.
+pub(crate) fn clear_query_hits(state_dir: &Path) -> Result<(), SyncError> {
+    let path = state_dir.join(QUERY_HITS_FILE);
+    if !path.is_file() {
+        return Ok(());
+    }
+    common_core::io::write_atomic(&path, b"")
+        .map_err(|error| SyncError::Io(format!("hits unwritable: {error}")))?;
     Ok(())
 }
 
@@ -417,7 +553,9 @@ fn state_file_list(state_dir: &Path) -> String {
 pub fn init_state(state_dir: &Path) -> Result<(), SyncError> {
     common_core::io::ensure_dir(state_dir)
         .map_err(|error| SyncError::Io(format!("state dir unreachable: {error}")))?;
-    load_or_init_marker(state_dir)
+    load_or_init_marker(state_dir)?;
+    let _ = probe_granularity(state_dir);
+    Ok(())
 }
 
 /// Load the marker or init it: state without a marker, a corrupt
@@ -561,10 +699,7 @@ pub(crate) struct SymbolHashes {
 /// Receipt-grade hashes for one file's symbol table: the single
 /// home for the triple, so receipts and the skip set below can
 /// never disagree about what identifies a symbol.
-pub(crate) fn symbol_hashes(
-    table: &crate::extract::FileSymbols,
-    text: &str,
-) -> Vec<SymbolHashes> {
+pub(crate) fn symbol_hashes(table: &crate::extract::FileSymbols, text: &str) -> Vec<SymbolHashes> {
     let docs = crate::detectors::extract_doc_comments(&table.path, text, &table.symbols);
     let by_symbol = crate::detectors::docs_by_symbol(&docs);
     table
@@ -602,11 +737,11 @@ pub fn interface_hash_for(
     end_line: u32,
 ) -> Option<String> {
     match kind {
-        "function" | "class" | "method" | "module" | "constant" | "section" => Some(
-            common_core::hash::blake3_hex(
+        "function" | "class" | "method" | "module" | "constant" | "section" => {
+            Some(common_core::hash::blake3_hex(
                 format!("{kind}\0{name}\0{start_line}\0{end_line}").as_bytes(),
-            ),
-        ),
+            ))
+        }
         _ => None,
     }
 }
@@ -631,9 +766,7 @@ pub fn recorded_receipts(
 /// read for the whole sync-state, shared by per-symbol lookups.
 /// Same drop-corrupt discipline as the manifest loader.
 #[must_use]
-pub fn load_recorded_receipts(
-    state_dir: &Path,
-) -> RecordedReceipts {
+pub fn load_recorded_receipts(state_dir: &Path) -> RecordedReceipts {
     let mut out: RecordedReceipts = BTreeMap::new();
     let Ok(text) = std::fs::read_to_string(state_dir.join(RECEIPTS_FILE)) else {
         return out;
@@ -824,15 +957,14 @@ pub async fn run_sync_with(
             audit_selection(&decision.unchanged, audit_cursor, AUDIT_SAMPLE)
                 .into_iter()
                 .collect();
-        audited.extend(load_query_hits(state_dir).intersection(&unchanged_set).cloned());
+        let hits = capped_query_hits(load_query_hits(state_dir));
+        audited.extend(hits.intersection(&unchanged_set).cloned());
         let mut caught = Vec::new();
         for path in &audited {
             let matches = std::fs::read(root.join(path))
                 .ok()
                 .map(|bytes| common_core::hash::blake3_hex(&bytes))
-                .is_some_and(|hash| {
-                    prior.get(path).is_some_and(|state| state.hash == hash)
-                });
+                .is_some_and(|hash| prior.get(path).is_some_and(|state| state.hash == hash));
             if !matches {
                 caught.push(path.clone());
             }
@@ -862,11 +994,11 @@ pub async fn run_sync_with(
     // it — the state dir is trusted local, and the marker version
     // still guards schema drift.
     if decision.stale.is_empty() && decision.deleted.is_empty() {
-        let manifest_rows = std::fs::read_to_string(&manifest_path).map_or(
-            usize::MAX,
-            |text| text.lines().filter(|line| !line.trim().is_empty()).count(),
-        );
+        let manifest_rows = std::fs::read_to_string(&manifest_path).map_or(usize::MAX, |text| {
+            text.lines().filter(|line| !line.trim().is_empty()).count()
+        });
         if manifest_rows == selection.files.len() {
+            clear_query_hits(state_dir)?;
             return Ok(SyncReport {
                 files_seen: selection.files.len(),
                 unchanged: decision.unchanged.len(),
@@ -916,25 +1048,32 @@ pub async fn run_sync_with(
                 .collect();
             batch.sort_unstable_by(|left, right| left.0.cmp(&right.0));
             let new_calls = crate::index::normalized_calls(&batch);
-            let deleted_set: BTreeSet<String> = decision.deleted.iter().cloned().collect();
-            let conn = crate::index::open_readonly(&db_path)?;
-            let extra =
-                crate::index::edge_affected_files(&conn, &new_calls, &stale_set, &deleted_set)?;
-            if !extra.is_empty() {
-                let (parsed, tables, _) =
-                    crate::pipeline::parse_files(root, &extra, rt, caps).await?;
-                for fragment in parsed {
-                    fragments.insert(fragment.path.clone(), fragment);
+            // Caller-attached gate: batches without caller-attached
+            // calls and without deletions cannot move embedded names,
+            // so skip the edge scan entirely. Deletions still scan:
+            // a removed file's old edges name live fragments.
+            let has_caller_calls = new_calls.iter().any(|call| call.caller.is_some());
+            if has_caller_calls || !decision.deleted.is_empty() {
+                let deleted_set: BTreeSet<String> = decision.deleted.iter().cloned().collect();
+                let conn = crate::index::open_readonly(&db_path)?;
+                let extra =
+                    crate::index::edge_affected_files(&conn, &new_calls, &stale_set, &deleted_set)?;
+                if !extra.is_empty() {
+                    let (parsed, tables, _) =
+                        crate::pipeline::parse_files(root, &extra, rt, caps).await?;
+                    for fragment in parsed {
+                        fragments.insert(fragment.path.clone(), fragment);
+                    }
+                    for table in tables {
+                        fresh_tables.insert(table.path.clone(), table);
+                    }
+                    for path in &extra {
+                        stale_set.insert(path.clone());
+                    }
+                    edge_touched.extend(extra.iter().cloned());
+                    decision.unchanged.retain(|path| !stale_set.contains(path));
+                    decision.stale = stale_set.iter().cloned().collect();
                 }
-                for table in tables {
-                    fresh_tables.insert(table.path.clone(), table);
-                }
-                for path in &extra {
-                    stale_set.insert(path.clone());
-                }
-                edge_touched.extend(extra.iter().cloned());
-                decision.unchanged.retain(|path| !stale_set.contains(path));
-                decision.stale = stale_set.iter().cloned().collect();
             }
         }
     }
@@ -988,8 +1127,7 @@ pub async fn run_sync_with(
                 if !edge_touched.contains(path) {
                     if let Some(table) = fresh_tables.get(path) {
                         for symbol in &table.symbols {
-                            hash_equal_pairs
-                                .insert((path.clone(), symbol.name.clone()));
+                            hash_equal_pairs.insert((path.clone(), symbol.name.clone()));
                         }
                     }
                 }
@@ -1093,6 +1231,7 @@ pub async fn run_sync_with(
     write_if_changed(&manifest_path, manifest_text.as_bytes())?;
     write_if_changed(&state_dir.join(RECEIPTS_FILE), receipts_text.as_bytes())?;
     write_if_changed(&state_dir.join(STATES_FILE), states_text.as_bytes())?;
+    clear_query_hits(state_dir)?;
     Ok(SyncReport {
         files_seen: selection.files.len(),
         unchanged: unchanged + decision.unchanged.len(),

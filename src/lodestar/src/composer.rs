@@ -167,6 +167,10 @@ pub struct ComposerInput<'a> {
     pub file_hashes: &'a HashMap<String, String>,
     /// Live tree root.
     pub root: &'a Path,
+    /// Ranked dropped candidates for near-miss gaps, pre-ranked by the
+    /// caller via `gate::rank_dropped`, rendered never served. Empty
+    /// unless the gate emptied a strict-surface set.
+    pub dropped_candidates: Vec<String>,
 }
 
 /// Verify one file against its indexed hash: fresh when the live
@@ -286,6 +290,9 @@ pub fn compose(input: ComposerInput) -> Answer {
             super::gate::no_match_reason(&input.attempted)
         ));
     }
+    for candidate in &input.dropped_candidates {
+        gaps.push(format!("dropped-never-served: {candidate}"));
+    }
     if !alternatives.is_empty() {
         gaps.push(format!(
             "ambiguous: {} definitions share the name {} — pick from alternatives, never served top-1",
@@ -366,6 +373,7 @@ pub fn compose(input: ComposerInput) -> Answer {
     let route = match input.rung {
         Some(super::recall::Rung::Precise) => "exact",
         Some(super::recall::Rung::Phrase) => "fts",
+        Some(super::recall::Rung::Doc) => "doc",
         Some(super::recall::Rung::Vector) => "vector",
         Some(super::recall::Rung::Verbs) => "verbs",
         None => "abstain",

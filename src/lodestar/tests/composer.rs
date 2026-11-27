@@ -103,6 +103,7 @@ fn input<'a>(
         dependents,
         file_hashes: hashes,
         root: harness.dir.path(),
+        dropped_candidates: Vec::new(),
     }
 }
 
@@ -125,6 +126,7 @@ fn full_answer_correlates_everything_with_verified_lines() {
         dependents,
         file_hashes: &file_hashes,
         root: harness.dir.path(),
+        dropped_candidates: Vec::new(),
     });
     let symbol = answer.symbol.expect("primary symbol");
     assert_eq!(symbol.path, "store.rs");
@@ -228,6 +230,7 @@ fn collisions_ride_along_as_alternatives() {
         dependents: super::resolve::dependents_of(&tables, "a.rs", Some("dup")),
         file_hashes: &file_hashes,
         root: dir.path(),
+        dropped_candidates: Vec::new(),
     });
     assert!(answer.symbol.is_some());
     assert_eq!(
@@ -282,4 +285,31 @@ fn verify_file_refuses_escapes() {
     let (freshness, text) = verify_file(dir.path(), "../escape.rs", &indexed);
     assert_eq!(freshness, Freshness::Stale, "dot-dot escapes fail closed");
     assert!(text.is_none());
+}
+
+#[test]
+fn dropped_candidates_render_as_gaps_never_answers() {
+    let harness = harness();
+    let file_hashes = hashes(&harness.conn);
+    let mut answered = input(&harness, &file_hashes, "missing");
+    answered.dropped_candidates = vec!["store.rs:load (2 grounded atoms)".to_string()];
+    let answer = compose(answered);
+    assert!(answer.symbol.is_none());
+    assert!(
+        answer
+            .gaps
+            .iter()
+            .any(|gap| gap.contains("dropped-never-served: store.rs:load")),
+        "near-miss renders as a gap: {:?}",
+        answer.gaps
+    );
+    let clean = input(&harness, &file_hashes, "missing");
+    let clean_answer = compose(clean);
+    assert!(
+        clean_answer
+            .gaps
+            .iter()
+            .all(|gap| !gap.contains("dropped-never-served")),
+        "fail-open renders no dropped lines"
+    );
 }

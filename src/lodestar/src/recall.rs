@@ -23,6 +23,9 @@ pub enum Rung {
     Precise,
     /// Lexical FTS (AND-first, OR fallback).
     Phrase,
+    /// Doc-confined FTS (ablation flag only, never shipped `Full`
+    /// until calibration promotes it).
+    Doc,
     /// Cosine over stored vectors.
     Vector,
     /// Verbs path (symbol lookup or callers), served without fusion.
@@ -82,6 +85,10 @@ pub enum RecallConfig {
     /// forms only. The index is untouched in every run, so this
     /// isolates query-side expansion.
     LemmaOff,
+    /// Precise → phrase → doc-confined, first non-empty wins. Ablation
+    /// flag only: measures doc lift without starving exact answers
+    /// (doc fires only on phrase-dry). Never shipped until M8-cal.
+    WithDoc,
     /// Every rung runs and all posted routes fuse once — no
     /// suppression. The attempted trail names what the ladder
     /// would have skipped.
@@ -95,6 +102,7 @@ impl RecallConfig {
             RecallConfig::Full | RecallConfig::LemmaOff | RecallConfig::FuseAll => {
                 vec![Rung::Precise, Rung::Phrase]
             }
+            RecallConfig::WithDoc => vec![Rung::Precise, Rung::Phrase, Rung::Doc],
             RecallConfig::PreciseOnly => vec![Rung::Precise],
             RecallConfig::PhraseOnly => vec![Rung::Phrase],
         }
@@ -103,6 +111,8 @@ impl RecallConfig {
     /// Whether the vector rung joins when a query vector exists.
     /// Lemma-off excludes it: cosine needs no query terms, so a
     /// vector vote would confound the surface-only comparison.
+    /// WithDoc excludes it: doc-lift measurement isolates recall,
+    /// never vector backing.
     fn uses_vector(self) -> bool {
         matches!(self, RecallConfig::Full | RecallConfig::FuseAll)
     }
@@ -293,12 +303,11 @@ pub fn promote_edge_overlap(
     let mut incoming: std::collections::HashMap<String, Vec<String>> =
         std::collections::HashMap::new();
     {
-        let names: serde_json::Value = serde_json::json!(
-            id_name
-                .values()
-                .map(|(_, name)| name)
-                .collect::<std::collections::BTreeSet<_>>()
-        );
+        let names: serde_json::Value = serde_json::json!(id_name
+            .values()
+            .map(|(_, name)| name)
+            .collect::<std::collections::BTreeSet<_>>(
+        ));
         let mut statement = conn
             .prepare(
                 "SELECT callee, caller_symbol FROM calls
@@ -308,15 +317,11 @@ pub fn promote_edge_overlap(
             .map_err(super::index::IndexError::from)?;
         let rows = statement
             .query_map([names.to_string()], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                ))
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
             .map_err(super::index::IndexError::from)?;
         for row in rows {
-            let (callee, caller): (String, String) =
-                row.map_err(super::index::IndexError::from)?;
+            let (callee, caller): (String, String) = row.map_err(super::index::IndexError::from)?;
             incoming.entry(callee).or_default().push(caller);
         }
     }
@@ -417,6 +422,36 @@ pub fn recall_with(
                 };
                 let cjk = common_core::string::cjk_bigrams(query);
                 let hits = super::index::search_expanded(
+                    conn,
+                    &groups,
+                    &cjk,
+                    limit,
+                    &super::index::SearchFilter::all(),
+                )?;
+                if hits.is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(RouteHits {
+                    route: Route::Lexical,
+                    ids: hits.into_iter().map(|hit| hit.id).collect(),
+                }))
+            }),
+        ));
+    }
+    // Doc-confined rung: same expansion, doc column only, fires only
+    // on phrase-dry via ladder suppression. Exact answers never starve
+    // behind prose by construction — order, not thresholds, guards it.
+    if config.rungs().contains(&Rung::Doc) {
+        rungs.push((
+            Rung::Doc,
+            Box::new(|| {
+                let groups = if surface_only {
+                    super::lemma::surface_groups(query)
+                } else {
+                    super::lemma::lemma_groups(query)
+                };
+                let cjk = common_core::string::cjk_bigrams(query);
+                let hits = super::index::search_expanded_doc(
                     conn,
                     &groups,
                     &cjk,

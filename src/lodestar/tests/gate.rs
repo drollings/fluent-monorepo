@@ -435,3 +435,40 @@ fn grounded_atoms_name_content_without_filler() {
     let atoms: Vec<String> = atoms.into_iter().collect();
     assert_eq!(atoms, vec!["apply".to_string(), "prior".to_string(), "scope".to_string()]);
 }
+
+#[test]
+fn rank_dropped_orders_by_grounding_and_caps() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("a.rs"), "fn alpha() -> u64 {\n    1\n}\n").expect("write");
+    std::fs::write(dir.path().join("b.rs"), "fn beta() -> u64 {\n    2\n}\n").expect("write");
+    let plugins = super::extract::plugins();
+    let mut upserts = Vec::new();
+    for rel in ["a.rs", "b.rs"] {
+        let text = std::fs::read_to_string(dir.path().join(rel)).expect("read");
+        let table = super::extract::extract_file(&plugins, rel, &text)
+            .expect("extract")
+            .expect("claimed");
+        upserts.push((rel.to_string(), table));
+    }
+    let db = dir.path().join("index.db");
+    super::index::build_index(&db, dir.path(), &upserts, &[]).expect("build");
+    let conn = super::index::open_readonly(&db).expect("open");
+    let hits = super::index::search(&conn, "alpha beta", 10, &super::index::SearchFilter::all())
+        .expect("search");
+    assert!(!hits.is_empty());
+    let recall_hits: Vec<super::recall::RecallHit> = hits
+        .into_iter()
+        .enumerate()
+        .map(|(index, hit)| super::recall::RecallHit {
+            id: hit.id,
+            score: hit.score,
+            rank: index + 1,
+            routes: vec![super::recall::Route::Lexical],
+        })
+        .collect();
+    let ranked = super::gate::rank_dropped(&conn, &recall_hits, "alpha beta", 1);
+    assert!(ranked.len() <= 1);
+    assert!(super::gate::rank_dropped(&conn, &[], "alpha beta", 3).is_empty());
+    assert!(super::gate::rank_dropped(&conn, &recall_hits, "", 3).is_empty());
+    assert!(super::gate::rank_dropped(&conn, &recall_hits, "alpha beta", 0).is_empty());
+}

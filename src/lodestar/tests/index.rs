@@ -482,3 +482,28 @@ fn skipped_names_still_insert_when_missing() {
         .collect();
     assert!(names.contains(&"beta".to_string()));
 }
+
+#[test]
+fn preload_parity_holds_with_skip_set() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let db_a = dir.path().join("a.db");
+    let db_b = dir.path().join("b.db");
+    build(dir.path(), &db_a, &["a.rs", "b.rs", "c.py"], &[]);
+    build(dir.path(), &db_b, &["a.rs", "b.rs", "c.py"], &[]);
+    std::fs::write(dir.path().join("b.rs"), "fn beta2() -> u64 {\n    9\n}\n").expect("edit");
+    let upserts = tables_for(dir.path(), &["b.rs"]);
+    let empty = std::collections::BTreeSet::new();
+    super::index::build_index_with(&db_a, dir.path(), &upserts, &[], &empty).expect("no-skip");
+    let mut skip = std::collections::BTreeSet::new();
+    skip.insert(("b.rs".to_string(), "beta".to_string()));
+    skip.insert(("b.rs".to_string(), "beta2".to_string()));
+    super::index::build_index_with(&db_b, dir.path(), &upserts, &[], &skip).expect("skip");
+    let dump = |db: &std::path::Path| {
+        let conn = open_readonly(db).expect("open");
+        let mut out = Vec::new();
+        dump_jsonl(&conn, &mut out).expect("dump");
+        out
+    };
+    assert_eq!(dump(&db_a), dump(&db_b), "preload path lands identical rows");
+}

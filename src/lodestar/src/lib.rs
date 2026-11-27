@@ -267,6 +267,10 @@ mod hermetic_tests;
 #[path = "../tests/route.rs"]
 mod route_tests;
 
+#[cfg(test)]
+#[path = "../tests/harness.rs"]
+mod harness_tests;
+
 
 
 
