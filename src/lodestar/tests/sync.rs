@@ -5,10 +5,27 @@
 
 use super::sync::{
     decide, is_eval_excluded, run_sync, run_sync_with, select, SyncConfig, SyncError,
-    MANIFEST_FILE, RECEIPTS_FILE, SCHEMA_VERSION,
+    AUDIT_FILE, MANIFEST_FILE, RECEIPTS_FILE, SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+fn set_mtime(path: &Path, time: std::time::SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .expect("open for mtime")
+        .set_modified(time)
+        .expect("mtime sets");
+}
+
+fn audit_cursor_of(state_dir: &Path) -> u64 {
+    std::fs::read_to_string(state_dir.join(AUDIT_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|row| row.get("cursor").and_then(serde_json::Value::as_u64))
+        .unwrap_or(0)
+}
 
 fn fixture(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -407,6 +424,7 @@ async fn state_dir_holds_no_ann_artifacts() {
     assert_eq!(
         names,
         vec![
+            "audit.json".to_string(),
             "files.json".to_string(),
             "generation.json".to_string(),
             "index.db".to_string(),
@@ -492,3 +510,302 @@ async fn removed_caller_reparses_its_callee() {
     let fresh = fragment_bytes(&state(fresh_dir.path()));
     assert_eq!(grown, fresh, "deletion converges with a fresh build");
 }
+
+fn read_receipts(state: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(state.join(RECEIPTS_FILE))
+        .expect("receipts")
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("row parses"))
+        .collect()
+}
+
+#[tokio::test]
+async fn receipts_carry_content_hashes() {
+    let dir = fixture(&[("a.rs", "fn alpha() -> u64 {\n    1\n}\n")]);
+    sync(dir.path()).await;
+    let rows = read_receipts(&state(dir.path()));
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].get("content_hash").and_then(|v| v.as_str()).is_some_and(|h| !h.is_empty()));
+}
+
+#[test]
+fn unchanged_symbols_detects_body_edits() {
+    let plugins = super::extract::plugins();
+    let before = "fn alpha() -> u64 {\n    1\n}\nfn beta() -> u64 {\n    2\n}\n";
+    let after = "fn alpha() -> u64 {\n    1\n}\nfn beta() -> u64 {\n    3\n}\n";
+    let table = |text: &str| {
+        super::extract::extract_file(&plugins, "a.rs", text)
+            .expect("extract")
+            .expect("claimed")
+    };
+    let prior_rows = super::sync::receipt_rows(&table(before), before);
+    let fresh = super::sync::symbol_hashes(&table(after), after);
+    let unchanged = super::sync::unchanged_symbols(
+        &prior_rows,
+        &fresh,
+        &std::collections::BTreeSet::new(),
+        false,
+    );
+    assert!(
+        unchanged.contains(&("a.rs".to_string(), "alpha".to_string())),
+        "untouched symbol stays skipped"
+    );
+    assert!(
+        !unchanged.contains(&("a.rs".to_string(), "beta".to_string())),
+        "body edit re-derives"
+    );
+}
+
+#[test]
+fn unchanged_symbols_ignores_edge_touched_files() {
+    let plugins = super::extract::plugins();
+    let text = "fn alpha() -> u64 {\n    1\n}\n";
+    let table = super::extract::extract_file(&plugins, "a.rs", text)
+        .expect("extract")
+        .expect("claimed");
+    let prior_rows = super::sync::receipt_rows(&table, text);
+    let fresh = super::sync::symbol_hashes(&table, text);
+    let mut extra = std::collections::BTreeSet::new();
+    extra.insert("a.rs".to_string());
+    let unchanged = super::sync::unchanged_symbols(&prior_rows, &fresh, &extra, false);
+    assert!(unchanged.is_empty(), "edge-touched files rewrite fully");
+}
+
+#[test]
+fn unchanged_symbols_empty_without_index() {
+    let plugins = super::extract::plugins();
+    let text = "fn alpha() -> u64 {\n    1\n}\n";
+    let table = super::extract::extract_file(&plugins, "a.rs", text)
+        .expect("extract")
+        .expect("claimed");
+    let prior_rows = super::sync::receipt_rows(&table, text);
+    let fresh = super::sync::symbol_hashes(&table, text);
+    let unchanged = super::sync::unchanged_symbols(
+        &prior_rows,
+        &fresh,
+        &std::collections::BTreeSet::new(),
+        true,
+    );
+    assert!(unchanged.is_empty(), "missing index writes everything");
+}
+
+#[tokio::test]
+async fn single_symbol_edit_rewrites_few_fragments() {
+    let dir = fixture(&[(
+        "a.rs",
+        "fn alpha() -> u64 {\n    1\n}\nfn beta() -> u64 {\n    2\n}\nfn gamma() -> u64 {\n    3\n}\n",
+    )]);
+    sync(dir.path()).await;
+    std::fs::write(
+        dir.path().join("a.rs"),
+        "fn alpha() -> u64 {\n    1\n}\nfn beta() -> u64 {\n    42\n}\nfn gamma() -> u64 {\n    3\n}\n",
+    )
+    .expect("edit one symbol body");
+    let report = sync(dir.path()).await;
+    assert!(
+        report.fragments_rewritten <= 5,
+        "one edit re-derives a few fragments: {}",
+        report.fragments_rewritten
+    );
+    assert!(report.fragments_rewritten >= 1, "the edit lands");
+}
+
+#[test]
+fn audit_selection_is_deterministic_and_rotates() {
+    let files: Vec<String> = (0..16).map(|i| format!("m{i:02}.rs")).collect();
+    let first = super::sync::audit_selection(&files, 7, 4);
+    assert_eq!(
+        first,
+        super::sync::audit_selection(&files, 7, 4),
+        "same cursor, same sample"
+    );
+    assert_eq!(first.len(), 4);
+    assert_ne!(
+        first,
+        super::sync::audit_selection(&files, 8, 4),
+        "the cursor advances the window"
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for cursor in 0..4u64 {
+        seen.extend(super::sync::audit_selection(&files, cursor, 4));
+    }
+    assert_eq!(seen.len(), files.len(), "windows walk the whole corpus");
+    assert!(super::sync::audit_selection(&[], 0, 4).is_empty());
+    assert!(super::sync::audit_selection(&files, 0, 0).is_empty());
+}
+
+#[tokio::test]
+async fn clock_skew_without_content_change_stays_converged() {
+    let dir = fixture(&[
+        ("a.rs", "fn alpha() -> u64 {\n    1\n}\n"),
+        ("b.rs", "fn beta() -> u64 {\n    2\n}\n"),
+    ]);
+    sync(dir.path()).await;
+    let before = std::fs::read_to_string(state(dir.path()).join(MANIFEST_FILE)).expect("manifest");
+    let before_fragments = fragment_bytes(&state(dir.path()));
+    set_mtime(
+        &dir.path().join("a.rs"),
+        std::time::SystemTime::now() + std::time::Duration::from_secs(3600),
+    );
+    set_mtime(
+        &dir.path().join("b.rs"),
+        std::time::SystemTime::now() - std::time::Duration::from_hours(24),
+    );
+    let report = sync(dir.path()).await;
+    assert_eq!(report.changed, 0, "skew without drift changes nothing");
+    assert_eq!(
+        before,
+        std::fs::read_to_string(state(dir.path()).join(MANIFEST_FILE)).expect("manifest"),
+        "skewed resync rewrites no manifest rows"
+    );
+    assert_eq!(
+        before_fragments,
+        fragment_bytes(&state(dir.path())),
+        "skewed resync rewrites no fragments"
+    );
+    assert_eq!(report.fragments_rewritten, 0);
+}
+
+#[tokio::test]
+async fn lying_clock_drift_is_caught_by_the_audit() {
+    let before = "fn alpha() -> u64 {\n    1\n}\n";
+    let after = "fn alpha() -> u64 {\n    7\n}\n";
+    assert_eq!(before.len(), after.len(), "same-size swap keeps stat");
+    let dir = fixture(&[("a.rs", before), ("b.rs", "fn beta() -> u64 {\n    2\n}\n")]);
+    sync(dir.path()).await;
+    let mtime = std::fs::metadata(dir.path().join("a.rs"))
+        .expect("meta")
+        .modified()
+        .expect("mtime");
+    std::fs::write(dir.path().join("a.rs"), after).expect("drift");
+    set_mtime(&dir.path().join("a.rs"), mtime);
+    let report = sync(dir.path()).await;
+    assert_eq!(report.changed, 1, "the audit fails the drifted file back");
+    let grown = fragment_bytes(&state(dir.path()));
+    let fresh_dir = fixture(&[("a.rs", after), ("b.rs", "fn beta() -> u64 {\n    2\n}\n")]);
+    sync(fresh_dir.path()).await;
+    assert_eq!(
+        grown,
+        fragment_bytes(&state(fresh_dir.path())),
+        "audit-caught drift converges with a fresh build"
+    );
+}
+
+#[tokio::test]
+async fn query_hit_drift_is_caught_in_one_sync() {
+    let bodies: Vec<(String, String)> = (0..12)
+        .map(|i| (format!("m{i:02}.rs"), format!("fn f{i:02}() -> u64 {{\n    {i}\n}}\n")))
+        .collect();
+    let refs: Vec<(&str, &str)> = bodies
+        .iter()
+        .map(|(path, body)| (path.as_str(), body.as_str()))
+        .collect();
+    let dir = fixture(&refs);
+    sync(dir.path()).await;
+    let cursor = audit_cursor_of(&state(dir.path()));
+    let sorted: Vec<String> = bodies.iter().map(|(path, _)| path.clone()).collect();
+    let sample: std::collections::BTreeSet<String> = super::sync::audit_selection(
+        &sorted,
+        cursor,
+        super::sync::AUDIT_SAMPLE,
+    )
+    .into_iter()
+    .collect();
+    let victim = bodies
+        .iter()
+        .map(|(path, _)| path.clone())
+        .find(|path| !sample.contains(path))
+        .expect("a corpus larger than the sample leaves an unaudited file");
+    let victim_body = bodies
+        .iter()
+        .find(|(path, _)| path == &victim)
+        .map(|(_, body)| body.clone())
+        .expect("victim body");
+    // Same-size swap: flip one body-line digit, keeping stat plausible.
+    let digit = victim_body
+        .lines()
+        .find(|line| line.starts_with("    "))
+        .and_then(|line| line.chars().find(char::is_ascii_digit))
+        .expect("body digit");
+    let flipped = if digit == '9' { '8' } else { '9' };
+    let drifted: String = victim_body
+        .lines()
+        .map(|line| {
+            if line.starts_with("    ") {
+                line.replacen(digit, &flipped.to_string(), 1)
+            } else {
+                line.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    assert_eq!(victim_body.len(), drifted.len(), "the swap keeps stat");
+    // Plant the drift under a lying clock: bytes move, stat stays.
+    let mtime = std::fs::metadata(dir.path().join(&victim))
+        .expect("meta")
+        .modified()
+        .expect("mtime");
+    std::fs::write(dir.path().join(&victim), &drifted).expect("drift");
+    set_mtime(&dir.path().join(&victim), mtime);
+    let stale_fragments = fragment_bytes(&state(dir.path()));
+    let report = sync(dir.path()).await;
+    assert_eq!(
+        stale_fragments,
+        fragment_bytes(&state(dir.path())),
+        "an unaudited lying-clock drift is not caught by sampling alone"
+    );
+    assert_eq!(report.fragments_rewritten, 0);
+    super::sync::record_query_hit(&state(dir.path()), &victim).expect("hit records");
+    let report = sync(dir.path()).await;
+    assert_eq!(report.changed, 1, "the query-hit rule fails the file back");
+    let fresh_refs: Vec<(String, String)> = bodies
+        .iter()
+        .map(|(path, body)| {
+            if path == &victim {
+                (path.clone(), drifted.clone())
+            } else {
+                (path.clone(), body.clone())
+            }
+        })
+        .collect();
+    let fresh_arg: Vec<(&str, &str)> = fresh_refs
+        .iter()
+        .map(|(path, body)| (path.as_str(), body.as_str()))
+        .collect();
+    let fresh_dir = fixture(&fresh_arg);
+    sync(fresh_dir.path()).await;
+    assert_eq!(
+        fragment_bytes(&state(dir.path())),
+        fragment_bytes(&state(fresh_dir.path())),
+        "query-hit-caught drift converges with a fresh build"
+    );
+}
+
+#[tokio::test]
+async fn converged_resync_skips_index_and_state_writes() {
+    let dir = fixture(&[("a.rs", "pub fn alpha() {}\n")]);
+    sync(dir.path()).await;
+    sync(dir.path()).await;
+    let home = state(dir.path());
+    let stamp = |name: &str| {
+        std::fs::metadata(home.join(name))
+            .expect("state file")
+            .modified()
+            .expect("mtime")
+    };
+    let index_before = stamp(super::index::INDEX_FILE);
+    let manifest_before = stamp(MANIFEST_FILE);
+    let states_before = stamp(super::sync::STATES_FILE);
+    let receipts_before = stamp(super::sync::RECEIPTS_FILE);
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    let report = sync(dir.path()).await;
+    assert_eq!(report.fragments_rewritten, 0);
+    assert_eq!(report.changed, 0);
+    assert_eq!(stamp(super::index::INDEX_FILE), index_before, "no index work");
+    assert_eq!(stamp(MANIFEST_FILE), manifest_before, "no manifest rewrite");
+    assert_eq!(stamp(super::sync::STATES_FILE), states_before, "no states rewrite");
+    assert_eq!(stamp(super::sync::RECEIPTS_FILE), receipts_before, "no receipts rewrite");
+}
+

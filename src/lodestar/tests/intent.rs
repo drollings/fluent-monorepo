@@ -360,3 +360,33 @@ fn targets_preserve_surface_case() {
         );
     }
 }
+
+#[test]
+fn warmed_pipeline_matches_fresh_on_goldens_and_blind_set() {
+    // Fresh-vs-warmed behavioral parity: the compiled tables must not
+    // move a single verdict on the calibration goldens or the blind
+    // set. Table export/import is load-bearing for every query, so
+    // the pin lives at verdict level, not just bytes.
+    let fresh = spacy_rs::pipeline::NlpPipeline::en_default().expect("pipeline builds");
+    let snapshot = fresh.tokenizer().export_compiled().expect("exports");
+    let warmed =
+        spacy_rs::pipeline::NlpPipeline::en_default_with_tables(&snapshot).expect("warms");
+    let mut checked = 0usize;
+    for (query, _, _) in goldens() {
+        assert_eq!(
+            super::intent::classify_with(&fresh, query),
+            super::intent::classify_with(&warmed, query),
+            "parity for golden {query:?}"
+        );
+        checked += 1;
+    }
+    for (query, _) in blind_goldens() {
+        assert_eq!(
+            super::intent::classify_with(&fresh, query),
+            super::intent::classify_with(&warmed, query),
+            "parity for blind {query:?}"
+        );
+        checked += 1;
+    }
+    assert!(checked > 90, "parity covers tune + heldout + blind");
+}

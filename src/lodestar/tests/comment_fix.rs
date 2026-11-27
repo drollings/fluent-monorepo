@@ -65,6 +65,7 @@ fn seed_model_row(state_dir: &Path, file: &str, symbol: &str, doc: &str, verdict
             verdict: closed,
             confidence: Some(0.9),
             model: "test-model".to_string(),
+            prompt_shape: 1,
             spans_json: "[]".to_string(),
             note: "seeded".to_string(),
             scored_at: 1_700_000_000,

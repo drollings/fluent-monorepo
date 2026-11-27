@@ -273,6 +273,14 @@ enum Commands {
         /// Synced state dir (reads the index, writes scores.db).
         #[arg(long)]
         state_dir: Option<PathBuf>,
+        /// Workspace root for drift-suspect code excerpts (optional;
+        /// without it every suspect keeps the v1 prompt).
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// Model id for drift-suspect judgments (flag wins, else
+        /// LODESTAR_OPENAI_SUSPECT_MODEL, else `decision`).
+        #[arg(long)]
+        suspect_model: Option<String>,
         /// Model id (flag wins, else LODESTAR_OPENAI_MODEL).
         #[arg(long)]
         model: Option<String>,
@@ -403,6 +411,9 @@ fn search_index(
     db: &std::path::Path,
     ablate: Ablate,
 ) -> Result<String, String> {
+    if let Some(state) = db.parent() {
+        lodestar_core::intent::warm_tables(state);
+    }
     let conn = lodestar_core::index::open_readonly(db).map_err(|error| error.to_string())?;
     let staged = lodestar_core::vectors::Memtable::default();
     let (config, strict) = ablate.plan();
@@ -473,6 +484,7 @@ fn cmd_search_batch(
 }
 
 fn serve_ctx(root: PathBuf, state_dir: PathBuf, limit: usize) -> serve::ServeCtx {
+    lodestar_core::intent::warm_tables(&state_dir);
     serve::ServeCtx {
         root,
         state: state_dir,
@@ -495,26 +507,6 @@ fn resolve_state_dir(flag: Option<PathBuf>) -> PathBuf {
         return dir;
     }
     eprintln!("error: state dir required: pass --state-dir or set LODESTAR_STATE_DIR");
-    std::process::exit(2);
-}
-
-/// Model id: flag, environment, or a usage error. No silent
-/// default — scoring must name its judge.
-fn resolve_model(flag: Option<String>) -> String {
-    if let Some(model) = flag.or_else(|| std::env::var("LODESTAR_OPENAI_MODEL").ok()) {
-        return model;
-    }
-    eprintln!("error: model required: pass --model or set LODESTAR_OPENAI_MODEL");
-    std::process::exit(2);
-}
-
-/// Endpoint base URL: flag, environment, or a usage error.
-/// Secrets never ride flags — the key is env-only by design.
-fn resolve_base_url(flag: Option<String>) -> String {
-    if let Some(url) = flag.or_else(|| std::env::var("LODESTAR_OPENAI_BASE_URL").ok()) {
-        return url;
-    }
-    eprintln!("error: base URL required: pass --base-url or set LODESTAR_OPENAI_BASE_URL");
     std::process::exit(2);
 }
 
@@ -838,21 +830,30 @@ fn main() {
         }
         Some(Commands::Score {
             state_dir,
+            root,
             model,
+            suspect_model,
             base_url,
         }) => {
             let api_key = std::env::var("LODESTAR_OPENAI_API_KEY").unwrap_or_default();
-            match score::serve_score(
-                &resolve_state_dir(state_dir),
-                &resolve_base_url(base_url),
-                &resolve_model(model),
-                &api_key,
+            match score::resolve_score_endpoints(
+                state_dir,
+                root.as_deref(),
+                model,
+                suspect_model,
+                base_url,
             ) {
-                Ok(text) => println!("{text}"),
                 Err(message) => {
-                    eprintln!("error: {message}");
-                    std::process::exit(1);
+                    eprintln!("{message}");
+                    std::process::exit(2);
                 }
+                Ok(endpoints) => match score::serve_score(&endpoints, root.as_deref(), &api_key) {
+                    Ok(text) => println!("{text}"),
+                    Err(message) => {
+                        eprintln!("error: {message}");
+                        std::process::exit(1);
+                    }
+                },
             }
         }
     }

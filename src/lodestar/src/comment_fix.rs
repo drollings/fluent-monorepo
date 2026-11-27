@@ -316,19 +316,15 @@ fn model_verdict_for(
     symbol: &str,
     doc: &str,
 ) -> Option<super::scoring::ClosedVerdict> {
-    let row = crate::scores::get_score(
+    let row = crate::scores::get_score_latest_shape(
         conn,
         &crate::detectors::doc_hash(doc),
         file,
         symbol,
         crate::scores::ScoreSource::Model,
+        model_filter,
     )
     .ok()??;
-    if let Some(want) = model_filter {
-        if row.model != want {
-            return None;
-        }
-    }
     Some(row.verdict)
 }
 

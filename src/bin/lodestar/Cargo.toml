@@ -63,6 +63,7 @@ fluent-mcp = { path = "../../fluent-mcp" }
 fluent-wvr = { path = "../../fluent-wvr" }
 fluent-concurrency = { path = "../../fluent-concurrency" }
 fluent-dag = { path = "../../dag" }
+fluent-llm = { path = "../../llm" }
 notify = { workspace = true }
 rusqlite = { workspace = true }
 tokio = { workspace = true }

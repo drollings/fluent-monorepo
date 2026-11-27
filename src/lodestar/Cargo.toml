@@ -7,6 +7,7 @@ autobenches = false
 
 [dependencies]
 common-core = { path = "../common-core" }
+dirs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 internment = { workspace = true }

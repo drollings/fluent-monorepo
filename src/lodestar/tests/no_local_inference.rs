@@ -9,6 +9,11 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Bare tokens that only appear beside local weight execution.
+/// `fluent_llm` is deliberately absent: its decision client drives
+/// the remote decision role over HTTP — the same class as the
+/// OpenAI-compatible endpoint, never local weights. The backends
+/// below (ONNX/GGUF/llama, embedding providers, tokenizers) stay
+/// banned unconditionally.
 const FORBIDDEN_TOKENS: &[&str] = &[
     "onnx",
     "gguf",
@@ -17,7 +22,6 @@ const FORBIDDEN_TOKENS: &[&str] = &[
     "tokenizers",
     "candle",
     "tract",
-    "fluent_llm",
 ];
 
 /// Split one line into lowercase alphanumeric tokens for exact match.
@@ -111,8 +115,11 @@ fn manifests_never_opt_into_local_inference() {
             .join("lodestar")
             .join("Cargo.toml"),
     ];
+    // The decision-role client below is remote inference over
+    // HTTP (same class as the OpenAI-compatible endpoint), never
+    // local weights: local backends stay banned, this one is
+    // allow-listed by user direction with the reasoning above.
     let forbidden_deps = [
-        "fluent-llm",
         "fluent-onnx",
         "ort",
         "tokenizers",

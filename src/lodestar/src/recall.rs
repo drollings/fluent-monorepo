@@ -210,6 +210,147 @@ pub fn fuse(routes: &[RouteHits], k: f64) -> Vec<RecallHit> {
         .collect()
 }
 
+/// Edge-overlap accounting: what the promoter measured. Travels
+/// with the gated outcome like the gate report — producer-adjacent
+/// signal, reported alongside, never trusted as quality (no
+/// threshold reads it).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OverlapReport {
+    /// Hits examined for edge overlap.
+    pub examined: usize,
+    /// Hits sharing at least one atom with their verified edges.
+    pub promoted: usize,
+}
+
+/// Reorder hits by verified-edge overlap with the query: for each
+/// kept fragment, the shared atoms between the expanded query terms
+/// and its verified edge names (outgoing callees plus incoming
+/// callers from the calls table — never denormalized name text, so
+/// the M33 OR-flood cannot recur here). Stable sort, overlap
+/// descending: every other order keeps. Never drops, never gates:
+/// suppression stays the gate's alone, and an empty stays empty.
+pub fn promote_edge_overlap(
+    conn: &rusqlite::Connection,
+    query: &str,
+    hits: Vec<RecallHit>,
+) -> Result<(Vec<RecallHit>, OverlapReport), RecallError> {
+    let report = OverlapReport {
+        examined: hits.len(),
+        promoted: 0,
+    };
+    if hits.is_empty() {
+        return Ok((hits, report));
+    }
+    let terms = super::lemma::expanded_terms(query);
+    let ids: serde_json::Value =
+        serde_json::json!(hits.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>());
+    let mut id_rows = conn
+        .prepare(
+            "SELECT id, file_path, symbol_name FROM fragments
+              WHERE id IN (SELECT value FROM json_each(?1))",
+        )
+        .map_err(super::index::IndexError::from)?;
+    let id_name: std::collections::HashMap<String, (String, String)> = id_rows
+        .query_map([ids.to_string()], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (row.get::<_, String>(1)?, row.get::<_, String>(2)?),
+            ))
+        })
+        .map_err(super::index::IndexError::from)?
+        .collect::<Result<_, _>>()
+        .map_err(super::index::IndexError::from)?;
+    let mut outgoing: std::collections::HashMap<(String, String), Vec<String>> =
+        std::collections::HashMap::new();
+    {
+        let pairs: Vec<serde_json::Value> = id_name
+            .values()
+            .map(|(path, name)| serde_json::json!([path, name]))
+            .collect();
+        let mut statement = conn
+            .prepare(
+                "SELECT file_path, caller_symbol, callee FROM calls
+                  WHERE (file_path, caller_symbol) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?1))",
+            )
+            .map_err(super::index::IndexError::from)?;
+        let rows = statement
+            .query_map([serde_json::json!(pairs).to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(super::index::IndexError::from)?;
+        for row in rows {
+            let (path, caller, callee): (String, Option<String>, String) =
+                row.map_err(super::index::IndexError::from)?;
+            if let Some(caller) = caller {
+                outgoing.entry((path, caller)).or_default().push(callee);
+            }
+        }
+    }
+    let mut incoming: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    {
+        let names: serde_json::Value = serde_json::json!(
+            id_name
+                .values()
+                .map(|(_, name)| name)
+                .collect::<std::collections::BTreeSet<_>>()
+        );
+        let mut statement = conn
+            .prepare(
+                "SELECT callee, caller_symbol FROM calls
+                  WHERE callee IN (SELECT value FROM json_each(?1))
+                    AND caller_symbol IS NOT NULL",
+            )
+            .map_err(super::index::IndexError::from)?;
+        let rows = statement
+            .query_map([names.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                ))
+            })
+            .map_err(super::index::IndexError::from)?;
+        for row in rows {
+            let (callee, caller): (String, String) =
+                row.map_err(super::index::IndexError::from)?;
+            incoming.entry(callee).or_default().push(caller);
+        }
+    }
+    let mut scored: Vec<(usize, RecallHit)> = hits
+        .into_iter()
+        .map(|hit| {
+            let mut edges = Vec::new();
+            if let Some((path, name)) = id_name.get(&hit.id) {
+                if let Some(callees) = outgoing.get(&(path.clone(), name.clone())) {
+                    edges.extend(callees.iter().cloned());
+                }
+                if let Some(callers) = incoming.get(name) {
+                    edges.extend(callers.iter().cloned());
+                }
+            }
+            let overlap = super::gate::grounded_atoms("", &edges.join(" "), "", &terms).len();
+            (overlap, hit)
+        })
+        .collect();
+    let promoted = scored.iter().filter(|(overlap, _)| *overlap > 0).count();
+    scored.sort_by_key(|item| std::cmp::Reverse(item.0));
+    let mut hits: Vec<RecallHit> = scored.into_iter().map(|(_, hit)| hit).collect();
+    for (index, hit) in hits.iter_mut().enumerate() {
+        hit.rank = index + 1;
+    }
+    Ok((
+        hits,
+        OverlapReport {
+            examined: report.examined,
+            promoted,
+        },
+    ))
+}
+
 /// Run the shipped ladder: precise, then phrase, then vector (only
 /// with a query vector). First non-empty rung wins; later rungs
 /// never run. Empty queries abstain everywhere.

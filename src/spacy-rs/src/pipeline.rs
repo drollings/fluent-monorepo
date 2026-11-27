@@ -2266,6 +2266,26 @@ impl NlpPipeline {
         Self::new(vocab, tokenizer, AnnotationValidator::new())
     }
 
+    /// The tokenizer head (for table export): the pipeline owns it,
+    /// callers never rebuild it.
+    #[must_use]
+    pub fn tokenizer(&self) -> &Tokenizer {
+        &self.tokenizer
+    }
+
+    /// English defaults over persisted tables: identical to
+    /// `en_default` except the tokenizer installs compiled tables
+    /// instead of reprocessing every special-case rule. Refuse
+    /// nothing here — version mismatches fail at the import call.
+    pub fn en_default_with_tables(
+        tables: &crate::tokenizer::CompiledTables,
+    ) -> Result<Self, PipelineError> {
+        let vocab = Arc::new(Vocab::new(lang::en::lexicon_config()));
+        let tokenizer =
+            Tokenizer::import_compiled(&vocab, &lang::en::tokenizer_config(), tables)?;
+        Self::new(vocab, tokenizer, AnnotationValidator::new())
+    }
+
     /// A pipeline over English defaults whose **string store is pre-loaded**
     /// from `strings_path` (or empty when absent) — the load-at-startup side
     /// of the durable StringStore (§5, M7.8). Interned lemma/orth strings

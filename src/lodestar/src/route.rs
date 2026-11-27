@@ -242,6 +242,7 @@ pub fn route_gated_with_verdict(
     } = routed.output;
     let (kept, report) = super::gate::apply_gate(conn, hits, query, gate).map_err(gate_fault)?;
     if !kept.is_empty() || routed.route == ServedRoute::Ladder {
+        let (kept, overlap) = super::recall::promote_edge_overlap(conn, query, kept)?;
         return Ok(GatedRecall {
             routed: RoutedRecall {
                 verdict: routed.verdict,
@@ -254,6 +255,7 @@ pub fn route_gated_with_verdict(
             },
             kept,
             report,
+            overlap,
         });
     }
     let ladder = super::recall::recall_with(conn, staged, query, query_vector, limit, config)?;
@@ -264,6 +266,7 @@ pub fn route_gated_with_verdict(
     } = ladder;
     let (kept, report) =
         super::gate::apply_gate(conn, ladder_hits, query, gate).map_err(gate_fault)?;
+    let (kept, overlap) = super::recall::promote_edge_overlap(conn, query, kept)?;
     Ok(GatedRecall {
         routed: RoutedRecall {
             verdict: routed.verdict,
@@ -276,6 +279,7 @@ pub fn route_gated_with_verdict(
         },
         kept,
         report,
+        overlap,
     })
 }
 
@@ -288,6 +292,8 @@ pub struct GatedRecall {
     pub kept: Vec<super::recall::RecallHit>,
     /// Keep/drop accounting for the served arm.
     pub report: super::gate::GateReport,
+    /// Edge-overlap accounting for the served arm.
+    pub overlap: super::recall::OverlapReport,
 }
 
 /// Gate faults surface as index faults: the gate reads fragments,

@@ -418,3 +418,67 @@ fn match_filter_never_silences() {
         super::index::build_fts_match_groups(&groups, &[]).expect("match");
     assert!(and_expr.contains("\"where\"") && or_expr.contains("\"is\""));
 }
+
+fn dump_fragments(db: &Path) -> Vec<(String, String, String, String)> {
+    let conn = open_readonly(db).expect("open");
+    let mut statement = conn
+        .prepare(
+            "SELECT id, symbol_name, content_text, doc FROM fragments ORDER BY id",
+        )
+        .expect("prepare");
+    statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .expect("query")
+        .map(|row| row.expect("row"))
+        .collect()
+}
+
+#[test]
+fn fragment_skips_leave_untouched_rows_byte_identical() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let db = dir.path().join("index.db");
+    build(dir.path(), &db, &["a.rs", "b.rs", "c.py"], &[]);
+    std::fs::write(dir.path().join("b.rs"), "fn beta() -> u64 {\n    alpha()\n    2\n}\n")
+        .expect("edit");
+    let before = dump_fragments(&db);
+    let upserts = tables_for(dir.path(), &["b.rs"]);
+    let mut skip = std::collections::BTreeSet::new();
+    skip.insert(("a.rs".to_string(), "alpha".to_string()));
+    let report =
+        super::index::build_index_with(&db, dir.path(), &upserts, &[], &skip).expect("rebuild");
+    assert_eq!(report.fragments_deleted, 1, "only beta's row drops");
+    assert_eq!(report.fragments_inserted, 1, "only beta's row lands");
+    let after = dump_fragments(&db);
+    for row in &before {
+        if row.1 == "alpha" {
+            assert!(after.contains(row), "untouched row survives verbatim");
+        }
+    }
+}
+
+#[test]
+fn skipped_names_still_insert_when_missing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let db = dir.path().join("index.db");
+    build(dir.path(), &db, &["a.rs"], &[]);
+    let upserts = tables_for(dir.path(), &["b.rs"]);
+    let mut skip = std::collections::BTreeSet::new();
+    skip.insert(("b.rs".to_string(), "beta".to_string()));
+    let report =
+        super::index::build_index_with(&db, dir.path(), &upserts, &[], &skip).expect("build");
+    assert_eq!(report.fragments_inserted, 1, "missing rows always land");
+    let names: Vec<String> = dump_fragments(&db)
+        .into_iter()
+        .map(|row| row.1)
+        .collect();
+    assert!(names.contains(&"beta".to_string()));
+}

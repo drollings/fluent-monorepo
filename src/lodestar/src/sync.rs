@@ -20,6 +20,14 @@ pub const STATES_FILE: &str = "files.json";
 pub const RECEIPTS_FILE: &str = "receipts.jsonl";
 /// Fragment manifest: identity triples only, sorted, one row each.
 pub const MANIFEST_FILE: &str = "manifest.jsonl";
+/// Audit cursor file: rotating sampler position, tiny JSON.
+pub const AUDIT_FILE: &str = "audit.json";
+/// Query-hit log: serving telemetry appends `{"path"}` rows; the sync
+/// audit rehashes every listed file that is otherwise unchanged.
+pub const QUERY_HITS_FILE: &str = "query_hits.jsonl";
+/// Files rehashed per sync beyond the query-hit set: bounds the
+/// no-op cost while the cursor walks the sample over the corpus.
+pub const AUDIT_SAMPLE: usize = 8;
 
 /// Marker body: the one version over all persisted rows.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -157,6 +165,9 @@ pub struct SyncReport {
     pub deleted: usize,
     /// Non-fatal notices.
     pub warnings: Vec<String>,
+    /// Fragment rows dropped plus landed (the receipt-driven
+    /// reindex bar reads this, not file counts).
+    pub fragments_rewritten: usize,
 }
 
 /// Eval-corpus paths, shared with the bench leak gate: measurement
@@ -276,6 +287,115 @@ pub fn decide(prior: &BTreeMap<String, FileState>, seen: &[(String, u64, u64)]) 
         stale,
         deleted,
     }
+}
+
+/// Sampler seed: fixes the audit order across processes and runs.
+const AUDIT_SEED: u64 = 0x51F5_AD9E_2C3B_4807;
+
+/// Order key for one path: the shared fnv home, never a second
+/// hasher. Seeded so the walk order is fixed but not alphabetical
+/// (an adversary gaming mtime would otherwise know the sample).
+fn audit_key(path: &str) -> u64 {
+    let mut key = Vec::with_capacity(8 + path.len());
+    key.extend_from_slice(&AUDIT_SEED.to_le_bytes());
+    key.extend_from_slice(path.as_bytes());
+    common_core::hash::fnv1a64(&key)
+}
+
+/// Deterministic rotating sample over a sorted unchanged set: paths
+/// ordered once by the seeded key, window `[cursor*count, ...)` with
+/// wraparound. Same cursor and set always yields the same sample;
+/// successive cursors walk the corpus instead of guarding a subset.
+#[must_use]
+pub(crate) fn audit_selection(
+    sorted: &[String],
+    cursor: u64,
+    count: usize,
+) -> Vec<String> {
+    if sorted.is_empty() || count == 0 {
+        return Vec::new();
+    }
+    let mut ordered = sorted.to_vec();
+    ordered.sort_by_key(|path| audit_key(path));
+    let start = (cursor as usize).wrapping_mul(count) % ordered.len();
+    (0..count.min(ordered.len()))
+        .map(|index| ordered[(start + index) % ordered.len()].clone())
+        .collect()
+}
+
+/// Audit cursor persisted across syncs; absent or corrupt reads as
+/// zero (the walk is truth: rotation restarts, nothing is trusted).
+fn load_audit_cursor(state_dir: &Path) -> u64 {
+    std::fs::read_to_string(state_dir.join(AUDIT_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|row| {
+            row.get("cursor")
+                .and_then(serde_json::Value::as_u64)
+        })
+        .unwrap_or(0)
+}
+
+/// Persist the advanced cursor: one tiny atomic write per sync, the
+/// only write a clean no-op performs.
+fn save_audit_cursor(state_dir: &Path, cursor: u64) -> Result<(), SyncError> {
+    let text =
+        serde_json::to_string(&serde_json::json!({"cursor": cursor}))
+            .map_err(|error| SyncError::Io(error.to_string()))?;
+    common_core::io::write_atomic(&state_dir.join(AUDIT_FILE), text.as_bytes())
+        .map_err(|error| SyncError::Io(format!("audit unwritable: {error}")))?;
+    Ok(())
+}
+
+/// Files the serving layer saw since the last sync: JSON `{"path"}`
+/// rows, plain paths tolerated. Absent or corrupt reads as empty —
+/// the sampled audit still walks, so telemetry loss degrades to
+/// slower detection, never to trusted staleness.
+pub(crate) fn load_query_hits(state_dir: &Path) -> BTreeSet<String> {
+    let Ok(text) = std::fs::read_to_string(state_dir.join(QUERY_HITS_FILE)) else {
+        return BTreeSet::new();
+    };
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() {
+                return None;
+            }
+            if let Ok(row) = serde_json::from_str::<serde_json::Value>(line) {
+                row.get("path")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            } else {
+                Some(line.to_string())
+            }
+        })
+        .collect()
+}
+
+/// Record one served file for the next sync audit: append-only
+/// telemetry, never read on the query path. The sync rehashes every
+/// listed file that is otherwise unchanged, so hot files cannot rot
+/// between sample rotations.
+pub fn record_query_hit(state_dir: &Path, path: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state_dir.join(QUERY_HITS_FILE))?;
+    writeln!(file, "{}", serde_json::json!({"path": path}))?;
+    Ok(())
+}
+
+/// Write state bytes only on change: a converged sync rewrites
+/// nothing, keeping the no-op sweep at walk-plus-audit cost. Returns
+/// whether the file landed.
+fn write_if_changed(path: &Path, bytes: &[u8]) -> Result<bool, SyncError> {
+    if std::fs::read(path).is_ok_and(|current| current.as_slice() == bytes) {
+        return Ok(false);
+    }
+    common_core::io::write_atomic(path, bytes)
+        .map_err(|error| SyncError::Io(format!("{} unwritable: {error}", path.display())))?;
+    Ok(true)
 }
 
 /// Sorted state-dir file list for refusal messages.
@@ -420,34 +540,229 @@ pub(crate) fn interface_hash(
     )
 }
 
-/// Receipt rows for one file's symbol table: interface hashes over
-/// the identifying triple plus doc hashes over the attached prose.
-/// Undocumented symbols keep null docs — the comment phase earns
-/// hashes per symbol, never per file.
-fn receipt_rows(table: &crate::extract::FileSymbols, text: &str) -> Vec<String> {
+/// One symbol's receipt-grade hashes: identity, prose, and bytes.
+/// All three must match the prior row for a fragment to keep its
+/// rows untouched — a span move, doc edit, or body edit each flip
+/// exactly one of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SymbolHashes {
+    /// Workspace-relative owning file.
+    pub path: String,
+    /// Symbol name.
+    pub name: String,
+    /// Interface hash (kind, name, span).
+    pub interface_hash: String,
+    /// Doc hash (`None` when undocumented).
+    pub doc_hash: Option<String>,
+    /// Content hash (span text).
+    pub content_hash: String,
+}
+
+/// Receipt-grade hashes for one file's symbol table: the single
+/// home for the triple, so receipts and the skip set below can
+/// never disagree about what identifies a symbol.
+pub(crate) fn symbol_hashes(
+    table: &crate::extract::FileSymbols,
+    text: &str,
+) -> Vec<SymbolHashes> {
     let docs = crate::detectors::extract_doc_comments(&table.path, text, &table.symbols);
     let by_symbol = crate::detectors::docs_by_symbol(&docs);
     table
         .symbols
         .iter()
-        .map(|symbol| {
-            let doc_hash = by_symbol
+        .map(|symbol| SymbolHashes {
+            path: table.path.clone(),
+            name: symbol.name.clone(),
+            interface_hash: interface_hash(
+                symbol.kind,
+                &symbol.name,
+                symbol.start_line,
+                symbol.end_line,
+            ),
+            doc_hash: by_symbol
                 .get(&(symbol.name.as_str(), symbol.start_line))
-                .map(|doc| crate::detectors::doc_hash(doc));
+                .map(|doc| crate::detectors::doc_hash(doc)),
+            content_hash: common_core::hash::blake3_hex(
+                crate::index::span_text(text, symbol.start_line, symbol.end_line).as_bytes(),
+            ),
+        })
+        .collect()
+}
+
+/// Interface hash over the identifying triple, spelled by kind
+/// name: the same bytes [`interface_hash`] hashes, for callers
+/// holding the kind as stored text (index rows) instead of the
+/// enum. Unknown kinds hash nothing — the caller falls back to
+/// the context-free prompt, never a guessed hash.
+#[must_use]
+pub fn interface_hash_for(
+    kind: &str,
+    name: &str,
+    start_line: u32,
+    end_line: u32,
+) -> Option<String> {
+    match kind {
+        "function" | "class" | "method" | "module" | "constant" | "section" => Some(
+            common_core::hash::blake3_hex(
+                format!("{kind}\0{name}\0{start_line}\0{end_line}").as_bytes(),
+            ),
+        ),
+        _ => None,
+    }
+}
+
+/// Recorded receipt hashes for one symbol: every stored
+/// `(interface hash, doc hash)` row for `(path, name)` in
+/// state-dir order. Absent or corrupt state reads as empty — the
+/// live tree is truth, and missing rows simply earn no excerpts.
+#[must_use]
+pub fn recorded_receipts(
+    state_dir: &Path,
+    path: &str,
+    name: &str,
+) -> Vec<(String, Option<String>)> {
+    load_recorded_receipts(state_dir)
+        .get(&(path.to_string(), name.to_string()))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Every recorded receipt row, keyed by `(path, name)`: one file
+/// read for the whole sync-state, shared by per-symbol lookups.
+/// Same drop-corrupt discipline as the manifest loader.
+#[must_use]
+pub fn load_recorded_receipts(
+    state_dir: &Path,
+) -> RecordedReceipts {
+    let mut out: RecordedReceipts = BTreeMap::new();
+    let Ok(text) = std::fs::read_to_string(state_dir.join(RECEIPTS_FILE)) else {
+        return out;
+    };
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(row) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let parsed = (
+            row.get("path").and_then(serde_json::Value::as_str),
+            row.get("name").and_then(serde_json::Value::as_str),
+            row.get("interface_hash")
+                .and_then(serde_json::Value::as_str),
+        );
+        if let (Some(path), Some(name), Some(interface)) = parsed {
+            let doc = row.get("doc_hash").and_then(|value| {
+                if value.is_null() {
+                    None
+                } else {
+                    value.as_str().map(str::to_string)
+                }
+            });
+            out.entry((path.to_string(), name.to_string()))
+                .or_default()
+                .push((interface.to_string(), doc));
+        }
+    }
+    out
+}
+
+/// Receipt rows for one file's symbol table: interface hashes over
+/// the identifying triple plus doc and content hashes over the
+/// attached prose and span text. Undocumented symbols keep null docs —
+/// the comment phase earns hashes per symbol, never per file.
+pub(crate) fn receipt_rows(table: &crate::extract::FileSymbols, text: &str) -> Vec<String> {
+    symbol_hashes(table, text)
+        .into_iter()
+        .zip(table.symbols.iter())
+        .map(|(hashes, symbol)| {
             serde_json::json!({
-                "path": table.path,
-                "name": symbol.name,
+                "path": hashes.path,
+                "name": hashes.name,
                 "kind": receipt_kind(symbol.kind),
-                "interface_hash": interface_hash(
-                    symbol.kind,
-                    &symbol.name,
-                    symbol.start_line,
-                    symbol.end_line
-                ),
-                "doc_hash": doc_hash,
+                "interface_hash": hashes.interface_hash,
+                "doc_hash": hashes.doc_hash,
+                "content_hash": hashes.content_hash,
             })
             .to_string()
         })
+        .collect()
+}
+
+/// One stored receipt row, parsed: the three hashes a fragment
+/// rewrite is conditioned on. Missing content hashes (older
+/// receipts) stay `None` and always re-derive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PriorRow {
+    interface: String,
+    doc: Option<String>,
+    content: Option<String>,
+}
+
+/// Recorded receipt rows keyed by `(path, name)`: the whole
+/// receipts file in one map. One file read per sync-state, shared
+/// by per-symbol lookups — never a read per row.
+pub type RecordedReceipts = BTreeMap<(String, String), Vec<(String, Option<String>)>>;
+
+/// Symbols whose stored rows are already current: every receipt hash
+/// matches the fresh extraction, the file carries no changed edges,
+/// and the index itself exists. Anything else re-derives. Prior rows
+/// without a content hash (older receipts) never match — a missing
+/// signal rewrites, never trusts.
+pub(crate) fn unchanged_symbols(
+    prior_lines: &[String],
+    fresh: &[SymbolHashes],
+    extra: &BTreeSet<String>,
+    index_missing: bool,
+) -> BTreeSet<(String, String)> {
+    if index_missing {
+        return BTreeSet::new();
+    }
+    let mut prior: BTreeMap<(String, String), PriorRow> = BTreeMap::new();
+    for line in prior_lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Ok(row) = serde_json::from_str::<serde_json::Value>(line) {
+            let parsed = (
+                row.get("path").and_then(serde_json::Value::as_str),
+                row.get("name").and_then(serde_json::Value::as_str),
+                row.get("interface_hash")
+                    .and_then(serde_json::Value::as_str),
+            );
+            if let (Some(path), Some(name), Some(interface)) = parsed {
+                prior.insert(
+                    (path.to_string(), name.to_string()),
+                    PriorRow {
+                        interface: interface.to_string(),
+                        doc: row.get("doc_hash").and_then(|value| {
+                            if value.is_null() {
+                                None
+                            } else {
+                                value.as_str().map(str::to_string)
+                            }
+                        }),
+                        content: row
+                            .get("content_hash")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_string),
+                    },
+                );
+            }
+        }
+    }
+    fresh
+        .iter()
+        .filter(|hashes| {
+            !extra.contains(&hashes.path)
+                && prior.get(&(hashes.path.clone(), hashes.name.clone()))
+                    == Some(&PriorRow {
+                        interface: hashes.interface_hash.clone(),
+                        doc: hashes.doc_hash.clone(),
+                        content: Some(hashes.content_hash.clone()),
+                    })
+        })
+        .map(|hashes| (hashes.path.clone(), hashes.name.clone()))
         .collect()
 }
 
@@ -497,7 +812,71 @@ pub async fn run_sync_with(
         decision.stale = seen.iter().map(|(rel, _, _)| rel.clone()).collect();
         decision.stale.sort_unstable();
     }
+    // Sampled audit: stat-gated files are trusted only until a rehash
+    // says otherwise. The rotating sample plus every query-hit file
+    // rehash each sync; a mismatch fails the file back to the hash
+    // path. The cursor advances every sync so the sample walks the
+    // corpus instead of guarding a fixed subset.
+    let audit_cursor = load_audit_cursor(state_dir);
+    {
+        let unchanged_set: BTreeSet<String> = decision.unchanged.iter().cloned().collect();
+        let mut audited: BTreeSet<String> =
+            audit_selection(&decision.unchanged, audit_cursor, AUDIT_SAMPLE)
+                .into_iter()
+                .collect();
+        audited.extend(load_query_hits(state_dir).intersection(&unchanged_set).cloned());
+        let mut caught = Vec::new();
+        for path in &audited {
+            let matches = std::fs::read(root.join(path))
+                .ok()
+                .map(|bytes| common_core::hash::blake3_hex(&bytes))
+                .is_some_and(|hash| {
+                    prior.get(path).is_some_and(|state| state.hash == hash)
+                });
+            if !matches {
+                caught.push(path.clone());
+            }
+        }
+        if !caught.is_empty() {
+            let caught_set: BTreeSet<String> = caught.iter().cloned().collect();
+            decision.unchanged.retain(|path| !caught_set.contains(path));
+            for path in caught {
+                if !decision.stale.contains(&path) {
+                    decision.stale.push(path);
+                }
+            }
+            decision.stale.sort_unstable();
+        }
+    }
+    save_audit_cursor(state_dir, audit_cursor.wrapping_add(1))?;
     let manifest_path = state_dir.join(MANIFEST_FILE);
+    // Clean no-op: nothing parsed, nothing purged, audit caught
+    // nothing, and the manifest holds no orphan rows. Manifest,
+    // receipts, and states carry over verbatim, so the receipt parse,
+    // text rebuilds, and the index open are pure overhead — skipped.
+    // Cost is the walk plus the audit sample. The orphan tripwire
+    // is a line count, never a parse: the writer emits one row per
+    // file, so a count mismatch (deletes, kills, stray rows) falls
+    // through to the full path, which purges and rebuilds. An
+    // exact-count substitution via manual tampering would not trip
+    // it — the state dir is trusted local, and the marker version
+    // still guards schema drift.
+    if decision.stale.is_empty() && decision.deleted.is_empty() {
+        let manifest_rows = std::fs::read_to_string(&manifest_path).map_or(
+            usize::MAX,
+            |text| text.lines().filter(|line| !line.trim().is_empty()).count(),
+        );
+        if manifest_rows == selection.files.len() {
+            return Ok(SyncReport {
+                files_seen: selection.files.len(),
+                unchanged: decision.unchanged.len(),
+                changed: 0,
+                deleted: 0,
+                warnings: selection.warnings,
+                fragments_rewritten: 0,
+            });
+        }
+    }
     let prior_manifest = load_manifest_rows(&manifest_path);
     let prior_receipts = load_receipt_rows(state_dir);
 
@@ -521,6 +900,10 @@ pub async fn run_sync_with(
     // exactly those files now, so staged syncs converge with fresh
     // builds instead of leaving stale caller names behind.
     let mut stale_set: BTreeSet<String> = decision.stale.iter().cloned().collect();
+    // Files pulled in by edge invalidation: their embedded related
+    // names may have changed even when every receipt hash matches,
+    // so the fragment skip set below never covers them.
+    let mut edge_touched: BTreeSet<String> = BTreeSet::new();
     // Deletions count: a removed file's old edges still name live
     // fragments, so an empty stale set with pending deletes still
     // invalidates.
@@ -549,6 +932,7 @@ pub async fn run_sync_with(
                 for path in &extra {
                     stale_set.insert(path.clone());
                 }
+                edge_touched.extend(extra.iter().cloned());
                 decision.unchanged.retain(|path| !stale_set.contains(path));
                 decision.stale = stale_set.iter().cloned().collect();
             }
@@ -557,6 +941,9 @@ pub async fn run_sync_with(
     let mut manifest_rows: BTreeMap<String, String> = BTreeMap::new();
     let mut receipts: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut states: BTreeMap<String, FileState> = BTreeMap::new();
+    // Fresh receipt-grade hashes per stale file: the skip set below
+    // compares these against the prior rows.
+    let mut fresh_hashes: BTreeMap<String, Vec<SymbolHashes>> = BTreeMap::new();
     let stat_of: HashMap<&str, (u64, u64)> = selection
         .files
         .iter()
@@ -573,6 +960,12 @@ pub async fn run_sync_with(
             states.insert(path.clone(), state.clone());
         }
     }
+    // Files stale by stat but identical by hash: receipt rows are a
+    // pure function of the same bytes through the same extraction,
+    // so every symbol is definitionally current. Proven by the file
+    // hash, never recomputed — edge-touched files stay out (their
+    // embedded related names may have moved with a neighbor).
+    let mut hash_equal_pairs: BTreeSet<(String, String)> = BTreeSet::new();
     for path in &decision.stale {
         let fragment = fragments
             .get(path)
@@ -592,6 +985,14 @@ pub async fn run_sync_with(
                 if let Some(lines) = prior_receipts.get(path) {
                     receipts.insert(path.clone(), lines.clone());
                 }
+                if !edge_touched.contains(path) {
+                    if let Some(table) = fresh_tables.get(path) {
+                        for symbol in &table.symbols {
+                            hash_equal_pairs
+                                .insert((path.clone(), symbol.name.clone()));
+                        }
+                    }
+                }
                 unchanged += 1;
             }
             _ => {
@@ -603,6 +1004,7 @@ pub async fn run_sync_with(
                 match fresh_tables.get(path) {
                     Some(table) => {
                         let text = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+                        fresh_hashes.insert(path.clone(), symbol_hashes(table, &text));
                         receipts.insert(path.clone(), receipt_rows(table, &text));
                     }
                     None => {
@@ -660,24 +1062,44 @@ pub async fn run_sync_with(
             upserts.push((path.clone(), table.clone()));
         }
     }
-    crate::index::build_index(
-        &state_dir.join(crate::index::INDEX_FILE),
-        root,
-        &upserts,
-        &index_deletes,
-    )?;
-    common_core::io::write_atomic(&manifest_path, manifest_text.as_bytes())
-        .map_err(|error| SyncError::Io(format!("manifest unwritable: {error}")))?;
-    common_core::io::write_atomic(&state_dir.join(RECEIPTS_FILE), receipts_text.as_bytes())
-        .map_err(|error| SyncError::Io(format!("receipts unwritable: {error}")))?;
-    common_core::io::write_atomic(&state_dir.join(STATES_FILE), states_text.as_bytes())
-        .map_err(|error| SyncError::Io(format!("states unwritable: {error}")))?;
+    // Receipt-driven fragment skip: symbols whose interface, doc,
+    // and content hashes all match the prior rows keep their index
+    // rows untouched. Edge-touched files are excluded (their embedded
+    // related names may have moved), and a missing index writes
+    // everything — a skip set against an empty store would serve
+    // nothing.
+    let prior_lines: Vec<String> = prior_receipts
+        .values()
+        .flat_map(|lines| lines.iter().cloned())
+        .collect();
+    let fresh_all: Vec<SymbolHashes> = fresh_hashes.values().flatten().cloned().collect();
+    let index_path = state_dir.join(crate::index::INDEX_FILE);
+    let index_missing = !index_path.exists();
+    let mut skip = unchanged_symbols(&prior_lines, &fresh_all, &edge_touched, index_missing);
+    // File-hash equality proves receipt equality without recompute;
+    // the missing-index guard still applies (skipping against an
+    // empty store would serve nothing).
+    if !index_missing {
+        skip.extend(hash_equal_pairs);
+    }
+    // Clean no-op fast path: no upserts and no purges means every row
+    // is already live, so the index open, DDL check, and transaction
+    // are pure overhead — skipped, with nothing to account.
+    let build_report = if upserts.is_empty() && index_deletes.is_empty() && !index_missing {
+        crate::index::IndexBuildReport::default()
+    } else {
+        crate::index::build_index_with(&index_path, root, &upserts, &index_deletes, &skip)?
+    };
+    write_if_changed(&manifest_path, manifest_text.as_bytes())?;
+    write_if_changed(&state_dir.join(RECEIPTS_FILE), receipts_text.as_bytes())?;
+    write_if_changed(&state_dir.join(STATES_FILE), states_text.as_bytes())?;
     Ok(SyncReport {
         files_seen: selection.files.len(),
         unchanged: unchanged + decision.unchanged.len(),
         changed,
         deleted,
         warnings: selection.warnings,
+        fragments_rewritten: build_report.fragments_deleted + build_report.fragments_inserted,
     })
 }
 

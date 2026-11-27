@@ -335,3 +335,108 @@ fn definition_seeking_serves_const_and_module() {
         assert_eq!(paths(dir.path(), &routed), vec!["a.rs".to_string()]);
     }
 }
+
+fn overlap_db(dir: &std::path::Path) {
+    std::fs::write(
+        dir.join("auth.rs"),
+        "/// Seals a credential with a one-way hash.\nfn seal_credential() -> String {\n    hash_secret()\n}\n/// One-way hash of the login secret.\nfn hash_secret() -> String {\n    \"sealed:\".to_string()\n}\n/// Grants an access token after sealing the credential.\nfn grant_token() -> String {\n    seal_credential();\n    \"token\".to_string()\n}\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.join("store.rs"),
+        "/// Persists the login session for the next visit.\nfn save_session() -> u64 {\n    seal_credential();\n    1\n}\n/// Loads the persisted session back.\nfn load_session() -> u64 {\n    save_session();\n    0\n}\n",
+    )
+    .expect("write");
+    std::fs::write(dir.join("main.rs"), "fn main() {\n    save_session();\n}\n").expect("write");
+    std::fs::write(
+        dir.join("notes.md"),
+        "# Session notes\nSessions persist via save_session after login. Callers invoke\nsave_session, which seals each credential before granting tokens.\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.join("parse.py"),
+        "def parse_links(text):\n    return fetch_page(text)\n\ndef fetch_page(url):\n    return url\n\ndef crawl(seed):\n    return fetch_page(seed)\n",
+    )
+    .expect("write");
+    let plugins = super::extract::plugins();
+    let mut upserts = Vec::new();
+    for rel in ["auth.rs", "store.rs", "main.rs", "notes.md", "parse.py"] {
+        let text = std::fs::read_to_string(dir.join(rel)).expect("read");
+        let table = super::extract::extract_file(&plugins, rel, &text)
+            .expect("extract")
+            .expect("claimed");
+        upserts.push((rel.to_string(), table));
+    }
+    super::index::build_index(&dir.join("index.db"), dir, &upserts, &[]).expect("build");
+}
+
+fn overlap_top(dir: &std::path::Path, query: &str) -> Option<String> {
+    gated(dir, query).kept.into_iter().next().map(|hit| hit.id)
+}
+
+fn overlap_id(dir: &std::path::Path, name: &str) -> String {
+    let conn = super::index::open_readonly(&dir.join("index.db")).expect("open");
+    super::verbs::symbol(&conn, name)
+        .expect("symbols")
+        .into_iter()
+        .find(|hit| hit.name == name)
+        .expect("symbol present")
+        .id
+}
+
+#[test]
+fn near_miss_battery_correct_or_silent() {
+    // Twenty near-miss queries over one call graph: eight
+    // plausible-but-absent (silence counts), twelve answerable
+    // (only a top-1 golden counts — an honest abstention on an
+    // answerable query is a miss here, never gamed into a pass).
+    // Bar: baseline + 2 conversions of buried goldens to top-1,
+    // silence held throughout.
+    let dir = tempfile::tempdir().expect("tempdir");
+    overlap_db(dir.path());
+    let silent = [
+        "where is nosuchsymbol defined",
+        "callers of nosuchfunction",
+        "where is beta_gamma defined",
+        "callers of alph",
+        "what does nosuchfn do",
+        "define vaporware",
+        "who calls ghostfn",
+        "where is quantum_flux defined",
+    ];
+    let mut score = 0usize;
+    for query in silent {
+        if overlap_top(dir.path(), query).is_none() {
+            score += 1;
+        }
+    }
+    // Caller-seeking rows accept any true caller at top-1: serving
+    // a verified caller of the asked symbol is a correct answer,
+    // whichever one ranks first.
+    let answerable: [(&str, &[&str]); 12] = [
+        ("which functions call seal_credential", &["grant_token", "save_session"]),
+        ("which functions call save_session", &["main", "load_session"]),
+        ("which functions call hash_secret", &["seal_credential"]),
+        ("which functions call fetch_page", &["parse_links", "crawl"]),
+        ("how are login sessions persisted", &["save_session"]),
+        ("how are access tokens granted", &["grant_token"]),
+        ("what seals a credential", &["seal_credential"]),
+        ("where are anchor links extracted", &["parse_links"]),
+        ("grant_token", &["grant_token"]),
+        ("save_session", &["save_session"]),
+        ("Sessions persist via save_session", &["save_session"]),
+        ("Seals a credential with a one-way hash", &["seal_credential"]),
+    ];
+    for (query, goldens) in answerable {
+        let top = overlap_top(dir.path(), query);
+        let want: Vec<String> = goldens
+            .iter()
+            .map(|name| overlap_id(dir.path(), name))
+            .collect();
+        if top.as_deref().is_some_and(|top| want.iter().any(|id| id == top)) {
+            score += 1;
+        }
+    }
+    assert!(score >= 15, "near-miss correct-or-silent {score}/20");
+}
+

@@ -32,6 +32,11 @@ pub mod extract;
 /// no fixes, no inference, no summaries in this path.
 pub mod sync;
 
+/// Runtime settings from the shared guidance-context file: same
+/// JSON shape, same precedence, lodestar's own role mapping.
+/// Nothing baked in — blank means fail-closed.
+pub mod config;
+
 /// Debounced watch core: per-path stability windows with
 /// removal/modification pairing. The watcher loop feeds
 /// observations and runs settled bursts through the one shared sync
@@ -101,6 +106,11 @@ pub mod intent;
 /// unresolvable target is never an empty answer.
 pub mod route;
 
+/// Compiled NLP tables persisted per state dir: content-keyed,
+/// version-guarded, verify-by-hash. Served queries warm the shared
+/// pipeline from the artifact; tests and unwarmed paths build fresh.
+pub mod compiled_tables;
+
 /// Standalone maintenance command: format/lint waves with fingerprints,
 /// a witness pass, journaled intents with revert records, rename
 /// adoption, and stuck flags. Reads live bytes plus receipts; sync and
@@ -144,6 +154,10 @@ mod scorecard_tests;
 #[cfg(test)]
 #[path = "../tests/hygiene.rs"]
 mod hygiene_tests;
+
+#[cfg(test)]
+#[path = "../tests/architecture.rs"]
+mod architecture_tests;
 
 #[cfg(test)]
 #[path = "../tests/pipeline.rs"]
@@ -218,6 +232,10 @@ mod graph_tests;
 mod fix_tests;
 
 #[cfg(test)]
+#[path = "../tests/compiled_tables.rs"]
+mod compiled_tables_tests;
+
+#[cfg(test)]
 #[path = "../tests/comment_fix.rs"]
 mod comment_fix_tests;
 
@@ -236,6 +254,10 @@ mod scoring_tests;
 #[cfg(test)]
 #[path = "../tests/scores.rs"]
 mod scores_tests;
+
+#[cfg(test)]
+#[path = "../tests/config.rs"]
+mod config_tests;
 
 #[cfg(test)]
 #[path = "../tests/hermetic.rs"]

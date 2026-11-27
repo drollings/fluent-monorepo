@@ -20,7 +20,8 @@
 //! docs share a tokenizer without serializing on a lock.
 
 use fancy_regex::Regex;
-use std::collections::{HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::doc::{Doc, TokenRecord};
@@ -51,6 +52,45 @@ pub struct SpecialRule {
     /// matcher matches on (`_tokenize_affixes(string, False)`); empty when the
     /// rule is not in the matcher.
     pub phrase: Vec<u64>,
+}
+
+/// Canonical compiled-tables format version. Bump when the snapshot
+/// shape changes; loaders refuse anything else instead of guessing.
+pub const COMPILED_TABLES_VERSION: u32 = 1;
+
+/// One special-case rule in canonical serializable form: orth and norm
+/// as text (re-interned on import), matcher membership explicit, order
+/// carried by the enclosing vec (registration order), never by maps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledToken {
+    /// Surface text of the token.
+    pub orth: String,
+    /// Norm override text (`None` means "use the lexeme norm").
+    pub norm: Option<String>,
+}
+
+/// One compiled rule: the recipe `freeze` would have derived.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledRule {
+    /// Rule text.
+    pub key: String,
+    /// Token sequence the rule expands to.
+    pub tokens: Vec<CompiledToken>,
+    /// Affix-tokenized phrase (`_tokenize_affixes` orth hashes).
+    pub phrase: Vec<u64>,
+    /// Whether the rule rides the matcher pass.
+    pub in_matcher: bool,
+}
+
+/// The frozen exception tables in canonical form: matcher-eligible
+/// rules first (registration order), the rest sorted by key. Byte
+/// determinism comes from vec order, never map iteration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompiledTables {
+    /// Snapshot shape version (`COMPILED_TABLES_VERSION`).
+    pub format_version: u32,
+    /// Every rule, canonically ordered.
+    pub rules: Vec<CompiledRule>,
 }
 
 /// Tokenizer configuration: language-specific pattern strings and switches.
@@ -185,6 +225,58 @@ pub struct AffixSplit {
     pub suffixes: Vec<Arc<Lexeme>>,
 }
 
+/// Compiled affix regexes: one builder shared by `new` (fresh
+/// tables) and `import_compiled` (persisted tables) so the two paths
+/// can never drift apart.
+struct CompiledRegexes {
+    prefixes: Option<Regex>,
+    suffixes: Option<Regex>,
+    infixes: Option<Regex>,
+    token_match: Option<Regex>,
+    url_match: Option<Regex>,
+}
+
+fn compile_regexes(config: &TokenizerConfig) -> Result<CompiledRegexes, SpacyError> {
+    let compile = |p: &str| Regex::new(p).map_err(|e| SpacyError::Regex(e.to_string()));
+    Ok(CompiledRegexes {
+        prefixes: config.prefix_pattern.as_deref().map(compile).transpose()?,
+        suffixes: config.suffix_pattern.as_deref().map(compile).transpose()?,
+        infixes: config.infix_pattern.as_deref().map(compile).transpose()?,
+        token_match: config.token_match.as_deref().map(compile).transpose()?,
+        url_match: config.url_match.as_deref().map(compile).transpose()?,
+    })
+}
+
+/// Assemble frozen tables from rules in canonical order: matcher
+/// members first (registration order), then the remainder. `freeze`
+/// and `import_compiled` share this — the tables never depend on
+/// which path built them.
+fn assemble_tables(
+    matched: &[Arc<SpecialRule>],
+    rest: &[Arc<SpecialRule>],
+) -> FrozenTables {
+    let mut specials = HashMap::new();
+    let mut rules = HashMap::new();
+    for rule in matched.iter().chain(rest.iter()) {
+        specials.insert(hash_utf8(&rule.key), Arc::clone(rule));
+        rules.insert(rule.key.clone(), Arc::clone(rule));
+    }
+    let mut first_orth: HashMap<u64, Vec<Arc<SpecialRule>>> = HashMap::new();
+    let mut matcher = Vec::with_capacity(matched.len());
+    for rule in matched {
+        if let Some(first) = rule.phrase.first() {
+            first_orth.entry(*first).or_default().push(Arc::clone(rule));
+        }
+        matcher.push(Arc::clone(rule));
+    }
+    FrozenTables {
+        specials,
+        rules,
+        matcher,
+        first_orth,
+    }
+}
+
 impl Tokenizer {
     /// Build a tokenizer from a vocabulary, a configuration, and the language's
     /// special-case rules. Regexes are compiled first, then rules are loaded
@@ -198,15 +290,15 @@ impl Tokenizer {
         config: &TokenizerConfig,
         exceptions: &[SpecialCaseData<'_>],
     ) -> Result<Self, SpacyError> {
-        let compile = |p: &str| Regex::new(p).map_err(|e| SpacyError::Regex(e.to_string()));
+        let regexes = compile_regexes(config)?;
         let cache: [CacheShard; CACHE_SHARDS] = std::array::from_fn(|_| Mutex::new(HashMap::new()));
         let tokenizer = Self {
             vocab,
-            prefixes: config.prefix_pattern.as_deref().map(compile).transpose()?,
-            suffixes: config.suffix_pattern.as_deref().map(compile).transpose()?,
-            infixes: config.infix_pattern.as_deref().map(compile).transpose()?,
-            token_match: config.token_match.as_deref().map(compile).transpose()?,
-            url_match: config.url_match.as_deref().map(compile).transpose()?,
+            prefixes: regexes.prefixes,
+            suffixes: regexes.suffixes,
+            infixes: regexes.infixes,
+            token_match: regexes.token_match,
+            url_match: regexes.url_match,
             faster_heuristics: config.faster_heuristics,
             max_cache_size: config.max_cache_size,
             staged_specials: Mutex::new(HashMap::new()),
@@ -222,35 +314,165 @@ impl Tokenizer {
         Ok(tokenizer)
     }
 
+    /// Rebuild a tokenizer from persisted tables: regexes recompile
+    /// (look-around patterns admit no serializer), rule tables install
+    /// verbatim — no per-rule regex matching, the measured cold cost.
+    /// Rejects foreign format versions instead of guessing.
+    pub fn import_compiled(
+        vocab: &Arc<Vocab>,
+        config: &TokenizerConfig,
+        tables: &CompiledTables,
+    ) -> Result<Self, SpacyError> {
+        if tables.format_version != COMPILED_TABLES_VERSION {
+            return Err(SpacyError::Regex(format!(
+                "compiled tables version {} != {COMPILED_TABLES_VERSION}",
+                tables.format_version
+            )));
+        }
+        let regexes = compile_regexes(config)?;
+        let cache: [CacheShard; CACHE_SHARDS] = std::array::from_fn(|_| Mutex::new(HashMap::new()));
+        let tokenizer = Self {
+            vocab: vocab.clone(),
+            prefixes: regexes.prefixes,
+            suffixes: regexes.suffixes,
+            infixes: regexes.infixes,
+            token_match: regexes.token_match,
+            url_match: regexes.url_match,
+            faster_heuristics: config.faster_heuristics,
+            max_cache_size: config.max_cache_size,
+            staged_specials: Mutex::new(HashMap::new()),
+            staged_rules: Mutex::new(HashMap::new()),
+            staged_matcher: Mutex::new(Vec::new()),
+            frozen: OnceLock::new(),
+            cache,
+        };
+        let mut matched = Vec::new();
+        let mut rest = Vec::new();
+        let strings = vocab.strings();
+        for rule in &tables.rules {
+            let mut tokens = Vec::with_capacity(rule.tokens.len());
+            for token in &rule.tokens {
+                let norm = match &token.norm {
+                    None => 0,
+                    Some(text) => strings.add(text),
+                };
+                tokens.push(SpecialToken {
+                    orth: vocab.lexicon().get_or_create(&token.orth),
+                    norm,
+                });
+            }
+            let compiled = Arc::new(SpecialRule {
+                key: rule.key.clone(),
+                tokens,
+                phrase: rule.phrase.clone(),
+            });
+            if rule.in_matcher {
+                matched.push(compiled);
+            } else {
+                rest.push(compiled);
+            }
+        }
+        tokenizer.freeze_from(&matched, &rest);
+        Ok(tokenizer)
+    }
+
+    /// Install pre-assembled tables and publish them: the shared tail
+    /// of `freeze` and `import_compiled`.
+    fn freeze_from(&self, matched: &[Arc<SpecialRule>], rest: &[Arc<SpecialRule>]) {
+        let _ = self.frozen.set(Arc::new(assemble_tables(matched, rest)));
+    }
+
+    /// Export the frozen tables in canonical form: matcher members in
+    /// registration order, the remainder sorted by key. Fails loudly
+    /// when a lexeme string is missing instead of inventing bytes.
+    pub fn export_compiled(&self) -> Result<CompiledTables, SpacyError> {
+        let tables = self.tables();
+        let matched_keys: HashSet<&str> = tables
+            .matcher
+            .iter()
+            .map(|rule| rule.key.as_str())
+            .collect();
+        let strings = self.vocab.strings();
+        let mut matched = Vec::with_capacity(tables.matcher.len());
+        for rule in &tables.matcher {
+            matched.push(Self::export_rule(rule, strings, true)?);
+        }
+        let mut rest: BTreeMap<&str, &Arc<SpecialRule>> = BTreeMap::new();
+        for (key, rule) in &tables.rules {
+            if !matched_keys.contains(key.as_str()) {
+                rest.insert(key.as_str(), rule);
+            }
+        }
+        let mut rules = matched;
+        for rule in rest.into_values() {
+            rules.push(Self::export_rule(rule, strings, false)?);
+        }
+        Ok(CompiledTables {
+            format_version: COMPILED_TABLES_VERSION,
+            rules,
+        })
+    }
+
+    /// One rule in canonical serializable form.
+    fn export_rule(
+        rule: &SpecialRule,
+        strings: &crate::strings::StringStore,
+        in_matcher: bool,
+    ) -> Result<CompiledRule, SpacyError> {
+        let mut tokens = Vec::with_capacity(rule.tokens.len());
+        for token in &rule.tokens {
+            let orth = strings
+                .get(token.orth.orth)
+                .ok_or_else(|| SpacyError::Regex(format!("unknown lexeme {}", token.orth.orth)))?
+                .to_string();
+            let norm = if token.norm == 0 {
+                None
+            } else {
+                Some(
+                    strings
+                        .get(token.norm)
+                        .ok_or_else(|| SpacyError::Regex(format!("unknown norm {}", token.norm)))?
+                        .to_string(),
+                )
+            };
+            tokens.push(CompiledToken { orth, norm });
+        }
+        Ok(CompiledRule {
+            key: rule.key.clone(),
+            tokens,
+            phrase: rule.phrase.clone(),
+            in_matcher,
+        })
+    }
+
     /// Drain the staged tables into the immutable snapshots and publish them.
     /// Runs once at the end of `new`; afterwards the span path reads the
     /// snapshots without locking.
     fn freeze(&self) {
-        let specials = std::mem::take(&mut *common_core::sync::lock(&self.staged_specials));
-        let rules = common_core::sync::lock(&self.staged_rules)
-            .drain()
-            .collect::<HashMap<_, _>>();
-        let staged = std::mem::take(&mut *common_core::sync::lock(&self.staged_matcher));
-        let mut tables = FrozenTables {
-            specials,
-            rules,
-            matcher: Vec::with_capacity(staged.len()),
-            first_orth: HashMap::new(),
-        };
+        let _ = std::mem::take(&mut *common_core::sync::lock(&self.staged_specials));
+        let staged_rules: HashMap<String, Arc<SpecialRule>> =
+            common_core::sync::lock(&self.staged_rules)
+                .drain()
+                .collect();
+        let staged: Vec<Arc<SpecialRule>> =
+            std::mem::take(&mut *common_core::sync::lock(&self.staged_matcher));
         // Registration order is preserved in both the matcher vec and each
         // first-orth bucket, so phrase-match resolution (including same-span
         // ties) agrees with the pre-freeze scan order.
-        for rule in staged {
-            if let Some(first) = rule.phrase.first() {
-                tables
-                    .first_orth
-                    .entry(*first)
-                    .or_default()
-                    .push(Arc::clone(&rule));
-            }
-            tables.matcher.push(rule);
-        }
-        let _ = self.frozen.set(Arc::new(tables));
+        let matched_keys: HashSet<&str> = staged
+            .iter()
+            .map(|rule| rule.key.as_str())
+            .collect();
+        let mut rest: Vec<(String, Arc<SpecialRule>)> = staged_rules
+            .into_iter()
+            .filter(|(key, _)| !matched_keys.contains(key.as_str()))
+            .collect();
+        rest.sort_by(|left, right| left.0.cmp(&right.0));
+        let rest: Vec<Arc<SpecialRule>> = rest
+            .into_iter()
+            .map(|(_, rule)| rule)
+            .collect();
+        self.freeze_from(&staged, &rest);
     }
 
     /// The frozen rule tables. During construction (before `freeze`)

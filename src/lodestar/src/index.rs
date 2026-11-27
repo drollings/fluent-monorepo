@@ -203,7 +203,8 @@ fn fragment_id(path: &str, name: &str, start_line: u32) -> String {
 
 /// Symbol span sliced from live file text; out-of-range spans clamp
 /// instead of failing the file.
-fn span_text(text: &str, start_line: u32, end_line: u32) -> String {
+#[must_use]
+pub(crate) fn span_text(text: &str, start_line: u32, end_line: u32) -> String {
     let lines: Vec<&str> = text.lines().collect();
     if lines.is_empty() {
         return String::new();
@@ -347,6 +348,18 @@ fn related_names(
         .collect()
 }
 
+/// What one index build changed: fragment rows dropped and
+/// landed. Files/calls/imports refresh per upserted file regardless
+/// (cheap plain tables, no FTS triggers); fragments are the
+/// accounted unit because triggers make them the expensive one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IndexBuildReport {
+    /// Fragment rows deleted.
+    pub fragments_deleted: usize,
+    /// Fragment rows inserted.
+    pub fragments_inserted: usize,
+}
+
 /// Build (or incrementally refresh) the index: upsert files in one
 /// transaction, delete purged paths, FTS follows via triggers. Fresh
 /// databases take the full corpus; later syncs pass only stale files
@@ -357,12 +370,30 @@ pub fn build_index(
     upserts: &[(String, crate::extract::FileSymbols)],
     deletes: &[String],
 ) -> Result<(), IndexError> {
+    build_index_with(db_path, root, upserts, deletes, &BTreeSet::new()).map(|_| ())
+}
+
+/// Build with a skip set: `(file, symbol)` rows whose stored content
+/// is already current (verified by the caller against receipts) keep
+/// their rows untouched — no delete, no insert, no FTS churn. The
+/// caller guarantees skipped rows need no related-name refresh
+/// (their files carry no changed edges); missing rows always land
+/// regardless of the set. Returns per-fragment churn for the
+/// receipt-driven reindex bars.
+pub fn build_index_with(
+    db_path: &Path,
+    root: &Path,
+    upserts: &[(String, crate::extract::FileSymbols)],
+    deletes: &[String],
+    skip: &BTreeSet<(String, String)>,
+) -> Result<IndexBuildReport, IndexError> {
     let conn =
         fluent_db::sqlite::open_wal(db_path).map_err(|error| IndexError::Db(error.to_string()))?;
     apply_schema(&conn)?;
     let tx = conn
         .unchecked_transaction()
         .map_err(|error| IndexError::Db(error.to_string()))?;
+    let mut report = IndexBuildReport::default();
     {
         let mut delete_fragments = tx
             .prepare_cached("DELETE FROM fragments WHERE file_path = ?1")
@@ -371,7 +402,10 @@ pub fn build_index(
             .prepare_cached("DELETE FROM files WHERE path = ?1")
             .map_err(|error| IndexError::Db(error.to_string()))?;
         let mut insert_file = tx
-            .prepare_cached("INSERT OR REPLACE INTO files(path, hash) VALUES (?1, ?2)")
+            .prepare_cached(
+                "INSERT INTO files(path, hash) VALUES (?1, ?2)
+                 ON CONFLICT(path) DO UPDATE SET hash = excluded.hash",
+            )
             .map_err(|error| IndexError::Db(error.to_string()))?;
         let mut insert_fragment = tx
             .prepare_cached(
@@ -399,10 +433,17 @@ pub fn build_index(
                 "INSERT OR IGNORE INTO file_imports (file_path, specifier) VALUES (?1, ?2)",
             )
             .map_err(|error| IndexError::Db(error.to_string()))?;
+        let mut delete_fragment_name = tx
+            .prepare_cached("DELETE FROM fragments WHERE file_path = ?1 AND symbol_name = ?2")
+            .map_err(|error| IndexError::Db(error.to_string()))?;
+        let mut existing_names = tx
+            .prepare_cached("SELECT symbol_name FROM fragments WHERE file_path = ?1")
+            .map_err(|error| IndexError::Db(error.to_string()))?;
         for path in deletes {
-            delete_fragments
+            let dropped = delete_fragments
                 .execute(rusqlite::params![path])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
+            report.fragments_deleted += dropped;
             delete_file
                 .execute(rusqlite::params![path])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
@@ -413,17 +454,12 @@ pub fn build_index(
                 .execute(rusqlite::params![path])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
         }
-        // Upserted files drop first: rows are per-file disjoint, so
-        // deleting everything up front leaves the same final state
-        // while letting the relationship map below see the post-sync
-        // graph in one pass.
+        // Upserted files drop their calls and imports up front (cheap
+        // plain tables, no FTS triggers); fragment rows follow the
+        // skip set per file below, and the files row upserts in place
+        // (delete+insert would violate the fragments foreign key
+        // while skipped rows still reference it).
         for (rel, _) in upserts {
-            delete_fragments
-                .execute(rusqlite::params![rel])
-                .map_err(|error| IndexError::Db(error.to_string()))?;
-            delete_file
-                .execute(rusqlite::params![rel])
-                .map_err(|error| IndexError::Db(error.to_string()))?;
             delete_calls
                 .execute(rusqlite::params![rel])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
@@ -488,9 +524,63 @@ pub fn build_index(
             insert_file
                 .execute(rusqlite::params![rel, hash])
                 .map_err(|error| IndexError::Db(error.to_string()))?;
+            // Receipt-driven skip: symbols the caller verified unchanged
+            // keep their rows (no delete, no insert, no FTS churn).
+            // Overloads share a name, so a skipped name with anything
+            // but exactly one stored and one fresh row rewrites fully
+            // instead of guessing which overload is current.
+            let mut skipped: BTreeSet<&str> = BTreeSet::new();
+            if table.symbols.iter().any(|symbol| {
+                skip.contains(&(rel.clone(), symbol.name.clone()))
+            }) {
+                let stored: Vec<String> = existing_names
+                    .query_map([rel], |row| row.get(0))
+                    .map_err(|error| IndexError::Db(error.to_string()))?
+                    .collect::<Result<_, _>>()
+                    .map_err(|error| IndexError::Db(error.to_string()))?;
+                for symbol in &table.symbols {
+                    let name = symbol.name.as_str();
+                    if skip.contains(&(rel.clone(), symbol.name.clone()))
+                        && stored.iter().filter(|n| n.as_str() == name).count() == 1
+                        && table.symbols.iter().filter(|s| s.name == name).count() == 1
+                    {
+                        skipped.insert(name);
+                    }
+                }
+                if skipped.len() == table.symbols.len() && !table.symbols.is_empty() {
+                    // Every symbol verified unchanged: fragments stay,
+                    // calls and imports still refresh below.
+                } else if skipped.is_empty() {
+                    let dropped = delete_fragments
+                        .execute(rusqlite::params![rel])
+                        .map_err(|error| IndexError::Db(error.to_string()))?;
+                    report.fragments_deleted += dropped;
+                } else {
+                    let new_names: BTreeSet<&str> =
+                        table.symbols.iter().map(|s| s.name.as_str()).collect();
+                    for stored_name in &stored {
+                        if !new_names.contains(stored_name.as_str())
+                            || !skipped.contains(stored_name.as_str())
+                        {
+                            report.fragments_deleted += delete_fragment_name
+                                .execute(rusqlite::params![rel, stored_name])
+                                .map_err(|error| IndexError::Db(error.to_string()))?;
+                        }
+                    }
+                }
+            } else {
+                let dropped = delete_fragments
+                    .execute(rusqlite::params![rel])
+                    .map_err(|error| IndexError::Db(error.to_string()))?;
+                report.fragments_deleted += dropped;
+            }
             let docs = crate::detectors::extract_doc_comments(rel, &text, &table.symbols);
             let by_symbol = crate::detectors::docs_by_symbol(&docs);
+            let write_all = skipped.is_empty();
             for symbol in &table.symbols {
+                if !write_all && skipped.contains(symbol.name.as_str()) {
+                    continue;
+                }
                 let kind = match symbol.kind {
                     crate::extract::SymbolKind::Function => "function",
                     crate::extract::SymbolKind::Class => "class",
@@ -554,6 +644,7 @@ pub fn build_index(
                         cjk,
                     ])
                     .map_err(|error| IndexError::Db(error.to_string()))?;
+                report.fragments_inserted += 1;
             }
             for import in &table.imports {
                 insert_import
@@ -577,7 +668,7 @@ pub fn build_index(
     }
     tx.commit()
         .map_err(|error| IndexError::Db(error.to_string()))?;
-    Ok(())
+    Ok(report)
 }
 
 /// Open for reads: no DDL on this path, so steady-state readers never

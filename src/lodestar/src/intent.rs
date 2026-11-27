@@ -36,9 +36,37 @@ pub struct IntentVerdict {
     pub target: Option<String>,
 }
 
+/// Warmed tables, set once per process before the first query by an
+/// explicit `warm_tables` call at the serving edge. `None` (never
+/// warmed, or warming failed) means fresh-build — tests and
+/// unwarmed paths never read the artifact.
+static WARMED: OnceLock<Option<spacy_rs::tokenizer::CompiledTables>> = OnceLock::new();
+
+/// Warm the shared pipeline from a state-dir artifact, building and
+/// storing it on first serving use when absent. Never fails: any
+/// fault leaves fresh-build in place.
+pub fn warm_tables(state_dir: &std::path::Path) {
+    let _ = WARMED.get_or_init(|| {
+        if let Some(tables) = crate::compiled_tables::load_tables(state_dir) {
+            return Some(tables);
+        }
+        let pipeline = spacy_rs::pipeline::NlpPipeline::en_default().ok()?;
+        let snapshot = pipeline.tokenizer().export_compiled().ok()?;
+        let _ = crate::compiled_tables::save_tables(state_dir, &snapshot);
+        Some(snapshot)
+    });
+}
+
 fn pipeline() -> &'static spacy_rs::pipeline::NlpPipeline {
     static PIPELINE: OnceLock<spacy_rs::pipeline::NlpPipeline> = OnceLock::new();
     PIPELINE.get_or_init(|| {
+        if let Some(tables) = WARMED.get().and_then(|warmed| warmed.as_ref()) {
+            if let Ok(warmed) =
+                spacy_rs::pipeline::NlpPipeline::en_default_with_tables(tables)
+            {
+                return warmed;
+            }
+        }
         spacy_rs::pipeline::NlpPipeline::en_default().expect("hermetic English pipeline")
     })
 }
@@ -49,7 +77,17 @@ fn pipeline() -> &'static spacy_rs::pipeline::NlpPipeline {
 /// construction.
 #[must_use]
 pub fn classify(query: &str) -> IntentVerdict {
-    let Ok(doc) = pipeline().process_sync(query, None) else {
+    classify_with(pipeline(), query)
+}
+
+/// Classify against an explicit pipeline: the fresh-vs-warmed parity
+/// pin composes this, serving composes [`classify`].
+#[must_use]
+pub(crate) fn classify_with(
+    pipeline: &spacy_rs::pipeline::NlpPipeline,
+    query: &str,
+) -> IntentVerdict {
+    let Ok(doc) = pipeline.process_sync(query, None) else {
         return unknown();
     };
     let mut signals = spacy_rs::routing::extract_routing_signals(&doc);

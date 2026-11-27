@@ -65,7 +65,15 @@ pub fn lexicon_config() -> LexiconConfig {
 /// (inherited from `BaseDefaults`), `faster_heuristics` on, default 10 000-slot
 /// span cache.
 pub fn tokenizer(vocab: Arc<Vocab>) -> Result<Tokenizer, SpacyError> {
-    let config = TokenizerConfig {
+    Tokenizer::new(vocab, &tokenizer_config(), exceptions::RULES)
+}
+
+/// The shared English tokenizer configuration: one builder for the
+/// live path (`tokenizer`) and the compiled-tables path (import),
+/// so the two can never disagree on patterns.
+#[must_use]
+pub fn tokenizer_config() -> TokenizerConfig {
+    TokenizerConfig {
         prefix_pattern: Some(patterns::PREFIX_PATTERN.to_string()),
         suffix_pattern: Some(patterns::SUFFIX_PATTERN.to_string()),
         infix_pattern: Some(patterns::INFIX_PATTERN.to_string()),
@@ -73,6 +81,5 @@ pub fn tokenizer(vocab: Arc<Vocab>) -> Result<Tokenizer, SpacyError> {
         url_match: Some(crate::lang::url::URL_PATTERN.to_string()),
         faster_heuristics: true,
         max_cache_size: 10_000,
-    };
-    Tokenizer::new(vocab, &config, exceptions::RULES)
+    }
 }

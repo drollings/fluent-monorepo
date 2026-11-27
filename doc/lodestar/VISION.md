@@ -106,13 +106,17 @@ a draft: tiers never overrule each other silently.
 ## Cost and limits
 
 Measured, not claimed: bulk ingest ~88 ms fresh on a 650-file
-corpus (~6 ms converged resync, RSS ~28 MiB); parser throughput
-~43–61k symbols/s; query-time IDF-class work in single-digit
-milliseconds; per-query phase ledgers on one code path (stdout
-byte-identical with `--profile`). Intent classification pays a cold
-rule-engine build per invocation (~655 ms of ~658 ms on the
-profiled fixture) — logged with the rule that no optimization lands
-without a profile showing movement.
+corpus (~3 ms converged resync, release bench; RSS ~28 MiB);
+parser throughput ~43–61k symbols/s; query-time IDF-class work in
+single-digit milliseconds; per-query phase ledgers on one code
+path (stdout byte-identical with `--profile`). One-shot `search`
+paid a cold rule-engine build per invocation (~655 ms of ~658 ms
+on the profiled fixture) — the timed split was regex compiles
+~141 ms plus exception registration ~500 ms, now persisted as
+canonical frozen tables (`nlp-tables.bin`, 173 KB, verify-by-hash):
+861 ms cold (build+save) → 223 ms warmed, a 74% cut with
+blind-set parity at 100% — logged with the rule that no
+optimization lands without a profile showing movement.
 
 Known limits, published with answers they touch: no ANN overlay
 (the graph question reopened on measured 100k-scale failure, not
@@ -121,5 +125,7 @@ holds; docstring quote-block surgery deferred to drafts; the vector
 rung serves nothing without serving-time query vectors; tail
 classes (literal, doc-prose) trail with no separating signal found;
 near-miss silence is 7/20 with controls kept but vacuous-at-1.0.
-The gateway-resolved model alias must be pinned to an explicit
-instruct model before production reliance.
+The scoring judge is pinned via the shared config (decision
+role), with drift-case agreement at 0.8 (doc-only 0.2; Brier
+0.242 reported per the decision-API contract); verbose judgments
+and offline temperature refits remain open.

@@ -406,3 +406,69 @@ fn ablation_runs_are_deterministic() {
         );
     }
 }
+
+fn overlap_scored(id: &str, score: f64, rank: usize) -> super::recall::RecallHit {
+    super::recall::RecallHit {
+        id: id.to_string(),
+        score,
+        rank,
+        routes: vec![super::recall::Route::Lexical],
+    }
+}
+
+fn overlap_id(conn: &rusqlite::Connection, name: &str) -> String {
+    super::verbs::symbol(conn, name)
+        .expect("symbols")
+        .into_iter()
+        .find(|hit| hit.name == name)
+        .expect("symbol present")
+        .id
+}
+
+#[test]
+fn edge_overlap_promotes_query_named_edges() {
+    // keeper calls wicket: the query naming wicket promotes the
+    // caller holding that edge; the query naming keeper promotes
+    // the callee named by it. Edge text never enters: only calls
+    // rows count.
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, _) = build(dir.path());
+    let keeper = overlap_scored(&overlap_id(&conn, "keeper"), 1.0, 1);
+    let wicket = overlap_scored(&overlap_id(&conn, "wicket"), 1.0, 2);
+    let (hits, report) =
+        super::recall::promote_edge_overlap(&conn, "wicket", vec![keeper, wicket])
+            .expect("promote");
+    assert_eq!(hits[0].id, overlap_id(&conn, "keeper"));
+    assert_eq!(report.promoted, 1);
+    let keeper = overlap_scored(&overlap_id(&conn, "keeper"), 1.0, 1);
+    let wicket = overlap_scored(&overlap_id(&conn, "wicket"), 1.0, 2);
+    let (hits, _) = super::recall::promote_edge_overlap(&conn, "keeper", vec![keeper, wicket])
+        .expect("promote");
+    assert_eq!(hits[0].id, overlap_id(&conn, "wicket"));
+}
+
+#[test]
+fn edge_overlap_is_a_permutation_and_empty_safe() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fixture(dir.path());
+    let (conn, _) = build(dir.path());
+    let (hits, report) =
+        super::recall::promote_edge_overlap(&conn, "wicket", Vec::new()).expect("promote");
+    assert!(hits.is_empty());
+    assert_eq!(report.examined, 0);
+    assert_eq!(report.promoted, 0);
+    let keeper = overlap_scored(&overlap_id(&conn, "keeper"), 0.5, 1);
+    let plain = overlap_scored(&overlap_id(&conn, "uniquesym"), 1.0, 2);
+    let (hits, _) =
+        super::recall::promote_edge_overlap(&conn, "wicket", vec![keeper, plain])
+            .expect("promote");
+    let mut ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
+    ids.sort_unstable();
+    let keeper_id = overlap_id(&conn, "keeper");
+    let plain_id = overlap_id(&conn, "uniquesym");
+    let mut want = vec![keeper_id.as_str(), plain_id.as_str()];
+    want.sort_unstable();
+    assert_eq!(ids, want, "promotion reorders, never drops");
+    assert_eq!(hits[0].id, overlap_id(&conn, "keeper"));
+}
