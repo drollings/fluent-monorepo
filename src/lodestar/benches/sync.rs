@@ -3,7 +3,7 @@
 //! cheap. Few long samples by design; criterion owns the statistics,
 //! the trailing summary line carries corpus and peak-RSS facts.
 
-use criterion::{Criterion, Throughput, criterion_group, criterion_main};
+use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 

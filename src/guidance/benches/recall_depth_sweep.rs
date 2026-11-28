@@ -8,7 +8,7 @@
 //! preserved constants (200 → 2000 × 2) stand unless this sweep shows
 //! early saturation or blowup.
 
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use guidance_core::query::db_storage::GuidanceDbStorage;
 use guidance_core::query::hybrid::plan_from_query;
 use guidance_core::query::planner::PlannedQuery;
