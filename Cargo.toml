@@ -14,6 +14,7 @@ members = [
     "src/fluent-mcp",
     "src/types",
     "src/common-core",
+    "src/audio-pcm",
     "src/vector-math",
     "src/search-vector",
     "src/rdf",
@@ -97,11 +98,12 @@ async-trait = "0.1.92"
 # HTTP
 # reqwest 0.13.5 matches codanna. `stream` preserves the SSE/chunked
 # forwarding used by fluent-concurrency (`bytes_stream` is feature-gated).
-# `rustls` is the 0.13 successor of the old `rustls-tls` auto-provider
-# (codanna uses `rustls-no-provider` + manual ring install; we keep the
-# auto provider so the many plaintext-test `Client::new()` call sites
-# don't need a provider installed first).
-reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls"] }
+# `rustls-no-provider` matches codanna: no auto TLS provider is linked;
+# binaries and shared clients install ring explicitly via
+# `common_core::http::ensure_tls_provider`. Plaintext call sites
+# (loopback, mock servers) never needed a provider in the first place.
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 base64 = "0.22"
 axum = { version = "0.8.9", features = ["ws"] }
 hyper = { version = "1", default-features = false, features = ["server", "http1"] }

@@ -4,7 +4,8 @@
 //! Resolution never trusts a partial download: every artifact is streamed to
 //! a unique `.part-*` file, hashed on the fly, size-capped, and atomically
 //! renamed only after its sha256 matches the catalog pin. A fingerprint
-//! completion marker (`.guidance-artifacts-<fp>.complete`) short-circuits
+//! completion marker (`.fluent-llm-artifacts-<fp>.complete`, legacy
+//! `.guidance-artifacts-<fp>.complete` still accepted) short-circuits
 //! re-hashing; a directory lock serializes concurrent writers for one
 //! snapshot. Network access goes through the injected [`ArtifactFetcher`]
 //! seam, so hermetic tests serve stub mirrors.
@@ -130,6 +131,9 @@ pub struct ReqwestArtifactFetcher {
 impl ReqwestArtifactFetcher {
     #[must_use]
     pub fn new() -> Self {
+        // Artifact hosts are https: the provider must exist even though
+        // most `Client::new()` call sites in the workspace are plaintext.
+        common_core::http::ensure_tls_provider();
         Self {
             client: reqwest::Client::new(),
         }
@@ -186,12 +190,6 @@ impl ArtifactFetcher for ReqwestArtifactFetcher {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Options.
-// ---------------------------------------------------------------------------
-
-/// Network deadlines. The read-idle deadline resets after every chunk;
-/// there is deliberately no total deadline.
 #[derive(Debug, Clone, Copy)]
 /// ---------------------------------------------------------------------------
 /// Options.
@@ -330,11 +328,6 @@ fn final_error(
     ArtifactError::Download(error)
 }
 
-// ---------------------------------------------------------------------------
-// URLs.
-// ---------------------------------------------------------------------------
-
-/// Canonical download URL for one artifact from one mirror.
 #[must_use]
 /// ---------------------------------------------------------------------------
 /// URLs.
@@ -377,9 +370,6 @@ fn percent_encode_segment(segment: &str) -> String {
     encoded
 }
 
-// ---------------------------------------------------------------------------
-// Resolved snapshot view (absolute paths; no filesystem access).
-// ---------------------------------------------------------------------------
 /// ---------------------------------------------------------------------------
 /// Resolved snapshot view (absolute paths; no filesystem access).
 /// ---------------------------------------------------------------------------
@@ -416,10 +406,6 @@ fn absolute_dir(path: &Path) -> String {
         Err(_) => path.to_string_lossy().into_owned(),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Callbacks (panics become local `callback` failures, never fallback).
-// ---------------------------------------------------------------------------
 
 /// ---------------------------------------------------------------------------
 /// Callbacks (panics become local `callback` failures, never fallback).

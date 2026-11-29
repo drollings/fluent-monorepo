@@ -8,7 +8,7 @@ edition.workspace = true
 [dependencies]
 fluent-wvr = { path = "../fluent-wvr" }
 fluent-concurrency = { path = "../fluent-concurrency" }
-common-core = { path = "../common-core" }
+common-core = { path = "../common-core", features = ["http", "fs"] }
 fluent-types = { path = "../types" }
 fluent-llm = { path = "../llm", features = ["local-inference"] }
 fluent-dag = { path = "../dag" }

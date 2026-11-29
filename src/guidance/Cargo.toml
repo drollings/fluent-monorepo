@@ -6,7 +6,7 @@ autotests = false
 autobenches = false
 
 [dependencies]
-common-core = { path = "../common-core" }
+common-core = { path = "../common-core", features = ["fs"] }
 fluent-concept = { path = "../concept" }
 fluent-knowledge = { path = "../knowledge" }
 fluent-types = { path = "../types" }

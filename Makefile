@@ -179,6 +179,8 @@ cargo-dirs: ## Create target-dir subdirs ort-sys assumes (fresh clones/CI need t
 CARGO_BIN := target/debug/$(TARGET_BIN)
 
 $(CARGO_BIN): cargo-dirs $(RUST_SRC_FILES)
+	$(Q)echo "Building lodestar"
+	$(Q)cargo build --bin lodestar
 	$(Q)echo "Building guidance"
 	$(Q)cargo build --bin guidance
 

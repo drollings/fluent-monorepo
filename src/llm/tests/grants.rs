@@ -30,7 +30,7 @@ async fn grant_then_has_grant_with_fingerprint_isolation() {
     let dir = TempDir::new().unwrap();
     let store = store_in(&dir);
     let root = dir.path().join("workspace");
-    std::fs::create_dir_all(root.join(".guidance")).unwrap();
+    std::fs::create_dir_all(root.join(".fluent-llm")).unwrap();
 
     let granted = target(std::slice::from_ref(&root));
     assert!(!store.has_grant(&granted).unwrap());
@@ -61,12 +61,12 @@ async fn tampered_documents_do_not_authorize() {
     let dir = TempDir::new().unwrap();
     let store = store_in(&dir);
     let root = dir.path().join("workspace");
-    std::fs::create_dir_all(root.join(".guidance")).unwrap();
+    std::fs::create_dir_all(root.join(".fluent-llm")).unwrap();
     let granted = target(std::slice::from_ref(&root));
     store.grant(&granted).await.unwrap();
     assert!(store.has_grant(&granted).unwrap());
 
-    let document_path = root.join(".guidance").join("authorization.json");
+    let document_path = root.join(".fluent-llm").join("authorization.json");
     let mut document: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&document_path).unwrap()).unwrap();
     document["grants"][0]["model"] = serde_json::json!("tampered-model");
@@ -92,7 +92,7 @@ async fn revoke_and_revoke_all() {
     let dir = TempDir::new().unwrap();
     let store = store_in(&dir);
     let root = dir.path().join("workspace");
-    std::fs::create_dir_all(root.join(".guidance")).unwrap();
+    std::fs::create_dir_all(root.join(".fluent-llm")).unwrap();
     let first = target(std::slice::from_ref(&root));
     let second = RemoteEmbeddingTarget::new(
         vec![root.clone()],
@@ -118,7 +118,7 @@ async fn grant_files_are_owner_only() {
     let dir = TempDir::new().unwrap();
     let store = store_in(&dir);
     let root = dir.path().join("workspace");
-    std::fs::create_dir_all(root.join(".guidance")).unwrap();
+    std::fs::create_dir_all(root.join(".fluent-llm")).unwrap();
     store
         .grant(&target(std::slice::from_ref(&root)))
         .await
@@ -126,7 +126,7 @@ async fn grant_files_are_owner_only() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(root.join(".guidance").join("authorization.json"))
+        let mode = std::fs::metadata(root.join(".fluent-llm").join("authorization.json"))
             .unwrap()
             .permissions()
             .mode()
@@ -165,7 +165,7 @@ async fn one_shot_allow_remote_bypasses_the_store_without_writing() {
     let dir = TempDir::new().unwrap();
     let store = store_in(&dir);
     let root = dir.path().join("workspace");
-    std::fs::create_dir_all(root.join(".guidance")).unwrap();
+    std::fs::create_dir_all(root.join(".fluent-llm")).unwrap();
     let granted = target(std::slice::from_ref(&root));
     let outcome = ensure_remote_embedding_authorized(&store, &granted, true, None)
         .await
@@ -175,7 +175,7 @@ async fn one_shot_allow_remote_bypasses_the_store_without_writing() {
         fluent_llm::grants::RemoteAuthorization::OneShot
     ));
     assert!(
-        !root.join(".guidance").join("authorization.json").exists(),
+        !root.join(".fluent-llm").join("authorization.json").exists(),
         "one-shot approval must not persist"
     );
 }
@@ -185,7 +185,7 @@ async fn elicitation_approval_persists_a_grant_and_denial_names_the_path() {
     let dir = TempDir::new().unwrap();
     let store = store_in(&dir);
     let root = dir.path().join("workspace");
-    std::fs::create_dir_all(root.join(".guidance")).unwrap();
+    std::fs::create_dir_all(root.join(".fluent-llm")).unwrap();
     let granted = target(std::slice::from_ref(&root));
 
     let approver = StubElicitor {
@@ -250,4 +250,31 @@ fn target_fingerprint_is_stable_and_endpoint_sensitive() {
     );
     assert_ne!(first.target_fingerprint, different.target_fingerprint);
     assert_eq!(first.workspace_roots.len(), 1);
+}
+
+#[tokio::test]
+async fn legacy_guidance_document_still_authorizes_until_revoked() {
+    let dir = TempDir::new().unwrap();
+    let store = store_in(&dir);
+    let root = dir.path().join("workspace");
+    let granted = target(std::slice::from_ref(&root));
+
+    // New grants land in the generic document.
+    store.grant(&granted).await.unwrap();
+    let generic = store.grant_path(&granted).unwrap();
+    assert!(generic.ends_with(".fluent-llm/authorization.json"));
+    assert!(generic.is_file());
+
+    // Move the document to the legacy path: reads must still authorize.
+    let legacy = root.join(".guidance").join("authorization.json");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::rename(&generic, &legacy).unwrap();
+    assert!(store.has_grant(&granted).unwrap());
+
+    // Revoke clears the legacy document too.
+    assert!(store.revoke(&granted).await.unwrap());
+    assert!(!store.has_grant(&granted).unwrap());
+    let legacy_text = std::fs::read_to_string(&legacy).unwrap();
+    let legacy_doc: serde_json::Value = serde_json::from_str(&legacy_text).unwrap();
+    assert_eq!(legacy_doc["grants"].as_array().unwrap().len(), 0);
 }

@@ -1,7 +1,7 @@
-//! `common_core::pcm` unit tests: scales, rounding modes, edge samples,
+//! `audio-pcm` unit tests: scales, rounding modes, edge samples,
 //! framing drops, and base64 trimming — independent of any call site.
 
-use common_core::pcm::{
+use audio_pcm::{
     Rounding, Scale16, WAV_HEADER_LEN, decode_base64_trimmed, decode_f32_le, decode_i16_le,
     encode_base64, encode_f32_le, encode_i16_le, f32_to_i16_sample, i16_to_f32_sample,
     root_mean_square_f32, scale_divisor, u16_to_f32_sample, wav_frame_header,
@@ -195,7 +195,7 @@ fn root_mean_square_f32_pins_exact_bit_patterns() {
 
 #[test]
 fn extend_mono_from_interleaved_covers_channel_shapes() {
-    use common_core::pcm::extend_mono_from_interleaved;
+    use audio_pcm::extend_mono_from_interleaved;
 
     // Empty input appends nothing and reports no remainder.
     let mut out = Vec::new();
@@ -247,7 +247,7 @@ fn extend_mono_from_interleaved_covers_channel_shapes() {
 
 #[test]
 fn extend_mono_from_interleaved_discards_partial_frames() {
-    use common_core::pcm::extend_mono_from_interleaved;
+    use audio_pcm::extend_mono_from_interleaved;
 
     // One trailing sample cannot form a frame: counted, never emitted.
     let mut out = Vec::new();
@@ -286,7 +286,7 @@ fn extend_mono_from_interleaved_discards_partial_frames() {
 fn encode_wav_mono_pcm16_pins_header_and_payload_bytes() {
     use Rounding::TowardZero;
     use Scale16::Symmetric32767;
-    use common_core::pcm::{Rounding, Scale16, WAV_HEADER_LEN, encode_wav_mono_pcm16};
+    use audio_pcm::{Rounding, Scale16, WAV_HEADER_LEN, encode_wav_mono_pcm16};
 
     // Empty input is header-only.
     let empty = encode_wav_mono_pcm16(&[], 16_000, Symmetric32767, TowardZero);

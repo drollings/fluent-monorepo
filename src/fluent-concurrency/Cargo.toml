@@ -22,7 +22,7 @@ bon = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 reqwest = { workspace = true }
-common-core = { path = "../common-core" }
+common-core = { path = "../common-core", features = ["http"] }
 lru = { workspace = true }
 fastrand = { workspace = true }
 internment = { workspace = true, features = ["arc", "serde"] }

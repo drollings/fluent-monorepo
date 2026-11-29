@@ -14,7 +14,7 @@ fluent-concept = { path = "../../concept" }
 fluent-onnx = { path = "../../fluent-onnx", default-features = false, optional = true }
 fluent-types = { path = "../../types" }
 fluent-concurrency = { path = "../../fluent-concurrency" }
-common-core = { path = "../../common-core" }
+common-core = { path = "../../common-core", features = ["http", "fs"] }
 fluent-llm = { path = "../../llm" }
 # Split repo: the coral family moved to /opt/src/rust/legacy-coral-context
 # (absolute path, same as that workspace's reverse edges into the monorepo).

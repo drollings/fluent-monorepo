@@ -720,7 +720,12 @@ pub async fn pull(ctx: &CliContext, model: &str, input: Option<PathBuf>, force: 
     let target_dir = ctx.gguf_dir.join(clean_base);
     let gguf_target = target_dir.join(format!("{tag}.gguf"));
 
-    let client = Client::builder().timeout(Duration::from_secs(60)).build()?;
+    let client = {
+        // Model hosts are https: install the TLS provider explicitly
+        // since reqwest builds without one (`rustls-no-provider`).
+        common_core::http::ensure_tls_provider();
+        Client::builder().timeout(Duration::from_secs(60)).build()?
+    };
 
     if let Some(input_path) = input {
         let src = input_path

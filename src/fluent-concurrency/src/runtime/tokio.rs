@@ -7,6 +7,26 @@ use std::time::{Duration, Instant};
 use fluent_wvr::WvrRuntime;
 use tokio::task::JoinHandle;
 
+/// Parallelism available to blocking work: stable core count, never zero.
+#[must_use]
+pub fn cpu_parallelism() -> usize {
+    std::thread::available_parallelism().map_or(4, std::num::NonZero::get)
+}
+
+/// Multi-thread runtime sized for full CPU use: workers match cores.
+///
+/// Use for binaries fanning blocking work (`index`, `watch`, `serve`);
+/// keep `current_thread` for hermetic tests and one-shot queries.
+#[must_use]
+pub fn default_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(cpu_parallelism())
+        .thread_name("fluent-worker")
+        .enable_all()
+        .build()
+        .expect("build fluent multi-thread runtime")
+}
+
 /// Production runtime that delegates to `tokio::spawn`, `tokio::time::sleep`, and `Instant::now()`.
 #[derive(Clone)]
 pub struct TokioRuntime;

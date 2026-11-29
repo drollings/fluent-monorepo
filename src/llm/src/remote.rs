@@ -465,14 +465,6 @@ fn parse_retry_after(value: Option<&str>) -> Option<u64> {
     None
 }
 
-/// Compat alias: pre-consolidation name for [`parse_retry_after`].
-/// Kept so in-flight callers keep compiling; new code calls
-/// [`parse_retry_after`] directly.
-#[allow(dead_code)]
-fn retry_after_ms(value: Option<&String>) -> Option<u64> {
-    parse_retry_after(value.map(String::as_str))
-}
-
 /// Single home for `Retry-After` header extraction: both remote paths
 /// (text and VL) delegate here so header naming cannot drift.
 fn read_retry_after(headers: &reqwest::header::HeaderMap) -> Option<String> {

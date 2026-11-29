@@ -65,6 +65,7 @@ enum Command {
 }
 
 fn main() {
+    common_core::http::ensure_tls_provider();
     let args = Args::parse();
 
     match args.command {

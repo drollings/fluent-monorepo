@@ -1,11 +1,15 @@
 //! Workspace grants for remote embedding.
 //!
-//! A grant is an HMAC-signed document at `<root>/.guidance/authorization.json`
+//! A grant is an HMAC-signed document at `<root>/.fluent-llm/authorization.json`
 //! binding one remote target (provider/model/endpoint fingerprint) to one
 //! workspace. `has_grant` gates every remote call; without a stored grant
 //! the caller needs a one-shot `--allow-remote` or an approved elicitation —
 //! otherwise no remote data flows and the error names the grant path. Writes
 //! serialize through the artifact-plane directory lock.
+//!
+//! Reads accept the legacy `<root>/.guidance/authorization.json` document so
+//! workspaces granted under the previous home keep working; new grants are
+//! always written to the generic path.
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +19,8 @@ use crate::artifact_lock::{acquire_artifact_cache_lock, LockOptions};
 
 pub const REMOTE_EMBEDDING_CAPABILITY: &str = "remote-embedding";
 const GRANT_FILE: &str = "authorization.json";
+const GRANT_DIR: &str = ".fluent-llm";
+const LEGACY_GRANT_DIR: &str = ".guidance";
 const DOCUMENT_VERSION: u32 = 1;
 const SIGNING_KEY_BYTES: usize = 32;
 
@@ -116,42 +122,56 @@ impl RemoteEmbeddingAuthorizationStore {
         }
     }
 
-    /// Document path for a target: `<first-root>/.guidance/authorization.json`.
+    /// Document path for a target: `<first-root>/.fluent-llm/authorization.json`.
+    /// Reads also accept the legacy `.guidance` document.
     pub fn grant_path(&self, target: &RemoteEmbeddingTarget) -> Result<PathBuf, GrantError> {
         let root = target
             .workspace_roots
             .first()
             .ok_or(GrantError::NoWorkspaceRoots)?;
-        Ok(root.join(".guidance").join(GRANT_FILE))
+        Ok(root.join(GRANT_DIR).join(GRANT_FILE))
     }
 
-    /// Whether a valid signed grant covers this exact target.
+    fn legacy_grant_path(target: &RemoteEmbeddingTarget) -> Result<PathBuf, GrantError> {
+        let root = target
+            .workspace_roots
+            .first()
+            .ok_or(GrantError::NoWorkspaceRoots)?;
+        Ok(root.join(LEGACY_GRANT_DIR).join(GRANT_FILE))
+    }
+
+    /// Whether a valid signed grant covers this exact target. Checks the
+    /// generic document first, then the legacy `.guidance` document.
     pub fn has_grant(&self, target: &RemoteEmbeddingTarget) -> Result<bool, GrantError> {
         let Some(key) = self.read_signing_key()? else {
             return Ok(false);
         };
-        let path = self.grant_path(target)?;
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(GrantError::Io(error)),
-        };
-        let document: serde_json::Value = match serde_json::from_str(&text) {
-            Ok(document) => document,
-            Err(_) => return Ok(false),
-        };
-        let grants = document
-            .get("grants")
-            .and_then(serde_json::Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(grants.iter().any(|grant| {
-            grant
-                .get("targetFingerprint")
-                .and_then(serde_json::Value::as_str)
-                == Some(target.target_fingerprint.as_str())
-                && verify_grant(grant, &key)
-        }))
+        for path in [self.grant_path(target)?, Self::legacy_grant_path(target)?] {
+            let text = match std::fs::read_to_string(&path) {
+                Ok(text) => text,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(GrantError::Io(error)),
+            };
+            let document: serde_json::Value = match serde_json::from_str(&text) {
+                Ok(document) => document,
+                Err(_) => continue,
+            };
+            let grants = document
+                .get("grants")
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            if grants.iter().any(|grant| {
+                grant
+                    .get("targetFingerprint")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(target.target_fingerprint.as_str())
+                    && verify_grant(grant, &key)
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Persist a grant for this target (replacing any same-fingerprint
@@ -192,7 +212,7 @@ impl RemoteEmbeddingAuthorizationStore {
             signature,
         };
         for root in &target.workspace_roots {
-            let path = root.join(".guidance").join(GRANT_FILE);
+            let path = root.join(GRANT_DIR).join(GRANT_FILE);
             self.with_document_write(&path, |document: &mut Document| {
                 document
                     .grants
@@ -210,30 +230,35 @@ impl RemoteEmbeddingAuthorizationStore {
     pub async fn revoke(&self, target: &RemoteEmbeddingTarget) -> Result<bool, GrantError> {
         let mut revoked = false;
         for root in &target.workspace_roots {
-            let path = root.join(".guidance").join(GRANT_FILE);
-            self.with_document_write(&path, |document: &mut Document| {
-                let before = document.grants.len();
-                document
-                    .grants
-                    .retain(|candidate| candidate.target_fingerprint != target.target_fingerprint);
-                revoked |= document.grants.len() != before;
-                Ok(())
-            })
-            .await?;
+            for dir in [GRANT_DIR, LEGACY_GRANT_DIR] {
+                let path = root.join(dir).join(GRANT_FILE);
+                self.with_document_write(&path, |document: &mut Document| {
+                    let before = document.grants.len();
+                    document.grants.retain(|candidate| {
+                        candidate.target_fingerprint != target.target_fingerprint
+                    });
+                    revoked |= document.grants.len() != before;
+                    Ok(())
+                })
+                .await?;
+            }
         }
         Ok(revoked)
     }
 
-    /// Remove every grant under one root. Returns the removal count.
+    /// Remove every grant under one root, from both the generic and the
+    /// legacy document. Returns the removal count.
     pub async fn revoke_all(&self, root: &Path) -> Result<usize, GrantError> {
-        let path = root.join(".guidance").join(GRANT_FILE);
         let mut removed = 0;
-        self.with_document_write(&path, |document: &mut Document| {
-            removed = document.grants.len();
-            document.grants.clear();
-            Ok(())
-        })
-        .await?;
+        for dir in [GRANT_DIR, LEGACY_GRANT_DIR] {
+            let path = root.join(dir).join(GRANT_FILE);
+            self.with_document_write(&path, |document: &mut Document| {
+                removed += document.grants.len();
+                document.grants.clear();
+                Ok(())
+            })
+            .await?;
+        }
         Ok(removed)
     }
 

@@ -9,6 +9,17 @@ use std::time::Duration;
 
 static SHARED: OnceLock<reqwest::Client> = OnceLock::new();
 
+/// Install the process-wide rustls crypto provider (ring) unless one is
+/// already installed. reqwest is built with `rustls-no-provider`, so TLS
+/// connections fail without this; plaintext loopback and mock servers
+/// never touch it. Idempotent: safe to call from every client factory
+/// and binary entry point.
+pub fn ensure_tls_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+}
+
 /// Returns a process-wide shared `reqwest::Client` with sensible defaults.
 /// Amortizes TLS handshakes and connection pool setup across all callers.
 /// Proxy env is ignored (local inference never proxies) and redirects
@@ -16,6 +27,7 @@ static SHARED: OnceLock<reqwest::Client> = OnceLock::new();
 /// follow manually with a per-hop SSRF re-check.
 pub fn shared_http_client() -> &'static reqwest::Client {
     SHARED.get_or_init(|| {
+        ensure_tls_provider();
         reqwest::Client::builder()
             .user_agent(concat!("common-core/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
@@ -56,6 +68,7 @@ static TEST: OnceLock<reqwest::Client> = OnceLock::new();
 ///   hanging the whole suite.
 pub fn test_http_client() -> &'static reqwest::Client {
     TEST.get_or_init(|| {
+        ensure_tls_provider();
         reqwest::Client::builder()
             .pool_max_idle_per_host(0)
             .timeout(Duration::from_secs(60))

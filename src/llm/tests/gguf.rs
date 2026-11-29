@@ -937,3 +937,31 @@ async fn reports_context_and_embedding_runtime_failures() {
     assert!(error.to_string().contains("embedding failed"), "{error}");
     model.dispose().await;
 }
+
+// ---------------------------------------------------------------------------
+// Factory dispatch for local GGUF entries (moved from `factory.rs`: it
+// needs `local-inference` compiled in, which only this target requires).
+// ---------------------------------------------------------------------------
+
+use fluent_llm::factory::{CreateModelOptions, create_embedding_model};
+
+#[test]
+fn factory_builds_local_gguf_entries_with_unbound_runtime() {
+    // Construction succeeds (reference valid, config valid); first use fails
+    // fast with the missing-runtime error, mirroring the missing-dependency
+    // path — the real runtime binds at the daemon layer.
+    let provider = create_embedding_model(
+        "local/embeddinggemma-300m",
+        &CreateModelOptions {
+            api_key: None,
+            endpoint: None,
+            model_cache_dir: Some(std::env::temp_dir()),
+            device: Some("cpu".to_string()),
+            timeout: None,
+            extra_headers: HashMap::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(provider.name(), "llama-cpp");
+    assert_eq!(provider.dimensions(), 768);
+}

@@ -86,6 +86,19 @@ where
     CURRENT_CAPS.scope(caps, fut).await
 }
 
+/// Offload sync blocking work to the tokio blocking pool with caps.
+///
+/// Composes `spawn_blocking` with `sync_scope` so gated I/O inside `op`
+/// sees the caller's set on every runtime flavor. Panics surface through
+/// the handle, never swallowed.
+pub fn spawn_gated_blocking<R, F>(caps: CapabilitySet, op: F) -> tokio::task::JoinHandle<R>
+where
+    R: Send + 'static,
+    F: FnOnce() -> R + Send + 'static,
+{
+    tokio::task::spawn_blocking(move || CURRENT_CAPS.sync_scope(caps, op))
+}
+
 #[must_use = "Scopes must be explicitly closed with .close().await"]
 /// Structured concurrency scope — all spawned tasks are joined or aborted on drop.
 ///
@@ -336,3 +349,7 @@ impl Drop for ScopeGuard<'_> {
         self.scope.close_sync();
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/blocking.rs"]
+mod blocking_tests;

@@ -7,10 +7,11 @@ edition.workspace = true
 
 [dependencies]
 common-core = { path = "../common-core", features = ["http", "test-util"] }
-fluent-concurrency = { path = "../fluent-concurrency" }
+# No default features: the `db` (pooled-sqlite) surface is unused here and
+# would drag bundled SQLite into every consumer for nothing.
+fluent-concurrency = { path = "../fluent-concurrency", default-features = false }
 fluent-dag = { path = "../dag" }
 bitvec = { workspace = true }
-internment = { workspace = true, features = ["arc"] }
 fluent-wvr = { path = "../fluent-wvr" }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -25,7 +26,6 @@ bon = { workspace = true }
 futures-util = { workspace = true }
 async-trait = { workspace = true }
 lru = { workspace = true }
-rusqlite = { workspace = true }
 httpdate = { workspace = true }
 sha2 = { workspace = true }
 getrandom = { workspace = true }

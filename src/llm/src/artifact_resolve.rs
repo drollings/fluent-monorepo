@@ -299,12 +299,30 @@ pub fn snapshot_fingerprint(
     digest[..24].to_string()
 }
 
+/// Marker filename prefix for one snapshot recipe. The legacy
+/// `.guidance-artifacts-` prefix is still accepted on read so caches
+/// validated before the rename keep validating without a rehash.
+const MARKER_PREFIX: &str = ".fluent-llm-artifacts-";
+const LEGACY_MARKER_PREFIX: &str = ".guidance-artifacts-";
+
 /// Completion-marker path for one snapshot recipe.
 #[must_use]
 pub fn snapshot_marker_path(source: &ModelArtifactSource, fingerprint: &str) -> PathBuf {
     source
         .cache_directory
-        .join(format!(".guidance-artifacts-{fingerprint}.complete"))
+        .join(format!("{MARKER_PREFIX}{fingerprint}.complete"))
+}
+
+/// Legacy completion-marker path, accepted on read for caches validated
+/// before the rename.
+#[must_use]
+pub(crate) fn legacy_snapshot_marker_path(
+    source: &ModelArtifactSource,
+    fingerprint: &str,
+) -> PathBuf {
+    source
+        .cache_directory
+        .join(format!("{LEGACY_MARKER_PREFIX}{fingerprint}.complete"))
 }
 
 /// Lock path serializing writers of one snapshot recipe.
@@ -312,7 +330,7 @@ pub fn snapshot_marker_path(source: &ModelArtifactSource, fingerprint: &str) -> 
 pub fn snapshot_lock_path(source: &ModelArtifactSource, fingerprint: &str) -> PathBuf {
     source
         .cache_directory
-        .join(format!(".guidance-artifacts-{fingerprint}.lock"))
+        .join(format!("{MARKER_PREFIX}{fingerprint}.lock"))
 }
 
 // ---------------------------------------------------------------------------
@@ -345,7 +363,14 @@ pub(crate) fn has_valid_complete_marker(
     artifacts: &[ModelArtifact],
     manifest: &SourceManifest,
 ) -> Result<bool, ArtifactError> {
-    let text = match std::fs::read_to_string(&manifest.marker_path) {
+    // Prefer the generic marker; fall back to the legacy `.guidance` marker
+    // so caches validated before the rename keep validating without rehash.
+    let marker_path = if manifest.marker_path.exists() {
+        manifest.marker_path.clone()
+    } else {
+        legacy_snapshot_marker_path(source, &manifest.fingerprint)
+    };
+    let text = match std::fs::read_to_string(&marker_path) {
         Ok(text) => text,
         Err(error) if is_missing(&error) => return Ok(false),
         Err(error) => {

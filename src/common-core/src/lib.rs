@@ -36,6 +36,7 @@ pub use cache::{
     CacheAdmission, CacheIdentity, EmbeddingContentKey, LoadCache, ModelRequestKey, TtlPolicy,
 };
 
+#[cfg(feature = "fs")]
 pub mod config;
 pub mod constants;
 pub mod drift;
@@ -54,7 +55,6 @@ pub mod jsonrpc;
 pub mod label_match;
 pub mod metrics;
 pub mod path;
-pub mod pcm;
 pub mod prelude;
 pub mod registry;
 pub mod retry;
@@ -66,9 +66,11 @@ pub mod string;
 pub mod sync;
 pub use sync::{lock, lock_read, lock_write};
 pub mod time;
+#[cfg(feature = "fs")]
 pub mod walk;
 pub mod watchdog;
 
+#[cfg(feature = "fs")]
 pub use config::{find_hierarchical, home_or_dot, load_json, load_json_or_default};
 pub use constants::{default_true, MAX_FILE_SIZE, MAX_JSON_DEPTH, MAX_VALUE_LEN};
 pub use drift::BitSetDrift;
@@ -116,6 +118,7 @@ pub use string::{
     trim_right, truncate_at_sentence, AnsiStripper, IdentifierKind, STOP_WORDS,
 };
 pub use time::{now_ns, now_secs};
+#[cfg(feature = "fs")]
 pub use walk::{
     collect_extensions, should_skip_dir, sniff_is_binary, walk_files, walk_files_filtered,
     SkipReason, WalkEntry, WalkFilter, BINARY_CONTROL_CHAR_RATIO, BINARY_SNIFF_BYTES,

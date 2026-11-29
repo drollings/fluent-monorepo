@@ -267,6 +267,7 @@ struct SpeedtestArgs {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    common_core::http::ensure_tls_provider();
     let cli = Cli::parse();
     let config_path = resolve_config_path(&cli.config);
     // Best-effort config load so CLI defaults (e.g. the GGUF dir) come from

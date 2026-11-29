@@ -478,11 +478,21 @@ async fn execute_with_timeout_and_retry(
             || async {
                 // Allow abort signals to be processed before each attempt.
                 tokio::task::yield_now().await;
+                // Blocking bodies park via `block_in_place` on multi-thread
+                // so the scheduler replaces the worker and N shards run in
+                // parallel; the timeout still cannot preempt the body (H5
+                // pin holds). Panics propagate to the JoinSet as before.
                 // Intentionally NOT wrapped in catch_unwind so that panics
                 // propagate through JoinSet as JoinError::Panic. This ensures
                 // SupervisedBatch::poll intercepts them and triggers the dependency-aware
                 // cancellation graph via cancel_dependents_of.
-                unit.execute(&ctx)
+                if tokio::runtime::Handle::try_current()
+                    .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+                {
+                    tokio::task::block_in_place(|| unit.execute(&ctx))
+                } else {
+                    unit.execute(&ctx)
+                }
             },
         )
         .await

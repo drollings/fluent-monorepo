@@ -21,6 +21,9 @@ impl NetCapability {
     }
 
     pub fn with_config(config: &NetConfig) -> Self {
+        // Capability-gated fetches may target https: install the TLS
+        // provider explicitly (`rustls-no-provider` links none).
+        common_core::http::ensure_tls_provider();
         let mut builder = reqwest::Client::builder()
             .pool_max_idle_per_host(config.max_idle_per_host)
             .pool_idle_timeout(config.idle_timeout)

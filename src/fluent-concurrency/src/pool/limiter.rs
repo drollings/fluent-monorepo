@@ -27,6 +27,12 @@ pub struct Limiter {
 }
 
 impl Limiter {
+    /// Limiter sized for CPU work: permits match available parallelism.
+    #[must_use]
+    pub fn for_cpu() -> Self {
+        Self::new(crate::runtime::tokio::cpu_parallelism())
+    }
+
     /// Creates a new limiter that allows at most `cap` concurrent executions.
     ///
     /// Panics on zero `cap`: a zero-permit semaphore would hang every

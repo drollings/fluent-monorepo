@@ -582,6 +582,7 @@ fn run_index(root: &std::path::Path, state_dir: &std::path::Path) -> i32 {
 }
 
 fn main() {
+    common_core::http::ensure_tls_provider();
     let cli = Cli::parse();
     match cli.command {
         None => println!("{}", lodestar_core::DESCRIPTION),

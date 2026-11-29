@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-common-core = { path = "../common-core" }
+common-core = { path = "../common-core", features = ["fs"] }
 fluent-wvr = { path = "../fluent-wvr" }
 serde_json = { workspace = true }
 internment = { workspace = true }

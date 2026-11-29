@@ -1,0 +1,11 @@
+[package]
+name = "audio-pcm"
+version.workspace = true
+edition.workspace = true
+description = "PCM sample math: f32/integer conversions, WAV framing, base64 audio payloads"
+
+[dependencies]
+base64 = { workspace = true }
+
+[lints]
+workspace = true

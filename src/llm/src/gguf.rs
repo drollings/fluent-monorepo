@@ -350,7 +350,8 @@ pub struct GgufEmbedResult {
     pub truncated: Vec<usize>,
 }
 
-const MODEL_CACHE_ENVIRONMENT_VARIABLE: &str = "GUIDANCE_MODEL_CACHE";
+const MODEL_CACHE_ENVIRONMENT_VARIABLE: &str = "FLUENT_LLM_MODEL_CACHE";
+const LEGACY_MODEL_CACHE_ENVIRONMENT_VARIABLE: &str = "GUIDANCE_MODEL_CACHE";
 const GGUF_MAGIC: [u8; 4] = *b"GGUF";
 
 struct LoadedState {
@@ -962,7 +963,7 @@ async fn ensure_contexts(
                 return Err(error);
             }
             eprintln!(
-                "guidance warning: llama.cpp GPU embedding context failed ({error}), falling back to CPU."
+                "fluent-llm warning: llama.cpp GPU embedding context failed ({error}), falling back to CPU."
             );
             state.using_cpu_fallback = true;
             dispose_loaded_runtime(state).await;
@@ -1135,33 +1136,61 @@ fn fanout_parallelism(provider: &GgufEmbedding, state: &LoadedState, text_count:
 }
 
 fn default_model_cache_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var(MODEL_CACHE_ENVIRONMENT_VARIABLE) {
-        if !dir.trim().is_empty() {
-            return PathBuf::from(dir);
+    for variable in [
+        MODEL_CACHE_ENVIRONMENT_VARIABLE,
+        LEGACY_MODEL_CACHE_ENVIRONMENT_VARIABLE,
+    ] {
+        if let Ok(dir) = std::env::var(variable) {
+            if !dir.trim().is_empty() {
+                return PathBuf::from(dir);
+            }
         }
     }
     default_home().join("models")
 }
 
+const HOME_ENVIRONMENT_VARIABLE: &str = "FLUENT_LLM_HOME";
+const LEGACY_HOME_ENVIRONMENT_VARIABLE: &str = "GUIDANCE_HOME";
+const LEGACY_HOME_DIR: &str = ".guidance";
+
 fn default_home() -> PathBuf {
-    if let Ok(home) = std::env::var("GUIDANCE_HOME") {
-        if !home.trim().is_empty() {
-            return PathBuf::from(home);
+    for variable in [
+        HOME_ENVIRONMENT_VARIABLE,
+        LEGACY_HOME_ENVIRONMENT_VARIABLE,
+    ] {
+        if let Ok(home) = std::env::var(variable) {
+            if !home.trim().is_empty() {
+                return PathBuf::from(home);
+            }
         }
     }
     #[cfg(unix)]
     if let Ok(home) = std::env::var("HOME") {
         if !home.trim().is_empty() {
-            return PathBuf::from(home).join(".guidance");
+            let base = PathBuf::from(&home);
+            let candidate = base.join(".fluent-llm");
+            let legacy = base.join(LEGACY_HOME_DIR);
+            // Existing installs keep their home; fresh installs get the
+            // generic name.
+            if !candidate.exists() && legacy.exists() {
+                return legacy;
+            }
+            return candidate;
         }
     }
     #[cfg(windows)]
     if let Ok(profile) = std::env::var("USERPROFILE") {
         if !profile.trim().is_empty() {
-            return PathBuf::from(profile).join(".guidance");
+            let base = PathBuf::from(&profile);
+            let candidate = base.join(".fluent-llm");
+            let legacy = base.join(LEGACY_HOME_DIR);
+            if !candidate.exists() && legacy.exists() {
+                return legacy;
+            }
+            return candidate;
         }
     }
-    PathBuf::from(".guidance")
+    PathBuf::from(".fluent-llm")
 }
 
 fn format_text_for_embedding(text: &str, purpose: EmbedPurpose, format: GgufFormat) -> String {
@@ -1283,7 +1312,7 @@ fn validate_gguf_file(path: &Path, model_uri: &str) -> Result<(), EmbeddingError
 
 fn report_warning(reporter: &DownloadProgressReporter<'_>, message: &str) {
     if !reporter.warning(message) {
-        eprintln!("guidance warning: {message}");
+        eprintln!("fluent-llm warning: {message}");
     }
 }
 

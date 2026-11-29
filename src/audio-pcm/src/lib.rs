@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! PCM sample math: zero-domain `f32` ⇄ little-endian integer conversions.
 //!
 //! Every helper here is pure sample arithmetic with no I/O, no audio

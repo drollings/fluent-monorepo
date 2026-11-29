@@ -82,7 +82,7 @@ name = "explain_goldens"
 path = "tests/explain_goldens.rs"
 
 [dependencies]
-common-core = { path = "../../common-core" }
+common-core = { path = "../../common-core", features = ["http", "fs"] }
 guidance-core = { path = "../../guidance" }
 search-vector = { path = "../../search-vector" }
 fluent-llm = { path = "../../llm" }
