@@ -396,7 +396,7 @@ fn similarity_bands_hold_for_fixture() {
 
 fn recorder_with(
     enabled: bool,
-    embedder: Option<std::sync::Arc<dyn fluent_llm::EmbeddingProvider>>,
+    embedder: Option<std::sync::Arc<dyn search_vector::embed::EmbeddingProvider>>,
 ) -> (WorkflowRecorder, std::sync::Arc<InMemoryWorkflowStore>) {
     let store = std::sync::Arc::new(InMemoryWorkflowStore::new());
     let cfg = ReplayConfig {
@@ -411,7 +411,7 @@ fn recorder_with(
     (recorder, store)
 }
 
-fn hash_embedder() -> std::sync::Arc<dyn fluent_llm::EmbeddingProvider> {
+fn hash_embedder() -> std::sync::Arc<dyn search_vector::embed::EmbeddingProvider> {
     std::sync::Arc::new(crate::test_stubs::HashEmbedder::new(64))
 }
 

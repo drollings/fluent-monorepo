@@ -17,15 +17,15 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 
 use crate::artifact::{
-    resolve_model_artifacts, DownloadProgressReporter, EmbeddingProgress, ModelArtifact,
-    ModelArtifactDownloadProgress, ModelArtifactSource, ReqwestArtifactFetcher,
-    ResolveArtifactsOptions, SourceKind,
+    DownloadProgressReporter, EmbeddingProgress, ModelArtifact, ModelArtifactDownloadProgress,
+    ModelArtifactSource, ReqwestArtifactFetcher, ResolveArtifactsOptions, SourceKind,
+    resolve_model_artifacts,
 };
 use crate::artifact_lock::LockOptions;
 use crate::catalog::{CatalogEntry, EmbeddingBackend};
 use crate::embeddings::{
-    block_on_provider, check_embed_batch_output, validate_embed_batch, BatchEmbedding,
-    EmbeddingError, EmbeddingProvider,
+    BatchEmbedding, EmbeddingError, EmbeddingProvider, block_on_provider, check_embed_batch_output,
+    validate_embed_batch,
 };
 
 /// Compute device selection for local embedding.
@@ -470,7 +470,14 @@ impl GgufEmbedding {
         &self,
         on_progress: Option<&(dyn Fn(EmbeddingProgress) + Send + Sync)>,
     ) -> Result<(), EmbeddingError> {
-        ensure_model_cached(self, on_progress).await.map(|_| ())
+        ensure_model_cached(self, on_progress).await.map(|_| ())?;
+        if self.state.lock().await.disposed {
+            return Err(EmbeddingError::RequestFailed(format!(
+                "llama.cpp embedding model is disposed (model={})",
+                self.spec.reference
+            )));
+        }
+        Ok(())
     }
 
     /// Embed one batch with purpose shaping and truncation accounting.
@@ -917,7 +924,9 @@ async fn load_cpu_compatible_llama(
                     ),
                 );
             }
-            module.get_llama(GpuSelection::Auto).await
+            Err(EmbeddingError::RequestFailed(format!(
+                "llama.cpp CPU backend unavailable: {error}"
+            )))
         }
     }
 }
@@ -1154,10 +1163,7 @@ const LEGACY_HOME_ENVIRONMENT_VARIABLE: &str = "GUIDANCE_HOME";
 const LEGACY_HOME_DIR: &str = ".guidance";
 
 fn default_home() -> PathBuf {
-    for variable in [
-        HOME_ENVIRONMENT_VARIABLE,
-        LEGACY_HOME_ENVIRONMENT_VARIABLE,
-    ] {
+    for variable in [HOME_ENVIRONMENT_VARIABLE, LEGACY_HOME_ENVIRONMENT_VARIABLE] {
         if let Ok(home) = std::env::var(variable) {
             if !home.trim().is_empty() {
                 return PathBuf::from(home);

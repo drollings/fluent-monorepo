@@ -1,0 +1,20 @@
+[package]
+name = "vector-sqlite"
+version.workspace = true
+edition.workspace = true
+description = "SQLite vector-search backend (FTS/blob rows) behind the vector-seam contract"
+autotests = false
+
+[dependencies]
+vector-seam = { path = "../vector-seam" }
+fluent-db = { path = "../db" }
+common-core = { path = "../common-core" }
+vector-math = { path = "../vector-math" }
+rusqlite = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

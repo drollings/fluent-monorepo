@@ -67,9 +67,7 @@ pub enum QuestionError {
     DuplicateLabel(String),
     #[error("unknown rotation: {0:?} (expected none|rotate|shuffle)")]
     BadRotation(String),
-    #[error(
-        "options exceed the single-token distribution cap ({0}); split via route_hierarchical"
-    )]
+    #[error("options exceed the single-token distribution cap ({0}); split via route_hierarchical")]
     OverCap(usize),
     #[error("options_csv must list at least one label")]
     EmptyOptions,

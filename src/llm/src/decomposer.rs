@@ -1,7 +1,7 @@
 use bon::Builder;
 
-use crate::client::{strip_think_block, LlmClient};
 use crate::LlmConfig;
+use crate::client::{LlmClient, strip_think_block};
 
 /// Trait for task decomposition — splits a query into subtasks.
 ///

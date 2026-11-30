@@ -32,7 +32,7 @@ use fluent_dag::target::{Target, TargetRegistry};
 use fluent_types::{AnnotationClaim, ContentHash, ContentNode, ProvenanceTier};
 use serde::{Deserialize, Serialize};
 
-use super::workflow_store::{gated_insert_allowed, WorkflowEntry, WorkflowStore};
+use super::workflow_store::{WorkflowEntry, WorkflowStore, gated_insert_allowed};
 
 /// Calibration date for the replay-gate numbers below (M14-CAL): the
 /// held-out synthetic traffic the threshold + reuse curves were measured on.
@@ -426,14 +426,14 @@ impl WorkflowReplay {
 pub struct WorkflowRecorder {
     store: Arc<dyn WorkflowStore>,
     replay: WorkflowReplay,
-    embedder: Option<Arc<dyn fluent_llm::EmbeddingProvider>>,
+    embedder: Option<Arc<dyn search_vector::embed::EmbeddingProvider>>,
     cfg: ReplayConfig,
 }
 
 impl WorkflowRecorder {
     pub fn new(
         store: Arc<dyn WorkflowStore>,
-        embedder: Option<Arc<dyn fluent_llm::EmbeddingProvider>>,
+        embedder: Option<Arc<dyn search_vector::embed::EmbeddingProvider>>,
         cfg: ReplayConfig,
     ) -> Self {
         let replay = WorkflowReplay::new(Arc::clone(&store));

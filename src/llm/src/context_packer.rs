@@ -1,5 +1,5 @@
-use crate::tokens::{estimate_tokens, TokenBudget};
 use crate::ChatMessage;
+use crate::tokens::{TokenBudget, estimate_tokens};
 
 /// Token-budget context packing. Canonical owner of token-budget logic in the
 /// workspace: prompt packing, LOD selection, and first-fit-decreasing

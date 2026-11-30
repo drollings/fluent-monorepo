@@ -72,10 +72,10 @@ fn cached_provider_calls_inner_once_per_text() {
     let second = cached.embed("hello").unwrap();
     assert_eq!(first, second);
     assert_eq!(first, vec![5.0; 4]);
-    assert_eq!(cached.inner.calls(), vec!["hello".to_string()]);
+    assert_eq!(cached.inner().calls(), vec!["hello".to_string()]);
     // A different text is a different key.
     let _ = cached.embed("world").unwrap();
-    assert_eq!(cached.inner.calls().len(), 2);
+    assert_eq!(cached.inner().calls().len(), 2);
 }
 
 #[tokio::test]
@@ -84,11 +84,11 @@ async fn cached_provider_batch_caches_per_text() {
     let batch = cached.embed_batch_async(&["a", "bb", "a"]).await.unwrap();
     assert_eq!(batch.count, 3);
     assert_eq!(batch.dims, 3);
-    assert_eq!(cached.inner.batch_calls(), 1);
+    assert_eq!(cached.inner().batch_calls(), 1);
     // Second identical batch is fully cached — no new inner batch call.
     let again = cached.embed_batch_async(&["a", "bb"]).await.unwrap();
     assert_eq!(again.count, 2);
-    assert_eq!(cached.inner.batch_calls(), 1);
+    assert_eq!(cached.inner().batch_calls(), 1);
     // Per-text vectors survive the round trip in request order.
     assert_eq!(again.try_vector(0).unwrap(), &[1.0, 1.0, 1.0]);
     assert_eq!(again.try_vector(1).unwrap(), &[2.0, 2.0, 2.0]);
@@ -100,12 +100,7 @@ fn cached_provider_empty_results_are_never_cached() {
     let cached = CachedEmbeddingProvider::new_with_limit(NoopEmbedding::new(8), 16);
     let _ = cached.embed("anything").unwrap();
     let _ = cached.embed("").unwrap();
-    let len: usize = cached
-        .shards
-        .iter()
-        .map(|shard| shard.lock().unwrap().len())
-        .sum();
-    assert_eq!(len, 0);
+    assert_eq!(cached.len(), 0);
 }
 
 #[test]
@@ -116,33 +111,13 @@ fn cached_provider_hits_share_one_allocation() {
     let first = cached.embed("shared").unwrap();
     let second = cached.embed("shared").unwrap();
     assert_eq!(first, second);
-    assert_eq!(cached.inner.calls(), vec!["shared".to_string()]);
-    // Reach into the shards (same-module tests): the stored `Arc` is one
-    // allocation, and only the owning shard holds the key.
+    assert_eq!(cached.inner().calls(), vec!["shared".to_string()]);
+    // Reach into the store: the stored `Arc` is one allocation.
     let key = cached.cache_key("shared");
-    let shard = super::shard_of(&key);
-    let stored = cached.shards[shard]
-        .lock()
-        .unwrap()
-        .get(&key)
-        .cloned()
-        .expect("key resident in its shard");
+    let stored = cached.cached_arc(&key).expect("key resident in store");
     assert_eq!(stored.as_slice(), first.as_slice());
-    let elsewhere = cached
-        .shards
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i != shard)
-        .map(|(_, s)| s.lock().unwrap().len())
-        .sum::<usize>();
-    assert_eq!(elsewhere, 0, "single shard holds the key");
     // Two reads of the stored `Arc` are the same allocation.
-    let reread = cached.shards[shard]
-        .lock()
-        .unwrap()
-        .get(&key)
-        .cloned()
-        .expect("key still resident");
+    let reread = cached.cached_arc(&key).expect("key still resident");
     assert!(std::sync::Arc::ptr_eq(&stored, &reread));
 }
 
@@ -158,19 +133,19 @@ fn embeddings_cache_namespace_isolates_adapters() {
     let base_vec = base.embed("hello").unwrap();
     let lora_vec = lora.embed("hello").unwrap();
     assert_eq!(base_vec, lora_vec, "same content, same vector");
-    assert_eq!(base.inner.calls(), vec!["hello".to_string()]);
-    assert_eq!(lora.inner.calls(), vec!["hello".to_string()]);
+    assert_eq!(base.inner().calls(), vec!["hello".to_string()]);
+    assert_eq!(lora.inner().calls(), vec!["hello".to_string()]);
     // Repeat in each namespace: hits, no new inner calls (reuse preserved
     // inside the namespace).
     let _ = base.embed("hello").unwrap();
     let _ = lora.embed("hello").unwrap();
-    assert_eq!(base.inner.calls().len(), 1);
-    assert_eq!(lora.inner.calls().len(), 1);
+    assert_eq!(base.inner().calls().len(), 1);
+    assert_eq!(lora.inner().calls().len(), 1);
     // A second adapter is a third namespace.
     let lora2 = CachedEmbeddingProvider::new_with_limit(RecordingProvider::new(4), 16)
         .with_adapter("lora2");
     let _ = lora2.embed("hello").unwrap();
-    assert_eq!(lora2.inner.calls(), vec!["hello".to_string()]);
+    assert_eq!(lora2.inner().calls(), vec!["hello".to_string()]);
 }
 
 /// The adapter namespace changes the key: namespaced and default keys for
@@ -209,11 +184,7 @@ fn cached_provider_evicts_when_full() {
         let text = format!("text_{i}");
         let _ = provider.embed(&text);
     }
-    let len: usize = provider
-        .shards
-        .iter()
-        .map(|shard| shard.lock().unwrap().len())
-        .sum();
+    let len = provider.len();
     assert!(
         len <= limit,
         "sharded cache stays within its total bound: {len} <= {limit}"
@@ -235,14 +206,14 @@ fn embeddings_cache_isolates_model_names() {
     let from_a = a.embed("hello").unwrap();
     // Same text, different model: a miss, never a's vector.
     let from_b = b.embed("hello").unwrap();
-    assert_eq!(a.inner.calls(), vec!["hello".to_string()]);
-    assert_eq!(b.inner.calls(), vec!["hello".to_string()]);
+    assert_eq!(a.inner().calls(), vec!["hello".to_string()]);
+    assert_eq!(b.inner().calls(), vec!["hello".to_string()]);
     assert_eq!(from_a, from_b, "same content encodes identically");
     // Reuse stays inside the namespace on both sides.
     let _ = a.embed("hello").unwrap();
     let _ = b.embed("hello").unwrap();
-    assert_eq!(a.inner.calls().len(), 1);
-    assert_eq!(b.inner.calls().len(), 1);
+    assert_eq!(a.inner().calls().len(), 1);
+    assert_eq!(b.inner().calls().len(), 1);
 }
 
 /// M11.2 invalidation contract: caches are per-instance, so a
@@ -254,15 +225,32 @@ fn embeddings_cache_isolates_model_names() {
 fn embeddings_cache_dies_with_its_instance() {
     let first = CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
     let _ = first.embed("hello").unwrap();
-    assert_eq!(first.inner.calls().len(), 1);
+    assert_eq!(first.inner().calls().len(), 1);
     drop(first);
     // Same model name, new generation: a miss, never a ghost hit.
     let second =
         CachedEmbeddingProvider::new_with_limit(RecordingProvider::named(4, "model-a"), 16);
     let _ = second.embed("hello").unwrap();
     assert_eq!(
-        second.inner.calls(),
+        second.inner().calls(),
         vec!["hello".to_string()],
         "new instance shares no state with the dropped one"
     );
+}
+
+/// The provider contract composes with every runner without naming any:
+/// bare thread (no runtime), the shared sync→async bridge, and an explicit
+/// multi-thread tokio runtime all serve the identical vector.
+#[test]
+fn provider_composes_across_all_three_runner_kinds() {
+    let cached = CachedEmbeddingProvider::new_with_limit(RecordingProvider::new(4), 16);
+    let sync_vec = cached.embed("runner").unwrap();
+    let bridged = block_on_provider(cached.embed_async("runner")).unwrap();
+    assert_eq!(bridged, sync_vec);
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("multi-thread runtime");
+    let mt = rt.block_on(cached.embed_async("runner")).unwrap();
+    assert_eq!(mt, sync_vec);
 }

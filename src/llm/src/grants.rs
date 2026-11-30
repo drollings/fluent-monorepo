@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use common_core::hash::{hex_encode, hmac_sha256};
 
-use crate::artifact_lock::{acquire_artifact_cache_lock, LockOptions};
+use crate::artifact_lock::{LockOptions, acquire_artifact_cache_lock};
 
 pub const REMOTE_EMBEDDING_CAPABILITY: &str = "remote-embedding";
 const GRANT_FILE: &str = "authorization.json";

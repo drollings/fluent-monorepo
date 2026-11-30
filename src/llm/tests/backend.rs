@@ -5,12 +5,13 @@
 
 use std::sync::Arc;
 
+use fluent_llm::ChatMessage;
 use fluent_llm::backend::{
     BackendCaps, ContextProfile, InferenceBackend, InferenceRegistry, OverlayContribution,
     OverlayError, PiiSpan, Readiness, Residual, ResidualKind, ResidualOverlay, RouteLabel,
 };
+use fluent_llm::embeddings::EmbeddingProvider;
 use fluent_llm::testutil::StubBackend;
-use fluent_llm::{ChatMessage, EmbeddingProvider};
 
 // ─── Registry routing ────────────────────────────────────────────────────────
 
@@ -198,14 +199,15 @@ fn overlay_error_and_detector_shape() {
         fn dimensions(&self) -> u32 {
             3
         }
-        fn embed(&self, _text: &str) -> Result<Vec<f32>, fluent_llm::EmbeddingError> {
+        fn embed(&self, _text: &str) -> Result<Vec<f32>, fluent_llm::embeddings::EmbeddingError> {
             Ok(vec![1.0, 0.0, 0.0])
         }
         fn embed_batch(
             &self,
             texts: &[&str],
-        ) -> Result<fluent_llm::BatchEmbedding, fluent_llm::EmbeddingError> {
-            Ok(fluent_llm::BatchEmbedding {
+        ) -> Result<fluent_llm::embeddings::BatchEmbedding, fluent_llm::embeddings::EmbeddingError>
+        {
+            Ok(fluent_llm::embeddings::BatchEmbedding {
                 flat: vec![0.0; texts.len() * 3],
                 count: texts.len(),
                 dims: 3,

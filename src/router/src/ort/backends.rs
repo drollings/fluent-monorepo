@@ -17,7 +17,7 @@ use crate::instances::manager::resume_snapshot_name;
 
 use super::registry::OrtRegistry;
 #[cfg(feature = "onnx")]
-use super::weights::{onnx_role_profile_for, OnnxWeights};
+use super::weights::{OnnxWeights, onnx_role_profile_for};
 
 /// Build the ort encoder for a model and wrap it in a `CachedEmbeddingProvider`
 /// (the router is the composition root; caching is deliberately not done
@@ -27,12 +27,12 @@ use super::weights::{onnx_role_profile_for, OnnxWeights};
 pub fn onnx_chart_embedder(
     registry: &OrtRegistry,
     model_key: &str,
-) -> Result<Option<Arc<dyn fluent_llm::embeddings::EmbeddingProvider>>, OrtError> {
+) -> Result<Option<Arc<dyn search_vector::embed::EmbeddingProvider>>, OrtError> {
     let encoder = fluent_onnx::build_encoder_from_registry(registry, model_key)?;
     let Some(encoder) = encoder else {
         return Ok(None);
     };
-    let cached = fluent_llm::embeddings::CachedEmbeddingProvider::new(encoder);
+    let cached = search_vector::embed::CachedEmbeddingProvider::new(encoder);
     Ok(Some(Arc::new(cached)))
 }
 

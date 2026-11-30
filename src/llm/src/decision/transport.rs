@@ -183,18 +183,7 @@ fn is_exact_loopback(host: &str) -> bool {
     ) {
         return true;
     }
-    let mut parts = normalized.split('.');
-    if parts.next() != Some("127") {
-        return false;
-    }
-    let mut count = 1;
-    for part in parts {
-        count += 1;
-        if count > 4 || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
-    }
-    count == 4
+    crate::url::is_loopback_ipv4(&normalized)
 }
 
 /// Localhost-only by default; remote requires explicit opt-in.

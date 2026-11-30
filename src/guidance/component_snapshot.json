@@ -1,5 +1,0 @@
-{
-  "reason": "fluent-mcp crate joined the make matrix as its own component (12 components)",
-  "date": "2026-11-25",
-  "components": ["common-core", "coral", "coral-router", "dag", "fluent-concurrency", "fluent-egui", "fluent-mcp", "fluent-wvr", "guidance", "orator", "wasm-llm-tools", "wasm-plugin"]
-}

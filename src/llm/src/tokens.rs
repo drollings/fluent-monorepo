@@ -273,9 +273,14 @@ impl TokenBudget {
         if estimated <= budget {
             return text.to_string();
         }
-        let ratio = budget as f64 / estimated as f64;
-        let target_len = (text.len() as f64 * ratio).max(1.0) as usize;
-        let mut result = text.chars().take(target_len).collect::<String>();
+        let marker_cost = estimate_tokens("...");
+        let content_budget = budget.saturating_sub(marker_cost);
+        let ratio = content_budget as f64 / estimated as f64;
+        let target_len = (text.chars().count() as f64 * ratio) as usize;
+        let mut result: String = text.chars().take(target_len).collect();
+        while estimate_tokens(&result) > content_budget && !result.is_empty() {
+            result.pop();
+        }
         result.push_str("...");
         result
     }

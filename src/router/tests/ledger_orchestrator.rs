@@ -299,8 +299,16 @@ fn lod_spec_and_role_defaults() {
 /// embeddings: paraphrase equivalents share a dimension).
 struct TestEmbedder;
 
-impl crate::retrieval::EmbeddingProvider for TestEmbedder {
-    fn embed(&self, text: &str) -> Option<Vec<f32>> {
+impl search_vector::embed::EmbeddingProvider for TestEmbedder {
+    fn name(&self) -> &'static str {
+        "test-ledger"
+    }
+
+    fn dimensions(&self) -> u32 {
+        8
+    }
+
+    fn embed(&self, text: &str) -> Result<Vec<f32>, search_vector::embed::EmbeddingError> {
         let mut v = vec![0.0f32; 8];
         for tok in text.split_whitespace() {
             let dim = match tok.to_lowercase().as_str() {
@@ -310,7 +318,22 @@ impl crate::retrieval::EmbeddingProvider for TestEmbedder {
             };
             v[dim] += 1.0;
         }
-        Some(v)
+        Ok(v)
+    }
+
+    fn embed_batch(
+        &self,
+        texts: &[&str],
+    ) -> Result<search_vector::embed::BatchEmbedding, search_vector::embed::EmbeddingError> {
+        let mut flat = Vec::new();
+        for t in texts {
+            flat.extend_from_slice(&self.embed(t)?);
+        }
+        Ok(search_vector::embed::BatchEmbedding {
+            flat,
+            count: texts.len(),
+            dims: 8,
+        })
     }
 }
 

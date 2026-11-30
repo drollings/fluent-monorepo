@@ -13,8 +13,11 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 vector-math = { path = "../vector-math" }
+vector-seam = { path = "../vector-seam" }
 hnsw_rs = { workspace = true }
 anndists = { workspace = true }
+async-trait = { workspace = true }
+lru = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

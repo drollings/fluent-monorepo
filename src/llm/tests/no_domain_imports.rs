@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 
 /// Crate-name stems forbidden in `use` heads inside llm / common-core.
+/// `search-vector` is allowed: the unified embedding contract lives there.
 const FORBIDDEN: &[&str] = &[
     "router",
     "coral",
@@ -28,7 +29,6 @@ const FORBIDDEN: &[&str] = &[
     "spacy",
     "spacy_rs",
     "wasm_ipc",
-    "search_vector",
 ];
 
 fn is_forbidden_use(line: &str) -> Option<String> {

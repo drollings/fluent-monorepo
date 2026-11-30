@@ -42,8 +42,8 @@ pub fn default_handler() -> impl Fn(
 ) -> std::pin::Pin<
     Box<dyn std::future::Future<Output = Result<String, LlmError>> + Send + 'static>,
 > + Send
-       + Sync
-       + 'static {
++ Sync
++ 'static {
     |task: LlmTask| {
         let api_url = task.config.api_url.clone();
         let model = task.config.model.clone();

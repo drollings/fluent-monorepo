@@ -83,7 +83,13 @@ fn strip_plain_thinking(text: &str) -> String {
                         after_end
                     };
                 }
-                _ => return result,
+                // No valid terminator: preserve the tail instead of
+                // dropping it, so ordinary prose containing
+                // " thinking " survives unchanged.
+                _ => {
+                    result.push_str(&text[pos..]);
+                    return result;
+                }
             }
         } else {
             result.push_str(&text[pos..]);
@@ -138,8 +144,8 @@ impl StreamingThinkFilter {
 
     /// Feed one delta chunk and return the text safe to emit.
     pub fn push(&mut self, delta: &str) -> String {
-        const OPEN_TAGS: &[&str] = &["<think>", "<thinking>"];
-        const CLOSE_TAGS: &[&str] = &["</think>", "</thinking>"];
+        const OPEN_TAGS: &[&str] = &["<think>", "<thinking>", "[THINK]"];
+        const CLOSE_TAGS: &[&str] = &["</think>", "</thinking>", "[/THINK]"];
 
         let mut combined = String::with_capacity(self.pending.len() + delta.len());
         combined.push_str(&self.pending);

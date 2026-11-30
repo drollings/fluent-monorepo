@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::decision::{bulk_filter, bulk_rerank, Decision, QuestionSpec, Ranked};
+use crate::decision::{Decision, QuestionSpec, Ranked, bulk_filter, bulk_rerank};
 
 /// Borrowed cursor over an index (len/get, never owned).
 pub trait IndexCursor {

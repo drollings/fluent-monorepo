@@ -1,31 +1,19 @@
-# guidance Makefile
-# Context: Rust-native AST-guided SQLite FTS5 database generator for NullClaw
+# monorepo Makefile
+# Context: Rust monorepo (coral-router, shared crates, and tooling).
 # Maintainer: AI & Human Co-Pilot
 #
-# RALPH LOOP (guidance only; coral-router is built by `build`/`router*`):
-#   build → guidance sync (generate)
-#     └─► test → lint → fmt (from config) → staleness check → structure → db check
-#           └─► .guidance/src/**/*.json  (JSON mtime = universal marker)
-#                 └─► .explain.db
-#                       └─► STRUCTURE.md
-#
-# `guidance check` (validate: config test/lint/fmt commands, repo-wide per
-# extension key — not per-component narrow gates) runs separately, never as
-# part of this recipe. Known quirk (documented, not fixed): `.zig`/`.py`
-# lint/fmt config entries may contain a literal `{file}` token that is
-# passed through unsubstituted.
-#
-# Key invariant: $(TARGET_BIN) depends ONLY on source files — never on
-# STRUCTURE.md or markers that themselves depend on the binary.
-# Change detection: source mtime vs guidance JSON mtime (no separate marker files).
+# RALPH LOOP (codanna index + fix; coral-router is built by `router*`):
+#   codanna index (generate .codanna/index/index.meta)
+#     └─► codanna fix (mechanical fix loop to fixpoint)
+#           └─► test → lint → fmt → explain
 
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := pre-commit
 
-TARGET_BIN  := guidance
-# Recipes invoke $(CARGO_BIN), never bare `guidance`: an installed copy
-# on PATH would shadow every fresh build.
+# Recipes invoke $(CORAL_ROUTER_BIN) via its make target, never a bare
+# `coral-router` copy: an installed copy on PATH would shadow every
+# fresh build.
 CORAL_ROUTER_BIN := target/debug/coral-router
 CORAL_ROUTER_CONFIG := env/coral-router.json
 # Extract bind address from the config file (source of truth), with a sane
@@ -41,7 +29,8 @@ ROUTER_LOG := /tmp/coral-router.out
 # Paper-trading now lives in the split repo at /opt/src/rust/protopyne
 # (protopyne-server on :9060, trading terminal, chart shell, and all
 # protopyne-* gates moved there with the crates).
-CONFIG      := .guidance/guidance-config.json
+# (The guidance crates moved to /opt/src/rust/guidance; codanna,
+# separately maintained, substitutes for guidance workflows here.)
 INSTALLDIR  := $(HOME)/.local/bin
 
 # The MIGraphX-enabled ONNX Runtime dylib (AMD ROCm GPU EP) the router loads via
@@ -63,8 +52,9 @@ ROUTER_FEATURES ?=
 ROUTER_FEATURE_ARGS := $(if $(ROUTER_FEATURES),--features $(ROUTER_FEATURES))
 
 RUST_SRC_DIR := src
-GUIDANCE_DIR  := .guidance-context
-GUIDANCE_DB   := .guidance.db
+# Codanna index marker: produced by `codanna index`, substitutes for the
+# old guidance `.guidance.db`.
+CODANNA_INDEX := .codanna/index/index.meta
 ENV_DIR      := .env
 
 # Verbosity control: V=1 enables shell echo. Gate logs live in GATE_LOG_DIR.
@@ -98,26 +88,18 @@ help: ## Show this help
 
 ##@ Intelligence Layer
 
-# Database target: rebuilt by guidance sync automatically.
-# This rule is kept for direct `make .guidance.db` invocations.
-$(GUIDANCE_DB): | $(CARGO_BIN)
-	$(Q)echo "Syncing database: $@"
-	$(Q)$(CARGO_BIN) sync --workspace . --json-dir $(GUIDANCE_DIR) --db $@
-	$(Q)touch $@
-
-.PHONY: commit
-commit: $(CARGO_BIN) | STRUCTURE.md ## Generate AI commit message from staged diff + guidance JSON context
-	$(Q)$(CARGO_BIN) commit $(if $(DRY_RUN),--dry-run) $(if $(DEBUG),--debug)
+# Index target: built by codanna index; substitutes the old .guidance.db.
+# This rule is kept for direct `make .codanna/index/index.meta` invocations.
+$(CODANNA_INDEX):
+	$(Q)echo "Indexing workspace: $@"
+	$(Q)codanna index .
 
 ##@ Environment
 
 .PHONY: venv
 venv: $(VENV) ## Install / verify Python dependencies
 
-$(GUIDANCE_DIR):
-	$(Q)mkdir -p $(GUIDANCE_DIR)
-
-$(VENV): requirements.txt | $(GUIDANCE_DIR)
+$(VENV): requirements.txt
 	$(Q)echo "Syncing Python environment..."
 	$(Q)if [ ! -d $(VENV) ]; then $(UV) venv $(VENV); fi
 	$(Q)$(UV) pip install --no-cache -q -r requirements.txt
@@ -126,9 +108,10 @@ $(VENV): requirements.txt | $(GUIDANCE_DIR)
 	$(Q)echo "Python environment ready."
 
 .PHONY: check-prereqs
-check-prereqs: ## Verify prerequisites (cargo, uv)
+check-prereqs: ## Verify prerequisites (cargo, uv, codanna)
 	@which cargo > /dev/null || (echo "cargo not found. Install via rustup: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"; exit 1)
 	@which uv  > /dev/null || (echo "uv not found.  Install: curl -LsSf https://astral.sh/uv/install.sh | sh"; exit 1)
+	@which codanna > /dev/null || (echo "codanna not found. Install: cargo install codanna (see /opt/src/rust/codanna)"; exit 1)
 	@echo "Prerequisites satisfied"
 
 .PHONY: env-init
@@ -136,21 +119,15 @@ env-init: check-prereqs venv ## Initialize development environment
 	@echo "Environment ready."
 
 .PHONY: clean
-clean: guidance-clean ## Remove build artifacts and markers (keeps venv and .guidance config)
-	$(Q)find $(GUIDANCE_DIR)/src -name '*.json' -type f -exec rm -rf {} \; 2> /dev/null || true
-
-##@ Guidance Management
-
-.PHONY: guidance-clean
-guidance-clean: ## Remove build artifacts and markers (keeps venv and .guidance config)
-	$(Q)rm -rf $(GUIDANCE_DIR) 2> /dev/null
+clean: ## Remove build artifacts (keeps venv and .codanna index)
+	$(Q)rm -rf target
 
 .PHONY: clean-all
-clean-all: clean ## Remove stale JSON files from .guidance/src
-	$(Q)rm -rf target $(GUIDANCE_DIR) 2> /dev/null
+clean-all: clean ## Remove build outputs and the codanna index
+	$(Q)rm -rf .codanna
 
 .PHONY: explain
-explain: $(GUIDANCE_DB) ## Explain a module, function, or concept  make explain QUERY="sma"
+explain: $(CODANNA_INDEX) ## Explain a module, function, or concept  make explain QUERY="sma"
 	@if [ -z "$(QUERY)" ]; then \
 		echo "❌ Usage: make explain QUERY=\"<module or function or concept>\""; \
 		echo "   Examples:"; \
@@ -159,7 +136,7 @@ explain: $(GUIDANCE_DB) ## Explain a module, function, or concept  make explain 
 		echo "     make explain QUERY=\"ast_parser\""; \
 		exit 1; \
 	fi
-	$(Q)$(CARGO_BIN) explain --guidance $(GUIDANCE_DIR) "$(QUERY)"
+	$(Q)codanna explain "$(QUERY)"
 
 ##@ Rust Build & RALPH Loop
 
@@ -176,24 +153,15 @@ cargo-dirs: ## Create target-dir subdirs ort-sys assumes (fresh clones/CI need t
 
 # ── Binary ───────────────────────────────────────────────────────────────────
 
-CARGO_BIN := target/debug/$(TARGET_BIN)
-
-$(CARGO_BIN): cargo-dirs $(RUST_SRC_FILES)
-	$(Q)echo "Building lodestar"
-	$(Q)cargo build --bin lodestar
-	$(Q)echo "Building guidance"
-	$(Q)cargo build --bin guidance
-
 $(CORAL_ROUTER_BIN): cargo-dirs $(RUST_SRC_FILES)
 	$(Q)echo "Building coral-router $(if $(ROUTER_FEATURES),with features: $(ROUTER_FEATURES), (ort-free default))"
 	$(Q)cargo build --bin coral-router $(ROUTER_FEATURE_ARGS)
 
 .PHONY: install
-install: $(CARGO_BIN) $(CORAL_ROUTER_BIN)
+install: $(CORAL_ROUTER_BIN)
 	$(Q)mkdir -p $(INSTALLDIR)
-	$(Q)cp $(CARGO_BIN) $(INSTALLDIR)/guidance
 	$(Q)cp $(CORAL_ROUTER_BIN) $(INSTALLDIR)/coral-router
-	$(Q)echo "Installed guidance and coral-router in $(INSTALLDIR)"
+	$(Q)echo "Installed coral-router in $(INSTALLDIR)"
 
 # ── Router Targets ────────────────────────────────────────────────────────────
 
@@ -386,7 +354,7 @@ test-ort-onnx: ## Run the fluent-onnx Tier-0/1/2 suite with the ort workers (onn
 	$(Q)cargo test -p fluent-onnx --features onnx
 
 # ── Rigor Gates (per-component matrix) ───────────────────────────────────────
-# Every major component — a product/binary target (`coral-router`, `guidance`,
+# Every major component — a product/binary target (`coral-router`,
 # `coral`) or a shared library crate
 # (`common-core`, `fluent-wvr`, `fluent-concurrency`, `dag`, `fluent-egui`) —
 # exposes the SAME five gates, named `<component>-<level>`:
@@ -417,17 +385,17 @@ COMPONENT_NAMES := \
 	fluent-egui \
 	coral-router \
 	fluent-mcp \
-	guidance \
-	guidance-bench \
 	llm \
-	lodestar \
 	wasm-plugin \
 	wasm-llm-tools
 
 # component -> the Cargo packages that make it up, plus any extra cargo args
 # (features). `dag` is the workspace name of package `fluent-dag`; the binary
 # components bundle their library (e.g. `coral-router` = `fluent-router` + the
-# `coral-router` bin; `guidance` = `guidance-core` + `guidance` + concept).
+# `coral-router` bin).
+# (The guidance crates moved with their gates to /opt/src/rust/guidance;
+# the orator crates to /opt/src/rust/orator;
+# the coral crates to /opt/src/rust/legacy-coral-context.)
 common-core_PKGS        := common-core
 fluent-wvr_PKGS         := fluent-wvr fluent-wvr-macros
 fluent-concurrency_PKGS := fluent-concurrency
@@ -435,14 +403,9 @@ dag_PKGS                := fluent-dag
 fluent-egui_PKGS        := fluent-egui
 coral-router_PKGS       := fluent-router coral-router
 fluent-mcp_PKGS         := fluent-mcp
-guidance_PKGS           := guidance-core guidance fluent-concept
-guidance-bench_PKGS  := guidance-bench
 llm_PKGS                := fluent-llm
-lodestar_PKGS           := lodestar-core lodestar
 wasm-plugin_PKGS        := fluent-wasm-plugin
 wasm-llm-tools_PKGS     := wasm-llm-tools
-# (The orator crates moved with their gates to /opt/src/rust/orator;
-# the coral crates to /opt/src/rust/legacy-coral-context.)
 
 # Emit the five gates for one component. `$(1)` is the component name; the
 # PKGS/ARGS variables are looked up through it. Kept as a macro so the five
@@ -475,7 +438,6 @@ $(foreach c,$(COMPONENT_NAMES),$(eval $(call component-gates,$(c))))
 
 LIVE_CRATES := \
 	router:fluent-router \
-	guidance:guidance-core \
 	llm:fluent-llm \
 	spacy:spacy-rs \
 	ort:fluent-onnx
@@ -485,7 +447,6 @@ LIVE_CRATES := \
 # live tests need `live-ai` only).
 LIVE_FEATURES_ort := onnx,live-ai
 LIVE_FEATURES_router := live-ai
-LIVE_FEATURES_guidance := live-ai
 LIVE_FEATURES_llm := live-ai
 LIVE_FEATURES_spacy := live-ai
 
@@ -577,7 +538,6 @@ test-budget: ## Per-test 60s budget audit: every non-ignored test runs once unde
 lint-no-dup: ## Guardrail: no bespoke ladder/retry/eviction duplicates outside canonical primitives (advisory)
 	@echo "Checking for bespoke ladder duplicates..."
 	@! grep -R "for.*ordered.*for.*backend.*matches" src/ --include="*.rs" | grep -v ladder | grep -v "first_accept" || (echo "FAIL: bespoke ordered ladder found"; exit 1)
-	@! grep -R "tokio::time::sleep.*retry" src/guidance --include="*.rs" | grep -v "retry_async" | grep -v "retry::" || (echo "FAIL: raw sleep retry loop found"; exit 1)
 	@echo "ok: no bespoke ladder/retry duplicates"
 
 .PHONY: lint-split-dup
@@ -588,19 +548,10 @@ lint-split-dup: ## SPLIT-roadmap duplication sweep: no second implementation of 
 health: ## Run cargo tarpaulin and verify 85% coverage
 	$(Q)cargo tarpaulin --workspace --fail-under 85
 
-##@ Scorecard (guidance improvement instrument; not part of smoke/test)
-.PHONY: guidance-scorecard
-guidance-scorecard: ## Fast hermetic scorecard (<60s): ≤40 lines + JSON in the log; exit 2 on a ratchet violation
-	$(Q)bin/gate-run.sh guidance-scorecard generic -- cargo run -q -p guidance -- scorecard
-.PHONY: guidance-eval
-guidance-eval: ## Eval ratchet over the shipping path (alias: same fast tier as scorecard, read.* metrics)
-	$(Q)bin/gate-run.sh guidance-eval generic -- cargo run -q -p guidance -- scorecard
-.PHONY: guidance-scorecard-deep
-guidance-scorecard-deep: ## Deep tier: fast tier + per-query breakdown
-	$(Q)bin/gate-run.sh guidance-scorecard-deep generic -- cargo run -q -p guidance -- scorecard --deep
-.PHONY: guidance-scorecard-live
-guidance-scorecard-live: ## Live tier: print the exact model-gated commands (never runs them)
-	$(Q)bin/gate-run.sh guidance-scorecard-live generic -- cargo run -q -p guidance -- scorecard --live
+# Scorecard (guidance improvement instrument; not part of smoke/test):
+# it moved with its crates to /opt/src/rust/guidance (run it there:
+# `make guidance-scorecard`). The removed targets ran
+# `cargo run -p guidance` and left with the prune.
 
 .PHONY: format
 format: ## rustfmt the whole workspace (write)
@@ -615,24 +566,20 @@ fmt: format ## Alias for `format` (cargo fmt muscle memory)
 fmt-check: format-check ## Alias for `format-check`
 
 # ── STRUCTURE.md ─────────────────────────────────────────────────────────────
-# Generated by guidance structure after sync.
-# The target below is kept for direct `make STRUCTURE.md` invocations.
-
-STRUCTURE.md: $(GUIDANCE_DB) | $(CARGO_BIN)
-	$(Q)$(CARGO_BIN) structure --json-dir $(GUIDANCE_DIR) 2>&1 | grep -E "STRUCTURE|Generated|✓" || true
-	$(Q)touch STRUCTURE.md
+# STRUCTURE.md was generated by `guidance structure`; generation moved with
+# the guidance crates to /opt/src/rust/guidance. The checked-in file below
+# is kept as historical prose until codanna documents take over.
 
 ##@ Gate Targets
 
-# Guidance-only loop: build → sync (generate). `check` (validate) is a
-# separate command: `guidance check` runs config test/lint/fmt commands
-# repo-wide per extension key and validates staleness; `guidance sync`
-# regenerates JSON + DB for stale files. The coral-router build stays
-# available via `build` / `router*` targets — nothing below needs it.
-.PHONY: pre-commit build
-build: $(CARGO_BIN) $(CORAL_ROUTER_BIN) ## Build guidance and coral-router binaries
+# Codanna loop: index → fix. `codanna fix` runs the mechanical fix loop
+# over files changed since the last index (see `codanna fix --help`).
+# The coral-router build stays available via `router*` targets.
+.PHONY: pre-commit codanna-fix
+codanna-fix: $(CODANNA_INDEX) ## Run the codanna mechanical fix loop to fixpoint
+	$(Q)codanna fix
+	$(Q)echo "✓ Fix loop complete."
 
-pre-commit: STRUCTURE.md $(CARGO_BIN) ## Regenerate the guidance mirror
-	$(Q)$(CARGO_BIN) sync --workspace .
+pre-commit: codanna-fix ## Run codanna fix; ready to commit
 	$(Q)echo "✓ All checks passed. Ready to commit."
 

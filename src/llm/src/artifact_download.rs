@@ -11,16 +11,16 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use super::artifact::{
-    invoke_download_plan_callback, invoke_progress_callback, model_artifact_url, ArtifactBody,
-    ArtifactDownloadError, ArtifactFetchError, ArtifactFetchResponse, ModelArtifact,
-    ModelArtifactSource,
+    ArtifactBody, ArtifactDownloadError, ArtifactFetchError, ArtifactFetchResponse, ModelArtifact,
+    ModelArtifactSource, invoke_download_plan_callback, invoke_progress_callback,
+    model_artifact_url,
 };
 use super::artifact_resolve::{
-    filesystem_error, has_valid_complete_marker, invalid_input, validate_artifact,
-    write_complete_marker, NormalizedOptions, SourceManifest,
+    NormalizedOptions, SourceManifest, filesystem_error, has_valid_complete_marker, invalid_input,
+    validate_artifact, write_complete_marker,
 };
 use crate::artifact_error::{ArtifactError, FailureKind};
-use crate::artifact_lock::{acquire_artifact_cache_lock, LockError};
+use crate::artifact_lock::{LockError, acquire_artifact_cache_lock};
 
 // ---------------------------------------------------------------------------
 // Download.

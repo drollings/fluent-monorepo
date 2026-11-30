@@ -43,7 +43,7 @@ impl HostEquivalence {
     };
 }
 
-fn is_loopback_ipv4(host: &str) -> bool {
+pub(crate) fn is_loopback_ipv4(host: &str) -> bool {
     // Strict 127/8 dotted-quad check. Prefix matching would misclassify
     // DNS names like `127.0.0.1.evil.example` as loopback.
     let mut parts = host.split('.');
@@ -95,29 +95,56 @@ pub fn hosts_equivalent_with(a: &str, b: &str, opts: HostEquivalence) -> bool {
 }
 
 pub fn is_private_ip(host: &str) -> bool {
-    let h = host.trim();
+    let h = host.trim().trim_end_matches('.');
     let h = h.strip_prefix('[').unwrap_or(h);
     let h = h.strip_suffix(']').unwrap_or(h);
-
-    if h.starts_with("10.")
-        || h.starts_with("192.168.")
-        || h.starts_with("169.254.")
-        || h.starts_with("0.")
-    {
-        return true;
+    let h = h.trim_end_matches('.');
+    if h.is_empty() {
+        return false;
     }
-    if h.starts_with("172.") {
-        let parts: Vec<&str> = h.split('.').collect();
-        if parts.len() >= 2 {
-            if let Ok(second) = parts[1].parse::<u8>() {
-                if (16..=31).contains(&second) {
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        match ip {
+            std::net::IpAddr::V4(v4) => {
+                if v4.is_loopback() {
+                    return false;
+                }
+                if v4.is_private() || v4.is_link_local() || v4.is_unspecified() {
                     return true;
                 }
+                return v4.octets()[0] == 0;
+            }
+            std::net::IpAddr::V6(v6) => {
+                if v6.is_loopback() || v6.is_unspecified() {
+                    return false;
+                }
+                if let Some(mapped) = v6.to_ipv4_mapped() {
+                    if mapped.is_loopback() {
+                        return false;
+                    }
+                    if mapped.is_private() || mapped.is_link_local() {
+                        return true;
+                    }
+                }
+                let seg = v6.segments();
+                if (seg[0] & 0xfe00) == 0xfc00 {
+                    return true;
+                }
+                return (seg[0] & 0xffc0) == 0xfe80;
             }
         }
     }
+    // Failed to parse but looks numeric (hex/decimal/octal bypass forms):
+    // block rather than allow.
     let lower = h.to_lowercase();
-    lower.starts_with("fc") || lower.starts_with("fd") || lower.starts_with("fe80")
+    lower.chars().all(|c| {
+        c.is_ascii_hexdigit()
+            || c == '.'
+            || c == ':'
+            || c == 'x'
+            || c == 'X'
+            || c == 'o'
+            || c == 'O'
+    })
 }
 
 /// Extract the host and optional port from a URL
@@ -129,6 +156,8 @@ pub fn extract_host_and_port(url: &str) -> (&str, Option<&str>) {
     let Some(rest) = url.split("://").nth(1) else {
         return (url, None);
     };
+    // Strip userinfo (`user:pass@host`): the host follows the last `@`.
+    let rest = rest.rsplit('@').next().unwrap_or(rest);
     if let Some(after) = rest.strip_prefix('[') {
         if let Some(end) = after.find(']') {
             let host = &after[..end];

@@ -5,8 +5,9 @@ use common_core::sync::lock;
 use fluent_llm::backend::{BackendCaps, InferenceBackend, InferenceRegistry};
 use fluent_llm::client::ChatBackend;
 use fluent_llm::runtime::LlmWeights;
-use fluent_llm::{BatchEmbedding, ChatMessage, EmbeddingError, EmbeddingProvider, LlmError};
+use fluent_llm::{ChatMessage, LlmError};
 use fluent_wvr::prelude::*;
+use search_vector::embed::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
 
 use crate::pipeline_types::{PipelineStage, StageDecision, StageVerdict};
 

@@ -1,4 +1,5 @@
 use super::*;
+use common_core::hash::content_hash_with_model;
 use common_core::http::test_http_client;
 
 /// Timeout-free HTTP client for loopback-mock tests: the providers default

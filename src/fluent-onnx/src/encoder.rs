@@ -53,7 +53,7 @@ pub fn mean_pool(hidden: &[f32], mask: &[i64], seq: usize, dims: usize) -> Vec<f
 mod ort_encoder {
     use std::sync::{Arc, Mutex};
 
-    use fluent_llm::embeddings::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
+    use search_vector::embed::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
 
     use crate::config::OnnxConfig;
     use crate::error::OrtError;

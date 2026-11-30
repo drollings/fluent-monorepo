@@ -18,8 +18,16 @@
 //! the `NodeId`-keyed store seam over `HnswIndex` plus brute-force KNN);
 //! scalar kernels in the dependency-free `vector_math` leaf; top-K in
 //! `common_core::score`; reciprocal-rank fusion in `search_vector::math`.
+//!
+//! Canonical homes (pinned by `tests/contract_home.rs`, never duplicated):
+//! the provider contract, batch shape, and storage seam in `crate::embed`;
+//! scalar kernels in `vector_math`; top-K selection in
+//! `common_core::score`; the content-hash key in `common_core::hash`.
+//! `fluent-llm` re-exports the contract paths as documented compatibility
+//! shims — new consumer code imports `search_vector::embed` directly.
 
 pub mod db;
+pub mod embed;
 pub mod hnsw;
 pub mod key_index;
 pub mod math;
@@ -27,9 +35,14 @@ pub mod salience;
 pub mod vector_index;
 pub mod vector_store;
 
+pub use embed::{
+    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
+    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding, SqliteEmbeddingStore,
+    check_embed_batch_output, validate_embed_batch,
+};
 pub use math::QuantizedEmbedding;
 pub use salience::{
-    pagerank, personalized_pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS,
+    NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS, pagerank, personalized_pagerank,
 };
 pub use vector_index::{BruteForceStore, HnswVectorIndex, VectorStore};
 pub use vector_store::{SearchResult, VectorDbError, VectorDocStore};

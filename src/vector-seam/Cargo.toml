@@ -1,0 +1,8 @@
+[package]
+name = "vector-seam"
+version.workspace = true
+edition.workspace = true
+description = "Zero-dependency search seams behind the vector backends (vector similarity + lexical text)"
+
+[lints]
+workspace = true

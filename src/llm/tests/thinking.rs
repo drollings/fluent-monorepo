@@ -73,7 +73,10 @@ fn strip_plain_thinking_blocks() {
         strip_thinking_blocks("Hello  thinking let me think response\n result"),
         "Hello  result"
     );
-    assert_eq!(strip_thinking_blocks(" thinking unclosed"), "");
+    assert_eq!(
+        strip_thinking_blocks(" thinking unclosed"),
+        " thinking unclosed"
+    );
     assert_eq!(
         strip_thinking_blocks("normal text response here"),
         "normal text response here"

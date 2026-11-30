@@ -13,8 +13,8 @@ use fluent_wvr::WvrRuntime;
 
 use crate::client::LlmClient;
 use crate::decision::{
-    decide_verdict, CacheKeyInput, DecideRequest, Decision, DecisionCache, DecisionError,
-    DecisionOption, Question, QuestionSpec,
+    CacheKeyInput, DecideRequest, Decision, DecisionCache, DecisionError, DecisionOption, Question,
+    QuestionSpec, decide_verdict,
 };
 
 /// Owned bulk job: the rendered prompt plus everything decoding needs.

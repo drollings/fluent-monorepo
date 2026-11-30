@@ -705,11 +705,7 @@ fn discover_config_json(model_path: &Path) -> Option<PathBuf> {
         model_path.parent()?.join("..")
     };
     let up = parent.join("config.json");
-    if up.is_file() {
-        Some(up)
-    } else {
-        None
-    }
+    if up.is_file() { Some(up) } else { None }
 }
 
 // ── Role-based fleet declarations ────────────────────────────────────────────

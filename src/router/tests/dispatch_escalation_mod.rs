@@ -3,7 +3,8 @@ use serde_json::Value;
 
 use std::collections::HashMap;
 
-use fluent_llm::{ChatMessage, EmbeddingProvider, LlmError};
+use fluent_llm::{ChatMessage, LlmError};
+use search_vector::embed::EmbeddingProvider;
 
 use super::assemble::{parse_subtask_array, summarize_votes};
 use crate::config::FrontierConfig;
@@ -462,7 +463,7 @@ fn question_ladder() -> (
         },
     );
     let store = std::sync::Arc::new(InMemoryWorkflowStore::new());
-    let embedder: std::sync::Arc<dyn fluent_llm::EmbeddingProvider> =
+    let embedder: std::sync::Arc<dyn search_vector::embed::EmbeddingProvider> =
         std::sync::Arc::new(crate::test_stubs::HashEmbedder::new(64));
     let recorder = WorkflowRecorder::new(
         std::sync::Arc::clone(&store) as std::sync::Arc<dyn WorkflowStore>,

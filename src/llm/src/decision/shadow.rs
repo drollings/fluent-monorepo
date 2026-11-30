@@ -13,7 +13,7 @@ use common_core::sync::lock;
 use fluent_wvr::wrapper::{ComponentAdapter, ExecuteFn, Instrumented};
 use fluent_wvr::{WorkContext, WorkOutput, WvrComponent};
 
-use crate::decision::{decide_verdict, Decision, ThresholdSet, Verdict};
+use crate::decision::{Decision, ThresholdSet, Verdict, decide_verdict};
 
 /// What the shadow decision would have done, had it been authoritative.
 #[derive(Debug, Clone, PartialEq)]

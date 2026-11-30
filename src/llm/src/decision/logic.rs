@@ -33,8 +33,8 @@ use fluent_wvr::WvrComponent;
 
 use crate::client::LlmClient;
 use crate::decision::{
-    confidence_act, decide_aggregated, decide_all, match_text_label, rank_score, Decision, FlowAsk,
-    Question, QuestionSpec,
+    Decision, FlowAsk, Question, QuestionSpec, confidence_act, decide_aggregated, decide_all,
+    match_text_label, rank_score,
 };
 
 /// One [`VArm`] dispatch-table arm: the labels that select it plus its handler.

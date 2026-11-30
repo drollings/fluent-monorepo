@@ -107,6 +107,25 @@ fn knn_brute_force_empty_candidates() {
     assert!(results.is_empty(), "expected empty");
 }
 
+/// Degenerate-vector pin: a zero-magnitude vector quantizes without NaN and
+/// reads similarity `0.0` against anything — it can never gate, cache, or
+/// filter on its own magnitude.
+#[test]
+fn zero_magnitude_vectors_never_score() {
+    let zero = QuantizedEmbedding::from_f32(&[0.0, 0.0, 0.0]);
+    let restored = zero.to_f32();
+    assert!(restored.iter().all(|v| v.is_finite()), "no NaN/Inf");
+    assert_eq!(
+        cosine_similarity_q8(&zero, &QuantizedEmbedding::from_f32(&[1.0, 0.0, 0.0])),
+        0.0
+    );
+    assert_eq!(
+        cosine_similarity_f32(&[0.0, 0.0], &[1.0, 0.0]),
+        0.0,
+        "zero magnitude maps to 0.0, never NaN"
+    );
+}
+
 #[test]
 fn knn_brute_force_stable_tie_order_and_truncate() {
     // M0: mirrors GuidanceDb's `brute_force_order_truncation_and_tie_winner`.

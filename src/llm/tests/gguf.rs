@@ -766,53 +766,7 @@ async fn falls_back_from_gpu_init_to_cpu() {
 }
 
 #[tokio::test]
-async fn packaged_backend_fallback_and_model_retry_on_cpu() {
-    // CPU-only failure drops to the packaged backend with offload disabled.
-    let fix = fixture(StubOptions {
-        fail_cpu: true,
-        ..Default::default()
-    });
-    let model = GgufEmbedding::new(
-        test_entry(),
-        GgufModelOptions {
-            model_cache_dir: Some(fix.cache_dir.path().to_path_buf()),
-            device: Device::Cpu,
-        },
-        fix.dependencies,
-    )
-    .unwrap();
-    let progress: Arc<Mutex<Vec<EmbeddingProgress>>> = Arc::new(Mutex::new(Vec::new()));
-    let hook = Arc::clone(&progress);
-    model
-        .embed_texts(
-            &["value".to_string()],
-            EmbedPurpose::Document,
-            Some(&move |event| hook.lock().unwrap().push(event)),
-        )
-        .await
-        .unwrap();
-    let warnings: Vec<String> = progress
-        .lock()
-        .unwrap()
-        .iter()
-        .filter_map(|event| match event {
-            EmbeddingProgress::Warning { message, .. } => Some(message.clone()),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        warnings.iter().any(|message| message.contains("CPU-only")),
-        "packaged-backend warning required, got {warnings:?}"
-    );
-    {
-        let calls = fix.calls.lock().unwrap();
-        assert_eq!(
-            calls.llama_gpus,
-            vec![GpuSelection::Cpu, GpuSelection::Auto]
-        );
-    }
-    model.dispose().await;
-
+async fn model_retry_on_cpu_after_gpu_failure() {
     // GPU model-load failure retries once on CPU with one artifact resolve.
     let retry = fixture(StubOptions {
         fail_first_model: true,

@@ -347,28 +347,20 @@ fn m10_1_truncate_within_budget() {
         max_overshoot = max_overshoot.max(out_est.saturating_sub(budget));
         truncated += 1;
     }
-    // Locked (measured HEAD values; see CALIBRATION.md). The ceiling is
-    // multibyte-driven (see `m10_1_truncate_multibyte_attribution`): ASCII
-    // truncations overshoot by ~1 (the `...` suffix), CJK/emoji by ~100.
+    // Locked post-fix: `truncate_to_budget` counts chars (not bytes) and
+    // budgets the `...` suffix, so every truncation holds the budget.
     assert_eq!(truncated, 196, "truncation coverage moved");
-    assert_eq!(
-        max_overshoot, 10,
-        "overshoot ceiling moved: {max_overshoot}"
-    );
+    assert_eq!(max_overshoot, 0, "overshoot ceiling moved: {max_overshoot}");
 }
 
 #[test]
 fn m10_1_truncate_multibyte_attribution() {
-    // Attribution for the corpus overshoot: `truncate_to_budget` scales
-    // `text.len()` (BYTES) but keeps that many CHARS, so multibyte text
-    // keeps ~3-4x too much. ASCII-only truncations hold the budget; CJK-only
-    // ones do not. Locked as the cause record (see CALIBRATION.md); the
-    // one-line fix (`chars().count()` instead of `len()`) is follow-up work,
-    // not an M10 production change.
+    // Post-fix attribution: `truncate_to_budget` scales by char count and
+    // budgets the `...` suffix, so ASCII/CJK/emoji all hold the budget.
     for (name, text, want) in [
-        ("ascii", "word ".repeat(200), 1u64),
-        ("cjk", "漢".repeat(300), 102u64),
-        ("emoji", "😀".repeat(200), 101u64),
+        ("ascii", "word ".repeat(200), 0u64),
+        ("cjk", "漢".repeat(300), 0u64),
+        ("emoji", "😀".repeat(200), 0u64),
     ] {
         let est = estimate_tokens(&text);
         let budget = (est / 2).max(1);

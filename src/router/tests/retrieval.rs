@@ -1,5 +1,6 @@
 use super::*;
 use crate::ranking::{SalienceSignal, SalienceSource};
+use search_vector::embed::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
 use std::collections::HashMap;
 
 /// A deterministic synonym-aware embedder (the M5 paraphrase axis): function
@@ -8,7 +9,15 @@ use std::collections::HashMap;
 struct SynonymProvider;
 
 impl EmbeddingProvider for SynonymProvider {
-    fn embed(&self, text: &str) -> Option<Vec<f32>> {
+    fn name(&self) -> &'static str {
+        "test-synonym"
+    }
+
+    fn dimensions(&self) -> u32 {
+        16
+    }
+
+    fn embed(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
         let mut v = vec![0.0f32; 16];
         for tok in text.split_whitespace() {
             let dim = match tok.to_lowercase().as_str() {
@@ -20,7 +29,19 @@ impl EmbeddingProvider for SynonymProvider {
             };
             v[dim] += 1.0;
         }
-        Some(v)
+        Ok(v)
+    }
+
+    fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+        let mut flat = Vec::new();
+        for t in texts {
+            flat.extend_from_slice(&self.embed(t)?);
+        }
+        Ok(BatchEmbedding {
+            flat,
+            count: texts.len(),
+            dims: 16,
+        })
     }
 }
 
@@ -213,13 +234,38 @@ struct FixedProvider {
     region_embs: Vec<Vec<f32>>,
 }
 impl EmbeddingProvider for FixedProvider {
-    fn embed(&self, text: &str) -> Option<Vec<f32>> {
+    fn name(&self) -> &'static str {
+        "test-fixed"
+    }
+
+    fn dimensions(&self) -> u32 {
+        2
+    }
+
+    fn embed(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
         if text == "QUERY" {
-            return self.q.clone();
+            return self.q.clone().ok_or_else(|| {
+                EmbeddingError::RequestFailed("fixed provider has no query vector".to_string())
+            });
         }
         text.strip_prefix("REGION")
             .and_then(|n| n.parse::<usize>().ok())
             .and_then(|i| self.region_embs.get(i).cloned())
+            .ok_or_else(|| {
+                EmbeddingError::RequestFailed("fixed provider has no region vector".to_string())
+            })
+    }
+
+    fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+        let mut flat = Vec::new();
+        for t in texts {
+            flat.extend_from_slice(&self.embed(t)?);
+        }
+        Ok(BatchEmbedding {
+            flat,
+            count: texts.len(),
+            dims: 2,
+        })
     }
 }
 
@@ -274,6 +320,76 @@ fn moved_fuzzy_search_filters_nonpositive() {
         region_embs: vec![],
     }));
     assert!(dead.search("QUERY", 5).is_empty(), "expected empty");
+}
+
+#[test]
+fn fuzzy_index_maps_embed_errors_to_miss_not_error() {
+    // Fail-open pin: a region whose embed fails is skipped (`false`, never
+    // an error or panic), and a query whose embed fails searches empty.
+    let mut idx = InMemoryFuzzyIndex::new(Arc::new(FixedProvider {
+        q: Some(vec![1.0, 0.0]),
+        region_embs: vec![],
+    }));
+    let inserted = idx.insert(Span { start: 0, end: 5 }, "REGION0");
+    assert!(!inserted, "embed Err must map to false, never propagate");
+    assert!(
+        idx.search("QUERY", 5).is_empty(),
+        "no regions stored, so nothing matches"
+    );
+    let dead = InMemoryFuzzyIndex::new(Arc::new(FixedProvider {
+        q: None,
+        region_embs: vec![],
+    }));
+    assert!(
+        dead.search("QUERY", 5).is_empty(),
+        "query Err must map to empty, never propagate"
+    );
+}
+
+/// Calibration pin for the fuzzy gate (`score > 0.0` + top-k): a paraphrase
+/// region fires while an antonym/opposite region must never fire, on the same
+/// query. q=(1,0): identical (sim 1.0) and near (sim ~0.99) survive;
+/// opposite (sim -1.0) and zero (sim 0.0) are filtered, never served.
+#[test]
+fn fuzzy_gate_fires_paraphrase_and_never_fires_antonym() {
+    let provider = Arc::new(FixedProvider {
+        q: Some(vec![1.0, 0.0]),
+        region_embs: vec![
+            vec![1.0, 0.0],
+            vec![0.99, 0.01],
+            vec![-1.0, 0.0],
+            vec![0.0, 0.0],
+        ],
+    });
+    let mut idx = InMemoryFuzzyIndex::new(provider);
+    for (i, start) in [0usize, 10, 20, 30].iter().enumerate() {
+        idx.insert(
+            Span {
+                start: *start,
+                end: *start + 5,
+            },
+            &format!("REGION{i}"),
+        );
+    }
+    let hits = idx.search("QUERY", 10);
+    let spans: Vec<Span> = hits.iter().map(|h| h.span).collect();
+    assert!(
+        spans.contains(&Span { start: 0, end: 5 }),
+        "identical region fires"
+    );
+    assert!(
+        spans.contains(&Span { start: 10, end: 15 }),
+        "near-paraphrase region fires"
+    );
+    assert!(
+        !spans.contains(&Span { start: 20, end: 25 }),
+        "opposite (sim -1.0) must never fire"
+    );
+    assert!(
+        !spans.contains(&Span { start: 30, end: 35 }),
+        "zero (sim 0.0) must never fire"
+    );
+    assert_eq!(hits.len(), 2, "only the positive pair survives");
 }
 
 #[test]

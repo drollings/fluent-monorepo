@@ -16,17 +16,13 @@
 *.log
 
 .claude
-.guidance-context
 
-# guidance test_passed marker (auto-generated)
-.guidance/.marks/
-.guidance/.snap
-.guidance/src
-.guidance-cpp-build/
-.guidance/bin/
-.guidance/capabilities
-.guidance/skills
-bin/guidance-cpp
+# codanna
+.codanna/
+.codanna/index/
+.codanna-test-local/
+.fastembed_cache
+.logs/
 
 env/coral-router.json
 
@@ -39,9 +35,6 @@ env/coral-router.json
 **/*.pyc
 **/*.pyx
 **/__pycache__
-
-# Zig
-zig/zig-*
 
 # Rust
 .cargo/

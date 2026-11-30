@@ -107,8 +107,8 @@ pub struct Decision {
 impl Decision {
     /// Build from a label plus its probability distribution.
     ///
-    /// `distribution` need not be sorted; probabilities should sum to ~1.0.
-    /// Fails with `Decode` when the label is absent or the distribution is empty.
+    /// Rejects empty, label-absent, non-finite, negative, and all-zero
+    /// inputs with `Decode`.
     pub fn from_distribution(
         label: &str,
         distribution: Vec<(String, f64)>,
@@ -123,6 +123,17 @@ impl Decision {
         if !distribution.iter().any(|(l, _)| l == label) {
             return Err(DecisionError::Decode(format!(
                 "label {label:?} not in distribution"
+            )));
+        }
+        if distribution.iter().any(|(_, p)| !p.is_finite() || *p < 0.0) {
+            return Err(DecisionError::Decode(
+                "distribution has non-finite or negative mass".to_string(),
+            ));
+        }
+        let total: f64 = distribution.iter().map(|(_, p)| *p).sum();
+        if !total.is_finite() || total <= 0.0 {
+            return Err(DecisionError::Decode(format!(
+                "distribution mass {total} not positive"
             )));
         }
         let mut sorted = distribution.clone();
@@ -181,14 +192,13 @@ impl Decision {
 /// [`normalized_inverse_entropy`]: normalized inverse entropy (`1 - H(p)/ln(K)`,
 /// clamped to `[0, 1]`) over a probability slice: `1.0` is fully peaked,
 /// `0.0` is uniform.
-/// Order-independent (entropy sums over entries); the slice need not be
-/// sorted despite the historical `sorted_desc` name. Returns `1.0` for a
-/// single option or an empty/degenerate slice — fully concentrated by
-/// definition, and `ln(1) == 0` must never divide. Inputs should be
-/// finite, non-negative probabilities summing to ~1.0; unnormalized
-/// inputs clamp into `[0, 1]` in release (debug asserts catch them).
+/// Order-independent. Empty is unmeasurable (`0.0` fail-closed); a single
+/// option is fully concentrated (`1.0`).
 #[must_use]
 pub fn normalized_inverse_entropy(probs: &[f64]) -> f64 {
+    if probs.is_empty() {
+        return 0.0;
+    }
     debug_assert!(
         probs.iter().all(|p| p.is_finite() && *p >= 0.0),
         "normalized_inverse_entropy expects finite non-negative probabilities"
@@ -379,7 +389,12 @@ pub fn noul_p_yes(decision: &Decision) -> Option<f64> {
         .distribution
         .iter()
         .find(|(label, _)| label == "Yes")
-        .map(|(_, p)| (p / total).clamp(0.0, 1.0))
+        .and_then(|(_, p)| {
+            if !p.is_finite() {
+                return None;
+            }
+            Some((p / total).clamp(0.0, 1.0))
+        })
 }
 
 /// Ordinal moment of a Score distribution in rung-index units (`ScoreMoment`).

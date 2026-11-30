@@ -18,14 +18,14 @@
 //! documents the per-pass batch bound. Changing any row's value affects
 //! only its own layer.
 
-pub use crate::decision::logic::MAX_LOGIC_BATCH;
 pub use crate::decision::MAX_DECISION_OPTIONS;
 pub use crate::decision::MAX_DECISION_PROMPT_BYTES;
-pub use crate::embeddings::{CACHE_SHARDS, DEFAULT_CACHE_LIMIT};
+pub use crate::decision::logic::MAX_LOGIC_BATCH;
 /// Local fan-out ceiling: only with `local-inference` (its source,
 /// `gguf::DEFAULT_PARALLELISM_CAP`, is gated too).
 #[cfg(feature = "local-inference")]
 pub use crate::gguf::DEFAULT_PARALLELISM_CAP;
+pub use search_vector::embed::{CACHE_SHARDS, DEFAULT_CACHE_LIMIT};
 
 /// Residency engine per-pass eviction bound. Canonical owner is this table:
 /// the engine (`runtime::LlmResidencyEngine`) takes `evict_batch` as a

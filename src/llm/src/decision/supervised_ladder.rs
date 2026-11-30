@@ -45,7 +45,7 @@ use fluent_wvr::{
 };
 
 use crate::decision::rungs::{
-    batch_registration_error, completed_output, LadderInputs, ModelRung, Rung, PREFIX_WAVE_SIZE,
+    LadderInputs, ModelRung, PREFIX_WAVE_SIZE, Rung, batch_registration_error, completed_output,
 };
 use crate::decision::{
     Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport, DecodeDecisionUnit,

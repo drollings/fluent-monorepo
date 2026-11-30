@@ -164,8 +164,8 @@ fn userinfo_tricks_fail_closed() {
     let transport = DecisionTransport::local_only();
     for url in [
         "http://127.0.0.1@evil.invalid/",
-        "http://user@127.0.0.1:8080/",
         "http://127.0.0.1%09@evil.invalid/",
+        "http://user@evil.invalid/",
     ] {
         assert!(
             transport
@@ -176,6 +176,11 @@ fn userinfo_tricks_fail_closed() {
             "{url}"
         );
     }
+    // Legitimate userinfo with a loopback host parses to the host, not the
+    // user: still local.
+    transport
+        .prepare("http://user@127.0.0.1:8080/", "m", pii_prompt())
+        .expect("userinfo with loopback host is local");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

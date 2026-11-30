@@ -11,7 +11,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Instant;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::decision::backend::{BatchFuture, DecideBackend, DecideRequest};
 use crate::decision::transport::DecisionTransport;
@@ -352,6 +352,11 @@ pub fn decision_from_answer(
                 .get("noul")
                 .and_then(Value::as_f64)
                 .ok_or_else(|| DecisionError::Decode("noul has no probability".to_string()))?;
+            if !p_no.is_finite() {
+                return Err(DecisionError::Decode(
+                    "noul probability not finite".to_string(),
+                ));
+            }
             let label = if p_no >= 0.5 { "No" } else { "Yes" };
             Decision::from_distribution(
                 label,

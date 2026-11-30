@@ -8,11 +8,11 @@
 //! caller's fail-closed default, never to an exception-shaped
 //! verdict.
 
-use crate::decision::{
-    confidence_act, decide_all, match_text_label, rank_score, route_hierarchical, Decision,
-    Question, QuestionSpec, MAX_DECISION_OPTIONS,
-};
 use crate::LlmClient;
+use crate::decision::{
+    Decision, MAX_DECISION_OPTIONS, Question, QuestionSpec, confidence_act, decide_all,
+    match_text_label, rank_score, route_hierarchical,
+};
 
 /// Shared ask parameters for the flow helpers: question identity,
 /// act gate, and per-call timeout. The act gate is producer self-doubt

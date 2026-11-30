@@ -105,6 +105,9 @@ pub(crate) async fn post_chat_json_async(
     timeout: std::time::Duration,
     model: &str,
 ) -> Result<serde_json::Value, LlmError> {
+    if let Err(e) = crate::url::validate_https_or_local_http(url) {
+        return Err(LlmError::Api(e.to_string()));
+    }
     let client = shared_http_client();
     let body_str = serde_json::to_string(body).map_err(|e| LlmError::Api(e.to_string()))?;
 

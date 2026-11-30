@@ -843,6 +843,37 @@ pub fn hnsw_lookup_filtered(
     }
 }
 
+/// [`vector_seam::VectorSearch`] over the cosine graph: the HNSW leg of the
+/// backend conformance suite. Distances map to similarity at the seam
+/// (`distance_to_similarity`); dimension mismatches skip at the door so a
+/// mixed corpus can neither poison nor panic the graph.
+impl vector_seam::VectorSearch for HnswIndex {
+    fn insert(&self, node_id: i64, embedding: &[f32]) {
+        let dims = self.dims();
+        if dims != 0 && embedding.len() != dims {
+            return;
+        }
+        HnswIndex::insert(self, node_id, embedding);
+    }
+
+    fn search(&self, query: &[f32], k: usize) -> Vec<(i64, f32)> {
+        if query.is_empty() || k == 0 {
+            return Vec::new();
+        }
+        let dims = self.dims();
+        if dims != 0 && query.len() != dims {
+            return Vec::new();
+        }
+        hnsw_lookup(self, query, k)
+            .map(|resolved| crate::math::scored_hits(resolved, crate::math::distance_to_similarity))
+            .unwrap_or_default()
+    }
+
+    fn len(&self) -> usize {
+        HnswIndex::len(self)
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/hnsw.rs"]
 mod tests;
@@ -874,3 +905,7 @@ mod hnsw_crossover_probe;
 #[cfg(test)]
 #[path = "../tests/hnsw_build_params.rs"]
 mod hnsw_build_params_probe;
+
+#[cfg(test)]
+#[path = "../tests/seam_conformance.rs"]
+mod seam_conformance_tests;

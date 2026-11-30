@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::decision::{control_fires, ThresholdSet};
+use crate::decision::{ThresholdSet, control_fires};
 
 /// `CaseOrigin`: where a label came from. There is deliberately no model-output variant:
 /// model predictions are measurements to calibrate, never ground truth.

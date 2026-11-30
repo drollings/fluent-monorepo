@@ -1,0 +1,18 @@
+[package]
+name = "vector-tantivy"
+version.workspace = true
+edition.workspace = true
+description = "Tantivy lexical text-search backend behind the vector-seam contract"
+autotests = false
+
+[dependencies]
+vector-seam = { path = "../vector-seam" }
+tantivy = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+vector-sqlite = { path = "../vector-sqlite" }
+
+[lints]
+workspace = true

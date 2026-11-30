@@ -18,7 +18,7 @@ use std::path::PathBuf;
 #[cfg(feature = "local-inference")]
 use std::sync::Arc;
 
-use crate::catalog::{get_embedding_model_catalog_entry, EmbeddingBackend};
+use crate::catalog::{EmbeddingBackend, get_embedding_model_catalog_entry};
 use crate::embeddings::{EmbeddingError, EmbeddingProvider};
 /// Local weight construction: only with `local-inference`. Without it
 /// the LlamaCpp arm below reports unwired (same as ONNX/static).

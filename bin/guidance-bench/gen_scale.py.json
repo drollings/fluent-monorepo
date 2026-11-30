@@ -1,9 +1,0 @@
-GHDR1 src=bin/guidance-bench/gen_scale.py	body=3492156be24552b2292a31ccd7e75529539817c40d7e31bd554d6835e6117437	srchash=bc4b257e9996c0d3ab9e07d2dc30b1130893c2c1c9289b2d23e065a20223e362	comp=parser=dd0d357a727fbcefd00167a1eaf4a59bdd464420df60daadcccf14f2d640339e,policy.mechanical=01f3f0758e27dd1f450184bbbbb0b060676c5c442cbb15866230c919dfc65807,policy.scope=d53d18c23212ea7b6300594bb89bce60218f6eff2b9d628b8cc42d3e79bbd5ab,schema=a4b6064b23dbaa408b171b0fed5628afa267ef40a4f5a806ae2405e85fa6f1c4
-{
-  "comment": "!/usr/bin/env python3",
-  "meta": {
-    "language": "python",
-    "module": ".opt.src.rust.monorepo...bin.guidance-bench.gen_scale",
-    "source": "bin/guidance-bench/gen_scale.py"
-  }
-}

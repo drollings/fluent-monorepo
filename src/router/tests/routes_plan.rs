@@ -402,7 +402,7 @@ fn replay_test_recorder() -> (
     use crate::ledger::workflow_replay::{ReplayConfig, WorkflowRecorder};
     use crate::ledger::workflow_store::{InMemoryWorkflowStore, WorkflowStore};
     let store = std::sync::Arc::new(InMemoryWorkflowStore::new());
-    let embedder: std::sync::Arc<dyn fluent_llm::EmbeddingProvider> =
+    let embedder: std::sync::Arc<dyn search_vector::embed::EmbeddingProvider> =
         std::sync::Arc::new(HashEmbedder::new(64));
     let recorder = std::sync::Arc::new(WorkflowRecorder::new(
         std::sync::Arc::clone(&store) as std::sync::Arc<dyn WorkflowStore>,

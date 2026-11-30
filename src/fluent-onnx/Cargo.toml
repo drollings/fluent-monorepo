@@ -19,6 +19,10 @@ live-ai = []
 
 [dependencies]
 fluent-llm = { path = "../llm", features = ["local-inference"] }
+# Unified embedding contract (trait + batch shape + errors): the encoder
+# implements `search-vector::embed::EmbeddingProvider` directly instead of
+# via the `fluent-llm` re-export.
+search-vector = { path = "../search-vector" }
 common-core = { path = "../common-core" }
 # Scalar cosine kernel (dependency-free leaf — no sqlite/HNSW weight).
 vector-math = { path = "../vector-math" }

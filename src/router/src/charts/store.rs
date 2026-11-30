@@ -16,7 +16,7 @@ use fluent_db::store::SqliteStore;
 use search_vector::hnsw::{HnswIndex, HnswIndexHandle};
 // Canonical vector-math import (M4: the search-vector math shim is deleted;
 // the owner `search_vector::math` is consumed directly).
-use fluent_llm::EmbeddingProvider;
+use search_vector::embed::EmbeddingProvider;
 use search_vector::math::{
     distance_to_similarity_clamped, knn_brute_force, scored_hits, try_bytes_to_vec, vec_to_bytes,
 };

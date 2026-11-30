@@ -15,13 +15,14 @@
 //! These exercise the *whole* path — store seams + worker + audit — not just a
 //! single store method in isolation.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use fluent_llm::client::ChatBackend;
-use fluent_llm::{BatchEmbedding, ChatMessage, EmbeddingError, EmbeddingProvider, LlmError};
+use fluent_llm::{ChatMessage, LlmError};
 use fluent_types::{NodeId, OverlayKind, OverlayStatus};
+use search_vector::embed::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
 
 use crate::ledger::overlay_worker::{OverlayWorker, OverlayWorkerConfig};
 use crate::node_store::{ContentNodeStore, LLM_OVERLAY_META_KEY};

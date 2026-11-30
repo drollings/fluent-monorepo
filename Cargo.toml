@@ -1,15 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "src/xtask",
     "src/fluent-wvr",
     "src/fluent-wvr-macros",
     "src/fluent-wvr-testutil",
     "src/fluent-concurrency",
     "src/llm",
-    "src/bin/guidance",
-    "src/guidance",
-    "src/guidance-bench",
     "src/dag",
     "src/fluent-mcp",
     "src/types",
@@ -17,6 +13,9 @@ members = [
     "src/audio-pcm",
     "src/vector-math",
     "src/search-vector",
+    "src/vector-seam",
+    "src/vector-sqlite",
+    "src/vector-tantivy",
     "src/rdf",
     "src/knowledge",
     "src/wasm-plugin",
@@ -30,8 +29,6 @@ members = [
     "src/spacy-rs",
     "src/fluent-onnx",
     "src/fluent-egui",
-    "src/lodestar",
-    "src/bin/lodestar",
 ]
 
 [workspace.package]
@@ -171,6 +168,9 @@ which = "4"
 dirs = "7.0.0"
 hnsw_rs = "0.3"
 anndists = "0.1"
+# Lexical search backend (vector-tantivy only — never a transitive dep of
+# the vector contract, math, or sqlite crates).
+tantivy = "0.27"
 
 [workspace.lints.rust]
 warnings = "deny"

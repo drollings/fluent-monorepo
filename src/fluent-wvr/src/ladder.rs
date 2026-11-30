@@ -29,9 +29,7 @@
 //!
 //! The module ships an **async** combinator ([`first_accept_in_order`]) and a
 //! **sync** twin ([`first_accept_in_order_sync`]) with identical semantics.
-//! The sync variant exists for non-async ladders — today the `spacy-rs`
-//! synchronous annotation ladder (`run_ladder_sync`), whose rungs already
-//! return `Result<Option<_>, _>` — so a sync caller gets the same
+//! The sync variant exists for non-async ladders so sync callers get the same
 //! compiler-checked walk instead of hand-rolling the loop.
 
 use std::convert::Infallible;

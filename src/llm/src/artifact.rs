@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
@@ -21,8 +21,8 @@ use crate::artifact_lock::LockOptions;
 
 use super::artifact_download::{download_source_snapshot, safe_local_path};
 use super::artifact_resolve::{
-    create_source_manifest, normalize_options, validate_snapshot,
-    write_complete_marker_best_effort, NormalizedOptions, SourceManifest,
+    NormalizedOptions, SourceManifest, create_source_manifest, normalize_options,
+    validate_snapshot, write_complete_marker_best_effort,
 };
 
 pub use super::artifact_progress::{DownloadProgressReporter, EmbeddingProgress};

@@ -5,7 +5,7 @@ use crate::ledger::workflow_replay::{
 use crate::ledger::workflow_store::{InMemoryWorkflowStore, WorkflowStore};
 use std::sync::Arc;
 
-use fluent_llm::EmbeddingProvider;
+use search_vector::embed::EmbeddingProvider;
 
 fn unit(mut v: Vec<f32>) -> Vec<f32> {
     let n: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-9);
@@ -345,7 +345,7 @@ fn record_calibration_precision_and_replay_success() {
     let embedder = Arc::new(crate::test_stubs::HashEmbedder::new(64));
     let recorder = WorkflowRecorder::new(
         Arc::clone(&store) as Arc<dyn WorkflowStore>,
-        Some(Arc::clone(&embedder) as Arc<dyn fluent_llm::EmbeddingProvider>),
+        Some(Arc::clone(&embedder) as Arc<dyn search_vector::embed::EmbeddingProvider>),
         ReplayConfig {
             enabled: true,
             ..ReplayConfig::default()

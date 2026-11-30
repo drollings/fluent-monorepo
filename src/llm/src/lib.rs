@@ -90,53 +90,54 @@ pub use remote::{
     RemoteVlEmbedding,
 };
 pub use resolution::{
-    resolve_embedding_reference, ResolveEmbeddingReferenceOptions, EMBEDDING_ENVIRONMENT_VARIABLE,
+    EMBEDDING_ENVIRONMENT_VARIABLE, ResolveEmbeddingReferenceOptions, resolve_embedding_reference,
 };
 pub use roles::{ChatRole, RoleParseError};
 
 pub use anonymize::{
-    anonymize, anonymize_with_review, apply_redactions, apply_redactions_strict,
-    build_anonymize_map, find_redaction_spans, review_redactions, ReviewAudit, ReviewAuditSink,
-    ReviewGate, ReviewRefusal, SpanValidationError, ValidatedSpans, MAX_REVIEW_VALUE_CHARS,
+    MAX_REVIEW_VALUE_CHARS, ReviewAudit, ReviewAuditSink, ReviewGate, ReviewRefusal,
+    SpanValidationError, ValidatedSpans, anonymize, anonymize_with_review, apply_redactions,
+    apply_redactions_strict, build_anonymize_map, find_redaction_spans, review_redactions,
 };
 pub use artifact::{
-    model_artifact_url, resolve_model_artifacts, snapshot_fingerprint, snapshot_lock_path,
-    snapshot_marker_path, ArtifactBody, ArtifactDownloadError, ArtifactError, ArtifactFetchError,
-    ArtifactFetchResponse, ArtifactFetcher, ArtifactTimeouts, DownloadProgressReporter,
-    EmbeddingProgress, FailureKind, ModelArtifact, ModelArtifactDownloadProgress,
-    ModelArtifactSource, ReqwestArtifactFetcher, ResolveArtifactsOptions, ResolvedModelArtifacts,
-    SourceKind,
+    ArtifactBody, ArtifactDownloadError, ArtifactError, ArtifactFetchError, ArtifactFetchResponse,
+    ArtifactFetcher, ArtifactTimeouts, DownloadProgressReporter, EmbeddingProgress, FailureKind,
+    ModelArtifact, ModelArtifactDownloadProgress, ModelArtifactSource, ReqwestArtifactFetcher,
+    ResolveArtifactsOptions, ResolvedModelArtifacts, SourceKind, model_artifact_url,
+    resolve_model_artifacts, snapshot_fingerprint, snapshot_lock_path, snapshot_marker_path,
 };
 pub use artifact_lock::{
-    acquire_artifact_cache_lock, local_hostname, ArtifactCacheLock, LockError, LockOptions,
+    ArtifactCacheLock, LockError, LockOptions, acquire_artifact_cache_lock, local_hostname,
 };
 pub use backend::{
-    BackendCaps, BackendError, BackendLoader, ContextProfile, InferenceBackend,
-    InferenceCapability, InferenceRegistry, NamedContexts, Readiness, WellKnownBackend,
-    WellKnownBackendParseError, DEFAULT_CONTEXT_GROUP,
+    BackendCaps, BackendError, BackendLoader, ContextProfile, DEFAULT_CONTEXT_GROUP,
+    InferenceBackend, InferenceCapability, InferenceRegistry, NamedContexts, Readiness,
+    WellKnownBackend, WellKnownBackendParseError,
 };
 pub use catalog::{
-    get_embedding_model_catalog_entry, list_embedding_models, ArtifactMirror, ArtifactSources,
-    CatalogEntry, EmbeddingBackend, PinnedArtifact, DEFAULT_LOCAL_EMBEDDING,
+    ArtifactMirror, ArtifactSources, CatalogEntry, DEFAULT_LOCAL_EMBEDDING,
     DEFAULT_REMOTE_TEXT_EMBEDDING_ENDPOINT, DEFAULT_REMOTE_VL_EMBEDDING_ENDPOINT,
-    EMBEDDING_MODEL_CATALOG,
+    EMBEDDING_MODEL_CATALOG, EmbeddingBackend, PinnedArtifact, get_embedding_model_catalog_entry,
+    list_embedding_models,
 };
 pub use chat_transport::ChatTransport;
 pub use client::{
-    block_on, chat_complete_http, extract_comment_tag, is_blank_or_plausible,
-    is_malformed_response, model_name, strip_preamble, ChatBackend, LlmClient,
+    ChatBackend, LlmClient, block_on, chat_complete_http, extract_comment_tag,
+    is_blank_or_plausible, is_malformed_response, model_name, strip_preamble,
 };
 pub use constants::MAX_EMBEDDING_DIMENSIONS;
 pub use context_packer::ContextPacker;
 pub use decider::Decider;
 pub use decomposer::{Decomposer, DecomposerConfig, LocalDecomposer};
 pub use embeddings::{
-    check_embed_batch_output, create_embedding_provider, validate_embed_batch, BatchEmbedding,
-    EmbeddingError, EmbeddingProvider, NoopEmbedding, OllamaEmbedding, OpenAiEmbedding,
+    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
+    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding, OllamaEmbedding,
+    OpenAiEmbedding, SqliteEmbeddingStore, check_embed_batch_output, create_embedding_provider,
+    validate_embed_batch,
 };
 pub use factory::{
-    create_embedding_model, require_compatible_embedding, CreateModelOptions, EmbeddingIdentity,
-    RebuildField, RebuildMismatch,
+    CreateModelOptions, EmbeddingIdentity, RebuildField, RebuildMismatch, create_embedding_model,
+    require_compatible_embedding,
 };
 #[cfg(feature = "local-inference")]
 pub use gguf::{
@@ -146,11 +147,11 @@ pub use gguf::{
     GgufRuntimeLoader, GgufRuntimeModule, GpuSelection, ProductionGgufResolver, UnboundGgufRuntime,
 };
 pub use grants::{
-    ensure_remote_embedding_authorized, ElicitationDecision, ElicitationRequest, Elicitor,
-    GrantError, RemoteAuthorization, RemoteEmbeddingAuthorizationStore, RemoteEmbeddingTarget,
-    RemoteEmbeddingWorkspaceGrant, REMOTE_EMBEDDING_CAPABILITY,
+    ElicitationDecision, ElicitationRequest, Elicitor, GrantError, REMOTE_EMBEDDING_CAPABILITY,
+    RemoteAuthorization, RemoteEmbeddingAuthorizationStore, RemoteEmbeddingTarget,
+    RemoteEmbeddingWorkspaceGrant, ensure_remote_embedding_authorized,
 };
-pub use http_class::{classify_http_status, FailureClass, HttpClass};
+pub use http_class::{FailureClass, HttpClass, classify_http_status};
 pub use neutral::{
     EntityLinkScorer, OverlayContribution, OverlayError, PiiError, PiiSpan, PiiSpanDetector,
     RegexPiiDetector, Residual, ResidualKind, ResidualOverlay, RouteLabel, ScopedRegexPiiDetector,
@@ -165,8 +166,8 @@ pub use onnx_error::OrtError;
 #[cfg(feature = "local-inference")]
 pub use onnx_session::{OrtSessionRegistry, ResidencyReportEntry, SessionHandle, SessionLoader};
 pub use parse::{
-    parse_json_response, parse_rerank_output, parse_typed, repair_json, strip_json_fence,
-    JsonParseError,
+    JsonParseError, parse_json_response, parse_rerank_output, parse_typed, repair_json,
+    strip_json_fence,
 };
 pub use pii_label::{PiiLabel, PiiLabelParseError};
 pub use pii_patterns::{PatternSet, PolicySet, ScoredSpan};
@@ -176,8 +177,8 @@ pub use runtime::{
     ResidencyView, SnapshotMeta, WeightsLifecycle, WeightsTelemetry,
 };
 pub use telemetry::{
-    emit_audit, AuditKind, AuditSink, FeatureName, FnAuditSink, NoopSink, ProviderCategory,
-    TelemetryEvent, TelemetrySink, ToolName, TracingSink,
+    AuditKind, AuditSink, FeatureName, FnAuditSink, NoopSink, ProviderCategory, TelemetryEvent,
+    TelemetrySink, ToolName, TracingSink, emit_audit,
 };
-pub use thinking::{strip_think_block, strip_thinking_blocks, StreamingThinkFilter};
+pub use thinking::{StreamingThinkFilter, strip_think_block, strip_thinking_blocks};
 pub use timeouts::{PerAttemptTimeout, RemoteDefault, TotalBudget};

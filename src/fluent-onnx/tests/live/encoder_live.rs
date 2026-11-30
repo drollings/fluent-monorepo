@@ -16,7 +16,7 @@
 
 use std::path::{Path, PathBuf};
 
-use fluent_llm::embeddings::EmbeddingProvider;
+use search_vector::embed::EmbeddingProvider;
 use fluent_onnx::{OnnxConfig, OnnxTask, Quant, OrtEncoder, OrtSessionLoader, SessionLoader};
 
 fn live_encoder_dir() -> Option<PathBuf> {

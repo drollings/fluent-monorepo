@@ -207,27 +207,28 @@ fn fallback(
 
 /// Downgraded decision: the label holds 0.5, the rest splits evenly.
 /// Marked degraded: an uncalibrated prior, never a measured majority.
+/// A single candidate holds 1.0 so the mass stays normalized.
 fn downgraded(
     label: &str,
     candidates: &[&str],
     model: &str,
     version: u64,
 ) -> Result<Decision, DecisionError> {
-    let rest = if candidates.len() > 1 {
-        0.5 / (candidates.len() - 1) as f64
+    let distribution: Vec<(String, f64)> = if candidates.len() <= 1 {
+        vec![(label.to_string(), 1.0)]
     } else {
-        0.0
+        let rest = 0.5 / (candidates.len() - 1) as f64;
+        candidates
+            .iter()
+            .map(|c| {
+                if *c == label {
+                    (c.to_string(), 0.5)
+                } else {
+                    (c.to_string(), rest)
+                }
+            })
+            .collect()
     };
-    let distribution: Vec<(String, f64)> = candidates
-        .iter()
-        .map(|c| {
-            if *c == label {
-                (c.to_string(), 0.5)
-            } else {
-                (c.to_string(), rest)
-            }
-        })
-        .collect();
     let mut decision =
         Decision::from_distribution(label, distribution, model.to_string(), version, 0, false)?;
     decision.degraded = true;

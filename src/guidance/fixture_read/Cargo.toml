@@ -1,2 +1,0 @@
-[workspace]
-members = ["src/guidance", "src/common-core", "src/search-vector"]

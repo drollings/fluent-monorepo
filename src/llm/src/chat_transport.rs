@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::protocol::{ChatMessage, LlmConfig, LlmError, LlmRequestQueue};
 
 use crate::client::transport::merge_extra_params;
-use crate::client::{block_on, chat_complete_http_async, ChatBackend};
+use crate::client::{ChatBackend, block_on, chat_complete_http_async};
 
 /// Sends chat completions: direct HTTP or through a worker-pool queue.
 #[derive(Clone)]

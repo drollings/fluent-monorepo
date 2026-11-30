@@ -27,21 +27,21 @@ use fluent_db::migrate::migrate;
 use fluent_db::store::SqliteStore;
 use fluent_knowledge::views::{LedgerView, Lod, ParallelLedger};
 use fluent_llm::client::ChatBackend;
-use fluent_llm::EmbeddingProvider;
 use fluent_types::{
     AnnotationClaim, ClaimStatus, ContentHash, ContentNode, KnnHit, NodeId, OriginRole,
     OverlayKind, OverlayStatus,
 };
 use fluent_wvr::ArcIntern;
 use rusqlite::Connection;
+use search_vector::embed::EmbeddingProvider;
 use search_vector::hnsw::AdaptiveHnsw;
 use search_vector::math::knn_brute_force;
 
 use crate::ledger::annotations::AnnotationStore;
-use crate::ledger::correction_index::{upsert_correction_row, CorrectionRow};
+use crate::ledger::correction_index::{CorrectionRow, upsert_correction_row};
 use crate::ledger::{
-    CompactionStrategy, LedgerEntry, LedgerError, RecencyCompaction, LAZY_LOD_RANGE,
-    LOD0_FULL_TEXT, LOD5_LABEL,
+    CompactionStrategy, LAZY_LOD_RANGE, LOD0_FULL_TEXT, LOD5_LABEL, LedgerEntry, LedgerError,
+    RecencyCompaction,
 };
 use crate::ledger_guard::scrub_for_ledger;
 use crate::summarization::Summarizer;
@@ -134,8 +134,7 @@ const MAX_QA_ENTRIES: usize = 2000;
 pub const LLM_OVERLAY_META_KEY: &str = "llm_overlay";
 
 /// The system prompt for the one-call LLM enrichment overlay.
-const LLM_OVERLAY_SYSTEM_PROMPT: &str =
-    "Write one concise sentence summarizing the user's message for later retrieval. \
+const LLM_OVERLAY_SYSTEM_PROMPT: &str = "Write one concise sentence summarizing the user's message for later retrieval. \
      Reply with only the summary text, no labels.";
 
 impl ContentNodeStore {
@@ -727,11 +726,7 @@ impl ContentNodeStore {
                     let failed = [OverlayKind::Spacy, OverlayKind::Embedding, OverlayKind::Llm]
                         .iter()
                         .all(|k| guard.overlay(*k).status == OverlayStatus::Failed);
-                    if needs && !failed {
-                        Some(id)
-                    } else {
-                        None
-                    }
+                    if needs && !failed { Some(id) } else { None }
                 })
                 .collect()
         };

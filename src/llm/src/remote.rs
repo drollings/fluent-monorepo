@@ -25,8 +25,8 @@ use async_trait::async_trait;
 
 use crate::catalog::{CatalogEntry, EmbeddingBackend};
 use crate::embeddings::{
-    block_on_provider, check_embed_batch_output, validate_embed_batch, BatchEmbedding,
-    EmbeddingError, EmbeddingProvider,
+    BatchEmbedding, EmbeddingError, EmbeddingProvider, block_on_provider, check_embed_batch_output,
+    validate_embed_batch,
 };
 
 const DEFAULT_REMOTE_EMBEDDING_TIMEOUT: std::time::Duration =
@@ -845,7 +845,7 @@ fn validate_endpoint_vl(endpoint: &str) -> Result<(), EmbeddingError> {
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
-    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
     STANDARD.encode(bytes)
 }
 
