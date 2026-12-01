@@ -90,9 +90,9 @@
   one commit). Per the milestone's own kill rule the graph arm stays
   unbought and unbuilt — there is no graph code, only the Exact pin.
 - Seams composed, nothing reimplemented: cosine/top-K/distance
-  mapping via `search-vector::math::{knn_brute_force,
+  mapping via `vector-search::math::{knn_brute_force,
   scored_hits, distance_to_similarity}` over the `vector-math` leaf
-  kernel; dispatch via `search-vector::hnsw::{AdaptiveHnsw,
+  kernel; dispatch via `vector-search::hnsw::{AdaptiveHnsw,
   Dispatch}` (`for_fragments`, built=false — `BruteForce` by
   construction, one vocabulary, no second enum). Deliberately NOT
   reused, with reasons: `VectorStore` trait (self-declared test seam,

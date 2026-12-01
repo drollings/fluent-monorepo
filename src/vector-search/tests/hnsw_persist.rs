@@ -1,5 +1,5 @@
 //! Persisted HNSW round-trips (included via `#[path]` forwarder from
-//! `src/search-vector/src/hnsw.rs`, per repo convention). Hermetic:
+//! `src/vector-search/src/hnsw.rs`, per repo convention). Hermetic:
 //! tempdir workspaces, in-memory builds, no endpoint.
 
 use super::*;

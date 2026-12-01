@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! search-vector: generic node-document store plus KNN vector search.
+//! vector-search: generic node-document store plus KNN vector search.
 //!
 //! Scalar kernels live in the dependency-free `vector_math` leaf crate
 //! and the `crate::math` owner — import those directly. Embedding
@@ -17,14 +17,14 @@
 //! store seam over `NodeId` handles (with the generic math adapter and
 //! the `NodeId`-keyed store seam over `HnswIndex` plus brute-force KNN);
 //! scalar kernels in the dependency-free `vector_math` leaf; top-K in
-//! `common_core::score`; reciprocal-rank fusion in `search_vector::math`.
+//! `common_core::score`; reciprocal-rank fusion in `vector_search::math`.
 //!
 //! Canonical homes (pinned by `tests/contract_home.rs`, never duplicated):
 //! the provider contract, batch shape, and storage seam in `crate::embed`;
 //! scalar kernels in `vector_math`; top-K selection in
 //! `common_core::score`; the content-hash key in `common_core::hash`.
 //! `fluent-llm` re-exports the contract paths as documented compatibility
-//! shims — new consumer code imports `search_vector::embed` directly.
+//! shims — new consumer code imports `vector_search::embed` directly.
 
 // `db` (name-source FTS schema) and `vector_store` (SQLite + HNSW doc
 // store) need both backends; the memory-only core stays always on.
@@ -43,13 +43,13 @@ pub mod vector_store;
 #[cfg(feature = "sqlite")]
 pub use embed::SqliteEmbeddingStore;
 pub use embed::{
-    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
-    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
-    check_embed_batch_output, validate_embed_batch,
+    check_embed_batch_output, validate_embed_batch, BatchEmbedding, CachedEmbeddingProvider,
+    EmbeddingError, EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
+    DEFAULT_CACHE_LIMIT,
 };
 pub use math::QuantizedEmbedding;
 pub use salience::{
-    NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS, pagerank, personalized_pagerank,
+    pagerank, personalized_pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS,
 };
 #[cfg(feature = "hnsw")]
 pub use vector_index::HnswVectorIndex;

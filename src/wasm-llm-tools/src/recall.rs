@@ -4,7 +4,7 @@
 //! (`knowledge::WordIndex` over name + description + tags) misses
 //! paraphrases, and the semantic arm (cosine over description embeddings)
 //! misses exact names with unhelpful embeddings. Neither arm is trusted
-//! alone; `search-vector::math::rrf_merge` fuses them and
+//! alone; `vector-search::math::rrf_merge` fuses them and
 //! `top_k_by_score` truncates. An empty query, an empty index, or a
 //! control-group query with no lexical or vector overlap yields no hits
 //! (fail-closed, never match-all).
@@ -272,7 +272,7 @@ impl ToolLibrary {
         if keyword_pairs.is_empty() && vector_pairs.is_empty() {
             return Vec::new();
         }
-        let fused = search_vector::math::rrf_merge(keyword_pairs, vector_pairs, RRF_K);
+        let fused = vector_search::math::rrf_merge(keyword_pairs, vector_pairs, RRF_K);
         let hits: Vec<RecallHit> = fused
             .into_iter()
             .map(|(score, name)| RecallHit { name, score })

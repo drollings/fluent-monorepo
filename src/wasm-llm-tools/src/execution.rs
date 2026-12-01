@@ -47,7 +47,7 @@ pub struct SelectToolUnit {
     exec_runtime: Arc<dyn fluent_wvr::WvrRuntime>,
     caps: CapabilitySet,
     recall_k: usize,
-    embedder: Option<Arc<dyn search_vector::embed::EmbeddingProvider>>,
+    embedder: Option<Arc<dyn vector_search::embed::EmbeddingProvider>>,
 }
 
 impl SelectToolUnit {
@@ -82,7 +82,7 @@ impl SelectToolUnit {
     #[must_use]
     pub fn with_embedder(
         mut self,
-        embedder: Arc<dyn search_vector::embed::EmbeddingProvider>,
+        embedder: Arc<dyn vector_search::embed::EmbeddingProvider>,
     ) -> Self {
         self.embedder = Some(embedder);
         self

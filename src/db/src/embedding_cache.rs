@@ -12,7 +12,7 @@
 //!
 //! Row ops are plain `(key, text, blob)` — no embedding types, no vector
 //! math. Embedding-aware keying (`EmbeddingContentKey`) and float encoding
-//! live in `search-vector`; this module only stores opaque bytes.
+//! live in `vector-search`; this module only stores opaque bytes.
 
 use rusqlite::{Connection, Result};
 

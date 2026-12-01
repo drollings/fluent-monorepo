@@ -888,7 +888,7 @@ Then you you must read
     │   │       │   └── src/
     │   │       │       └── decision/
     │   │       │           └── registry.rs  # Decision registry: precision and cont...
-    │   │       └── search-vector/
+    │   │       └── vector-search/
     │   │           ├── Cargo.toml
     │   │           └── src/
     │   │               └── db/
@@ -1970,7 +1970,7 @@ Then you you must read
     │       ├── workflow_replay.rs  # use super::*;
     │       ├── workflow_replay_cal.rs  # use crate::ledger::workflow_replay::{
     │       └── workflow_store_cal.rs  # //! Calibration of the workflow **write*
-    ├── search-vector/
+    ├── vector-search/
     │   ├── Cargo.toml
     │   ├── benches/
     │   │   └── hnsw_vs_brute.rs  # P6 calibration bench: HNSW vs int8 br...
@@ -1980,7 +1980,7 @@ Then you you must read
     │   │   ├── db.rs
     │   │   ├── hnsw.rs  # The canonical HNSW-backed vector inde...
     │   │   ├── key_index.rs  # Bidirectional external-key index for ...
-    │   │   ├── lib.rs  # search-vector: generic node-document ...
+    │   │   ├── lib.rs  # vector-search: generic node-document ...
     │   │   ├── math.rs  # Search-domain vector math.
     │   │   ├── salience.rs  # Candidate-centrality scoring: a minim...
     │   │   ├── vector_index.rs  # Test-support vector-store seam: the `...

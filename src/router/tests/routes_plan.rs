@@ -1,8 +1,8 @@
 use super::*;
 use crate::charts::store::{chart_from_str, ChartStore};
 use crate::test_stubs::{HashEmbedder, StubChatBackend};
-use search_vector::hnsw::HnswIndexHandle;
 use tempfile::TempDir;
+use vector_search::hnsw::HnswIndexHandle;
 
 fn triage_chart_json() -> String {
     r#"{
@@ -402,7 +402,7 @@ fn replay_test_recorder() -> (
     use crate::ledger::workflow_replay::{ReplayConfig, WorkflowRecorder};
     use crate::ledger::workflow_store::{InMemoryWorkflowStore, WorkflowStore};
     let store = std::sync::Arc::new(InMemoryWorkflowStore::new());
-    let embedder: std::sync::Arc<dyn search_vector::embed::EmbeddingProvider> =
+    let embedder: std::sync::Arc<dyn vector_search::embed::EmbeddingProvider> =
         std::sync::Arc::new(HashEmbedder::new(64));
     let recorder = std::sync::Arc::new(WorkflowRecorder::new(
         std::sync::Arc::clone(&store) as std::sync::Arc<dyn WorkflowStore>,

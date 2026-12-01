@@ -9,7 +9,7 @@
 #![allow(clippy::cast_precision_loss, clippy::cast_lossless)]
 
 use crate::pipeline_types::NlpConfidenceSummary;
-use common_core::calibration::{CalibrationReport, calibrate_threshold, sweep_thresholds};
+use common_core::calibration::{calibrate_threshold, sweep_thresholds, CalibrationReport};
 
 // ── Generic synthetic case ─────────────────────────────────────────────
 

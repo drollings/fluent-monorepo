@@ -1,7 +1,7 @@
 use super::*;
 use crate::ranking::{SalienceSignal, SalienceSource};
-use search_vector::embed::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
 use std::collections::HashMap;
+use vector_search::embed::{BatchEmbedding, EmbeddingError, EmbeddingProvider};
 
 /// A deterministic synonym-aware embedder (the M5 paraphrase axis): function
 /// words embed by identity, and the synonym table maps paraphrase equivalents

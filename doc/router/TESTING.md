@@ -248,7 +248,7 @@ state; the M0 baseline is the start-of-roadmap figure in parentheses.
 | `bin/guidance` | 31 → 39 |
 | `fluent-llm` | 194 → 191 |
 | `common-core` | 345 → 345 |
-| `search-vector` | 10 → 10 |
+| `vector-search` | 10 → 10 |
 | `bin/coral-router` | 3 → 3 |
 | `bin/coral` | 0 → 0 |
 | `content-node` | 3 → 3 |

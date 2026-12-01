@@ -649,7 +649,7 @@
       ],
       "relevant_paths": [
         "doc/guidance/CAPABILITY_SUMMARIES.md",
-        "src/search-vector/src/db/capabilities.rs",
+        "src/vector-search/src/db/capabilities.rs",
         "src/bin/guidance/src/search.rs",
         "src/guidance/src/query/capability_match.rs"
       ],

@@ -4,9 +4,9 @@
 //! shapes every consumer re-implemented inline: `query_row` maps
 //! `QueryReturnedNoRows` to `None`, `query_rows` to `vec![]`, and
 //! `query_rows_from_iter` generalizes the `in_clause` + `params_from_iter`
-//! combo that coral and search-vector hand-rolled (see
+//! combo that coral and vector-search hand-rolled (see
 //! `coral/src/db/hnsw.rs` name resolution and
-//! `search-vector/src/vector_store.rs` `hnsw_search`).
+//! `vector-search/src/vector_store.rs` `hnsw_search`).
 
 use rusqlite::Connection;
 
@@ -209,7 +209,7 @@ where
         .map_err(DbError::from)
 }
 
-/// Chunked `WHERE id IN (...)` fetch. Shared by `search-vector` HNSW name
+/// Chunked `WHERE id IN (...)` fetch. Shared by `vector-search` HNSW name
 /// resolution (`vector_store.rs`: 4-column `nodes` select), guidance
 /// fragment verify fetch (`fragments.rs`: 3-column `fragments` select over
 /// TEXT ids), and Coral `hnsw_search` so no caller hand-rolls the `chunks` +

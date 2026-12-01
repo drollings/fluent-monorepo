@@ -1420,14 +1420,14 @@ Format per entry: hypothesis → stack_spec → run_id → error-bucket delta �
 - action: batch of four complete (H-52 record, H-53 keep,
   H-54/55 keep-record); no code beyond H-53.
 
-## 0056 — H-56 (formulated): fully wire hnsw_rs into search-vector (seam surface)
+## 0056 — H-56 (formulated): fully wire hnsw_rs into vector-search (seam surface)
 
 - hypothesis: the seam owns algorithm-adjacent surface it
   lacks — filtered search (talk to allow-lists), owned
   persistence (fast cold start with descriptor refusal),
   search-time ef (sweepable, default byte-identical).
   Bars: TDD red/green per item (filter, persist, ef);
-  search-vector suite green incl. ignored calibration;
+  vector-search suite green incl. ignored calibration;
   fmt+clippy+vector-check clean; zero behavior change
   for existing callers (default delegation paths).
 - scope: seam ONLY. Out: guidance fragment adoption
@@ -2049,7 +2049,7 @@ Format per entry: hypothesis → stack_spec → run_id → error-bucket delta �
   `rrf_term`). Deliberate deviation from the letter of M5, same
   class as the M4 transport decision and logged here: the merge does
   NOT import the shared RRF kernel — the import boundary
-  (`tests/no_domain_imports.rs`) forbids `search-vector` in this
+  (`tests/no_domain_imports.rs`) forbids `vector-search` in this
   crate, so the one-line `1/(K+rank)` formula lives here with
   `RRF_K = 60.0` tracking the canonical constant, pinned by the
   spot-check test. No second tuning, no second combinator, no new
@@ -2473,7 +2473,7 @@ Format per entry: hypothesis → stack_spec → run_id → error-bucket delta �
   M16 hardens it).
 - Declines (audit closed, not deferred — table in
   `doc/fluent-mcp/ARCHITECTURE.md` + one-line pointers at the use
-  sites): search-vector RRF (dependency weight), registries
+  sites): vector-search RRF (dependency weight), registries
   (double-Arc vs fail-closed map), nonzero_capacity (clamp reads
   clearer), calibration (threshold vs rank math), caches (M3),
   vector-math (no overlap), fluent-dag (available, no consumer),
@@ -2930,7 +2930,7 @@ Format per entry: hypothesis → stack_spec → run_id → error-bucket delta �
 - (e) `no_domain_imports` scans fully-qualified `crate::` paths
   on all non-comment lines, not just `use` heads. Green on a
   clean tree (proves zero such paths today); the merge.rs
-  `search_vector::` mention sits in a doc comment and stays
+  `vector_search::` mention sits in a doc comment and stays
   out of scope by design.
 - (f) `no_interlingua.rs` gains the accepted-cost line
   (comment matches fail loudly rather than drift silent).

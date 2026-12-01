@@ -247,12 +247,12 @@ test-router-all: $(CORAL_ROUTER_BIN) ## test-router + coral-context HNSW benchma
 	$(Q)$(CORAL_ROUTER_BIN) --help > /dev/null && echo "All router tests passed." || echo "ERRROR: coral-router did NOT successfully run."
 
 .PHONY: test-heavy
-test-heavy: ## Slow hermetic suites (#[ignore]d heavy tests): spacy-rs corpus/contention + router supervisor/HNSW calibration + search-vector scale-corpus calibration + db hnsw races (protopyne/orator soaks moved with their crates to /opt/src/rust/protopyne and /opt/src/rust/orator)
+test-heavy: ## Slow hermetic suites (#[ignore]d heavy tests): spacy-rs corpus/contention + router supervisor/HNSW calibration + vector-search scale-corpus calibration + db hnsw races (protopyne/orator soaks moved with their crates to /opt/src/rust/protopyne and /opt/src/rust/orator)
 	$(Q)cargo test -p spacy-rs --lib -- --ignored
 	$(Q)cargo test -p spacy-rs --test arceager_golden -- --ignored
 	$(Q)cargo test -p fluent-router --lib -- --ignored
 	$(Q)cargo test -p fluent-router --test threshold_calibration -- --ignored
-	$(Q)cargo test -p search-vector --lib -- --ignored
+	$(Q)cargo test -p vector-search --lib -- --ignored
 	$(Q)cargo test -p fluent-db --test hnsw_concurrent -- --ignored
 
 .PHONY: router-start
@@ -353,9 +353,9 @@ router-test-all: test-router-all
 test-ort-onnx: ## Run the fluent-onnx Tier-0/1/2 suite with the ort workers (onnx + tokenizers)
 	$(Q)cargo test -p fluent-onnx --features onnx
 
-.PHONY: test-search-vector-full
-test-search-vector-full: ## Run the search-vector suite with all backends (sqlite + hnsw); the default build is the memory-only core
-	$(Q)cargo test -p search-vector --features sqlite,hnsw
+.PHONY: test-vector-search-full
+test-vector-search-full: ## Run the vector-search suite with all backends (sqlite + hnsw); the default build is the memory-only core
+	$(Q)cargo test -p vector-search --features sqlite,hnsw
 
 # ── Rigor Gates (per-component matrix) ───────────────────────────────────────
 # Every major component — a product/binary target (`coral-router`,
@@ -492,8 +492,8 @@ ci: cargo-dirs ## CI entrypoint (hermetic only, no endpoints): clippy + full sui
 	$(Q)cargo test -p fluent-router config_route_tests
 	# Search-vector backends are opt-in, so the sqlite-gated suite does not
 	# ride along with the workspace build; run it explicitly here to keep
-	# the full matrix green (see test-search-vector-full).
-	$(Q)cargo test -p search-vector --features sqlite,hnsw
+	# the full matrix green (see test-vector-search-full).
+	$(Q)cargo test -p vector-search --features sqlite,hnsw
 	$(Q)bin/live-ai-guard.sh
 	$(Q)bin/vector-check.sh
 

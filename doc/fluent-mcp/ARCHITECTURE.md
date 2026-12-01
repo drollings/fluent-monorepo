@@ -40,7 +40,7 @@ strict validation stay in-crate), `sync::lock_read`/`lock_write`
 (kills the registry `expect`s), `sorted_by_vec` (fan-out/merge/
 describe ordering). `fluent-llm` stays as contracted.
 
-Declined with reason (audit closed, not deferred): `search-vector`
+Declined with reason (audit closed, not deferred): `vector-search`
 RRF weight (would drag rusqlite + fluent-db + hnsw_rs into
 transport — the formula stays, pinned by test);
 `ConcurrentRegistry`/`KeyedRegistry` (double-`Arc` ergonomics vs the

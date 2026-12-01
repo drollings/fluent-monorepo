@@ -426,14 +426,14 @@ impl WorkflowReplay {
 pub struct WorkflowRecorder {
     store: Arc<dyn WorkflowStore>,
     replay: WorkflowReplay,
-    embedder: Option<Arc<dyn search_vector::embed::EmbeddingProvider>>,
+    embedder: Option<Arc<dyn vector_search::embed::EmbeddingProvider>>,
     cfg: ReplayConfig,
 }
 
 impl WorkflowRecorder {
     pub fn new(
         store: Arc<dyn WorkflowStore>,
-        embedder: Option<Arc<dyn search_vector::embed::EmbeddingProvider>>,
+        embedder: Option<Arc<dyn vector_search::embed::EmbeddingProvider>>,
         cfg: ReplayConfig,
     ) -> Self {
         let replay = WorkflowReplay::new(Arc::clone(&store));

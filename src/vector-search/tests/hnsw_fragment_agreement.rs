@@ -1,6 +1,6 @@
 //! ALT-1 recall floor for the fragment configuration (H-57a).
 //!
-//! Included via `#[path]` forwarder from `src/search-vector/src/hnsw.rs`,
+//! Included via `#[path]` forwarder from `src/vector-search/src/hnsw.rs`,
 //! per repo convention. Hermetic: clustered synthetic vectors, no DB,
 //! no endpoint, no RNG dependency (LCG, bench style).
 //!
@@ -23,7 +23,7 @@
 //! defect). Kill rule: HNSW materially worse than q8 parks adoption.
 
 use super::*;
-use crate::math::{QuantizedEmbedding, knn_brute_force_q8};
+use crate::math::{knn_brute_force_q8, QuantizedEmbedding};
 
 const FRAG_N: usize = 2048;
 const FRAG_DIM: usize = 64;

@@ -16,8 +16,8 @@
 | `capability` | `DbCapability` token (`open`, `open_with_config`, `pool`) | `src/db/src/capability.rs` |
 | `migrate` | `Migration` trait, `PRAGMA user_version` versioning | `src/db/src/migrate.rs` |
 | `cache` | `SqliteTtlCache` TTL/FIFO store | `src/db/src/cache.rs` |
-| `hnsw` | No `db::hnsw` module ships: the HNSW-backed index store lives in `search-vector::hnsw`; `fluent-db` owns SQL only | — |
-| `vector` | No `db::vector` module ships: embedding math lives in `search-vector::math` and the `vector-math` leaf | — |
+| `hnsw` | No `db::hnsw` module ships: the HNSW-backed index store lives in `vector-search::hnsw`; `fluent-db` owns SQL only | — |
+| `vector` | No `db::vector` module ships: embedding math lives in `vector-search::math` and the `vector-math` leaf | — |
 | `wvr` | ~~`DbWorkUnit`/`store_unit` orchestration adapters~~ **pruned** (no production caller) | (`deleted`) |
 | `outbox` | durable `outbox` queue (`init_schema`, `append`, `claim_batch`, `ack`) | `src/db/src/outbox.rs` |
 | `embedding_cache` | embedding-cache schema (`EMBEDDING_CACHE_SCHEMA`, `init_embedding_cache`) | `src/db/src/embedding_cache.rs` |

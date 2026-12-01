@@ -7,8 +7,8 @@ fn sqlite_backend_carries_no_heavy_search_deps() {
     const BANNED: &[&str] = &[
         "tantivy",
         "hnsw",
-        "search-vector",
-        "search_vector",
+        "vector-search",
+        "vector_search",
         "fluent-llm",
         "fluent_llm",
         "fastembed",

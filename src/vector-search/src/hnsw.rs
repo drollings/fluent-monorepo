@@ -8,7 +8,7 @@
 //! `is_built`/`len`/`id_map_snapshot`/`dims`, plus the free
 //! `hnsw_lookup`/`hnsw_lookup_filtered` probe twins. It
 //! generalizes the two near-verbatim copies that `GuidanceDb`
-//! (`search-vector/src/db.rs`) and coral's `Library`
+//! (`vector-search/src/db.rs`) and coral's `Library`
 //! (`coral/src/db/hnsw.rs`) previously each maintained by hand.
 //!
 //! ## Lock ordering (R9)
@@ -233,11 +233,11 @@ impl Default for AdaptiveHnsw {
 }
 
 /// A single HNSW index handle — the named index path owned by a store (e.g.
-/// the router's `ChartStore` workflow_library index). The `search-vector`
+/// the router's `ChartStore` workflow_library index). The `vector-search`
 /// crate is the canonical home for the HNSW surface (`HnswIndex`,
 /// `hnsw_lookup`), and this handle is plain data (no router dependency) so
 /// it belongs with that surface. Consume it as
-/// `search_vector::hnsw::HnswIndexHandle` directly.
+/// `vector_search::hnsw::HnswIndexHandle` directly.
 #[derive(Debug, Clone)]
 pub struct HnswIndexHandle {
     pub name: String,

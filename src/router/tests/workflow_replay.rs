@@ -380,7 +380,7 @@ async fn resolve_prefers_replay_then_walks_rungs_in_order() {
 
 #[test]
 fn similarity_bands_hold_for_fixture() {
-    use search_vector::math::cosine_similarity_f32;
+    use vector_search::math::cosine_similarity_f32;
     let para = cosine_similarity_f32(&emb_a(), &emb_a_para());
     let adv = cosine_similarity_f32(&emb_a(), &emb_adversarial());
     let far = cosine_similarity_f32(&emb_a(), &emb_far());
@@ -396,7 +396,7 @@ fn similarity_bands_hold_for_fixture() {
 
 fn recorder_with(
     enabled: bool,
-    embedder: Option<std::sync::Arc<dyn search_vector::embed::EmbeddingProvider>>,
+    embedder: Option<std::sync::Arc<dyn vector_search::embed::EmbeddingProvider>>,
 ) -> (WorkflowRecorder, std::sync::Arc<InMemoryWorkflowStore>) {
     let store = std::sync::Arc::new(InMemoryWorkflowStore::new());
     let cfg = ReplayConfig {
@@ -411,7 +411,7 @@ fn recorder_with(
     (recorder, store)
 }
 
-fn hash_embedder() -> std::sync::Arc<dyn search_vector::embed::EmbeddingProvider> {
+fn hash_embedder() -> std::sync::Arc<dyn vector_search::embed::EmbeddingProvider> {
     std::sync::Arc::new(crate::test_stubs::HashEmbedder::new(64))
 }
 

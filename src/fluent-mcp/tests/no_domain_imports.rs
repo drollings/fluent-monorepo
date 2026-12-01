@@ -1,7 +1,7 @@
 //! Import-boundary gate: `fluent-mcp` depends on `common-core`
 //! (foundation) plus `fluent-wvr`, `fluent-concurrency`, `fluent-llm`
 //! (+ std/third-party). It must never import `guidance`, `router`,
-//! `search-vector`, or any other domain crate — the guidance adapter
+//! `vector-search`, or any other domain crate — the guidance adapter
 //! lives in the guidance tree, never here. Source-grep test over
 //! `src/fluent-mcp/src` so a future `use guidance_core::…` fails
 //! here without needing trybuild.
@@ -24,7 +24,7 @@ const FORBIDDEN: &[&str] = &[
     "spacy",
     "spacy_rs",
     "wasm_ipc",
-    "search_vector",
+    "vector_search",
     "fluent_knowledge",
     "memory_plugin",
     "fluent_egui",

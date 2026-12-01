@@ -6,7 +6,7 @@ use crate::ledger::workflow_replay::{
 use crate::ledger::workflow_store::{InMemoryWorkflowStore, WorkflowStore};
 use std::sync::Arc;
 
-use search_vector::embed::EmbeddingProvider;
+use vector_search::embed::EmbeddingProvider;
 
 fn unit(mut v: Vec<f32>) -> Vec<f32> {
     let n: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-9);
@@ -185,7 +185,7 @@ fn precision_recall(
 
 #[test]
 fn calibration_curve_sets_threshold_with_margin() {
-    use search_vector::math::cosine_similarity_f32;
+    use vector_search::math::cosine_similarity_f32;
     let world = build_world();
     // The knee must exist in the data: every paraphrase nearer than every
     // adversarial control, with room for a margin on both sides.
@@ -346,7 +346,7 @@ fn record_calibration_precision_and_replay_success() {
     let embedder = Arc::new(crate::test_stubs::HashEmbedder::new(64));
     let recorder = WorkflowRecorder::new(
         Arc::clone(&store) as Arc<dyn WorkflowStore>,
-        Some(Arc::clone(&embedder) as Arc<dyn search_vector::embed::EmbeddingProvider>),
+        Some(Arc::clone(&embedder) as Arc<dyn vector_search::embed::EmbeddingProvider>),
         ReplayConfig {
             enabled: true,
             ..ReplayConfig::default()

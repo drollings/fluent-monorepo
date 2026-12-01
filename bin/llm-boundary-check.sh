@@ -49,7 +49,7 @@ LEAK_HITS="$(grep -rnE "$LEAK_PAT" src/ --include='*.rs' 2>/dev/null \
   | grep -v 'src/common-core/' \
   | grep -v 'src/llm/' \
   | grep -v 'src/router/' \
-  | grep -v 'src/search-vector/' \
+  | grep -v 'src/vector-search/' \
   | grep -v 'src/bin/' \
   || true)"
 if [ -n "$LEAK_HITS" ]; then
@@ -60,7 +60,7 @@ if [ -n "$LEAK_HITS" ]; then
 fi
 
 # ── Check 2: domain imports in llm / common-core ─────────────────────────
-DOMAIN_PAT='use (fluent_)?(router|guidance|guidance_core|fluent_types|fluent_dag|fluent_db|fluent_llm|concept|rdfs?|spacy|spacy_rs|wasm_ipc|search_vector)(::|;)'
+DOMAIN_PAT='use (fluent_)?(router|guidance|guidance_core|fluent_types|fluent_dag|fluent_db|fluent_llm|concept|rdfs?|spacy|spacy_rs|wasm_ipc|vector_search)(::|;)'
 DOMAIN_HITS="$(grep -rnE "$DOMAIN_PAT" src/llm/src/ src/common-core/src/ --include='*.rs' 2>/dev/null | grep -v '//.*use ' || true)"
 if [ -n "$DOMAIN_HITS" ]; then
   printf '%s\n' "$DOMAIN_HITS"

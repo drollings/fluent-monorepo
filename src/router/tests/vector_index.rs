@@ -1,11 +1,11 @@
 use super::*;
 use fluent_types::NodeId;
-use search_vector::VectorStore;
 use std::sync::Arc;
+use vector_search::VectorStore;
 
 // M7.3: the seam (`VectorStore` + `BruteForceIndex` + `HnswVectorIndex`) and
-// its recall/calibration harness moved to `search-vector::vector_index`
-// (`src/search-vector/tests/vector_index.rs`) — single home. Only the
+// its recall/calibration harness moved to `vector-search::vector_index`
+// (`src/vector-search/tests/vector_index.rs`) — single home. Only the
 // router-concern test stays here: it asserts on the router's salience
 // provider, not on the seam.
 

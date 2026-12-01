@@ -17,7 +17,7 @@
 use std::path::{Path, PathBuf};
 
 use fluent_onnx::{OnnxConfig, OnnxTask, OrtEncoder, OrtSessionLoader, Quant, SessionLoader};
-use search_vector::embed::EmbeddingProvider;
+use vector_search::embed::EmbeddingProvider;
 
 fn live_encoder_dir() -> Option<PathBuf> {
     std::env::var("ORT_LIVE_ENCODER_MODEL")

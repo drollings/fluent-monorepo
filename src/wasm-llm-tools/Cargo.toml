@@ -12,7 +12,7 @@ fluent-llm = { path = "../llm" }
 fluent-types = { path = "../types" }
 fluent-wvr = { path = "../fluent-wvr" }
 fluent-knowledge = { path = "../knowledge" }
-search-vector = { path = "../search-vector" }
+vector-search = { path = "../vector-search" }
 vector-math = { path = "../vector-math" }
 fluent-wasm-plugin = { path = "../wasm-plugin" }
 rusqlite = { workspace = true }

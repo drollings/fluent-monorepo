@@ -4,7 +4,7 @@
 //! This module is the agent/subagent **tool owner**: the hit tagging
 //! ([`RetrievalSource`] / [`RetrievalHit`]), the embedding-driven fuzzy axis
 //! ([`FuzzyRetrieval`] / [`InMemoryFuzzyIndex`]) over the unified
-//! `search-vector` provider contract, and the [`cross_check`]
+//! `vector-search` provider contract, and the [`cross_check`]
 //! combiner live beside the [`NodeRetrievalService`] that wires them.
 //! spacy-rs keeps only the pure `lemma_grep`-grade helpers (`Span`,
 //! `LemmaGrepHit`, `lemma_grep`), which the service composes.
@@ -36,11 +36,11 @@ use std::sync::Arc;
 
 use common_core::score::top_k_by_score;
 use fluent_types::{ContentNode, NodeId};
-use search_vector::embed::EmbeddingProvider;
-use search_vector::math::cosine_similarity_f32;
 use spacy_rs::doc::SentStart;
 use spacy_rs::pipeline::NlpPipeline;
 use spacy_rs::retrieval::{LemmaGrepHit, Span};
+use vector_search::embed::EmbeddingProvider;
+use vector_search::math::cosine_similarity_f32;
 
 use crate::ranking::SalienceRanker;
 

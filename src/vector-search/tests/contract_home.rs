@@ -1,7 +1,7 @@
 //! Boundary guards: single homes for the embedding contract, math kernels,
 //! and key functions — plus the dependency directions around them.
 //!
-//! `search-vector::embed` owns the provider contract; `fluent-llm` re-exports
+//! `vector-search::embed` owns the provider contract; `fluent-llm` re-exports
 //! it (`pub use`, never `pub trait` / `pub struct`) as a compatibility shim.
 //! Scalar kernels live in `vector-math`, top-K in `common-core::score`, the
 //! content key in `common-core::hash`. A second definition anywhere else is a
@@ -13,12 +13,12 @@ use std::path::{Path, PathBuf};
 
 /// (definition needle, the single file it must live in).
 const SINGLE_HOMES: &[(&str, &str)] = &[
-    ("pub trait EmbeddingProvider", "search-vector/src/embed.rs"),
+    ("pub trait EmbeddingProvider", "vector-search/src/embed.rs"),
     (
         "pub struct CachedEmbeddingProvider",
-        "search-vector/src/embed.rs",
+        "vector-search/src/embed.rs",
     ),
-    ("pub struct BatchEmbedding", "search-vector/src/embed.rs"),
+    ("pub struct BatchEmbedding", "vector-search/src/embed.rs"),
     ("pub fn top_k_by_score", "common-core/src/score.rs"),
     ("pub fn content_hash_with_model", "common-core/src/hash.rs"),
 ];
@@ -27,11 +27,11 @@ const SINGLE_HOMES: &[(&str, &str)] = &[
 /// struct wrapper that delegates to the leaf, and the grandfathered guidance
 /// agreement-harness arm (exact `cosine_similarity(`, documented below —
 /// new code composes the kernel, never this arm).
-const COSINE_KERNEL_FILES: &[&str] = &["vector-math/src/lib.rs", "search-vector/src/math.rs"];
+const COSINE_KERNEL_FILES: &[&str] = &["vector-math/src/lib.rs", "vector-search/src/math.rs"];
 // (The `guidance/src/query/concept_vector.rs` kernel moved with its crate
 // to /opt/src/rust/guidance; the contract now covers the crates that stay.)
 
-/// `fluent_db::` paths `search-vector/src/embed.rs` may name: generic row
+/// `fluent_db::` paths `vector-search/src/embed.rs` may name: generic row
 /// ops only (connection lifecycle, opaque blob rows, error type). Anything
 /// else is an embedding type leaking across the seam.
 const EMBED_DB_ROW_OPS: &[&str] = &[
@@ -56,7 +56,7 @@ const CONTRACT_FORBIDDEN_RUNTIME: &[&str] = &[
 /// Embedding-vocabulary tokens that must never appear in `fluent-db`
 /// sources (either crate would then depend on the other's domain).
 const EMBED_TOKENS: &[&str] = &[
-    "search_vector",
+    "vector_search",
     "EmbeddingProvider",
     "BatchEmbedding",
     "EmbeddingError",
@@ -217,7 +217,7 @@ fn cosine_kernels_have_no_second_home() {
 
 #[test]
 fn embed_uses_only_generic_fluent_db_row_ops() {
-    let embed = src_root().join("search-vector/src/embed.rs");
+    let embed = src_root().join("vector-search/src/embed.rs");
     let content = std::fs::read_to_string(&embed).expect("read embed.rs");
     let mut hits = Vec::new();
     for (i, line) in content.lines().enumerate() {
@@ -230,7 +230,7 @@ fn embed_uses_only_generic_fluent_db_row_ops() {
     }
     assert!(
         hits.is_empty(),
-        "`search-vector/src/embed.rs` may name only generic fluent-db row ops:\n{}",
+        "`vector-search/src/embed.rs` may name only generic fluent-db row ops:\n{}",
         hits.join("\n")
     );
 }
@@ -260,12 +260,12 @@ fn no_embedding_types_leak_into_fluent_db() {
     hits.sort();
     assert!(
         hits.is_empty(),
-        "no embedding/search-vector vocabulary may appear in fluent-db:\n{}",
+        "no embedding/vector-search vocabulary may appear in fluent-db:\n{}",
         hits.join("\n")
     );
 }
 
-/// Consumer code imports the contract from `search-vector::embed` directly;
+/// Consumer code imports the contract from `vector-search::embed` directly;
 /// the `fluent-llm` re-export path is allow-listed only inside `fluent-llm`
 /// itself (where the re-exports live). A consumer-side
 /// `fluent_llm::…EmbeddingProvider…` import is a layering regression.
@@ -307,7 +307,7 @@ fn no_consumer_imports_the_contract_via_fluent_llm() {
     hits.sort();
     assert!(
         hits.is_empty(),
-        "consumer code must import the embedding contract from search-vector::embed, never via fluent_llm:\n{}",
+        "consumer code must import the embedding contract from vector-search::embed, never via fluent_llm:\n{}",
         hits.join("\n")
     );
 }
@@ -328,7 +328,7 @@ fn guard_matchers_flag_fixtures_and_spare_allow_lists() {
         "pub trait EmbeddingProvider"
     ));
     assert!(!defines(
-        "pub use search_vector::embed::EmbeddingProvider;",
+        "pub use vector_search::embed::EmbeddingProvider;",
         "pub trait EmbeddingProvider"
     ));
     assert!(!defines(
@@ -354,7 +354,7 @@ fn guard_matchers_flag_fixtures_and_spare_allow_lists() {
     // or `..` segments.
     assert!(under_src_llm(Path::new("/x/src/llm/src/cache.rs")));
     assert!(under_src_llm(Path::new(
-        "/x/src/search-vector/../llm/tests/cache.rs"
+        "/x/src/vector-search/../llm/tests/cache.rs"
     )));
     assert!(!under_src_llm(Path::new("/x/src/wasm-llm-tools/src/x.rs")));
     assert!(under_src_db(Path::new("/x/src/db/src/store.rs")));
@@ -362,11 +362,9 @@ fn guard_matchers_flag_fixtures_and_spare_allow_lists() {
 
     // Runtime-freedom matcher: flags executors/bridges, spares the macro.
     let bridge = "let v = tokio::task::block_in_place(|| h.block_on(f));";
-    assert!(
-        CONTRACT_FORBIDDEN_RUNTIME
-            .iter()
-            .any(|tok| bridge.contains(tok))
-    );
+    assert!(CONTRACT_FORBIDDEN_RUNTIME
+        .iter()
+        .any(|tok| bridge.contains(tok)));
     let decl = "#[async_trait::async_trait]";
     assert!(
         !CONTRACT_FORBIDDEN_RUNTIME
@@ -381,7 +379,7 @@ fn guard_matchers_flag_fixtures_and_spare_allow_lists() {
 /// without naming any of them. Async lives at caller edges only.
 #[test]
 fn contract_names_no_runtime() {
-    let embed = src_root().join("search-vector/src/embed.rs");
+    let embed = src_root().join("vector-search/src/embed.rs");
     let content = std::fs::read_to_string(&embed).expect("read embed.rs");
     let mut hits = Vec::new();
     for (i, line) in content.lines().enumerate() {
@@ -397,7 +395,7 @@ fn contract_names_no_runtime() {
     }
     assert!(
         hits.is_empty(),
-        "search-vector/src/embed.rs must name no runtime:\n{}",
+        "vector-search/src/embed.rs must name no runtime:\n{}",
         hits.join("\n")
     );
 }

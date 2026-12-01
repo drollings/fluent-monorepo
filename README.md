@@ -23,7 +23,7 @@ that instead of calling a model.
   terminal and chart shells; the chart-model/scale crates stay UI-free. →
   `src/fluent-egui/src/lib.rs`
 - **Shared crates** - `common-core` (retry, calibration, sync primitives),
-  `fluent-llm` (protocol, backends, queues), `search-vector` (vector math /
+  `fluent-llm` (protocol, backends, queues), `vector-search` (vector math /
   HNSW); consumed across projects, never forked per crate.
 - **Coral Router** - HTTP service with an OpenAI-compatible API that routes
   chat requests through a two-stage pipeline (deterministic pre-filter, then

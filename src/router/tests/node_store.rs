@@ -423,7 +423,7 @@ fn apply_review_durable_failure_leaves_in_memory_unchanged() {
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fluent_llm::{ChatMessage, LlmError};
-use search_vector::embed::{BatchEmbedding, EmbeddingError};
+use vector_search::embed::{BatchEmbedding, EmbeddingError};
 
 /// A `HashEmbedder` that counts every `embed` call (the call-counting stub
 /// for "derived exactly once").

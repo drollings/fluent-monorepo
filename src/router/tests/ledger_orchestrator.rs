@@ -299,7 +299,7 @@ fn lod_spec_and_role_defaults() {
 /// embeddings: paraphrase equivalents share a dimension).
 struct TestEmbedder;
 
-impl search_vector::embed::EmbeddingProvider for TestEmbedder {
+impl vector_search::embed::EmbeddingProvider for TestEmbedder {
     fn name(&self) -> &'static str {
         "test-ledger"
     }
@@ -308,7 +308,7 @@ impl search_vector::embed::EmbeddingProvider for TestEmbedder {
         8
     }
 
-    fn embed(&self, text: &str) -> Result<Vec<f32>, search_vector::embed::EmbeddingError> {
+    fn embed(&self, text: &str) -> Result<Vec<f32>, vector_search::embed::EmbeddingError> {
         let mut v = vec![0.0f32; 8];
         for tok in text.split_whitespace() {
             let dim = match tok.to_lowercase().as_str() {
@@ -324,12 +324,12 @@ impl search_vector::embed::EmbeddingProvider for TestEmbedder {
     fn embed_batch(
         &self,
         texts: &[&str],
-    ) -> Result<search_vector::embed::BatchEmbedding, search_vector::embed::EmbeddingError> {
+    ) -> Result<vector_search::embed::BatchEmbedding, vector_search::embed::EmbeddingError> {
         let mut flat = Vec::new();
         for t in texts {
             flat.extend_from_slice(&self.embed(t)?);
         }
-        Ok(search_vector::embed::BatchEmbedding {
+        Ok(vector_search::embed::BatchEmbedding {
             flat,
             count: texts.len(),
             dims: 8,

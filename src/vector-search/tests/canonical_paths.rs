@@ -5,22 +5,21 @@
 //! for the old path must come back empty outside history. Target homes:
 //! scalar kernels in `vector-math`, scored top-K in `common-core::score`,
 //! distance mapping, byte codecs, int8 codec, brute-force core, and RRF in
-//! `search-vector`, `HnswIndex`/`AdaptiveHnsw`/`hnsw_lookup`/`make_hnsw` in
-//! `search-vector`, storage taxonomy solely in `fluent_db::error::DbError`.
+//! `vector-search`, `HnswIndex`/`AdaptiveHnsw`/`hnsw_lookup`/`make_hnsw` in
+//! `vector-search`, storage taxonomy solely in `fluent_db::error::DbError`.
 //! Raw `hnsw_rs` types stay in the index home; `HnswParams` and the
-//! threshold/bound constants live in `search-vector::hnsw` with a
+//! threshold/bound constants live in `vector-search::hnsw` with a
 //! value-identical `common_core::constants` shim. No second threshold,
 //! error, top-K, or distance mapping may appear anywhere else
 //! (`bin/vector-check.sh` enforces the same).
 
 #![allow(clippy::float_cmp)]
 
-use crate::hnsw::{AdaptiveHnsw, HnswIndex, HnswParams, hnsw_lookup, make_hnsw};
+use crate::hnsw::{hnsw_lookup, make_hnsw, AdaptiveHnsw, HnswIndex, HnswParams};
 use crate::math::{
-    PlainBruteForceIndex, QuantizedEmbedding, bytes_to_vec, distance_to_similarity,
-    distance_to_similarity_clamped, knn_brute_force, knn_brute_force_q8, quantized_from_bytes,
-    quantized_to_bytes, rrf_merge, rrf_merge_n, rrf_term, scored_hits, try_bytes_to_vec,
-    vec_to_bytes,
+    bytes_to_vec, distance_to_similarity, distance_to_similarity_clamped, knn_brute_force,
+    knn_brute_force_q8, quantized_from_bytes, quantized_to_bytes, rrf_merge, rrf_merge_n, rrf_term,
+    scored_hits, try_bytes_to_vec, vec_to_bytes, PlainBruteForceIndex, QuantizedEmbedding,
 };
 use common_core::score::top_k_by_score;
 use fluent_db::error::DbError;

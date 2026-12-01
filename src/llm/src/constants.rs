@@ -8,7 +8,7 @@
 //! (`MAX_VALUE_LEN`, `MAX_FILE_SIZE`, `MAX_JSON_DEPTH`,
 //! `MAX_MCP_REQUEST_SIZE`, `default_true`) stay in `common-core`; the HNSW
 //! vocabulary (`MAX_KNN_CANDIDATES`, `DEFAULT_HNSW_THRESHOLD`, `HnswParams`)
-//! is canonically owned by `search_vector::hnsw` (the former
+//! is canonically owned by `vector_search::hnsw` (the former
 //! `common_core::constants` shims were removed once all call sites moved).
 //! ONNX tuning
 //! (`DEFAULT_ONNX_LIMITER_CAP`, `DEFAULT_ONNX_THREADS`) lives in the router.

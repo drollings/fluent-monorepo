@@ -17,8 +17,8 @@
 // no alias is needed — the unit copy declares `use crate as fluent_router;`).
 
 use common_core::calibration::calibrate_threshold;
-use search_vector::hnsw::HnswIndex;
-use search_vector::math::knn_brute_force;
+use vector_search::hnsw::HnswIndex;
+use vector_search::math::knn_brute_force;
 
 /// Deterministic pseudo-random unit embedding (LCG + normalize) — the same
 /// generator as `tests/vector_index.rs::random_embedding`, duplicated here
@@ -148,7 +148,7 @@ fn m5a_hnsw_recall_at_scale_and_brute_force_control() {
                     .into_iter()
                     .map(|(id, _)| id)
                     .collect();
-            let approx: HashSet<i64> = search_vector::hnsw::hnsw_lookup(&idx, &query, k)
+            let approx: HashSet<i64> = vector_search::hnsw::hnsw_lookup(&idx, &query, k)
                 .expect("built → Some")
                 .into_iter()
                 .map(|(id, _)| id)
@@ -241,7 +241,7 @@ fn m5b_ef_sweep_holds_recall_and_k0_probes_nothing() {
         })
         .collect();
     for ef in [k * 2, k * 4, k * 8] {
-        let h = search_vector::hnsw::make_hnsw(&search_vector::hnsw::HnswParams::default(), n);
+        let h = vector_search::hnsw::make_hnsw(&vector_search::hnsw::HnswParams::default(), n);
         for (i, emb) in corpus.iter().enumerate() {
             h.insert((emb, i));
         }
@@ -267,7 +267,7 @@ fn m5b_ef_sweep_holds_recall_and_k0_probes_nothing() {
     let idx = HnswIndex::new();
     idx.insert(1, &corpus[0]);
     assert_eq!(
-        search_vector::hnsw::hnsw_lookup(&idx, &corpus[0], 0),
+        vector_search::hnsw::hnsw_lookup(&idx, &corpus[0], 0),
         None,
         "M5b control: k == 0 → None"
     );
@@ -343,7 +343,7 @@ fn m5d_workflow_gates_split_axes() {
     // artifact must be blocked by [B], and high-cosine-but-unverified replay
     // must be blocked until verified.
     use fluent_router::ledger::workflow_store::{
-        InMemoryWorkflowStore, WorkflowEntry, WorkflowStore, gated_insert_allowed,
+        gated_insert_allowed, InMemoryWorkflowStore, WorkflowEntry, WorkflowStore,
     };
     // (i) 20 high-`assembler_confidence` but task-wrong workflows must NOT
     // insert (proves [A] ≠ correctness: confidence opens nothing alone).
@@ -438,7 +438,7 @@ fn m5e_rrf_fusion_golden_and_stability() {
     let order_at = |k_constant: f64| -> Vec<(i64, String, f64)> {
         let kw = vec![(1i64, (1i64, "kw1")), (2, (2, "kw2"))];
         let vv = vec![(2i64, (2i64, "vec2")), (3, (3, "vec3"))];
-        search_vector::math::rrf_merge(kw, vv, k_constant)
+        vector_search::math::rrf_merge(kw, vv, k_constant)
             .into_iter()
             .map(|(score, (id, item))| (id, item.to_string(), score))
             .collect()
@@ -465,7 +465,7 @@ fn m5e_rrf_fusion_golden_and_stability() {
     // Control: id present in neither list never appears.
     assert!(!fused.iter().any(|(id, _, _)| *id == 99));
     let empty: Vec<(f64, (i64, &str))> =
-        search_vector::math::rrf_merge(Vec::new(), Vec::new(), 60.0);
+        vector_search::math::rrf_merge(Vec::new(), Vec::new(), 60.0);
     assert!(empty.is_empty(), "rrf over nothing stays empty");
 }
 
@@ -474,7 +474,7 @@ fn m5f_keyword_min_matches_rule() {
     // 5f [B]: the 30% token-overlap rule through the real generic store
     // (in-memory, hermetic). 3-token queries need ≥2 matches; 1–2 token
     // queries need 1; an incidental single-token overlap returns empty.
-    let db = search_vector::VectorDocStore::open_in_memory().expect("db");
+    let db = vector_search::VectorDocStore::open_in_memory().expect("db");
     db.insert_node("alpha", "s", None, Some("quantum triage"), "m", "l", None)
         .expect("insert");
     db.insert_node("beta", "s", None, Some("module"), "m", "l", None)

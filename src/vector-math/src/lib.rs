@@ -2,7 +2,7 @@
 //! zero-dependency vector kernels.
 //!
 //! This crate has **no dependencies** (not even workspace-internal ones) by
-//! design: it sits below every consumer (`fluent-db`, `search-vector`,
+//! design: it sits below every consumer (`fluent-db`, `vector-search`,
 //! `fluent-onnx`, `fluent-router`, `common-core`'s deprecated shim), so all
 //! of them — including weight-sensitive ones like the deterministic
 //! tokenization spine — compose the same kernel without inheriting sqlite,

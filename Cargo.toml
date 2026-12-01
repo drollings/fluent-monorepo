@@ -12,7 +12,7 @@ members = [
     "src/common-core",
     "src/audio-pcm",
     "src/vector-math",
-    "src/search-vector",
+    "src/vector-search",
     "src/vector-seam",
     "src/vector-sqlite",
     "src/vector-tantivy",

@@ -6,8 +6,8 @@ use crate::ledger::nlp::record_parse_node;
 use crate::node_store::ContentNodeStore;
 use fluent_llm::LlmError;
 use spacy_rs::routing::RoutingSignal;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 fn parse_signal(predicate_id: i64) -> RoutingSignal {
     RoutingSignal {
@@ -128,7 +128,7 @@ fn scorer_orders_deterministically() {
 
 // ── PageRank ──────────────────────────────────────────────────────
 // M7.2: the kernel + its star/empty/single characterization moved to
-// `search_vector::salience` (`src/search-vector/tests/salience.rs`) —
+// `vector_search::salience` (`src/vector-search/tests/salience.rs`) —
 // single home, no duplicate coverage. Centrality is still exercised here
 // through the ledger-backed provider below.
 

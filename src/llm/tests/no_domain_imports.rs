@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 
 /// Crate-name stems forbidden in `use` heads inside llm / common-core.
-/// `search-vector` is allowed: the unified embedding contract lives there.
+/// `vector-search` is allowed: the unified embedding contract lives there.
 const FORBIDDEN: &[&str] = &[
     "router",
     "coral",
@@ -164,7 +164,7 @@ const SHARED_ROOTS: &[&str] = &[
     "../fluent-wvr/src",
     "../fluent-wvr-macros/src",
     "../fluent-concurrency/src",
-    "../search-vector/src",
+    "../vector-search/src",
     "../concept/src",
     "../knowledge/src",
     "../rdf/src",

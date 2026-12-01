@@ -8,7 +8,7 @@
 //!
 //! Score-ordered sorts (float rank + id tiebreak, `partial_cmp` fallback to
 //! `Equal`) are deliberately NOT enshrined here: NaN/epsilon policy belongs
-//! to the scoring crate (`search-vector::fusion`), not a generic helper.
+//! to the scoring crate (`vector-search::fusion`), not a generic helper.
 //! The documented recipe lives in `tests/sort.rs`
 //! (`sort_by_score_then_id`); call sites keep their own closures.
 //!

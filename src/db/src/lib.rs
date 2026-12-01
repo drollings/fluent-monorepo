@@ -8,7 +8,7 @@
 //! idempotent migrations, versioning), *reusable store shapes* (single-connection
 //! store, pooled store, and TTL/LRU cache store), and *the capability-gated
 //! async surface* (the successor to `DbCapability`).
-//! (HNSW-backed vector stores live in `search-vector`, which composes this
+//! (HNSW-backed vector stores live in `vector-search`, which composes this
 //! crate's connection and query primitives.)
 //!
 //! Domain semantics — what a "node", "session", "ledger entry", "query cache row",
@@ -24,7 +24,7 @@
 //! `tokio`, `rusqlite`, `serde`, `thiserror`, `tracing`, and the weight-free
 //! `fluent-types` row-mapper leaf (`NodeId`, `KnnHit`). It
 //! must NOT import `fluent-concurrency`, `guidance`, `coral`,
-//! `fluent-router`, `search-vector`, `knowledge`, `rdf`,
+//! `fluent-router`, `vector-search`, `knowledge`, `rdf`,
 //! or `wasm_ipc`. The dependency direction is **acyclic**:
 //! `fluent-concurrency` re-exports `fluent-db::capability::DbCapability`
 //! behind its `db` feature (never the reverse), and the capability-gating

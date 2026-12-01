@@ -57,7 +57,7 @@ pub(crate) fn init_generic_schema(store: &SqliteStore) -> Result<(), VectorDbErr
 /// names here would leak a consumer's schema into the shared crate. The
 /// `(name, source)` column shape and `rowid↔id` mapping are fixed because
 /// they *are* the shared contract — the generic node-document shape both
-/// `search-vector` (`nodes`) and Coral (`context_nodes`) store. Current
+/// `vector-search` (`nodes`) and Coral (`context_nodes`) store. Current
 /// consumer: Coral's `context_nodes_fts` (`src/coral/src/db/schema.rs`,
 /// `src/coral/src/db/nodes.rs`).
 pub fn init_name_source_fts(

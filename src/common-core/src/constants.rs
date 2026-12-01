@@ -1,9 +1,9 @@
 //! Cross-crate magic numbers (size caps and serde helpers).
 //!
 //! HNSW tuning (`MAX_KNN_CANDIDATES`, `DEFAULT_HNSW_THRESHOLD`,
-//! `HnswParams`) intentionally lives in `search-vector::hnsw`, the single
+//! `HnswParams`) intentionally lives in `vector-search::hnsw`, the single
 //! source every call site reads — not here. Removed here to delete the
-//! value-identical cross-crate shim (see `search-vector/src/hnsw.rs`).
+//! value-identical cross-crate shim (see `vector-search/src/hnsw.rs`).
 
 pub const MAX_VALUE_LEN: usize = 128;
 pub const MAX_FILE_SIZE: usize = 100 * 1024 * 1024;

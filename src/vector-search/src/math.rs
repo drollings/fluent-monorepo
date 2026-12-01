@@ -2,7 +2,7 @@
 //!
 //! The canonical home for brute-force KNN, vector↔byte encoding, and int8
 //! quantization. The scalar cosine kernel re-exports from the
-//! dependency-free `vector_math` leaf crate (shared with `search-vector`
+//! dependency-free `vector_math` leaf crate (shared with `vector-search`
 //! and weight-sensitive consumers — no sqlite/HNSW weight travels with
 //! the kernel).
 //!
@@ -276,7 +276,7 @@ pub fn knn_brute_force_q8<'a, Id: Clone>(
 /// Results are returned sorted descending by score.
 ///
 /// The inputs are `(id, item)` pairs in rank order (index 0 = best rank), so
-/// this is generic over the candidate item type — `search-vector`'s
+/// this is generic over the candidate item type — `vector-search`'s
 /// `SearchResult` and coral's `KnnHit` both fuse through this single
 /// implementation.
 pub fn rrf_merge<T>(
@@ -304,7 +304,7 @@ pub fn rrf_merge<T>(
 /// Merge HNSW + brute-force hits: dedup by id keeping the best (smallest)
 /// distance, then the shared ascending `top_k_by_score` tail (P2). Shared
 /// so Coral's `hybrid_search` (`src/coral/src/db/nodes.rs`) and
-/// `search-vector`'s own HNSW name resolution compose one merge instead of
+/// `vector-search`'s own HNSW name resolution compose one merge instead of
 /// hand-rolling dedup + tail. `hnsw_lookup` yields unique ids, so the
 /// best-wins rule only matters for cross-source (HNSW vs brute) dups.
 pub fn merge_hnsw_bruteforce<T: Clone>(

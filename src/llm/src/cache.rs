@@ -32,7 +32,7 @@
 //! (re-exported here for compatibility). `ResponseCache` and
 //! `DecisionCache` key, admit, expire, and coalesce through these shared
 //! pieces; `CachedEmbeddingProvider` (embedding cache, owned by
-//! `search-vector::embed` — see `embeddings`) is the documented exemption —
+//! `vector-search::embed` — see `embeddings`) is the documented exemption —
 //! content-addressed immutable vectors admit unconditionally and never
 //! expire, so only the capacity/keying legs apply. Hash functions
 //! stay per-cache on purpose: response keys are `model:sha256(request)`
@@ -61,7 +61,7 @@ pub struct CachedResponse {
 // re-exported here so every existing `fluent_llm::cache::` path keeps
 // working unchanged.
 pub use common_core::cache::{
-    CacheAdmission, CacheIdentity, EmbeddingContentKey, ModelRequestKey, TtlPolicy, frame_parts,
+    frame_parts, CacheAdmission, CacheIdentity, EmbeddingContentKey, ModelRequestKey, TtlPolicy,
 };
 
 /// Raw key/value store behind `ResponseCache`. TTL and key format stay in

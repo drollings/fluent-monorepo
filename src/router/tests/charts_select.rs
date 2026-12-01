@@ -2,11 +2,11 @@
 // thresholds — deliberate strict comparisons for exact-delta checks.
 #![allow(clippy::float_cmp)]
 use super::*;
-use crate::charts::store::{ChartStore, chart_from_str};
+use crate::charts::store::{chart_from_str, ChartStore};
 use crate::test_stubs::{HashEmbedder, StubChatBackend};
-use search_vector::hnsw::HnswIndexHandle;
 use std::path::Path;
 use tempfile::TempDir;
+use vector_search::hnsw::HnswIndexHandle;
 
 /// A chart with two targets: `reproduce` (no deps) and `root_cause`
 /// (requires the `report` entity). Copy of the Appendix A seed shape.
@@ -345,7 +345,7 @@ fn parse_adjudicator_output_missing_fit_infers_from_chart() {
 
 // ── Step 2.5: reranker ────────────────────────────────────────────
 // M7.4: `parse_rerank_output` unit tests moved with the parser to
-// `search-vector` (`tests/fusion.rs`) — single home. The selector-level
+// `vector-search` (`tests/fusion.rs`) — single home. The selector-level
 // rerank behavior stays pinned here.
 
 #[test]

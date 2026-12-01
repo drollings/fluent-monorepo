@@ -3,9 +3,9 @@
 //! Scores never cross the merge: sources rank in incomparable private
 //! scales, so the merge sums `1/(K + rank)` terms over within-source
 //! positions, never raw magnitudes. The one-line [`rrf_term`] below
-//! mirrors `search_vector::math::rrf_term` exactly; it lives here
+//! mirrors `vector_search::math::rrf_term` exactly; it lives here
 //! (rather than importing it) because the import boundary forbids
-//! `search-vector` in this crate — the same boundary-audit class as
+//! `vector-search` in this crate — the same boundary-audit class as
 //! the former in-crate JSON-RPC envelope. [`RRF_K`] tracks the canonical
 //! constant, and the spot-check test pins the formula (M15 verdict:
 //! the weight stays out — the formula is rank math, not tuning).

@@ -25,7 +25,7 @@ use clap::{Args, Parser, Subcommand};
 use fluent_concept::ConceptStore;
 use fluent_llm::client::ChatBackend;
 use fluent_llm::protocol::ChatMessage;
-use search_vector::embed::EmbeddingProvider;
+use vector_search::embed::EmbeddingProvider;
 use fluent_llm::create_embedding_provider;
 use fluent_router::charts::store::ChartStore;
 use fluent_router::cli::commands::TableFormat;
@@ -44,7 +44,7 @@ use fluent_router::server::RouterServer;
 use fluent_router::testing::{
     load_transcript_file, transcript_provider_from_entries, MockDispatchContext,
 };
-use search_vector::hnsw::HnswIndexHandle;
+use vector_search::hnsw::HnswIndexHandle;
 
 #[derive(Parser)]
 #[command(

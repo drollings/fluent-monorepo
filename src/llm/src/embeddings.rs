@@ -1,22 +1,22 @@
 //! HTTP embedding providers as implementations of the unified
-//! `search-vector` provider contract.
+//! `vector-search` provider contract.
 //!
 //! The provider trait, batch shape, validation, error, in-memory store, and
-//! cached decorator live in `search-vector::embed` (single unified stack)
+//! cached decorator live in `vector-search::embed` (single unified stack)
 //! and are re-exported below as documented compatibility shims for existing
-//! callers — new code imports `search-vector::embed` directly (pinned by the
+//! callers — new code imports `vector-search::embed` directly (pinned by the
 //! contract-home guard). This module keeps only model-specific HTTP
 //! constructors (Ollama, OpenAI-compatible) plus wire-format parsing,
-//! implementing the unified trait. Storage backends live in `search-vector`
+//! implementing the unified trait. Storage backends live in `vector-search`
 //! (memory) and `fluent-db` (generic SQLite blob storage adapted in
-//! `search-vector`).
+//! `vector-search`).
 
 #[cfg(feature = "sqlite")]
-pub use search_vector::embed::SqliteEmbeddingStore;
-pub use search_vector::embed::{
-    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
-    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
-    check_embed_batch_output, validate_embed_batch,
+pub use vector_search::embed::SqliteEmbeddingStore;
+pub use vector_search::embed::{
+    check_embed_batch_output, validate_embed_batch, BatchEmbedding, CachedEmbeddingProvider,
+    EmbeddingError, EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
+    DEFAULT_CACHE_LIMIT,
 };
 
 use crate::url::validate_https_or_local_http;

@@ -7,12 +7,12 @@
 //!
 //! - [`SalienceSignal`] / [`SalienceScorer`] — the pure scoring core (hermetic;
 //!   tests construct signals by hand).
-//! - Centrality via [`pagerank`](search_vector::salience::pagerank) — the minimal
+//! - Centrality via [`pagerank`](vector_search::salience::pagerank) — the minimal
 //!   "graph analytics — PageRank" backlog item, scoped to candidate centrality:
 //!   a fixed-iteration power loop over the interlingua co-reference graph,
 //!   composed from `interlingua_index` co-occurrence + `ledger.parent_id`
 //!   (there is **no** separate coral edge table — the graph is built from the
-//!   ledger's own rows). M7.2: owned by `search-vector`, composed here.
+//!   ledger's own rows). M7.2: owned by `vector-search`, composed here.
 //! - [`SalienceSource`] / [`LedgerSalienceProvider`] — the signal seam; the
 //!   provider reads a read-only snapshot of the ledger.
 //! - [`rank_candidates`] — prefilter to top-K by salience, then **one**
@@ -30,7 +30,7 @@ use fluent_db::store::SqliteStore;
 use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
 use fluent_types::NodeId;
-use search_vector::salience::{pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS};
+use vector_search::salience::{pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS};
 
 use crate::node_store::ContentNodeStore;
 
@@ -44,7 +44,7 @@ pub const WEIGHTS: [f64; 4] = [0.4, 0.3, 0.2, 0.1];
 pub const SALIENCE_SHORTLIST_K: usize = 8;
 
 // M7.2: `NodeGraph`, `PAGERANK_ITERATIONS`, `PAGERANK_ALPHA`, and `pagerank`
-// live in `search_vector::salience` (imported above) — pure centrality math
+// live in `vector_search::salience` (imported above) — pure centrality math
 // with zero domain coupling. The salience policy below (signal weights,
 // multi-key sorts, provider snapshot, model call) stays router-local.
 
@@ -428,7 +428,7 @@ pub struct RankedCandidate {
 /// M7.4 disposition: stays router-local — the "deterministic shortlist (K=8)
 /// → single grammar-constrained call" shape is routing policy (shortlist
 /// size, prompt, extras schema, fail-open), not a generic primitive. The
-/// pure pieces are shared: centrality (`search_vector::salience::pagerank`),
+/// pure pieces are shared: centrality (`vector_search::salience::pagerank`),
 /// accumulation (`common_core::score::weighted_dot`), wire decode
 /// (`fluent_llm::parse_typed`).
 #[must_use]

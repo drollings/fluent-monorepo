@@ -27,12 +27,12 @@ use super::weights::{onnx_role_profile_for, OnnxWeights};
 pub fn onnx_chart_embedder(
     registry: &OrtRegistry,
     model_key: &str,
-) -> Result<Option<Arc<dyn search_vector::embed::EmbeddingProvider>>, OrtError> {
+) -> Result<Option<Arc<dyn vector_search::embed::EmbeddingProvider>>, OrtError> {
     let encoder = fluent_onnx::build_encoder_from_registry(registry, model_key)?;
     let Some(encoder) = encoder else {
         return Ok(None);
     };
-    let cached = search_vector::embed::CachedEmbeddingProvider::new(encoder);
+    let cached = vector_search::embed::CachedEmbeddingProvider::new(encoder);
     Ok(Some(Arc::new(cached)))
 }
 

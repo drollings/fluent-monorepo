@@ -33,7 +33,7 @@ or `dag` crate.
 
 `fluent-wvr`, `fluent-concurrency`, `fluent-dag`, `fluent-db`,
 `fluent-concept`, `fluent-llm`, `fluent-router`, `spacy-rs`,
-`coral-context`, `fluent-knowledge`, `search-vector`, and others. The
+`coral-context`, `fluent-knowledge`, `vector-search`, and others. The
 prelude (`common_core::prelude`) covers the 80% import.
 
 ## End-to-end capabilities

@@ -1032,7 +1032,7 @@ pub fn extract_tag<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 /// Split a name on non-ASCII-alphanumeric separators, dropping empties.
 ///
 /// Case-preserving (unlike [`split_tokens`]-style lowercasing tokenizers in
-/// `search-vector::tokens`): `bug_triage` → `["bug", "triage"]`, so a query
+/// `vector-search::tokens`): `bug_triage` → `["bug", "triage"]`, so a query
 /// naming only a fragment still matches. Moved verbatim from the router's
 /// chart store; the indexed-doc-text join stays with the chart type.
 ///
@@ -1160,7 +1160,7 @@ pub fn apply_spans_rightmost(text: &str, spans: Vec<(usize, usize, &str)>) -> St
 /// Differs from [`ascii_alnum_tokens`] on purpose (Unicode-aware,
 /// case-folding, deduped): FTS5's `unicode61` tokenizer matches folded, and
 /// short match expressions keep the query planner cheap. Extracted from
-/// `search-vector`'s match builder so coral's node index composes the same
+/// `vector-search`'s match builder so coral's node index composes the same
 /// token stream instead of growing a second one.
 ///
 /// # Examples

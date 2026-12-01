@@ -53,21 +53,21 @@ struct MarkerEmbedder {
     name: &'static str,
 }
 
-impl search_vector::embed::EmbeddingProvider for MarkerEmbedder {
+impl vector_search::embed::EmbeddingProvider for MarkerEmbedder {
     fn name(&self) -> &'static str {
         self.name
     }
     fn dimensions(&self) -> u32 {
         1
     }
-    fn embed(&self, _text: &str) -> Result<Vec<f32>, search_vector::embed::EmbeddingError> {
+    fn embed(&self, _text: &str) -> Result<Vec<f32>, vector_search::embed::EmbeddingError> {
         Ok(vec![1.0])
     }
     fn embed_batch(
         &self,
         texts: &[&str],
-    ) -> Result<search_vector::embed::BatchEmbedding, search_vector::embed::EmbeddingError> {
-        Ok(search_vector::embed::BatchEmbedding {
+    ) -> Result<vector_search::embed::BatchEmbedding, vector_search::embed::EmbeddingError> {
+        Ok(vector_search::embed::BatchEmbedding {
             flat: vec![1.0; texts.len()],
             count: texts.len(),
             dims: 1,
@@ -143,14 +143,14 @@ impl fluent_llm::backend::InferenceBackend for CountingBackend {
     fn embed_provider(
         &self,
         _key: &str,
-    ) -> Option<Arc<dyn search_vector::embed::EmbeddingProvider>> {
+    ) -> Option<Arc<dyn vector_search::embed::EmbeddingProvider>> {
         self.logs
             .consults
             .lock()
             .expect("log")
             .push(self.id.to_string());
         self.embed_name.map(|name| {
-            Arc::new(MarkerEmbedder { name }) as Arc<dyn search_vector::embed::EmbeddingProvider>
+            Arc::new(MarkerEmbedder { name }) as Arc<dyn vector_search::embed::EmbeddingProvider>
         })
     }
     fn capabilities(&self) -> fluent_llm::backend::BackendCaps {

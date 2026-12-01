@@ -4,7 +4,7 @@
 //! first-seen order, fixed-list stopwords filtered — except a query left
 //! with nothing keeps the unfiltered list (never-empty fallback, so exact
 //! single-keyword lookup still recalls). Quoting escapes `"` by doubling.
-//! Both recall arms (search-vector fragments, coral nodes) compose these —
+//! Both recall arms (vector-search fragments, coral nodes) compose these —
 //! any refactor must keep every vector byte-identical.
 
 use common_core::string::{fts_match_tokens, fts_quote};
