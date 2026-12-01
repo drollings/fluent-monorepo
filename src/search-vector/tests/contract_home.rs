@@ -27,10 +27,7 @@ const SINGLE_HOMES: &[(&str, &str)] = &[
 /// struct wrapper that delegates to the leaf, and the grandfathered guidance
 /// agreement-harness arm (exact `cosine_similarity(`, documented below —
 /// new code composes the kernel, never this arm).
-const COSINE_KERNEL_FILES: &[&str] = &[
-    "vector-math/src/lib.rs",
-    "search-vector/src/math.rs",
-];
+const COSINE_KERNEL_FILES: &[&str] = &["vector-math/src/lib.rs", "search-vector/src/math.rs"];
 // (The `guidance/src/query/concept_vector.rs` kernel moved with its crate
 // to /opt/src/rust/guidance; the contract now covers the crates that stay.)
 

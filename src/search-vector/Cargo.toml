@@ -4,18 +4,34 @@ version.workspace = true
 edition.workspace = true
 autotests = false
 
+[features]
+# Storage backends are opt-in so clients pay only for what they ask for.
+# The default build is the memory-only core (provider contracts, memory
+# store, math, salience, brute-force index) with zero database weight:
+# no rusqlite, no HNSW.
+default = []
+# SQLite-backed embedding store (+ name-source FTS schema helpers).
+# Enables rusqlite (bundled), fluent-db with its sqlite surface, and
+# common-core/sqlite.
+sqlite = ["dep:rusqlite", "fluent-db/sqlite", "common-core/sqlite"]
+# HNSW approximate-nearest-neighbor index (plus the vector-doc store,
+# which composes HNSW over SQLite). Enables the HNSW math crates;
+# `fluent-db` stays a lean (default-features-off) dependency for the
+# shared `DbError` taxonomy used by the `VectorStore` trait.
+hnsw = ["dep:hnsw_rs", "dep:anndists"]
+
 [dependencies]
-common-core = { path = "../common-core", features = ["sqlite"] }
-fluent-db = { path = "../db" }
+common-core = { path = "../common-core" }
+fluent-db = { path = "../db", default-features = false }
 fluent-types = { path = "../types" }
-rusqlite = { workspace = true }
+rusqlite = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 vector-math = { path = "../vector-math" }
 vector-seam = { path = "../vector-seam" }
-hnsw_rs = { workspace = true }
-anndists = { workspace = true }
+hnsw_rs = { workspace = true, optional = true }
+anndists = { workspace = true, optional = true }
 async-trait = { workspace = true }
 lru = { workspace = true }
 
@@ -26,6 +42,7 @@ criterion = { workspace = true }
 [[bench]]
 name = "hnsw_vs_brute"
 harness = false
+required-features = ["hnsw"]
 
 [lints]
 workspace = true

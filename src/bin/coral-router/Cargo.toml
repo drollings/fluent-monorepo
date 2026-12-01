@@ -5,7 +5,7 @@ edition.workspace = true
 
 [dependencies]
 fluent-db = { path = "../../db" }
-search-vector = { path = "../../search-vector" }
+search-vector = { path = "../../search-vector", features = ["hnsw"] }
 # `fluent-onnx` is optional and entirely absent from default builds (its
 # config / registry / trait surface now lives in `fluent-llm`); `ort` /
 # `tokenizers` arrive only via the `onnx` feature below.

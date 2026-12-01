@@ -20,6 +20,7 @@
 
 use std::sync::Mutex;
 
+#[cfg(feature = "hnsw")]
 use crate::hnsw::HnswIndex;
 use fluent_types::NodeId;
 
@@ -76,10 +77,12 @@ impl VectorStore for BruteForceStore {
 }
 
 /// HNSW-backed ANN index composing `crate::hnsw::HnswIndex`.
+#[cfg(feature = "hnsw")]
 pub struct HnswVectorIndex {
     inner: HnswIndex,
 }
 
+#[cfg(feature = "hnsw")]
 impl HnswVectorIndex {
     pub fn new() -> Self {
         Self {
@@ -91,12 +94,14 @@ impl HnswVectorIndex {
     }
 }
 
+#[cfg(feature = "hnsw")]
 impl Default for HnswVectorIndex {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "hnsw")]
 impl VectorStore for HnswVectorIndex {
     fn insert(&self, id: NodeId, emb: &[f32]) -> Result<(), fluent_db::error::DbError> {
         self.inner.insert(id.as_int(), emb);

@@ -571,16 +571,19 @@ impl EmbeddingProvider for NoopEmbedding {
 /// SQLite-backed store: thin adapter over `fluent-db` generic blob storage.
 /// Lives here (not in `fluent-db`) so `fluent-db` stays ignorant of
 /// embedding types — it only sees opaque `(key, blob)` pairs.
+#[cfg(feature = "sqlite")]
 pub struct SqliteEmbeddingStore {
     path: std::path::PathBuf,
 }
 
+#[cfg(feature = "sqlite")]
 impl SqliteEmbeddingStore {
     pub fn new(path: std::path::PathBuf) -> Self {
         Self { path }
     }
 }
 
+#[cfg(feature = "sqlite")]
 impl EmbeddingStore for SqliteEmbeddingStore {
     fn get(&self, key: &str) -> Option<Arc<Vec<f32>>> {
         let store = fluent_db::store::SqliteStore::open(&self.path).ok()?;

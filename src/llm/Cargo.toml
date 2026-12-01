@@ -11,7 +11,7 @@ common-core = { path = "../common-core", features = ["http", "test-util"] }
 # would drag bundled SQLite into every consumer for nothing.
 fluent-concurrency = { path = "../fluent-concurrency", default-features = false }
 fluent-dag = { path = "../dag" }
-search-vector = { path = "../search-vector" }
+search-vector = { path = "../search-vector", features = ["sqlite"] }
 bitvec = { workspace = true }
 fluent-wvr = { path = "../fluent-wvr" }
 serde = { workspace = true }

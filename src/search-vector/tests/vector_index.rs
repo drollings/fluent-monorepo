@@ -20,6 +20,7 @@ fn random_embedding(dim: usize, seed: u64) -> Vec<f32> {
 // the implementations. The concern-separation test stays router-local (it
 // asserts on the router's salience provider, not on this seam).
 
+#[cfg(feature = "hnsw")]
 #[test]
 fn vector_index_brute_force_vs_hnsw_recall() {
     let dim = 16;
@@ -56,6 +57,7 @@ fn vector_index_brute_force_vs_hnsw_recall() {
     assert_eq!(hnsw.len(), n);
 }
 
+#[cfg(feature = "hnsw")]
 #[test]
 fn vector_index_empty_search_returns_empty() {
     let brute = BruteForceStore::new();
@@ -94,6 +96,7 @@ fn ann_calibration_control_50_unrelated_queries_must_not_fire_high_confidence() 
     );
 }
 
+#[cfg(feature = "hnsw")]
 #[ignore = "heavy (~1s): dual-index 500-node recall/latency baseline; run via `make test-heavy`"]
 #[test]
 fn ann_calibration_recall_and_latency_baseline() {

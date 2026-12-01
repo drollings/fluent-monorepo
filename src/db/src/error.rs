@@ -12,10 +12,12 @@
 /// enums each re-derived separately: raw sqlite failures, missing rows/keys,
 /// duplicate-key constraints, busy/timeout conditions, pool exhaustion, and
 /// schema-version mismatches.
-#[cfg(feature = "sqlite")]
 #[derive(thiserror::Error, Debug)]
 pub enum DbError {
     /// A raw `rusqlite` failure (wrapped in the shared `SqliteError` leaf).
+    /// Only present with the `sqlite` feature; the rest of the taxonomy is
+    /// available without any database weight.
+    #[cfg(feature = "sqlite")]
     #[error("sqlite error: {0}")]
     Sqlite(#[from] common_core::error::SqliteError),
     /// A row or key that was expected to exist did not.

@@ -15,7 +15,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use fluent_wvr::capability::{CapabilitySet, WvrCapability, CURRENT_CAPS};
+use fluent_wvr::capability::{CURRENT_CAPS, CapabilitySet, WvrCapability};
 
 use crate::error::DbError;
 use crate::pool::{PoolConfig, SqlitePool};

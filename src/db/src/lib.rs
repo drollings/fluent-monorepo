@@ -51,7 +51,9 @@ pub mod cache;
 pub mod capability;
 #[cfg(feature = "sqlite")]
 pub mod embedding_cache;
-#[cfg(feature = "sqlite")]
+/// Workspace-wide database error taxonomy. Always available (the `Sqlite`
+/// variant itself stays behind `sqlite`); HNSW-only consumers compose this
+/// without any database weight.
 pub mod error;
 #[cfg(feature = "sqlite")]
 pub mod migrate;

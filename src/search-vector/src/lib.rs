@@ -26,31 +26,42 @@
 //! `fluent-llm` re-exports the contract paths as documented compatibility
 //! shims — new consumer code imports `search_vector::embed` directly.
 
+// `db` (name-source FTS schema) and `vector_store` (SQLite + HNSW doc
+// store) need both backends; the memory-only core stays always on.
+#[cfg(all(feature = "sqlite", feature = "hnsw"))]
 pub mod db;
 pub mod embed;
+#[cfg(feature = "hnsw")]
 pub mod hnsw;
 pub mod key_index;
 pub mod math;
 pub mod salience;
 pub mod vector_index;
+#[cfg(all(feature = "sqlite", feature = "hnsw"))]
 pub mod vector_store;
 
+#[cfg(feature = "sqlite")]
+pub use embed::SqliteEmbeddingStore;
 pub use embed::{
     BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
-    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding, SqliteEmbeddingStore,
+    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
     check_embed_batch_output, validate_embed_batch,
 };
 pub use math::QuantizedEmbedding;
 pub use salience::{
     NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS, pagerank, personalized_pagerank,
 };
-pub use vector_index::{BruteForceStore, HnswVectorIndex, VectorStore};
+#[cfg(feature = "hnsw")]
+pub use vector_index::HnswVectorIndex;
+pub use vector_index::{BruteForceStore, VectorStore};
+#[cfg(all(feature = "sqlite", feature = "hnsw"))]
 pub use vector_store::{SearchResult, VectorDbError, VectorDocStore};
 
 #[cfg(test)]
 #[path = "../tests/cleanup_baseline.rs"]
 mod cleanup_baseline_tests;
 
-#[cfg(test)]
+// Threshold/bound constants live in the HNSW module.
+#[cfg(all(test, feature = "hnsw"))]
 #[path = "../tests/canonical_paths.rs"]
 mod canonical_paths_tests;

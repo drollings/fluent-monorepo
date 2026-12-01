@@ -8,9 +8,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+#[cfg(feature = "sqlite")]
+use super::SqliteEmbeddingStore;
 use super::{
     BatchEmbedding, CACHE_SHARDS, CachedEmbeddingProvider, EmbeddingError, EmbeddingProvider,
-    EmbeddingStore, MemoryEmbeddingStore, SqliteEmbeddingStore,
+    EmbeddingStore, MemoryEmbeddingStore,
 };
 
 struct Fixed {
@@ -89,6 +91,7 @@ fn memory_store_stays_within_total_bound() {
     );
 }
 
+#[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_store_round_trip_miss_overwrite_and_corrupt() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -234,6 +237,7 @@ fn duplicate_heavy_stream_costs_one_inner_call() {
 /// Persistent rows carry the source text beside the hash: `query_hash` is the
 /// `EmbeddingContentKey` hex (identity), `query_text` is the debuggable
 /// source (metadata only — reuse never consults it).
+#[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_row_carries_content_key_and_source_text() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -265,6 +269,7 @@ fn sqlite_row_carries_content_key_and_source_text() {
 }
 
 /// Empty vectors never occupy persistent rows: not stored, not served.
+#[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_store_never_persists_empty_vectors() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -299,6 +304,7 @@ fn sqlite_store_never_persists_empty_vectors() {
 
 /// Shared-file isolation: same text under another model or adapter misses and
 /// recomputes (per-key namespaces), then hits within its own namespace.
+#[cfg(feature = "sqlite")]
 #[test]
 fn sqlite_store_isolates_model_and_adapter_namespaces() {
     #[derive(Clone)]
