@@ -32,7 +32,7 @@ use fluent_dag::target::{Target, TargetRegistry};
 use fluent_types::{AnnotationClaim, ContentHash, ContentNode, ProvenanceTier};
 use serde::{Deserialize, Serialize};
 
-use super::workflow_store::{WorkflowEntry, WorkflowStore, gated_insert_allowed};
+use super::workflow_store::{gated_insert_allowed, WorkflowEntry, WorkflowStore};
 
 /// Calibration date for the replay-gate numbers below (M14-CAL): the
 /// held-out synthetic traffic the threshold + reuse curves were measured on.

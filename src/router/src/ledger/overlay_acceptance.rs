@@ -15,8 +15,8 @@
 //! These exercise the *whole* path — store seams + worker + audit — not just a
 //! single store method in isolation.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use fluent_llm::client::ChatBackend;

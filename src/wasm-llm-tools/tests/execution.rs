@@ -302,17 +302,13 @@ fn pinned_dispatch_runs_named_tool_without_recall() {
 #[test]
 fn pinned_dispatch_needs_candidates_and_query() {
     let select = unit(vec![]);
-    assert!(
-        select
-            .execute_pinned(&ctx_with_query("invoices"), &[])
-            .is_err()
-    );
-    assert!(
-        select
-            .execute_pinned(
-                &fluent_wvr::WorkContext::default(),
-                &[select.descriptor("beta").expect("registered")]
-            )
-            .is_err()
-    );
+    assert!(select
+        .execute_pinned(&ctx_with_query("invoices"), &[])
+        .is_err());
+    assert!(select
+        .execute_pinned(
+            &fluent_wvr::WorkContext::default(),
+            &[select.descriptor("beta").expect("registered")]
+        )
+        .is_err());
 }

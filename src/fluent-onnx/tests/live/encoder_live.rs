@@ -16,8 +16,8 @@
 
 use std::path::{Path, PathBuf};
 
+use fluent_onnx::{OnnxConfig, OnnxTask, OrtEncoder, OrtSessionLoader, Quant, SessionLoader};
 use search_vector::embed::EmbeddingProvider;
-use fluent_onnx::{OnnxConfig, OnnxTask, Quant, OrtEncoder, OrtSessionLoader, SessionLoader};
 
 fn live_encoder_dir() -> Option<PathBuf> {
     std::env::var("ORT_LIVE_ENCODER_MODEL")
@@ -88,7 +88,10 @@ fn encoder_is_deterministic_across_repeat_runs() {
     for text in FIXED_SAMPLE {
         let first = encoder.embed(text).expect("first embed");
         let second = encoder.embed(text).expect("second embed");
-        assert_eq!(first, second, "determinism: repeat run must be bit-identical");
+        assert_eq!(
+            first, second,
+            "determinism: repeat run must be bit-identical"
+        );
     }
 }
 
@@ -141,7 +144,10 @@ fn q8_vs_reference_cosine_drift_band_is_recorded() {
     // with its reference means the pooling or the quant is broken. The
     // recorded band is the deliverable (q4 is documented as heavily lossy on
     // this architecture); the strict acceptance lives in M5/M6.
-    assert!(min > 0.0, "drift band floor: min cosine {min:.6} must be positive");
+    assert!(
+        min > 0.0,
+        "drift band floor: min cosine {min:.6} must be positive"
+    );
 }
 
 #[test]
@@ -165,5 +171,8 @@ fn encoder_latency_is_within_budget() {
     // A 350M encoder forward over a sentence is ms-scale single-threaded; the
     // budget is generous so slow CI machines do not flake. This is a record,
     // not a gate.
-    assert!(per_call.as_millis() < 5_000, "latency budget exceeded: {per_call:?}");
+    assert!(
+        per_call.as_millis() < 5_000,
+        "latency budget exceeded: {per_call:?}"
+    );
 }

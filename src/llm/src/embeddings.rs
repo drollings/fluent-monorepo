@@ -11,9 +11,11 @@
 //! (memory) and `fluent-db` (generic SQLite blob storage adapted in
 //! `search-vector`).
 
+#[cfg(feature = "sqlite")]
+pub use search_vector::embed::SqliteEmbeddingStore;
 pub use search_vector::embed::{
     BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
-    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding, SqliteEmbeddingStore,
+    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
     check_embed_batch_output, validate_embed_batch,
 };
 

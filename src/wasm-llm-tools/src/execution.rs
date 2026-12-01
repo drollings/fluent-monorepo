@@ -80,7 +80,10 @@ impl SelectToolUnit {
     }
 
     #[must_use]
-    pub fn with_embedder(mut self, embedder: Arc<dyn search_vector::embed::EmbeddingProvider>) -> Self {
+    pub fn with_embedder(
+        mut self,
+        embedder: Arc<dyn search_vector::embed::EmbeddingProvider>,
+    ) -> Self {
         self.embedder = Some(embedder);
         self
     }

@@ -11,7 +11,7 @@ common-core = { path = "../common-core", features = ["http", "test-util"] }
 # would drag bundled SQLite into every consumer for nothing.
 fluent-concurrency = { path = "../fluent-concurrency", default-features = false }
 fluent-dag = { path = "../dag" }
-search-vector = { path = "../search-vector", features = ["sqlite"] }
+search-vector = { path = "../search-vector" }
 bitvec = { workspace = true }
 fluent-wvr = { path = "../fluent-wvr" }
 serde = { workspace = true }
@@ -36,6 +36,12 @@ httpmock = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 [features]
+# Storage backends are opt-in: the default build is the memory-only core
+# (provider contracts, memory store, chat + decision surface) with zero
+# database weight. An actual tool configures a persistent backend by
+# enabling `sqlite` (SQLite-backed store via search-vector).
+default = []
+sqlite = ["search-vector/sqlite"]
 live-ai = []
 # Local weight execution (GGUF runtime, ONNX session registry/config):
 # off by default. The OpenAI-compatible remote endpoint is the default

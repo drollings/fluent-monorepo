@@ -426,7 +426,7 @@ fn moved_combiner_consumes_spacy_lemma_hits() {
 // confidence is never consulted.
 
 use fluent_concept::{ConceptStore, InMemoryConceptStore, TaxonomyHierarchy};
-use fluent_types::{InterlinguaId, lemma_id_for_str};
+use fluent_types::{lemma_id_for_str, InterlinguaId};
 
 fn filter_service(store: Arc<InMemoryConceptStore>) -> NodeRetrievalService {
     NodeRetrievalService::new(Arc::new(SynonymProvider), None)

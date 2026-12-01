@@ -52,7 +52,7 @@ http = { workspace = true }
 bytes = { workspace = true }
 rusqlite = { workspace = true }
 minijinja = { workspace = true }
-search-vector = { path = "../search-vector", features = ["hnsw"] }
+search-vector = { path = "../search-vector", features = ["sqlite", "hnsw"] }
 bitvec = { workspace = true }
 internment = { workspace = true }
 bon = { workspace = true }

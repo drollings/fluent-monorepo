@@ -353,6 +353,10 @@ router-test-all: test-router-all
 test-ort-onnx: ## Run the fluent-onnx Tier-0/1/2 suite with the ort workers (onnx + tokenizers)
 	$(Q)cargo test -p fluent-onnx --features onnx
 
+.PHONY: test-search-vector-full
+test-search-vector-full: ## Run the search-vector suite with all backends (sqlite + hnsw); the default build is the memory-only core
+	$(Q)cargo test -p search-vector --features sqlite,hnsw
+
 # ── Rigor Gates (per-component matrix) ───────────────────────────────────────
 # Every major component — a product/binary target (`coral-router`,
 # `coral`) or a shared library crate
@@ -486,6 +490,10 @@ ci: cargo-dirs ## CI entrypoint (hermetic only, no endpoints): clippy + full sui
 	$(Q)cargo clippy --workspace --all-targets -- -D warnings
 	$(Q)cargo test --workspace
 	$(Q)cargo test -p fluent-router config_route_tests
+	# Search-vector backends are opt-in, so the sqlite-gated suite does not
+	# ride along with the workspace build; run it explicitly here to keep
+	# the full matrix green (see test-search-vector-full).
+	$(Q)cargo test -p search-vector --features sqlite,hnsw
 	$(Q)bin/live-ai-guard.sh
 	$(Q)bin/vector-check.sh
 

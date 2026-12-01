@@ -17,7 +17,7 @@ use crate::instances::manager::resume_snapshot_name;
 
 use super::registry::OrtRegistry;
 #[cfg(feature = "onnx")]
-use super::weights::{OnnxWeights, onnx_role_profile_for};
+use super::weights::{onnx_role_profile_for, OnnxWeights};
 
 /// Build the ort encoder for a model and wrap it in a `CachedEmbeddingProvider`
 /// (the router is the composition root; caching is deliberately not done

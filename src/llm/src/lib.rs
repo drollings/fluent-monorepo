@@ -129,11 +129,12 @@ pub use constants::MAX_EMBEDDING_DIMENSIONS;
 pub use context_packer::ContextPacker;
 pub use decider::Decider;
 pub use decomposer::{Decomposer, DecomposerConfig, LocalDecomposer};
+#[cfg(feature = "sqlite")]
+pub use embeddings::SqliteEmbeddingStore;
 pub use embeddings::{
     BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
     EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding, OllamaEmbedding,
-    OpenAiEmbedding, SqliteEmbeddingStore, check_embed_batch_output, create_embedding_provider,
-    validate_embed_batch,
+    OpenAiEmbedding, check_embed_batch_output, create_embedding_provider, validate_embed_batch,
 };
 pub use factory::{
     CreateModelOptions, EmbeddingIdentity, RebuildField, RebuildMismatch, create_embedding_model,
