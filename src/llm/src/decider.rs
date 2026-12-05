@@ -87,16 +87,22 @@ impl Decider {
         let spec = question.spec;
         spec.validate()
             .map_err(|e| DecisionError::Rejected(e.to_string()))?;
+        let labels = spec.options();
+        let descriptions = spec.descriptions();
+        debug_assert!(
+            descriptions.is_empty() || descriptions.len() == labels.len(),
+            "validated specs pair every option with a description"
+        );
         self.decide_request(DecideRequest {
             prompt: question.render(),
             state: question.state.to_string(),
             question: question.question.to_string(),
-            options: spec
-                .options()
+            options: labels
                 .into_iter()
-                .map(|label| DecisionOption {
+                .enumerate()
+                .map(|(i, label)| DecisionOption {
+                    description: descriptions.get(i).cloned().unwrap_or_default(),
                     label,
-                    description: String::new(),
                 })
                 .collect(),
             kind: spec
@@ -133,16 +139,42 @@ impl Decider {
         version: u64,
         timeout: std::time::Duration,
     ) -> Result<crate::decision::Decision, crate::decision::DecisionError> {
-        use crate::decision::{DecideRequest, DecisionOption};
+        self.decide_prompt_with_descriptions(prompt, candidates, Vec::new(), kind, version, timeout)
+            .await
+    }
+
+    /// Owned-parts decide seam with per-option descriptions for native
+    /// endpoints: `descriptions[i]` rides with `candidates[i]` when the
+    /// lengths match, and a length mismatch is a loud `Rejected` (never a
+    /// silent shift). Empty descriptions behave exactly like
+    /// `decide_prompt`.
+    pub async fn decide_prompt_with_descriptions(
+        &self,
+        prompt: String,
+        candidates: Vec<String>,
+        descriptions: Vec<String>,
+        kind: crate::decision::DecisionKind,
+        version: u64,
+        timeout: std::time::Duration,
+    ) -> Result<crate::decision::Decision, crate::decision::DecisionError> {
+        use crate::decision::{DecideRequest, DecisionError, DecisionOption};
+        if !descriptions.is_empty() && descriptions.len() != candidates.len() {
+            return Err(DecisionError::Rejected(format!(
+                "descriptions count ({}) must match candidates count ({})",
+                descriptions.len(),
+                candidates.len()
+            )));
+        }
         self.decide_request(DecideRequest {
             prompt,
             state: String::new(),
             question: String::new(),
             options: candidates
                 .into_iter()
-                .map(|label| DecisionOption {
+                .enumerate()
+                .map(|(i, label)| DecisionOption {
+                    description: descriptions.get(i).cloned().unwrap_or_default(),
                     label,
-                    description: String::new(),
                 })
                 .collect(),
             kind,
@@ -186,7 +218,7 @@ impl Decider {
         )?;
         if let Some(backend) = &self.decide_backend {
             request.prompt = prepared.text;
-            request.state = self.decision_transport.redact_text(&request.state);
+            self.decision_transport.redact_request(&mut request);
             return backend.decide(request).await;
         }
         let messages = vec![ChatMessage {
@@ -239,6 +271,12 @@ impl Decider {
     /// sequential single calls. Outputs align with inputs. A fired abort
     /// short-circuits to per-item `Unavailable` without calling.
     ///
+    /// The sequential fallback is deliberate: the logprobs adapter needs
+    /// the raw response JSON while pool handlers return content only. For
+    /// bounded concurrent fan-out without a native endpoint, use the
+    /// pool-backed `decide_all` / `DecidePool` in `bulk` (or
+    /// `DecideBackend::decide_batch_concurrent` for an unbounded join).
+    ///
     /// ```rust,no_run
     /// use fluent_llm::client::{block_on, LlmClient};
     ///
@@ -270,17 +308,28 @@ impl Decider {
             // needs the raw response JSON, while pool/queue handlers return
             // content only and drop `logprobs`. Callers that want
             // concurrency use `DecidePool` around `decide_prompt`.
+            // Each request redacts inside `decide_request`.
             let mut outcomes = Vec::with_capacity(requests.len());
             for request in requests {
                 outcomes.push(self.decide_request(request).await);
             }
             return outcomes;
         };
+        // Defense in depth: scrub every request through the redaction hook
+        // before the backend sees it. Gating and audit stay at the backend's
+        // own POST (one audit per send); loopback without a hook is identical.
+        let scrubbed: Vec<crate::decision::DecideRequest> = requests
+            .into_iter()
+            .map(|mut request| {
+                self.decision_transport.redact_request(&mut request);
+                request
+            })
+            .collect();
         match abort {
-            None => backend.decide_batch(requests).await,
+            None => backend.decide_batch(scrubbed).await,
             Some(signal) => {
                 tokio::select! {
-                    outcomes = backend.decide_batch(requests) => outcomes,
+                    outcomes = backend.decide_batch(scrubbed) => outcomes,
                     () = signal.cancelled() => {
                         vec![Err(DecisionError::Unavailable("bulk submit canceled".to_string()))]
                     }

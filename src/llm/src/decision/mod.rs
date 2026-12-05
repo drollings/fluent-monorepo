@@ -33,6 +33,7 @@ pub mod registry;
 pub mod rungs;
 pub mod shadow;
 pub mod supervised_ladder;
+pub mod sync_judge;
 pub mod systemone;
 pub mod transport;
 pub mod types;
@@ -49,8 +50,9 @@ pub use bridge::{
 };
 pub use bulk::{
     DecidePool, aggregate_rotations, bulk_filter, bulk_rerank, bulk_route, decide_aggregated,
-    decide_all, decide_all_cached, decide_all_default, decide_all_with_pool, filter_noul,
-    rank_score, rotation_agreement, route_choice, route_hierarchical,
+    decide_all, decide_all_cached, decide_all_cached_with_pool, decide_all_default,
+    decide_all_with_pool, decide_requests_with_pool, filter_noul, rank_score, rotation_agreement,
+    route_choice, route_hierarchical,
 };
 pub use cache::{CacheKeyInput, DecisionCache};
 pub use canary::{CanaryCase, CanaryDrift, canary_signature, canary_suite, verify_canary};
@@ -62,23 +64,24 @@ pub use eval::{
     render_point_table,
 };
 pub use flow::{
-    DescentOutcome, FlowAsk, RerankItem, TreeLevel, descend_tree, match_arm, match_arm_many,
-    rerank_items, semantic_if,
+    ArmOutcome, DescentOutcome, FlowAsk, RerankItem, SkipReason, TreeLevel, descend_tree,
+    match_arm, match_arm_many, match_arm_reasoned, rerank_items, semantic_if, semantic_if_gated,
 };
 pub use ladder::decide;
 #[allow(deprecated)]
 pub use ladder::{decide_with_ladder, decide_with_ladder_sanitized};
 pub use logic::{
-    FilterFallback, MAX_LOGIC_BATCH, MaskLenError, Ranked, SetItem, SortItem, SwitchFn, VArm,
-    VTable, dispatch, dispatch_component, filter_set, handler_fn, mask_and, mask_and_truncating,
-    mask_not, mask_or, mask_or_truncating, partition_set, semantic_all, semantic_any,
-    semantic_any_with_stats, sort_positions, sort_positions_with_prompt, switch, switch_many,
-    switch_ref, switch_stable, try_mask_and, try_mask_not, try_mask_or,
+    FilterFallback, MAX_LOGIC_BATCH, MaskLenError, Ranked, SetItem, SortItem, SwitchFn,
+    SwitchOutcome, VArm, VTable, dispatch, dispatch_component, filter_set, handler_fn, mask_and,
+    mask_and_truncating, mask_not, mask_or, mask_or_truncating, partition_set, semantic_all,
+    semantic_any, semantic_any_with_stats, sort_positions, sort_positions_with_prompt, switch,
+    switch_gated, switch_gated_reasoned, switch_many, switch_reasoned, switch_ref, switch_stable,
+    try_mask_and, try_mask_not, try_mask_or,
 };
 pub use registry::{
-    CalibrationRegistry, CalibrationStatus, CaseOrigin, CaseProvenance, Corpus, CorpusProvenance,
-    GateParams, GateReport, RegistryEntry, authorize, authorize_advisory, authorize_pinned,
-    gate_for_point_with,
+    CalibratedGate, CalibrationRegistry, CalibrationStatus, CaseOrigin, CaseProvenance, Corpus,
+    CorpusProvenance, GateParams, GateReport, RegistryEntry, authorize, authorize_advisory,
+    authorize_pinned, gate_for_point_with,
 };
 pub use rungs::{LadderInputs, ModelRung, PREFIX_WAVE_SIZE, Rung, Supervision};
 pub use shadow::{ShadowLog, ShadowOutcome, instrumented_shadow, shadow_adapter};
@@ -88,6 +91,7 @@ pub use supervised_ladder::{
 };
 #[allow(deprecated)]
 pub use supervised_ladder::{decide_with_supervised_ladder, supervised_ladder_plan};
+pub use sync_judge::SyncJudge;
 pub use systemone::{SystemOneBackend, SystemOneSupport, batch_body, decision_from_answer};
 pub use transport::{
     AuditSink, DecisionAudit, DecisionProbe, DecisionTransport, PreparedPrompt, RedactHook,
@@ -98,7 +102,7 @@ pub use decode::{allowed_token_mass, decode_choice, decode_noul, decode_score, m
 pub use prompts::{PackError, PromptPack};
 pub use question::{
     DecisionOptions, MAX_DECISION_OPTIONS, MAX_DECISION_PROMPT_BYTES, Question, QuestionError,
-    QuestionSpec, render_prompt, rotated_options,
+    QuestionSpec, UnaskedReason, render_prompt, rotated_options, validate_ballot,
 };
 pub use types::{
     Decision, DecisionError, DecisionKind, ScoreMoment, ThresholdError, ThresholdSet,
@@ -106,3 +110,6 @@ pub use types::{
     decide_verdict, normalized_inverse_entropy, noul_p_yes, score_moment,
 };
 pub use wvr::{DecodeDecisionUnit, PolicyVerdictUnit, RenderQuestionUnit};
+#[cfg(test)]
+#[path = "../../tests/characterization.rs"]
+mod characterization_tests;

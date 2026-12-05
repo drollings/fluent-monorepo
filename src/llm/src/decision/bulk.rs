@@ -23,9 +23,52 @@ use crate::decision::{
 struct OwnedJob {
     prompt: String,
     candidates: Vec<String>,
+    descriptions: Vec<String>,
     kind: crate::decision::DecisionKind,
     version: u64,
     timeout: std::time::Duration,
+}
+
+/// Rendered requests become owned jobs: the single request→job mapping
+/// every pool path shares (fan-out, cached misses, sync judge).
+fn requests_to_jobs(requests: Vec<DecideRequest>) -> Vec<OwnedJob> {
+    requests
+        .into_iter()
+        .map(|r| OwnedJob {
+            prompt: r.prompt,
+            candidates: r.options.iter().map(|o| o.label.clone()).collect(),
+            descriptions: r.options.into_iter().map(|o| o.description).collect(),
+            kind: r.kind,
+            version: r.version,
+            timeout: r.timeout,
+        })
+        .collect()
+}
+
+/// Owned-request pool fan-out: one `submit_all` round over `pool`, outputs
+/// aligned with inputs, pool errors mapped into `Unavailable`. The seam
+/// behind the sync judge and the cached-miss path — same mapping as every
+/// other pool fan-out, never a second one.
+pub async fn decide_requests_with_pool(
+    pool: &DecidePool,
+    requests: Vec<DecideRequest>,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    submit_owned(&pool.pool, requests, abort).await
+}
+
+/// One `submit_all` round over a raw pool with the shared mapping.
+async fn submit_owned(
+    pool: &ResultPool<OwnedJob, Decision, DecisionError>,
+    requests: Vec<DecideRequest>,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    let jobs = requests_to_jobs(requests);
+    let mut out = Vec::with_capacity(jobs.len());
+    for result in pool.submit_all(jobs, abort).await {
+        out.push(result.map_err(pool_error));
+    }
+    out
 }
 
 fn pool_error(error: ResultPoolError<DecisionError>) -> DecisionError {
@@ -62,9 +105,10 @@ impl DecidePool {
                 let client = client.clone();
                 async move {
                     client
-                        .decide_prompt(
+                        .decide_prompt_with_descriptions(
                             job.prompt,
                             job.candidates,
+                            job.descriptions,
                             job.kind,
                             job.version,
                             job.timeout,
@@ -106,19 +150,29 @@ fn render_requests(client: &LlmClient, questions: &[Question<'_>]) -> Rendered {
         match q.spec.validate() {
             Ok(()) => {
                 order.push(index);
+                // Labels pair with descriptions by declared index (see
+                // `QuestionSpec::descriptions`): the prompt rotation only
+                // reorders prompt text, never this vector, so score rung
+                // order and native criteria stay stable.
+                let labels = q.spec.options();
+                let descriptions = q.spec.descriptions();
+                debug_assert!(
+                    descriptions.is_empty() || descriptions.len() == labels.len(),
+                    "validated specs pair every option with a description"
+                );
+                let options: Vec<DecisionOption> = labels
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, label)| DecisionOption {
+                        description: descriptions.get(i).cloned().unwrap_or_default(),
+                        label,
+                    })
+                    .collect();
                 requests.push(DecideRequest {
                     prompt: q.render(),
                     state: q.state.to_string(),
                     question: q.question.to_string(),
-                    options: q
-                        .spec
-                        .options()
-                        .into_iter()
-                        .map(|label| DecisionOption {
-                            label,
-                            description: String::new(),
-                        })
-                        .collect(),
+                    options,
                     kind: q
                         .spec
                         .kind_enum()
@@ -186,24 +240,14 @@ async fn fan_out_pool(
     requests: Vec<DecideRequest>,
     abort: Option<fluent_concurrency::stream::StreamAbort>,
 ) -> Vec<Result<Decision, DecisionError>> {
-    let jobs: Vec<OwnedJob> = requests
-        .into_iter()
-        .map(|r| OwnedJob {
-            prompt: r.prompt,
-            candidates: r.options.into_iter().map(|o| o.label).collect(),
-            kind: r.kind,
-            version: r.version,
-            timeout: r.timeout,
-        })
-        .collect();
     let mut slots = order.into_iter();
-    let results = pool.submit_all(jobs, abort).await;
+    let results = submit_owned(pool, requests, abort).await;
     for result in results {
         let Some(slot) = slots.next() else {
             debug_assert!(false, "slots match results");
             break;
         };
-        outcomes[slot] = Some(result.map_err(pool_error));
+        outcomes[slot] = Some(result);
     }
     finalize(outcomes)
 }
@@ -284,6 +328,10 @@ pub async fn decide_all_with_pool(
 /// With a configured backend the batch goes through its multi-question
 /// path; otherwise each question fans out over the pool. Either way an
 /// invalid spec is a loud per-index `Rejected`, never a send.
+///
+/// Hot loops should build one `DecidePool` and use `decide_all_with_pool`
+/// instead: without a backend this entry builds and shuts down a pool per
+/// call, kept for byte-identical single calls.
 ///
 /// ```rust
 /// use std::sync::Arc;
@@ -372,11 +420,72 @@ pub async fn decide_all_default(
 /// `decide_all` and only non-degraded successes populate. Additive:
 /// existing `decide_all` callers behave byte-identically until they
 /// opt into this entry.
+/// Cache-aware `decide_all` over a caller-owned pool: hits return
+/// `cached=true` without a pool slot; misses fan out through `pool` and
+/// only non-degraded successes populate. The pool outlives the call —
+/// build one, share it across calls, shut it down when done.
+pub async fn decide_all_cached_with_pool(
+    client: &LlmClient,
+    pool: &DecidePool,
+    questions: &[Question<'_>],
+    cache: &DecisionCache,
+    fingerprint: Option<String>,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    decide_all_cached_impl(
+        client,
+        questions,
+        cache,
+        fingerprint,
+        Some(pool),
+        1,
+        2,
+        abort,
+    )
+    .await
+}
+
 pub async fn decide_all_cached(
     client: &LlmClient,
     questions: &[Question<'_>],
     cache: &DecisionCache,
     fingerprint: Option<String>,
+    cap: usize,
+    queue_capacity: usize,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    // Ephemeral pool, built exactly as before: hot loops should own a
+    // `DecidePool` and use `decide_all_cached_with_pool` instead.
+    decide_all_cached_impl(
+        client,
+        questions,
+        cache,
+        fingerprint,
+        None,
+        cap,
+        queue_capacity,
+        abort,
+    )
+    .await
+}
+
+/// Miss fan-out shared by both cached entry points: rendered requests
+/// become owned jobs, one `submit_all` round runs them concurrently, and
+/// results align with the miss shortlist in order.
+async fn submit_misses(
+    pool: &ResultPool<OwnedJob, Decision, DecisionError>,
+    miss_requests: Vec<DecideRequest>,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    submit_owned(pool, miss_requests, abort).await
+}
+
+async fn decide_all_cached_impl(
+    client: &LlmClient,
+    questions: &[Question<'_>],
+    cache: &DecisionCache,
+    fingerprint: Option<String>,
+    pool: Option<&DecidePool>,
     cap: usize,
     queue_capacity: usize,
     abort: Option<fluent_concurrency::stream::StreamAbort>,
@@ -401,6 +510,7 @@ pub async fn decide_all_cached(
             extras: serde_json::Value::Null,
             think: None,
             fingerprint: fingerprint.clone(),
+            descriptions: q.spec.descriptions(),
         }
         .key();
         if let Some(hit) = cache.get(&key) {
@@ -416,6 +526,8 @@ pub async fn decide_all_cached(
     }
     let results: Vec<Result<Decision, DecisionError>> = if client.decider.decide_backend.is_some() {
         client.decide_batch_requests(miss_requests, abort).await
+    } else if let Some(pool) = pool {
+        submit_misses(&pool.pool, miss_requests, abort).await
     } else {
         let pool = DecidePool::new(
             fluent_concurrency::tokio_runtime(),
@@ -423,20 +535,7 @@ pub async fn decide_all_cached(
             cap.max(1),
             queue_capacity.max(1),
         );
-        let jobs: Vec<OwnedJob> = miss_requests
-            .into_iter()
-            .map(|r| OwnedJob {
-                prompt: r.prompt,
-                candidates: r.options.into_iter().map(|o| o.label).collect(),
-                kind: r.kind,
-                version: r.version,
-                timeout: r.timeout,
-            })
-            .collect();
-        let mut mapped: Vec<Result<Decision, DecisionError>> = Vec::new();
-        for result in pool.pool.submit_all(jobs, abort).await {
-            mapped.push(result.map_err(pool_error));
-        }
+        let mapped = submit_misses(&pool.pool, miss_requests, abort).await;
         pool.shutdown().await;
         mapped
     };
@@ -684,25 +783,57 @@ pub async fn route_hierarchical(
     question: &str,
     abort: Option<fluent_concurrency::stream::StreamAbort>,
 ) -> Result<Decision, DecisionError> {
-    use crate::decision::MAX_DECISION_OPTIONS;
-    if spec.options().len() < 2 {
-        return Err(DecisionError::Rejected(
-            "hierarchical routing needs at least two options".to_string(),
-        ));
+    use crate::decision::{MAX_DECISION_OPTIONS, QuestionError};
+    // Too few options fail closed; over-cap is the expected tournament
+    // route, not an error — the chunk loop below validates each chunk.
+    match crate::decision::validate_ballot(spec.options().len()) {
+        Err(QuestionError::OverCap(_)) => {}
+        Err(error) => return Err(DecisionError::Rejected(error.to_string())),
+        Ok(()) => {}
     }
+    // Descriptions shape fails loudly up front so chunking never realigns
+    // a mismatched column or swallows a blank entry into a passing chunk.
+    let top_descs: Vec<String> = if spec.descriptions_csv.trim().is_empty() {
+        Vec::new()
+    } else {
+        let raw = spec.descriptions_raw();
+        if raw.len() != spec.options().len() {
+            return Err(DecisionError::Rejected(
+                crate::decision::QuestionError::DescriptionsMismatch {
+                    expected: spec.options().len(),
+                    found: raw.len(),
+                }
+                .to_string(),
+            ));
+        }
+        if raw.iter().any(String::is_empty) {
+            return Err(DecisionError::Rejected(
+                crate::decision::QuestionError::EmptyDescription.to_string(),
+            ));
+        }
+        raw
+    };
     let mut round: Vec<String> = spec.options();
+    let mut round_descs: Vec<String> = top_descs;
     loop {
         let chunks: Vec<Vec<String>> = round
             .chunks(MAX_DECISION_OPTIONS)
             .map(<[String]>::to_vec)
             .collect();
+        // Later rounds advance winners as bare labels; only the first
+        // round carries descriptions, chunked parallel to its options.
+        let desc_chunks: Vec<Vec<String>> = if round_descs.is_empty() {
+            vec![Vec::new(); chunks.len()]
+        } else {
+            round_descs
+                .chunks(MAX_DECISION_OPTIONS)
+                .map(<[String]>::to_vec)
+                .collect()
+        };
         let subs: Vec<QuestionSpec> = chunks
             .into_iter()
-            .map(|chunk| {
-                let mut owned = spec.clone();
-                owned.options_csv = chunk.join(",");
-                owned
-            })
+            .zip(desc_chunks)
+            .map(|(chunk, descs)| spec.with_chunk(&chunk, &descs))
             .collect();
         for sub in &subs {
             sub.validate()
@@ -738,6 +869,7 @@ pub async fn route_hierarchical(
             return Ok(winner);
         }
         round = winners.into_iter().map(|w| w.label).collect();
+        round_descs = Vec::new();
     }
 }
 

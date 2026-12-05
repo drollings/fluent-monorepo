@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::decision::{ThresholdSet, control_fires};
+use crate::decision::{Decision, ThresholdSet, Verdict, control_fires, decide_verdict};
 
 /// `CaseOrigin`: where a label came from. There is deliberately no model-output variant:
 /// model predictions are measurements to calibrate, never ground truth.
@@ -411,6 +411,84 @@ pub fn authorize(
                 "no passing calibration for ({point}, {model_fingerprint}, v{question_version})"
             ),
         },
+    }
+}
+
+/// Task-value gate: a confidence bar plus registry authorization.
+///
+/// `authorizes` returns true only when the decision both clears the
+/// calibrated thresholds with a full `Act` verdict **and** the registry
+/// authorizes this point. A peaked distribution over the wrong options is
+/// still wrong: confidence measures producer self-doubt (concentration of
+/// the returned distribution), authorization measures task-value trust
+/// earned on labeled cases plus a must-not-fire control group. The
+/// degraded cap in `decide_verdict` applies, so uncalibrated text-fallback
+/// priors can never authorize.
+///
+/// ```rust
+/// use fluent_llm::decision::{CalibratedGate, CalibrationRegistry, Decision};
+///
+/// let gate = CalibratedGate::new(
+///     "intent".to_string(),
+///     "fp".to_string(),
+///     1,
+///     CalibrationRegistry::empty(),
+/// );
+/// let peaked = Decision::from_distribution(
+///     "B",
+///     vec![("B".to_string(), 0.99), ("A".to_string(), 0.01)],
+///     "m".to_string(),
+///     1,
+///     0,
+///     false,
+/// )
+/// .expect("canned");
+/// assert!(!gate.authorizes(&peaked));
+/// ```
+#[derive(Debug, Clone)]
+pub struct CalibratedGate {
+    /// Decision point this gate authorizes (registry key part).
+    pub point: String,
+    /// Model fingerprint this gate authorizes (registry key part).
+    pub model_fingerprint: String,
+    /// Question version this gate authorizes (registry key part).
+    pub question_version: u64,
+    /// Owned registry snapshot read at authorization time.
+    pub registry: CalibrationRegistry,
+}
+
+impl CalibratedGate {
+    /// Bind a point, model fingerprint, and version to a registry snapshot.
+    #[must_use]
+    pub fn new(
+        point: String,
+        model_fingerprint: String,
+        question_version: u64,
+        registry: CalibrationRegistry,
+    ) -> Self {
+        Self {
+            point,
+            model_fingerprint,
+            question_version,
+            registry,
+        }
+    }
+
+    /// Authorize one decision for task-value use: the registry must hold a
+    /// passing entry on all three keys, and the decision must earn `Act`
+    /// at that entry's thresholds. Anything else fails closed to false —
+    /// uncalibrated, advisory-only, and degraded decisions never authorize.
+    #[must_use]
+    pub fn authorizes(&self, decision: &Decision) -> bool {
+        let CalibrationStatus::Calibrated(thresholds) = authorize(
+            &self.registry,
+            &self.point,
+            &self.model_fingerprint,
+            self.question_version,
+        ) else {
+            return false;
+        };
+        decide_verdict(decision, &thresholds) == Verdict::Act
     }
 }
 

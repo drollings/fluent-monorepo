@@ -28,6 +28,7 @@ fn key(state: &str, version: u64, model: &str) -> String {
         extras: serde_json::json!({"max_tokens": 1}),
         think: None,
         fingerprint: None,
+        descriptions: Vec::new(),
     }
     .key()
 }
@@ -82,6 +83,7 @@ fn extras_and_think_flag_change_miss() {
             extras: extras.clone(),
             think,
             fingerprint: None,
+            descriptions: Vec::new(),
         }
         .key()
     };
@@ -107,6 +109,7 @@ fn key_separates_question_text_framing_and_endpoint() {
             extras: serde_json::json!({}),
             think: None,
             fingerprint: None,
+            descriptions: Vec::new(),
         }
         .key()
     };
@@ -230,6 +233,7 @@ fn key_struct_scopes_fingerprint() {
         extras: extras.clone(),
         think: None,
         fingerprint: None,
+        descriptions: Vec::new(),
     };
     let scoped = CacheKeyInput {
         fingerprint: Some("fp-weights-v2".to_string()),

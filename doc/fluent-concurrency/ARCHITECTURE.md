@@ -10,7 +10,7 @@
 
 | Module | Purpose | Path |
 |--------|---------|------|
-| `scope` | `Scope` (`close` / `close_sync` / `close_graceful → ScopeCloseReport`, `#[must_use]`, Drop-panics-if-unclosed), `CURRENT_CAPS` re-export | `src/fluent-concurrency/src/scope.rs` |
+| `scope` | `Scope` (`close` cancel-and-drain / `close_join` join-and-drain / `close_sync` / `close_graceful → ScopeCloseReport`, `#[must_use]`, Drop-panics-if-unclosed), `CURRENT_CAPS` re-export | `src/fluent-concurrency/src/scope.rs` |
 | `batch` | `SupervisedBatch`, `SupervisedBatchSummary`, `SupervisedBatchConfig { poll_budget, is_retryable, backoff_base: Duration, backoff_jitter_pct }`, dependency cancellation, per-task retry/timeout | `src/fluent-concurrency/src/batch.rs` |
 | `cache` | `AsyncLoadCache` — async bounded get-or-load LRU + singleflight (`get_or_compute[_with]` + `admit` predicate) | `src/fluent-concurrency/src/cache.rs` |
 | `affinity` | `AffinityScheduler`, `ScheduledTask`, aging config | `src/fluent-concurrency/src/affinity.rs` |

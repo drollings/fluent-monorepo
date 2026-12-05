@@ -38,6 +38,7 @@ use crate::decision::{Decision, DecisionError};
 ///     extras: serde_json::json!({}),
 ///     think: None,
 ///     fingerprint: None,
+///     descriptions: Vec::new(),
 /// };
 /// assert_eq!(input.key().len(), 64);
 /// ```
@@ -53,6 +54,8 @@ pub struct CacheKeyInput {
     pub think: Option<bool>,
     /// Canary fingerprint of the weights actually probed (`None` = unscoped).
     pub fingerprint: Option<String>,
+    /// Per-option descriptions in declared order (`[]` = labels only).
+    pub descriptions: Vec<String>,
 }
 
 impl CacheKeyInput {
@@ -64,6 +67,10 @@ impl CacheKeyInput {
     /// tail (`version`, length-prefixed `model`, `think` flag) appends
     /// exactly as before — only the framing loop moved into the shared
     /// helper.
+    ///
+    /// Descriptions ride in the framed parts when present (one part per
+    /// entry, in declared order, after the fingerprint) and contribute
+    /// nothing when absent, so labels-only callers hash exactly as before.
     ///
     /// The digest stays `blake3` (not the response cache's `sha256`):
     /// decision keys hash a framed composite identity tuple, response keys
@@ -86,6 +93,9 @@ impl CacheKeyInput {
         ];
         if let Some(fingerprint) = &self.fingerprint {
             parts.push(fingerprint.as_bytes());
+        }
+        for description in &self.descriptions {
+            parts.push(description.as_bytes());
         }
         let mut bytes = crate::cache::frame_parts(&parts);
         bytes.extend_from_slice(&self.version.to_le_bytes());

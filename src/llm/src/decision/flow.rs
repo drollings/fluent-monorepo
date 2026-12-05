@@ -10,8 +10,9 @@
 
 use crate::LlmClient;
 use crate::decision::{
-    Decision, MAX_DECISION_OPTIONS, Question, QuestionSpec, confidence_act, decide_all,
-    match_text_label, rank_score, route_hierarchical,
+    CalibratedGate, Decision, DecisionError, MAX_DECISION_OPTIONS, Question, QuestionError,
+    QuestionSpec, UnaskedReason, confidence_act, decide_all, match_text_label, rank_score,
+    route_hierarchical, validate_ballot,
 };
 
 /// Shared ask parameters for the flow helpers: question identity,
@@ -26,7 +27,8 @@ pub struct FlowAsk {
     pub id: String,
     /// Question version.
     pub version: u64,
-    /// Act gate on producer confidence.
+    /// Act gate on producer confidence. Raising it trims doubt, never
+    /// error rate: only a calibrated gate earns task-value trust.
     pub act: f64,
     /// Per-call timeout in ms.
     pub timeout_ms: u64,
@@ -100,6 +102,45 @@ fn choice_spec(
     )
 }
 
+/// One yes/no ask shared by `semantic_if` and `semantic_if_gated`:
+/// `Ok(Some)` is a yes at or above the act bar, `Ok(None)` is a no or a
+/// doubtful winner, `Err` is a validation, transport, or decoding failure.
+async fn ask_yes_no(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    ask: &FlowAsk,
+) -> Result<Option<Decision>, DecisionError> {
+    let spec = choice_spec(
+        &format!("{}:if", ask.id),
+        ask.version,
+        "Answer yes or no.",
+        "yes,no",
+        ask,
+    );
+    spec.validate()
+        .map_err(|detail| DecisionError::Rejected(detail.to_string()))?;
+    let questions = [Question {
+        spec: &spec,
+        state,
+        question,
+    }];
+    let mut outcomes = decide_all(client, &questions, 1, 2, None).await;
+    let Some(outcome) = outcomes.pop() else {
+        return Err(DecisionError::Unavailable("empty decide_all".to_string()));
+    };
+    match outcome {
+        Ok(decision)
+            if match_text_label(&decision.label, &["yes", "no"]) == Some("yes")
+                && confidence_act(&decision, ask.act) =>
+        {
+            Ok(Some(decision))
+        }
+        Ok(_) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Semantic if: ask a yes/no question, take the `then` branch only
 /// when the winner is "yes" at or above `ask.act`. Anything else —
 /// "no", an unknown label, a below-gate "yes" — is false; transport
@@ -111,53 +152,69 @@ pub async fn semantic_if(
     ask: &FlowAsk,
     default: bool,
 ) -> bool {
-    let spec = choice_spec(
-        &format!("{}:if", ask.id),
-        ask.version,
-        "Answer yes or no.",
-        "yes,no",
-        ask,
-    );
-    if spec.validate().is_err() {
-        return default;
-    }
-    let questions = [Question {
-        spec: &spec,
-        state,
-        question,
-    }];
-    let mut outcomes = decide_all(client, &questions, 1, 2, None).await;
-    let Some(outcome) = outcomes.pop() else {
-        return default;
-    };
-    match outcome {
-        Ok(decision)
-            if match_text_label(&decision.label, &["yes", "no"]) == Some("yes")
-                && confidence_act(&decision, ask.act) =>
-        {
-            true
-        }
-        Ok(_) => false,
+    match ask_yes_no(client, state, question, ask).await {
+        Ok(Some(_)) => true,
+        Ok(None) => false,
         Err(_) => default,
     }
 }
 
-/// Multi-arm match: one choice question over 2..=MAX options, return
-/// the winning arm index plus the decision — but only when the winner
-/// clears `ask.act`. A below-gate winner, an unknown winner label, and
-/// transport or validation failures all resolve to `(default, None)`:
-/// the gate is producer self-doubt, and a doubtful winner is not a
-/// result.
-pub async fn match_arm(
+/// Gated semantic if: like `semantic_if`, but a yes acts only when the
+/// calibrated gate authorizes the decision for task-value use. A
+/// confident-but-uncalibrated yes stays false (fail-closed toward
+/// inaction); transport and decoding failures return `default`.
+pub async fn semantic_if_gated(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    ask: &FlowAsk,
+    gate: &CalibratedGate,
+    default: bool,
+) -> bool {
+    match ask_yes_no(client, state, question, ask).await {
+        Ok(Some(decision)) => gate.authorizes(&decision),
+        Ok(None) => false,
+        Err(_) => default,
+    }
+}
+
+/// Outcome of `match_arm_reasoned`: the winning arm index, the decision,
+/// and — when no arm ran — why nothing was asked.
+#[derive(Debug, Clone)]
+pub struct ArmOutcome {
+    /// Winning arm index, or the caller default when no arm ran.
+    pub index: usize,
+    /// The settling decision (`None` when no winner cleared the gate or
+    /// nothing was asked).
+    pub decision: Option<Decision>,
+    /// Why nothing ran (`None` when an arm was asked).
+    pub unasked: Option<UnaskedReason>,
+}
+
+/// Multi-arm match: one choice question over a valid ballot, returning the
+/// winning arm index plus the decision — but only when the winner clears
+/// `ask.act`, with the reason recorded when nothing runs. A below-gate
+/// winner, an unknown winner label, and transport or validation failures
+/// all resolve to the caller default; `unasked` tells which one fired.
+/// The gate is producer self-doubt, and a doubtful winner is not a result.
+pub async fn match_arm_reasoned(
     client: &LlmClient,
     state: &str,
     question: &str,
     arms: &[String],
     ask: &FlowAsk,
     default: usize,
-) -> (usize, Option<Decision>) {
-    if arms.len() < 2 || arms.len() > MAX_DECISION_OPTIONS {
-        return (default, None);
+) -> ArmOutcome {
+    if let Err(error) = validate_ballot(arms.len()) {
+        let reason = match error {
+            QuestionError::OverCap(_) => UnaskedReason::OverCap(arms.len()),
+            detail => UnaskedReason::Invalid(detail.to_string()),
+        };
+        return ArmOutcome {
+            index: default,
+            decision: None,
+            unasked: Some(reason),
+        };
     }
     let options = arms.join(",");
     let spec = choice_spec(
@@ -167,8 +224,12 @@ pub async fn match_arm(
         &options,
         ask,
     );
-    if spec.validate().is_err() {
-        return (default, None);
+    if let Err(detail) = spec.validate() {
+        return ArmOutcome {
+            index: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Invalid(detail.to_string())),
+        };
     }
     let questions = [Question {
         spec: &spec,
@@ -177,7 +238,11 @@ pub async fn match_arm(
     }];
     let mut outcomes = decide_all(client, &questions, 1, 2, None).await;
     let Some(outcome) = outcomes.pop() else {
-        return (default, None);
+        return ArmOutcome {
+            index: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Transport),
+        };
     };
     match outcome {
         Ok(decision) if confidence_act(&decision, ask.act) => {
@@ -185,10 +250,41 @@ pub async fn match_arm(
             let index = match_text_label(&decision.label, &options)
                 .and_then(|label| arms.iter().position(|arm| arm == label))
                 .unwrap_or(default);
-            (index, Some(decision))
+            ArmOutcome {
+                index,
+                decision: Some(decision),
+                unasked: None,
+            }
         }
-        _ => (default, None),
+        Ok(_) => ArmOutcome {
+            index: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Gate),
+        },
+        Err(_) => ArmOutcome {
+            index: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Transport),
+        },
     }
+}
+
+/// Multi-arm match: one choice question over 2..=MAX options, return
+/// the winning arm index plus the decision — but only when the winner
+/// clears `ask.act`. A below-gate winner, an unknown winner label, and
+/// transport or validation failures all resolve to `(default, None)`:
+/// the gate is producer self-doubt, and a doubtful winner is not a
+/// result. Use `match_arm_reasoned` to distinguish the reason.
+pub async fn match_arm(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    arms: &[String],
+    ask: &FlowAsk,
+    default: usize,
+) -> (usize, Option<Decision>) {
+    let outcome = match_arm_reasoned(client, state, question, arms, ask, default).await;
+    (outcome.index, outcome.decision)
 }
 
 /// Bounded hierarchical match: at-or-under-cap sets delegate to
@@ -204,11 +300,13 @@ pub async fn match_arm_many(
     ask: &FlowAsk,
     default: usize,
 ) -> (usize, Option<Decision>) {
-    if arms.len() <= MAX_DECISION_OPTIONS {
-        return match_arm(client, state, question, arms, ask, default).await;
-    }
-    if arms.len() < 2 {
-        return (default, None);
+    match validate_ballot(arms.len()) {
+        // At-or-under-cap sets delegate to `match_arm` byte-identically.
+        Ok(()) => return match_arm(client, state, question, arms, ask, default).await,
+        // Over-cap ballots tournament through the shared core below.
+        Err(QuestionError::OverCap(_)) => {}
+        // Too few arms (or any other refusal): fail closed on the default.
+        Err(_) => return (default, None),
     }
     let options = arms.join(",");
     let spec = choice_spec(
@@ -295,13 +393,20 @@ pub struct TreeLevel {
     pub act: f64,
 }
 
+/// Why one tree level was skipped instead of asked. Skips are recorded
+/// on the outcome (never silent); the walk continues past them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SkipReason {
+    /// The level's option count is outside the askable 2..=MAX range.
+    OptionCount(usize),
+    /// The level's spec failed validation (detail).
+    InvalidSpec(String),
+}
+
 /// Descent outcome: the (level, winner) path walked, the settling
-/// decision if any level cleared its gate, and whether the walk
-/// settled or ran out/failed.
+/// decision if any level clears its gate, whether the walk settled,
+/// and every level skipped instead of asked.
 #[derive(Debug, Clone, Default)]
-/// Descent outcome: the (level, winner) path walked, the settling
-/// decision if any level clears its gate, and whether the walk
-/// settled or ran out/failed.
 pub struct DescentOutcome {
     /// `(level index, winner label)` for every level asked.
     pub path: Vec<(usize, String)>,
@@ -310,6 +415,9 @@ pub struct DescentOutcome {
     pub decision: Option<Decision>,
     /// True when a level cleared its gate.
     pub settled: bool,
+    /// `(level index, cause)` for every level skipped instead of asked,
+    /// in walk order. Skips never settle and never fail the walk.
+    pub skipped: Vec<(usize, SkipReason)>,
 }
 
 /// Tree descent: ask each level in order with its own options and
@@ -317,6 +425,8 @@ pub struct DescentOutcome {
 /// logical trees (per-node closed options) and percent-matched
 /// trees (per-node act bars). An empty level list or a transport
 /// failure yields an unsettled outcome with the path walked so far.
+/// Levels outside the askable range or with invalid specs are recorded
+/// in `skipped`, never asked and never silent.
 pub async fn descend_tree(
     client: &LlmClient,
     ask: &FlowAsk,
@@ -325,6 +435,14 @@ pub async fn descend_tree(
     let mut outcome = DescentOutcome::default();
     for (index, level) in levels.iter().enumerate() {
         if level.options.len() < 2 || level.options.len() > MAX_DECISION_OPTIONS {
+            tracing::debug!(
+                level = index,
+                options = level.options.len(),
+                "descend_tree skipped a level outside the askable range"
+            );
+            outcome
+                .skipped
+                .push((index, SkipReason::OptionCount(level.options.len())));
             continue;
         }
         let options = level.options.join(",");
@@ -338,7 +456,15 @@ pub async fn descend_tree(
                 ..ask.clone()
             },
         );
-        if spec.validate().is_err() {
+        if let Err(detail) = spec.validate() {
+            tracing::debug!(
+                level = index,
+                detail = detail.to_string(),
+                "descend_tree skipped a level whose spec failed validation"
+            );
+            outcome
+                .skipped
+                .push((index, SkipReason::InvalidSpec(detail.to_string())));
             continue;
         }
         let questions = [Question {

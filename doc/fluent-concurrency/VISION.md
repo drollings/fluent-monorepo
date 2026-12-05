@@ -9,8 +9,9 @@
 `fluent-concurrency` is a thin, safe, composable extension over Tokio — the
 operational resilience of bounded worker pools, credit backpressure, and
 supervision batches without reimplementing the scheduler, I/O driver, or
-timer wheel. Every task is owned (`Scope`-spawned tasks are awaited at
-close; server tasks drain at graceful shutdown); effects are
+timer wheel. Every task is owned: `Scope`-spawned tasks are cancelled and
+drained at `close`, joined at `close_join`, or given a bounded wait at
+`close_graceful` (server tasks drain at graceful shutdown); effects are
 capability-gated; panics are contained (`SupervisedBatch` cancels only
 transitive dependents) and never silently restarted.
 
@@ -46,8 +47,11 @@ the rest of the workspace.
 
 ## Non-goals
 
-- No `tokio::sync::Mutex` where `std::sync::Mutex` suffices (the one
-  documented exception is `CreditSender`, whose guard crosses `recv().await`).
+- No `tokio::sync::Mutex` where `std::sync::Mutex` suffices (documented
+  exceptions, both guards-held-across-await: `CreditSender` in
+  `fluent-concurrency`, whose guard crosses `recv().await`, and
+  `GgufEmbedding::state` in `fluent-llm`, whose transition guard spans
+  context creation and dispose awaits — pinned by test).
 - No per-call runtime bridges; `Limiter::run_sync` composes
   `block_on_shared` and parks (never for throughput paths).
 - The per-attempt timeout bounds the await/retry loop, never a blocking

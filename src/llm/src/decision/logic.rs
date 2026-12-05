@@ -33,8 +33,9 @@ use fluent_wvr::WvrComponent;
 
 use crate::client::LlmClient;
 use crate::decision::{
-    Decision, FlowAsk, Question, QuestionSpec, confidence_act, decide_aggregated, decide_all,
-    match_text_label, rank_score,
+    CalibratedGate, DecidePool, Decision, FlowAsk, Question, QuestionError, QuestionSpec,
+    UnaskedReason, confidence_act, decide_aggregated, decide_all, decide_all_with_pool,
+    match_text_label, rank_score, validate_ballot,
 };
 
 /// One [`VArm`] dispatch-table arm: the labels that select it plus its handler.
@@ -208,12 +209,26 @@ fn choice_spec_for(id: &str, version: u64, options_csv: &str, ask: &FlowAsk) -> 
     )
 }
 
+/// Outcome of `switch_reasoned`: the arm output, the decision, and —
+/// when no arm ran — why nothing was asked.
+#[derive(Debug)]
+pub struct SwitchOutcome<R> {
+    /// Winning arm's output, or the caller default when no arm ran.
+    pub output: R,
+    /// The settling decision (`None` when no winner cleared the gate or
+    /// nothing was asked).
+    pub decision: Option<Decision>,
+    /// Why nothing ran (`None` when an arm was asked).
+    pub unasked: Option<UnaskedReason>,
+}
+
 /// [`switch`]: dispatch one choice call over a table's ballot and run the winning
 /// arm's handler with the decision. Only winners clearing `ask.act`
 /// dispatch; below-gate winners resolve `(default, None)`. Unknown
 /// winners clearing the bar return `(default, Some(decision))`;
 /// invalid tables and transport failures return `(default, None)` —
-/// the caller's fail-closed default.
+/// the caller's fail-closed default. Use `switch_reasoned` to
+/// distinguish the reason.
 ///
 /// The ballot is the table's label union (a valid Choice spec is
 /// required); an out-of-range table never sends. Takes the table by
@@ -228,12 +243,99 @@ pub async fn switch<R>(
     ask: &FlowAsk,
     default: R,
 ) -> (R, Option<Decision>) {
+    let outcome = switch_reasoned(client, state, question, table, ask, default).await;
+    (outcome.output, outcome.decision)
+}
+
+/// Reasoned [`switch`]: like [`switch`], but records why nothing ran —
+/// over-cap ballot, invalid spec, below-gate winner, or transport
+/// failure — so callers can tell "never asked" from "asked but
+/// doubtful". The gate is producer self-doubt, never a correctness
+/// claim.
+pub async fn switch_reasoned<R>(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    table: VTable<SwitchFn<R>>,
+    ask: &FlowAsk,
+    default: R,
+) -> SwitchOutcome<R> {
+    // Only the over-cap arm is gated here: a one-label table is still a
+    // valid Choice spec (unknown winners report with their decision), so
+    // short ballots fall through to spec validation below. The shared
+    // validator stays the single home for the range itself.
+    if let Err(QuestionError::OverCap(_)) = validate_ballot(table.labels().len()) {
+        return SwitchOutcome {
+            output: default,
+            decision: None,
+            unasked: Some(UnaskedReason::OverCap(table.labels().len())),
+        };
+    }
     let options = table.labels().join(",");
     let spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
-    if spec.validate().is_err() {
-        return (default, None);
+    if let Err(detail) = spec.validate() {
+        return SwitchOutcome {
+            output: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Invalid(detail.to_string())),
+        };
     }
-    run_switch(client, state, question, &spec, table, default).await
+    run_switch(client, state, question, &spec, table, default, |_| true).await
+}
+
+/// Gated [`switch`]: like [`switch`], but the winning arm runs only when
+/// the calibrated gate authorizes the decision for task-value use. A
+/// confident-but-uncalibrated winner resolves `(default, None)` with a
+/// `Gate` reason (fail-closed toward inaction); unknown winners clearing
+/// both bars still return `(default, Some(decision))`.
+pub async fn switch_gated<R>(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    table: VTable<SwitchFn<R>>,
+    ask: &FlowAsk,
+    gate: &CalibratedGate,
+    default: R,
+) -> (R, Option<Decision>) {
+    let outcome = switch_gated_reasoned(client, state, question, table, ask, gate, default).await;
+    (outcome.output, outcome.decision)
+}
+
+/// Reasoned [`switch_gated`]: like [`switch_reasoned`], but dispatch
+/// additionally requires gate authorization.
+pub async fn switch_gated_reasoned<R>(
+    client: &LlmClient,
+    state: &str,
+    question: &str,
+    table: VTable<SwitchFn<R>>,
+    ask: &FlowAsk,
+    gate: &CalibratedGate,
+    default: R,
+) -> SwitchOutcome<R> {
+    // Only the over-cap arm is gated here: a one-label table is still a
+    // valid Choice spec (unknown winners report with their decision), so
+    // short ballots fall through to spec validation below. The shared
+    // validator stays the single home for the range itself.
+    if let Err(QuestionError::OverCap(_)) = validate_ballot(table.labels().len()) {
+        return SwitchOutcome {
+            output: default,
+            decision: None,
+            unasked: Some(UnaskedReason::OverCap(table.labels().len())),
+        };
+    }
+    let options = table.labels().join(",");
+    let spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
+    if let Err(detail) = spec.validate() {
+        return SwitchOutcome {
+            output: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Invalid(detail.to_string())),
+        };
+    }
+    run_switch(client, state, question, &spec, table, default, |decision| {
+        gate.authorizes(decision)
+    })
+    .await
 }
 
 /// [`switch_ref`]: borrowed-table `switch` for reusable ballots with cloneable handlers.
@@ -287,7 +389,8 @@ async fn run_switch<R>(
     spec: &QuestionSpec,
     table: VTable<SwitchFn<R>>,
     default: R,
-) -> (R, Option<Decision>) {
+    authorize: impl Fn(&Decision) -> bool,
+) -> SwitchOutcome<R> {
     let questions = [Question {
         spec,
         state,
@@ -295,10 +398,14 @@ async fn run_switch<R>(
     }];
     let mut outcomes = decide_all(client, &questions, 1, 2, None).await;
     let Some(outcome) = outcomes.pop() else {
-        return (default, None);
+        return SwitchOutcome {
+            output: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Transport),
+        };
     };
     match outcome {
-        Ok(decision) if confidence_act(&decision, spec.act_threshold) => {
+        Ok(decision) if confidence_act(&decision, spec.act_threshold) && authorize(&decision) => {
             // `arm_index` over borrowed arms, then remove the winner
             // so the `FnOnce` handler moves out without consuming siblings.
             let pos = table.arm_index(&decision.label);
@@ -308,12 +415,29 @@ async fn run_switch<R>(
                     let arm = arms.swap_remove(i);
                     // `swap_remove` reorders; only the winner is used.
                     let output = (arm.handler)(decision.clone());
-                    (output.await, Some(decision))
+                    SwitchOutcome {
+                        output: output.await,
+                        decision: Some(decision),
+                        unasked: None,
+                    }
                 }
-                None => (default, Some(decision)),
+                None => SwitchOutcome {
+                    output: default,
+                    decision: Some(decision),
+                    unasked: None,
+                },
             }
         }
-        _ => (default, None),
+        Ok(_) => SwitchOutcome {
+            output: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Gate),
+        },
+        Err(_) => SwitchOutcome {
+            output: default,
+            decision: None,
+            unasked: Some(UnaskedReason::Transport),
+        },
     }
 }
 
@@ -369,8 +493,13 @@ pub async fn switch_many<R>(
     ask: &FlowAsk,
     default: R,
 ) -> (R, Option<Decision>) {
-    use crate::decision::MAX_DECISION_OPTIONS;
-    if table.len() <= MAX_DECISION_OPTIONS {
+    // Arm-count split keeps the at-or-under-cap delegation byte-identical
+    // (a one-arm table still delegates: it is a valid Choice spec, and
+    // `switch` reports its outcome); only over-cap tournaments below.
+    // `switch` itself validates the label-union ballot through the shared
+    // gate, and the tournament below validates each chunk.
+    if matches!(validate_ballot(table.len()), Err(QuestionError::OverCap(_))) {
+    } else {
         return switch(client, state, question, table, ask, default).await;
     }
     let options = table.labels().join(",");
@@ -549,7 +678,10 @@ fn fallback_positions(len: usize, fallback: FilterFallback) -> Vec<usize> {
 pub const MAX_LOGIC_BATCH: usize = 32;
 
 /// Bounded `decide_all`: chunk `asked` into `MAX_LOGIC_BATCH` rounds and
-/// concatenate, preserving input order. Empty input stays empty.
+/// concatenate, preserving input order. Empty input stays empty. One
+/// caller-owned pool serves every chunk (no per-chunk build/shutdown):
+/// the backend path never touches it, and the pool path resolves
+/// chunk-for-chunk exactly like `decide_all`.
 pub(crate) async fn decide_all_batched(
     client: &LlmClient,
     asked: &[Question<'_>],
@@ -557,11 +689,27 @@ pub(crate) async fn decide_all_batched(
     if asked.is_empty() {
         return Vec::new();
     }
+    if client.decider.decide_backend.is_some() {
+        let mut out = Vec::with_capacity(asked.len());
+        for chunk in asked.chunks(MAX_LOGIC_BATCH) {
+            let mut part = decide_all(client, chunk, chunk.len(), chunk.len() + 1, None).await;
+            out.append(&mut part);
+        }
+        return out;
+    }
+    let cap = asked.len().min(MAX_LOGIC_BATCH).max(1);
+    let pool = DecidePool::new(
+        fluent_concurrency::tokio_runtime(),
+        client,
+        cap,
+        cap.saturating_mul(2),
+    );
     let mut out = Vec::with_capacity(asked.len());
     for chunk in asked.chunks(MAX_LOGIC_BATCH) {
-        let mut part = decide_all(client, chunk, chunk.len(), chunk.len() + 1, None).await;
+        let mut part = decide_all_with_pool(client, &pool, chunk, None).await;
         out.append(&mut part);
     }
+    pool.shutdown().await;
     out
 }
 
@@ -664,7 +812,9 @@ pub async fn partition_set(
 
 /// [`mask_and`]: boolean algebra over decision masks (same-length position vectors):
 /// intersection. Truncates to the shorter input for backward compatibility;
-/// prefer length-checked [`try_mask_and`].
+/// prefer length-checked [`try_mask_and`] when lengths must match — new code
+/// should name the `try_` variant so a length mismatch fails loudly instead
+/// of silently dropping tail positions.
 ///
 /// Delegates to [`try_mask_and`]; on a length mismatch it `debug_assert`s,
 /// emits a `tracing::debug`, and falls back to [`mask_and_truncating`].
@@ -711,7 +861,9 @@ pub fn try_mask_and(a: &[bool], b: &[bool]) -> Result<Vec<bool>, MaskLenError> {
 
 /// [`mask_or`]: boolean algebra over decision masks: union. Truncating
 /// legacy contract (zips to the shorter input) for backward compatibility;
-/// prefer length-checked [`try_mask_or`] when lengths must match.
+/// prefer length-checked [`try_mask_or`] when lengths must match — new code
+/// should name the `try_` variant so a length mismatch fails loudly instead
+/// of silently dropping tail positions.
 ///
 /// Delegates to [`try_mask_or`]; on a length mismatch it `debug_assert`s,
 /// emits a `tracing::debug`, and falls back to [`mask_or_truncating`].

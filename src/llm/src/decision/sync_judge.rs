@@ -1,0 +1,132 @@
+//! Sync bridge over the async decide seam for sync gates.
+//!
+//! A `SyncJudge` pairs one [`LlmClient`](crate::client::LlmClient) with a
+//! caller-owned [`DecidePool`](super::bulk::DecidePool) and answers owned
+//! [`DecideRequest`](super::backend::DecideRequest)s from synchronous code.
+//! The bridge is always
+//! [`block_on_shared`](common_core::runtime::block_on_shared): the
+//! process-wide multi-thread runtime outlives the call (pooled connections
+//! never lose their driver) and concurrent sync callers make progress
+//! together instead of serializing. No per-call runtime is ever built.
+//!
+//! Which path answers mirrors the async seam exactly: a configured
+//! [`DecideBackend`](super::backend::DecideBackend) takes its
+//! multi-question path (or sequential adapter); otherwise requests fan out
+//! over the pool through the same job mapping as every other pool path
+//! (`decide_requests_with_pool`). Redaction and audit ride the client's
+//! [`DecisionTransport`](super::transport::DecisionTransport), so a remote
+//! endpoint still requires the explicit opt-in plus hook.
+//!
+//! This bridge measures transport liveness, never task-value correctness:
+//! gate what it returns with a calibrated gate before serving or caching.
+
+use crate::client::LlmClient;
+use crate::decision::{DecidePool, DecideRequest, Decision, DecisionError};
+
+/// Sync judge over the async decide seam: one client plus an optional
+/// pool, answering owned requests from synchronous code.
+///
+/// Build this inside the runtime that will outlive the judge (async main,
+/// server setup): the pool's workers spawn on the ambient runtime, so a
+/// judge built on a per-call runtime strands its workers exactly like any
+/// other pooled resource. Backend-only judges (`for_backend`) spawn no
+/// workers at all. Calls may come from any thread.
+pub struct SyncJudge {
+    client: LlmClient,
+    pool: Option<DecidePool>,
+}
+
+impl SyncJudge {
+    /// Bind `client` to a fresh pool sized `cap`/`queue_capacity`
+    /// (degenerate bounds clamp to 1, matching the ephemeral path).
+    /// The pool is reclaimed by [`shutdown`](Self::shutdown) or
+    /// [`shutdown_blocking`](Self::shutdown_blocking).
+    ///
+    /// Callable from bare synchronous code: pool workers spawn on the
+    /// ambient runtime when there is one, otherwise on the shared bridge
+    /// runtime — which outlives every judge, so the pool never strands.
+    /// (Never a runtime built for this one call.)
+    #[must_use]
+    pub fn new(client: LlmClient, cap: usize, queue_capacity: usize) -> Self {
+        let pool = if tokio::runtime::Handle::try_current().is_ok() {
+            DecidePool::new(
+                fluent_concurrency::tokio_runtime(),
+                &client,
+                cap,
+                queue_capacity,
+            )
+        } else {
+            common_core::runtime::block_on_shared(async {
+                DecidePool::new(
+                    fluent_concurrency::tokio_runtime(),
+                    &client,
+                    cap,
+                    queue_capacity,
+                )
+            })
+        };
+        Self {
+            client,
+            pool: Some(pool),
+        }
+    }
+
+    /// Backend-only judge: no pool workers, no strand risk. Without
+    /// a backend the sequential adapter answers (slower, always correct).
+    #[must_use]
+    pub fn for_backend(client: LlmClient) -> Self {
+        Self { client, pool: None }
+    }
+
+    /// Judge many owned requests synchronously, preserving input order.
+    /// A configured backend takes its multi-question path; otherwise the
+    /// bounded pool fans out. An invalid request fails closed per item
+    /// through the backend's own taxonomy, never with a panic.
+    ///
+    /// Call from synchronous code. Inside a running runtime the future is
+    /// driven on the ambient runtime (`block_on`, parking the worker on
+    /// multi-thread exactly like `Limiter::run_sync`); with no ambient
+    /// runtime it bridges on the process-wide shared runtime — never a
+    /// runtime built for this one call.
+    #[must_use = "the returned judgments do no work until read, but the sends already happened"]
+    pub fn decide_batch(
+        &self,
+        requests: Vec<DecideRequest>,
+    ) -> Vec<Result<Decision, DecisionError>> {
+        let fut = self.decide_batch_async(requests);
+        if tokio::runtime::Handle::try_current().is_ok() {
+            common_core::runtime::block_on(fut)
+        } else {
+            common_core::runtime::block_on_shared(fut)
+        }
+    }
+
+    /// Async body behind [`decide_batch`](Self::decide_batch): backend
+    /// path when configured, bounded pool fan-out otherwise, sequential
+    /// adapter when neither exists (backend-only judge, no backend set).
+    async fn decide_batch_async(
+        &self,
+        requests: Vec<DecideRequest>,
+    ) -> Vec<Result<Decision, DecisionError>> {
+        if self.client.decider.decide_backend.is_some() {
+            self.client.decide_batch_requests(requests, None).await
+        } else if let Some(pool) = &self.pool {
+            crate::decision::decide_requests_with_pool(pool, requests, None).await
+        } else {
+            self.client.decide_batch_requests(requests, None).await
+        }
+    }
+
+    /// Shut the pool down: close the queue and await the workers.
+    /// Backend-only judges hold no pool, so shutdown is a no-op.
+    pub async fn shutdown(self) {
+        if let Some(pool) = self.pool {
+            pool.shutdown().await;
+        }
+    }
+
+    /// Blocking [`shutdown`](Self::shutdown) for synchronous owners.
+    pub fn shutdown_blocking(self) {
+        common_core::runtime::block_on_shared(self.shutdown());
+    }
+}

@@ -136,6 +136,82 @@ async fn backend_sees_redacted_prompt() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn backend_sees_redacted_question_and_options() {
+    use fluent_llm::decision::{DecisionOption, DecisionTransport, anonymize_hook};
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned("X")));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "m");
+    client.decider.decide_backend = Some(backend.clone());
+    client.decider.decision_transport =
+        DecisionTransport::local_only().with_redact(anonymize_hook());
+    let request = DecideRequest {
+        prompt: "server 192.168.1.1 pick".to_string(),
+        state: "from 10.0.0.7".to_string(),
+        question: "call jane@example.com?".to_string(),
+        options: vec![
+            DecisionOption {
+                label: "A".to_string(),
+                description: "route via 192.168.1.1 today".to_string(),
+            },
+            DecisionOption {
+                label: "B".to_string(),
+                description: "benign".to_string(),
+            },
+        ],
+        kind: fluent_llm::decision::DecisionKind::Choice,
+        version: 1,
+        timeout: std::time::Duration::from_secs(1),
+        model: "m".to_string(),
+    };
+    client.decide_request(request).await.expect("redacted");
+    let seen = backend.requests();
+    assert_eq!(seen.len(), 1);
+    let flat = format!(
+        "{} {} {} {} {}",
+        seen[0].prompt,
+        seen[0].state,
+        seen[0].question,
+        seen[0].options[0].label,
+        seen[0].options[0].description
+    );
+    for secret in ["192.168.1.1", "10.0.0.7", "jane@example.com"] {
+        assert!(!flat.contains(secret), "{secret} leaked: {flat}");
+    }
+    assert!(flat.contains("[IP_ADDRESS]"), "hook applied: {flat}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn batch_scrubs_options_before_backend() {
+    use fluent_llm::decision::{DecisionOption, DecisionTransport, anonymize_hook};
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned("X")));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "m");
+    client.decider.decide_backend = Some(backend.clone());
+    client.decider.decision_transport =
+        DecisionTransport::local_only().with_redact(anonymize_hook());
+    let requests: Vec<DecideRequest> = (0..2)
+        .map(|i| DecideRequest {
+            prompt: "clean".to_string(),
+            state: "clean".to_string(),
+            question: format!("q{i}?"),
+            options: vec![DecisionOption {
+                label: "A".to_string(),
+                description: "via 10.1.2.3 today".to_string(),
+            }],
+            kind: fluent_llm::decision::DecisionKind::Choice,
+            version: 1,
+            timeout: std::time::Duration::from_secs(1),
+            model: "m".to_string(),
+        })
+        .collect();
+    let outcomes = client.decide_batch_requests(requests, None).await;
+    assert!(outcomes.iter().all(|o| o.is_ok()));
+    for seen in backend.requests() {
+        let flat = format!("{} {}", seen.options[0].label, seen.options[0].description);
+        assert!(!flat.contains("10.1.2.3"), "leaked: {flat}");
+        assert!(flat.contains("[IP_ADDRESS]"), "hook applied: {flat}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn remote_refusal_precedes_backend() {
     let backend = Arc::new(ScriptedDecideBackend::canned(canned("X")));
     let mut client = LlmClient::new("https://llm.example.invalid", "m");

@@ -50,5 +50,9 @@ pub fn tokio_runtime() -> Arc<dyn fluent_wvr::WvrRuntime> {
 mod e2e_tests;
 
 #[cfg(test)]
+#[path = "../tests/characterization.rs"]
+mod characterization_tests;
+
+#[cfg(test)]
 #[path = "../tests/affinity_calibration.rs"]
 mod affinity_calibration_tests;

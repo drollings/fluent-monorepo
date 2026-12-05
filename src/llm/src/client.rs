@@ -165,6 +165,29 @@ impl LlmClient {
             .await
     }
 
+    /// Owned-parts decide seam with descriptions; see
+    /// [`Decider::decide_prompt_with_descriptions`].
+    pub async fn decide_prompt_with_descriptions(
+        &self,
+        prompt: String,
+        candidates: Vec<String>,
+        descriptions: Vec<String>,
+        kind: crate::decision::DecisionKind,
+        version: u64,
+        timeout: std::time::Duration,
+    ) -> Result<crate::decision::Decision, crate::decision::DecisionError> {
+        self.decider
+            .decide_prompt_with_descriptions(
+                prompt,
+                candidates,
+                descriptions,
+                kind,
+                version,
+                timeout,
+            )
+            .await
+    }
+
     /// One judgment over an owned request; see [`Decider::decide_request`].
     pub async fn decide_request(
         &self,

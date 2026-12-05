@@ -246,6 +246,18 @@ impl DecisionTransport {
         }
     }
 
+    /// Scrub a full request: prompt, state, question, and every option
+    /// label and description. Loopback without a hook stays byte-identical.
+    pub fn redact_request(&self, request: &mut crate::decision::DecideRequest) {
+        request.prompt = self.redact_text(&request.prompt);
+        request.state = self.redact_text(&request.state);
+        request.question = self.redact_text(&request.question);
+        for option in &mut request.options {
+            option.label = self.redact_text(&option.label);
+            option.description = self.redact_text(&option.description);
+        }
+    }
+
     /// Gate one prompt for `base_url`: refuse remote without opt-in (and
     /// without a hook), redact when a hook is configured, audit remote sends.
     pub fn prepare(

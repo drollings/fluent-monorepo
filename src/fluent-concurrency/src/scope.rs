@@ -34,8 +34,8 @@ use tokio::task::{AbortHandle, JoinError, JoinSet};
 // of the capability model). Re-exported here so `Scope`/`SupervisedBatch` propagation and
 // the existing `crate::scope::CURRENT_CAPS` path keep working, and so both
 // `fluent-concurrency` and `fluent-db` read the same variable.
-pub use fluent_wvr::capability::CURRENT_CAPS;
 use fluent_wvr::CapabilitySet;
+pub use fluent_wvr::capability::CURRENT_CAPS;
 
 /// Outcome of draining a `Scope`: tasks that ran to completion, tasks
 /// aborted by the close, and the payloads of tasks that panicked.
@@ -144,12 +144,29 @@ impl Scope {
         })
     }
 
-    /// Aborts all tasks, then drains their handles into a report: every
-    /// spawned task is accounted for before this returns. Panicking
-    /// tasks land in `report.panicked` (also logged with payload).
+    /// Cancel-and-drain: aborts all tasks, then drains their handles into
+    /// a report. Every spawned task is accounted for before this returns.
+    /// Panicking tasks land in `report.panicked` (also logged with payload).
+    ///
+    /// This never waits for natural completion: a task that ignores
+    /// cancellation is aborted, not joined. Use `close_join` to wait for
+    /// tasks to finish on their own, or `close_graceful` for a bounded wait.
     pub async fn close(&mut self) -> ScopeCloseReport {
         self.closed = true;
         self.tasks.abort_all();
+        let mut report = ScopeCloseReport::default();
+        while let Some(result) = self.tasks.join_next().await {
+            record_outcome(result, &mut report);
+        }
+        report
+    }
+
+    /// Join-and-drain: waits for every spawned task to finish on its own,
+    /// then drains their handles into a report. Never aborts: a parked
+    /// task parks this call too, so prefer `close` (cancel-and-drain) or
+    /// `close_graceful` (bounded wait) when tasks may not finish.
+    pub async fn close_join(&mut self) -> ScopeCloseReport {
+        self.closed = true;
         let mut report = ScopeCloseReport::default();
         while let Some(result) = self.tasks.join_next().await {
             record_outcome(result, &mut report);

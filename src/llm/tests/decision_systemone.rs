@@ -228,6 +228,33 @@ fn batch_body_shape_per_kind() {
     assert!(body["questions"]["q3"].get("type").is_some());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn http_post_redacts_options_and_question_direct() {
+    use crate::decision::{DecisionTransport, anonymize_hook};
+    let server = httpmock::MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method("POST")
+            .path("/v1/systemone")
+            .body_contains("[IP_ADDRESS]");
+        then.status(200).json_body(serde_json::json!({
+            "model": "decision",
+            "answers": {
+                "q1": {"type": "choice", "choice": "Yes",
+                       "probabilities": {"Yes": 0.8, "No": 0.2}, "confidence": 0.8}
+            },
+            "usage": {"input_tokens": 3, "output_tokens": 0}
+        }));
+    });
+    let transport = DecisionTransport::local_only().with_redact(anonymize_hook());
+    let backend = SystemOneBackend::new(server.base_url(), transport);
+    let mut request = choice_request("Yes", "No");
+    request.question = "call 192.168.1.1?".to_string();
+    request.options[0].description = "via 192.168.1.1 today".to_string();
+    let decision = backend.decide(request).await.expect("redacted post");
+    assert_eq!(decision.label, "Yes");
+    mock.assert_hits(1);
+}
+
 #[test]
 fn choice_decode_preserves_dual_readout_range() {
     let request = choice_request("Yes", "No");

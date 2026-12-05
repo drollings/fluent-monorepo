@@ -55,7 +55,17 @@ impl SystemOneBackend {
         if requests.is_empty() {
             return Err(DecisionError::Rejected("empty decision batch".to_string()));
         }
-        let first = &requests[0];
+        // Scrub clones so direct backend callers that bypass Decider still
+        // redact; Decider already scrubbed, and hooks are idempotent passes.
+        let scrubbed: Vec<DecideRequest> = requests
+            .iter()
+            .cloned()
+            .map(|mut request| {
+                self.transport.redact_request(&mut request);
+                request
+            })
+            .collect();
+        let first = &scrubbed[0];
         let prepared = self.transport.prepare(
             &self.base_url,
             &first.model,
@@ -66,7 +76,7 @@ impl SystemOneBackend {
         } else {
             prepared.text
         };
-        let body = batch_body(&state, requests);
+        let body = batch_body(&state, &scrubbed);
         let url = Self::endpoint(&self.base_url);
         let response = common_core::http::shared_http_client()
             .post(&url)

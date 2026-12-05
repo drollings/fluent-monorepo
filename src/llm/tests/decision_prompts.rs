@@ -159,6 +159,7 @@ fn version_bump_rotates_cache_keys_identical_template() {
             extras: serde_json::json!({}),
             think: None,
             fingerprint: None,
+            descriptions: Vec::new(),
         }
         .key()
     }

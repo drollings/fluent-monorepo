@@ -526,6 +526,55 @@ async fn hierarchical_route_tournaments_large_sets() {
     assert_eq!(backend.prompts().len(), 3);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hierarchical_tournament_carries_descriptions() {
+    use fluent_llm::decision::{ScriptedDecideBackend, route_hierarchical};
+    use std::sync::Arc;
+    let win = |label: &str, others: &[&str]| {
+        let mut dist = vec![(label.to_string(), 0.9)];
+        for o in others {
+            dist.push((o.to_string(), 0.1 / others.len() as f64));
+        }
+        Decision::from_distribution(label, dist, "stub".to_string(), 1, 0, false).expect("canned")
+    };
+    let single =
+        Decision::from_distribution("O10", vec![("O10".to_string(), 1.0)], "stub".to_string(), 1, 0, false)
+            .expect("canned");
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(win("O3", &["O0", "O1"])),
+        Ok(single),
+        Ok(win("O10", &["O3"])),
+    ]));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+    client.decider.decide_backend = Some(backend.clone());
+    let mut big = spec("big", "A,B");
+    big.options_csv = (0..11)
+        .map(|i| format!("O{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    big.descriptions_csv = (0..11)
+        .map(|i| format!("desc {i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let winner = route_hierarchical(&client, &big, "st", "qq?", None)
+        .await
+        .expect("described tournament");
+    assert_eq!(winner.label, "O10");
+    let seen = backend.requests();
+    assert_eq!(seen.len(), 3);
+    // First-round chunks carry criteria parallel to their options.
+    for chunk in &seen[0..2] {
+        assert!(!chunk.options.is_empty());
+        for option in &chunk.options {
+            assert!(!option.description.is_empty(), "chunk kept criteria");
+        }
+    }
+    assert_eq!(seen[0].options.len(), 10);
+    assert_eq!(seen[1].options.len(), 1);
+    // The final pairs bare winner labels, so no criteria ride along.
+    assert!(seen[2].options.iter().all(|o| o.description.is_empty()));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pool_healthy_after_abort() {
     let server = httpmock::MockServer::start();

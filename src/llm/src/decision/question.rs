@@ -40,6 +40,11 @@ pub struct QuestionSpec {
     pub prompt_template: String,
     #[field(desc = "Comma-separated single-token option labels")]
     pub options_csv: String,
+    #[field(
+        desc = "Per-option descriptions for native endpoints, parallel to options_csv (empty = labels only)"
+    )]
+    #[builder(default = String::new())]
+    pub descriptions_csv: String,
     #[field(desc = "Act threshold (producer confidence)", min = 0, max = 1)]
     pub act_threshold: f64,
     #[field(desc = "Review threshold (producer confidence)", min = 0, max = 1)]
@@ -69,6 +74,10 @@ pub enum QuestionError {
     BadRotation(String),
     #[error("options exceed the single-token distribution cap ({0}); split via route_hierarchical")]
     OverCap(usize),
+    #[error("description count ({found}) must match option count ({expected})")]
+    DescriptionsMismatch { expected: usize, found: usize },
+    #[error("option description must not be empty")]
+    EmptyDescription,
     #[error("options_csv must list at least one label")]
     EmptyOptions,
     #[error("score needs at least two rungs")]
@@ -110,6 +119,26 @@ impl QuestionSpec {
         }
         if !matches!(self.rotation.as_str(), "none" | "rotate" | "shuffle") {
             return Err(QuestionError::BadRotation(self.rotation.clone()));
+        }
+        // Descriptions ride parallel to options in declared order and only
+        // ever travel in `DecideRequest.options` (never in the rendered
+        // prompt, which stays labels-only): the pairing is by index, so the
+        // prompt rotation cannot skew it. Descriptions are free criteria
+        // text for native endpoints, not single tokens, so whitespace is
+        // allowed — but the entry count must match exactly, and no entry
+        // may be blank. Commas cannot appear (the column splits on comma;
+        // use another separator inside a description).
+        let descriptions = self.descriptions_raw();
+        if !self.descriptions_csv.trim().is_empty() {
+            if descriptions.len() != options.len() {
+                return Err(QuestionError::DescriptionsMismatch {
+                    expected: options.len(),
+                    found: descriptions.len(),
+                });
+            }
+            if descriptions.iter().any(|d| d.is_empty()) {
+                return Err(QuestionError::EmptyDescription);
+            }
         }
         // One distribution carries 10 top logprobs; larger sets cannot all
         // appear and would always degrade. Route them hierarchically.
@@ -164,6 +193,40 @@ impl QuestionSpec {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect()
+    }
+
+    /// Raw descriptions column split on comma, trimmed, empties kept so a
+    /// blank entry is a loud shape error in `validate` rather than a shift.
+    pub(crate) fn descriptions_raw(&self) -> Vec<String> {
+        if self.descriptions_csv.trim().is_empty() {
+            return Vec::new();
+        }
+        self.descriptions_csv
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .collect()
+    }
+
+    /// Per-option descriptions in declared order, parallel to `options()`.
+    /// Empty when the column is unset (labels-only path); `validate`
+    /// guarantees a non-empty return pairs index-for-index with `options()`.
+    #[must_use]
+    pub fn descriptions(&self) -> Vec<String> {
+        let raw = self.descriptions_raw();
+        if raw.iter().any(String::is_empty) {
+            return Vec::new();
+        }
+        raw
+    }
+
+    /// Clone with one tournament chunk's options and descriptions.
+    /// Empty descriptions stay empty; callers slice raw columns in parallel.
+    #[must_use]
+    pub fn with_chunk(&self, options: &[String], descriptions: &[String]) -> Self {
+        let mut owned = self.clone();
+        owned.options_csv = options.join(",");
+        owned.descriptions_csv = descriptions.join(",");
+        owned
     }
 
     /// Per-point thresholds for the held fields.
@@ -261,6 +324,43 @@ fn truncate_to_bytes(text: &str, max: usize) -> &str {
 /// so more options can never all appear in one distribution. Larger sets
 /// must route hierarchically (`route_hierarchical`), not widen the call.
 pub const MAX_DECISION_OPTIONS: usize = 10;
+
+/// Shared ballot-size gate: a multi-arm ballot needs at least two options
+/// and at most `MAX_DECISION_OPTIONS`. Every one-call entry point
+/// (`match_arm`, `switch`, their `_many` tournaments, `route_hierarchical`)
+/// funnels through this one function so the four call shapes cannot drift.
+///
+/// Over-cap is not widened here: callers that hold more options route the
+/// shared `route_hierarchical` tournament explicitly (cost-labelled, never
+/// a silent extra round trip).
+#[must_use]
+pub fn validate_ballot(len: usize) -> Result<(), QuestionError> {
+    if len < 2 {
+        return Err(QuestionError::EmptyOptions);
+    }
+    if len > MAX_DECISION_OPTIONS {
+        return Err(QuestionError::OverCap(MAX_DECISION_OPTIONS));
+    }
+    Ok(())
+}
+
+/// Why a one-call dispatch helper resolved to its default without running
+/// a handler: separates "never asked" (over-cap ballot, invalid spec,
+/// transport failure) from "asked but doubtful" (a decoded winner under
+/// the act bar) so callers stop conflating the two. The gate arm measures
+/// producer self-doubt (`confidence_act`), never task-value correctness.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UnaskedReason {
+    /// Ballot holds more than `MAX_DECISION_OPTIONS`: route the explicit
+    /// `match_arm_many`/`switch_many` tournament instead.
+    OverCap(usize),
+    /// Spec or ballot validation refused the call (detail).
+    Invalid(String),
+    /// A winner was decoded but cleared no gate (below-bar confidence).
+    Gate,
+    /// The send failed before any winner existed.
+    Transport,
+}
 
 /// Order `options` for one rendering under `mode` (`none`/`rotate`/
 /// `shuffle`), deterministically from `(seed, salt)`. Unknown modes pass
