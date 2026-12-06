@@ -69,12 +69,12 @@ pub struct SupervisedBatchConfig {
     /// `WorkError::Execution` (e.g. chart targets whose LLM call failed).
     pub is_retryable: fn(&WorkError) -> bool,
     /// Base delay of the jittered-exponential backoff between retry
-    /// attempts, forwarded to `crate::retry::retry_async` as `base_ms`.
+    /// attempts, forwarded to `common_core::retry::retry_async` as `base_ms`.
     /// Default 100ms — the schedule before this was configurable.
     pub backoff_base: std::time::Duration,
     /// Jitter of the backoff as a percentage (0–100) of the **base** delay
     /// (`base * jitter_pct / 100` added on top of each attempt's sleep),
-    /// forwarded to `crate::retry::retry_async` as `jitter_pct`.
+    /// forwarded to `common_core::retry::retry_async` as `jitter_pct`.
     /// Default `50`.
     pub backoff_jitter_pct: u64,
 }

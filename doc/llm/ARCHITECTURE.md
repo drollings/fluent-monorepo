@@ -147,7 +147,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   neutral consumer types `PiiSpan/PiiError/PiiSpanDetector/
   RegexPiiDetector/ResidualKind/Residual/OverlayContribution/OverlayError/
   ResidualOverlay/RouteLabel/EntityLinkScorer`. Fallback walks compose
-  `fluent_concurrency::ladder::first_accept_in_order_sync`.
+  `fluent_wvr::ladder::first_accept_in_order_sync`.
 - `runtime.rs` — Residency engine (~990 lines). `LlmRuntime (Llama/Onnx)`;
   `EvictionPolicy (FootprintColdness/LruLargest)` + `pool`;
   `MemoryPool (Vram/Ram)`; `LlmRuntimeError`; `ResidencyState

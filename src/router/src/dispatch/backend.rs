@@ -7,7 +7,7 @@ use std::time::Instant;
 use crate::metrics::FailureClass;
 use bytes::Bytes;
 use common_core::hash::uuid_v4;
-use fluent_concurrency::ladder::first_accept_in_order;
+use fluent_wvr::ladder::first_accept_in_order;
 use fluent_concurrency::stream::StreamAbort;
 use fluent_llm::openai::drain_sse_lines;
 use fluent_llm::thinking::strip_thinking_blocks;

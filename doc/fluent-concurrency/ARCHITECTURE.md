@@ -16,11 +16,10 @@
 | `affinity` | `AffinityScheduler`, `ScheduledTask`, aging config | `src/fluent-concurrency/src/affinity.rs` |
 | `capability` | `default_capability_set` / `capability_set_with_db` constructors | `src/fluent-concurrency/src/capability.rs` |
 | `io` | Capability-gated `fs`/`net` engines + `DbCapability` re-export | `src/fluent-concurrency/src/io.rs` |
-| `ladder` | Re-export shim: `first_accept_in_order[_sync]`, `first_some_in_order_sync` (impl in `fluent-wvr`) | `src/fluent-concurrency/src/ladder.rs` |
+| `ladder composition` | `first_accept_in_order[_sync]` composed from `fluent_wvr::ladder`, pinned by `tests/ladder.rs` (no module: the shim is deleted) | `src/fluent-concurrency/tests/ladder.rs` |
 | `runtime` | `TokioRuntime` / `TestRuntime` runtime seam | `src/fluent-concurrency/src/runtime.rs` |
 | `thread_resource` | `thread_local_resource!` + `with_tlr` per-thread reuse | `src/fluent-concurrency/src/thread_resource.rs` |
-| `close` / `sync` | Close-wake primitives (`CloseWaker`) / poison-safe lock helpers | `src/fluent-concurrency/src/close.rs`, `src/fluent-concurrency/src/sync.rs` |
-| `retry` | Re-export of the `common_core::retry` schedule math | `src/fluent-concurrency/src/retry.rs` |
+| `close` | Close-wake primitives (`CloseWaker`, intra-crate; cross-crate signal is `stream::StreamAbort`) | `src/fluent-concurrency/src/close.rs` |
 | `pool` | Facade over leaves: `pool/queue.rs` (`Queue`), `PriorityQueue` (async priority shell, defined in `queue`, re-exported here), `pool/worker.rs` (`WorkerPool`), `pool/result.rs` (`ResultPool`: `try_submit`/`try_submit_all` fail-fast, `submit`/`submit_all` wait), `pool/priority.rs` (`PriorityResultPool`), `pool/limiter.rs` (`Limiter`), `pool/traits.rs` (`PoolError`, `CapacityError`, pool traits), `pool/common.rs` (shared loop) | `src/fluent-concurrency/src/pool.rs` |
 | `flow` | `CreditSpec`, `CreditSender` (+`try_send`), `CreditReceiver`, `flow::new`, `Backpressure` vocabulary | `src/fluent-concurrency/src/flow.rs` |
 | `feed_worker` | `CreditedFeedWorker`, `FeedConfig` | `src/fluent-concurrency/src/feed_worker.rs` |

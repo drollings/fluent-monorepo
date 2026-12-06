@@ -300,7 +300,7 @@ Any "try A, then B, then C, take the first success" walk composes this —
 never a hand-rolled loop.
 
 ```rust,ignore
-use fluent_concurrency::ladder::{first_accept_in_order, first_accept_in_order_sync};
+use fluent_wvr::ladder::{first_accept_in_order, first_accept_in_order_sync};
 
 // Async: Ok(r) short-circuits to Ok(Some(r)); Err(e) continues unless
 // stop(&e); exhaustion yields Ok(None) or the last Err.
@@ -629,7 +629,7 @@ Provides the 80% case: `backoff_ms`, `capped_backoff_ms`,
 `lock_read`, `lock_write`, `now_secs`, `LoadCache`, `method_not_found`,
 `JsonRpcError`, `JsonRpcHandler`, `JsonRpcRequest`, `JsonRpcResponse`,
 `IoError`. Token budgets live in `fluent_llm::tokens`, not here; async
-`retry_async` lives in `fluent_concurrency::retry`.
+`retry_async` lives in `common_core::retry`.
 
 ```rust
 use fluent_wvr::prelude::*;

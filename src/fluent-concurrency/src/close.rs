@@ -12,7 +12,7 @@ use std::sync::{
 };
 use tokio::sync::{futures::Notified, Notify};
 
-use crate::sync::lock;
+use common_core::sync::lock;
 
 /// Which wait channel [`CloseWaker::wait_while`] parks on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

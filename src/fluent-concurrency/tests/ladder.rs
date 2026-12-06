@@ -1,4 +1,4 @@
-use super::*;
+use fluent_wvr::ladder::{first_accept_in_order, first_accept_in_order_sync};
 
 #[tokio::test]
 async fn first_accept_wins() {

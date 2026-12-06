@@ -2,10 +2,12 @@
 
 //! Module map: execute (`pool`, `batch`), coordinate (`scope`, `flow`,
 //! `credit_pool`, `feed_worker`, `affinity`, `queue`), signal (`stream`,
-//! `close`, `sync`), cache (`cache`), runtime shims (`runtime`, `retry`,
-//! `ladder`, `capability`, `io`, `thread_resource`). Queue homes: both
-//! async shells live under `pool::` (`Queue`, `PriorityQueue`); `queue::`
-//! holds the sync `PriorityOrder`. See `doc/fluent-concurrency/USAGE.md`.
+//! `close`), cache (`cache`), runtime seam (`runtime`), capabilities
+//! (`capability`, `io`), per-thread reuse (`thread_resource`). Queue homes:
+//! both async shells live under `pool::` (`Queue`, `PriorityQueue`);
+//! `queue::` holds the sync `PriorityOrder`. Retry math, lock helpers,
+//! and the fallback ladder live in `common-core` and `fluent-wvr` —
+//! import them there, never through here. See `doc/fluent-concurrency/USAGE.md`.
 
 /// Supervision batches: `SupervisedBatch` failure containment.
 pub mod batch;
@@ -27,8 +29,9 @@ pub mod feed_worker;
 pub mod flow;
 /// Capability-gated fs/net engines.
 pub mod io;
-/// Re-export shim: `first_accept_in_order` lives in `fluent-wvr`.
-pub mod ladder;
+#[cfg(test)]
+#[path = "../tests/ladder.rs"]
+mod ladder_composition_tests;
 // The LLM protocol types (`ChatMessage`, `LlmConfig`, `LlmError`, `LlmTask`,
 // `LlmQueueConfig`) and `LlmRequestQueue` are owned by
 // `fluent_llm::protocol` — a thin wrapper over this crate's generic
@@ -48,16 +51,12 @@ pub(crate) mod queue_core;
 /// in USAGE, and ARCH table entry before the `pub` moves.
 #[cfg(test)]
 pub mod reconnect;
-/// Re-export shim: retry math lives in `common-core`.
-pub mod retry;
 /// Production/test runtime seam.
 pub mod runtime;
 /// Structured concurrency scopes.
 pub mod scope;
 /// Sticky cross-crate cancellation signal.
 pub mod stream;
-/// Poison-safe lock helpers (re-exported from `common-core`).
-pub mod sync;
 /// Per-thread resource reuse.
 pub mod thread_resource;
 

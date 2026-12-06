@@ -12,7 +12,7 @@ pub mod modes;
 
 use std::sync::{Arc, Mutex};
 
-use fluent_concurrency::ladder::first_accept_in_order;
+use fluent_wvr::ladder::first_accept_in_order;
 
 use crate::config::EscalationLadderConfig;
 use crate::dag_session::DependencySession;

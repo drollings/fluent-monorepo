@@ -141,12 +141,6 @@ where
         futures_util::future::join_all(futures).await
     }
 
-    /// Waiting submit under its explicit backpressure name: identical to
-    /// [`submit`](Self::submit). Kept so existing call sites keep resolving.
-    pub async fn submit_with_backpressure(&self, job: T) -> Result<R, ResultPoolError<E>> {
-        self.submit(job).await
-    }
-
     /// Submits a job with an optional abort signal and awaits the result,
     /// waiting for queue space when full. When the abort fires mid-flight
     /// the handler future is dropped and the submitter observes

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use lru::LruCache;
 
 use crate::pool::{PriorityResultPool, ResultPoolError};
-use crate::sync as sync_lock;
+use common_core::sync as sync_lock;
 
 /// Configuration for aging behaviour.
 #[derive(Debug, Clone)]

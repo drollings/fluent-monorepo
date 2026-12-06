@@ -327,7 +327,7 @@ impl WorkflowReplay {
     /// Resolve a query: replay hit short-circuits (replay is deterministic
     /// reuse — cheaper than any fresh rung, tried before any LLM call, per
     /// the deterministic-first invariant); on a miss the fresh-plan walk runs
-    /// through the canonical [`first_accept_in_order`](fluent_concurrency::ladder::first_accept_in_order)
+    /// through the canonical [`first_accept_in_order`](fluent_wvr::ladder::first_accept_in_order)
     /// combinator — never a hand-rolled fallback loop.
     pub async fn resolve<F, R, E, Fut, Stop>(
         &self,
@@ -349,7 +349,7 @@ impl WorkflowReplay {
             return Ok(Resolution::Replayed(replayed));
         }
         let fresh =
-            fluent_concurrency::ladder::first_accept_in_order(fresh_rungs, run, stop).await?;
+            fluent_wvr::ladder::first_accept_in_order(fresh_rungs, run, stop).await?;
         Ok(Resolution::Fresh(fresh))
     }
 

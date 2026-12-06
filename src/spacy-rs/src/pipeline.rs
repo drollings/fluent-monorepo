@@ -40,7 +40,7 @@ use std::sync::{Arc, Mutex};
 
 use bon::Builder;
 use fluent_concurrency::batch::{SupervisedBatch, SupervisedBatchEvent};
-use fluent_concurrency::ladder::{first_accept_in_order, first_accept_in_order_sync};
+use fluent_wvr::ladder::{first_accept_in_order, first_accept_in_order_sync};
 use fluent_concurrency::pool::ResultPool;
 use fluent_dag::dep_graph::DependencyGraph;
 use fluent_wvr::prelude::*;

@@ -245,7 +245,7 @@ fn run_ladder_case(case: &serde_json::Value) -> CaseResult {
             )
         })
         .collect();
-    let result = common_core::runtime::block_on(fluent_concurrency::ladder::first_accept_in_order(
+    let result = common_core::runtime::block_on(fluent_wvr::ladder::first_accept_in_order(
         rung_ids.clone(),
         {
             let consults = Arc::clone(&consults);

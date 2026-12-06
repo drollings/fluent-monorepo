@@ -3,10 +3,8 @@
 //!
 //! This module is the single monomorphized home for the walk (deliberately
 //! **not** a trait-object ladder — a `Vec<Arc<dyn Rung>>` would add a vtable
-//! per rung on the escalation path). `fluent-concurrency` re-exports both
-//! combinators, so every existing `fluent_concurrency::ladder::…` import
-//! keeps resolving; `ComponentCascade` composes the sync twin directly.
-//! Do not add a second walker.
+//! per rung on the escalation path). Every consumer imports from here;
+//! `ComponentCascade` composes the sync twin directly. Do not add a walker.
 //!
 //! Rungs are **owned**: the caller passes an `IntoIterator<Item = T>` and each
 //! rung is moved into the combinator and then into its future. `run` is a

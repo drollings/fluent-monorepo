@@ -10,8 +10,7 @@
 //! `fluent_llm::tokens`, not zero-domain utilities — import them from there.
 //! Async retry drivers are intentionally absent too: the pure schedule math
 //! (`backoff_ms`, `capped_backoff_ms`) is here, while `retry_async` and
-//! `PollWithBackoff` are re-exported for concurrency consumers from
-//! `fluent_concurrency::retry`.
+//! `PollWithBackoff` live in `common_core::retry` — import them from there.
 pub use crate::{
     backoff_ms, blake3_hex, capped_backoff_ms, capped_exp_backoff_ms, ensure_dir,
     ensure_dir_or_panic, fnv1a64, format_json, format_size, hex_encode, lock, lock_read,

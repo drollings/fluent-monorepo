@@ -14,7 +14,7 @@ use std::num::NonZeroUsize;
 
 use crate::close::{CloseWaker, WaitChannel};
 use crate::pool::{CapacityError, PoolError};
-use crate::sync::lock;
+use common_core::sync::lock;
 
 /// Ordering backend for [`BoundedCloseQueue`]. Implemented once by FIFO
 /// storage and once by priority storage; the blocking shell never branches

@@ -298,7 +298,7 @@ impl InferenceRegistry {
         let base = base_key(key);
         let rungs: Vec<Arc<dyn InferenceBackend>> =
             self.backends.values().map(Arc::clone).collect();
-        fluent_concurrency::ladder::first_accept_in_order_sync(
+        fluent_wvr::ladder::first_accept_in_order_sync(
             rungs,
             |backend| {
                 if !is_candidate(&backend, base) {
@@ -323,7 +323,7 @@ impl InferenceRegistry {
         let base = base_key(key);
         let rungs: Vec<Arc<dyn InferenceBackend>> =
             self.backends.values().map(Arc::clone).collect();
-        fluent_concurrency::ladder::first_accept_in_order_sync(
+        fluent_wvr::ladder::first_accept_in_order_sync(
             rungs,
             |backend| {
                 if !is_candidate(&backend, base) {

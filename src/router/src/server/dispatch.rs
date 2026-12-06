@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use fluent_concurrency::ladder::first_accept_in_order;
+use fluent_wvr::ladder::first_accept_in_order;
 use fluent_concurrency::pool::Limiter;
 use fluent_llm::cache::ResponseCache;
 use http_body_util::BodyExt;

@@ -149,16 +149,16 @@ record-replay tests).
 `try_submit` (fail-fast `Pool(Full)`), `try_submit_all` (fail-fast batch),
 `submit_with_abort(job, abort)` / `try_submit_with_abort` (abort cancels
 the in-flight handler → `ResultPoolError::Canceled`),
-`submit_with_backpressure` (alias of `submit`), `submit_all` (ordered
-fan-out, waits per job), `shutdown`. One `oneshot` channel per submit.
+`submit_all` (ordered fan-out, waits per job), `shutdown`. One `oneshot`
+channel per submit.
 `PriorityResultPool` adds priority ordering (`submit(job, priority)` /
 `try_submit(job, priority)`; queue sized `cap * 4` by default). Rule:
 any ordered first-success walk uses `first_accept_in_order` (below),
 not hand-rolled loops.
 
 **`first_accept_in_order` — the first-Ok ladder** (canonical
-fallback combinator; canonical home `fluent_wvr::ladder`, re-exported
-here — do not add a second walker):
+fallback combinator; lives in `fluent_wvr::ladder` — import it there,
+do not add a second walker):
 
 ```rust
 pub async fn first_accept_in_order<R, E, F, Fut>(
@@ -257,7 +257,7 @@ additionally blocks on credit in both paths.
 - Queue homes: both async shells live under `pool::` (`Queue`, `PriorityQueue`); `queue::` holds only the sync `PriorityOrder`. Import shells from `pool::`.
 - Raw `tokio::spawn`/`spawn_blocking` only inside `Scope`/`SupervisedBatch` install sites, pool workers, and capability-gated `DbCapability` offload. Every other async effect flows through `Scope::spawn`, `SupervisedBatch`, or a pool — otherwise it loses `CURRENT_CAPS` and fails closed at the first gated I/O.
 - No `async_trait` proc-macro; native AFIT only for non-object-safe, non-hot control-plane traits. No `dyn Trait` in per-item loops (`CapabilitySet::get` uses `TypeId`; priority dispatch uses maps).
-- No ambient `tokio::fs` / `tokio::time::sleep` in consumer code: gate I/O through capability methods, pace through `Limiter`/`retry`/`SupervisedBatch`.
+- No ambient `tokio::fs` / `tokio::time::sleep` in consumer code: gate I/O through capability methods, pace through `Limiter` / `common_core::retry` / `SupervisedBatch`.
 - No automatic restart: batches contain, they do not restart.
 - Any new dependency-tracking workflow composes `DependencyGraph<K>` (`fluent-dag`), never a hand-rolled graph.
 - Any "try A, then B, take the first success" composes `first_accept_in_order` (or sync twin).

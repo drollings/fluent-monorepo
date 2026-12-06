@@ -726,7 +726,7 @@ impl TargetMatcher {
     /// match rule → tail fallbacks.
     ///
     /// NOTE (M8 exemption, M4.4 cited): this loop deliberately does NOT compose
-    /// `fluent_concurrency::ladder::first_accept_in_order`
+    /// `fluent_wvr::ladder::first_accept_in_order`
     /// (`fluent-concurrency/SKILL.md` §3.11 — start-index-skip +
     /// last-always-wins + per-rung audit is a documented exception, not a
     /// candidate for unification). It differs in
