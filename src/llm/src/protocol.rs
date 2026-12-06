@@ -38,7 +38,7 @@
 //!   LlmRequestQueue::submit(LlmTask)
 //!            │
 //!            ▼
-//!   ResultPool::submit  ── enqueue ──▶  bounded bounded worker pool
+//!   ResultPool::try_submit  ── enqueue ──▶  bounded bounded worker pool
 //!                                                  │
 //!                                                  ▼
 //!                                  user-supplied handler(LlmTask) → Result<String, LlmError>
@@ -247,21 +247,23 @@ impl LlmRequestQueue {
 
     /// Submits a task and awaits the handler's result. Returns `Err` if the
     /// queue is full or closed, or if the handler returns an error.
+    /// Fail-fast preserved: saturation surfaces `QueueFull`, never a wait.
     pub async fn submit(&self, task: LlmTask) -> Result<String, LlmError> {
-        self.pool.submit(task).await.map_err(map_pool_error)
+        self.pool.try_submit(task).await.map_err(map_pool_error)
     }
 
     /// Submits a task with an abort signal and awaits the handler's result.
     /// When the signal fires mid-flight the handler future is dropped — an
     /// in-flight HTTP call is cancelled and the worker slot is freed — and the
     /// call resolves to `LlmError::Http("queue response canceled")`.
+    /// Fail-fast preserved: saturation surfaces `QueueFull`, never a wait.
     pub async fn submit_with_abort(
         &self,
         task: LlmTask,
         abort: fluent_concurrency::stream::StreamAbort,
     ) -> Result<String, LlmError> {
         self.pool
-            .submit_with_abort(task, Some(abort))
+            .try_submit_with_abort(task, Some(abort))
             .await
             .map_err(map_pool_error)
     }

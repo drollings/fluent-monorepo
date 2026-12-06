@@ -163,7 +163,8 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
     }
 
     /// Enqueue a job, bounded by the credit gate (blocks only when credit is
-    /// exhausted — the hot path returns immediately otherwise).
+    /// exhausted — the hot path returns immediately otherwise). Fail-fast
+    /// instead with [`try_submit`](Self::try_submit).
     ///
     /// Narrower than `WorkerPool::submit` (which only bounds the queue) and
     /// `Limiter::run` (which only bounds concurrency): this gate acquires a
@@ -189,6 +190,28 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
         self.credit.send(|| pool.submit(job)).await
     }
 
+    /// Fail-fast submit: returns `Pool(Full)` immediately when credit is
+    /// exhausted or the queue is full, instead of waiting for either.
+    /// Same credit release and drain accounting as [`submit`](Self::submit).
+    pub async fn try_submit(&self, job: J) -> Result<(), PoolError> {
+        self.inflight.fetch_add(1, Ordering::AcqRel);
+        let _in_flight = InFlight { pool: self };
+        let pool = {
+            let guard = self.pool.lock().await;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(PoolError::Closed);
+            }
+            let Some(pool) = guard.as_ref() else {
+                return Err(PoolError::Closed);
+            };
+            Arc::clone(pool)
+        };
+        let Some(outcome) = self.credit.try_send(|| pool.try_submit(job)).await else {
+            return Err(PoolError::Full);
+        };
+        outcome
+    }
+
     /// Whether the credit gate is currently blocking producers.
     #[must_use]
     pub fn is_blocked(&self) -> bool {
@@ -197,7 +220,9 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
 
     /// Drain in-flight jobs and shut the pool down (graceful shutdown). The
     /// pool is unusable afterward. Idempotent: concurrent or repeated drains
-    /// take the pool at most once and all return after shutdown.
+    /// take the pool at most once and all return after shutdown. Not-yet-
+    /// picked-up jobs race `close` (same as every pool): gate no handler on
+    /// a one-shot signal it can miss, or `drain` never returns.
     ///
     /// Canonical lifecycle name is `drain` (it waits out in-flight jobs);
     /// `WorkerPool::shutdown` / `Queue::close` call sites read uniformly

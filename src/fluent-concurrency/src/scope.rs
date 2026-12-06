@@ -149,8 +149,9 @@ impl Scope {
     /// Panicking tasks land in `report.panicked` (also logged with payload).
     ///
     /// This never waits for natural completion: a task that ignores
-    /// cancellation is aborted, not joined. Use `close_join` to wait for
-    /// tasks to finish on their own, or `close_graceful` for a bounded wait.
+    /// cancellation is aborted, not joined. Close-family decision tree is
+    /// `close` (default) vs `close_join` (wait, never abort) vs
+    /// `close_sync` (Drop paths) vs `close_graceful[_on]` (bounded wait).
     pub async fn close(&mut self) -> ScopeCloseReport {
         self.closed = true;
         self.tasks.abort_all();
@@ -174,8 +175,8 @@ impl Scope {
         report
     }
 
-    /// Synchronous variant of `close()`: aborts all tasks, then drops the
-    /// set so no task makes progress past its next yield point.
+    /// Abort-and-detach for `Drop` paths (no drain, no report): aborts all
+    /// tasks, then drops the set so no task makes progress past its yield.
     ///
     /// Panic-unobservable by construction: dropping the set never joins,
     /// so child `JoinError`s (including panics) cannot be observed here.

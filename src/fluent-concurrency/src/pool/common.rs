@@ -142,7 +142,7 @@ where
 }
 
 /// Spawn `cap` workers for `PriorityResultPool`. Each worker pops one
-/// job from the shared `BoundedPriorityQueue` (priority desc, FIFO within
+/// job from the shared `PriorityQueue` (priority desc, FIFO within
 /// priority) and, when empty, waits for a submit notification or shutdown.
 ///
 /// Shutdown is signaled through a `watch` channel rather than a `Notify`
@@ -150,12 +150,12 @@ where
 /// re-registers its shutdown future *after* `notify_waiters` would miss the
 /// wake and park forever. `watch::Receiver::changed()` is sticky — a receiver
 /// that registers after the send sees it immediately. (The same reasoning
-/// means `BoundedPriorityQueue::close` cannot be the only shutdown path for a
+/// means `PriorityQueue::close` cannot be the only shutdown path for a
 /// worker mid-`pop` — the outer sticky watch closes that race.)
 pub(crate) fn spawn_priority_workers<T, R, E, H, HFut>(
     runtime: Arc<dyn WvrRuntime>,
     cap: usize,
-    queue: &Arc<crate::queue::BoundedPriorityQueue<WrappedJob<T, R, E>>>,
+    queue: &Arc<crate::queue::PriorityQueue<WrappedJob<T, R, E>>>,
     shutdown: &tokio::sync::watch::Receiver<bool>,
     handle: H,
 ) -> Vec<JoinHandle<()>>
@@ -194,16 +194,4 @@ where
         },
         handle,
     )
-}
-
-/// Factory helper for auto-sized global `ResultPool` singletons.
-///
-/// Workers = max(available_parallelism, min_workers).
-/// Queue capacity = workers * queue_multiplier.
-pub fn global_pool_config(min_workers: usize, queue_multiplier: usize) -> (usize, usize) {
-    let workers = std::thread::available_parallelism()
-        .map_or(min_workers, std::num::NonZero::get)
-        .max(min_workers);
-    let queue_cap = workers * queue_multiplier;
-    (workers, queue_cap)
 }

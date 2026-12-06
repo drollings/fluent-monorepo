@@ -15,8 +15,9 @@ pub fn cpu_parallelism() -> usize {
 
 /// Multi-thread runtime sized for full CPU use: workers match cores.
 ///
-/// Use for binaries fanning blocking work (`index`, `watch`, `serve`);
-/// keep `current_thread` for hermetic tests and one-shot queries.
+/// Binaries fanning blocking work (`index`, `watch`, `serve`) build this
+/// once; libraries compose `crate::tokio_runtime` instead so tests can
+/// substitute fakes. Keep `current_thread` for hermetic tests.
 #[must_use]
 pub fn default_runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()

@@ -170,7 +170,7 @@ impl Ladder {
                     tool_calls: None,
                     tool_call_id: None,
                 }];
-                match pool.submit(HypotheticalTask { request: req }).await {
+                match pool.try_submit(HypotheticalTask { request: req }).await {
                     Ok(resp) => answers.push(response_text(&resp)),
                     Err(e) => match e {
                         ResultPoolError::Inner(de) => {
@@ -358,7 +358,7 @@ impl Ladder {
 
             let mut out = Vec::new();
             for index in 0..slots {
-                match pool.submit(ClassifierSlot { index, slots }).await {
+                match pool.try_submit(ClassifierSlot { index, slots }).await {
                     Ok(vote) => out.push(vote),
                     Err(e) => match e {
                         ResultPoolError::Inner(le) => {

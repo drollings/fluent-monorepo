@@ -222,7 +222,7 @@ async fn control_group_cap1_matches_sequential_loop() {
 }
 
 #[tokio::test]
-async fn submit_fails_fast_when_full_while_backpressure_waits() {
+async fn try_submit_fails_fast_when_full_while_submit_waits() {
     use fluent_concurrency::pool::PoolError;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -252,16 +252,16 @@ async fn submit_fails_fast_when_full_while_backpressure_waits() {
     // The worker is busy, so this push lands in the single queue slot.
     let mut second = Box::pin(p.submit(2));
     assert!(futures_util::poll!(&mut second).is_pending());
-    // Fail-fast: the queue is full, so `submit` errors immediately.
+    // Fail-fast: the queue is full, so `try_submit` errors immediately.
     assert!(
         matches!(
-            p.submit(3).await,
+            p.try_submit(3).await,
             Err(ResultPoolError::Pool(PoolError::Full))
         ),
-        "submit must fail fast when full"
+        "try_submit must fail fast when full"
     );
-    // Backpressure: waits for space instead of failing.
-    let mut pressured = Box::pin(p.submit_with_backpressure(4));
+    // Waiting submit parks instead of failing.
+    let mut pressured = Box::pin(p.submit(4));
     assert!(
         tokio::time::timeout(Duration::from_millis(20), &mut pressured)
             .await

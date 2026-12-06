@@ -45,8 +45,8 @@ fn requests_to_jobs(requests: Vec<DecideRequest>) -> Vec<OwnedJob> {
         .collect()
 }
 
-/// Owned-request pool fan-out: one `submit_all` round over `pool`, outputs
-/// aligned with inputs, pool errors mapped into `Unavailable`. The seam
+/// Owned-request pool fan-out: one `try_submit_all` round over `pool`,
+/// outputs aligned with inputs, pool errors mapped into `Unavailable`. The seam
 /// behind the sync judge and the cached-miss path — same mapping as every
 /// other pool fan-out, never a second one.
 pub async fn decide_requests_with_pool(
@@ -57,7 +57,9 @@ pub async fn decide_requests_with_pool(
     submit_owned(&pool.pool, requests, abort).await
 }
 
-/// One `submit_all` round over a raw pool with the shared mapping.
+/// One `try_submit_all` round over a raw pool with the shared mapping.
+/// Fail-fast preserved: a full queue fails that job instead of waiting,
+/// so bulk behavior is unchanged by the pool's submit convention.
 async fn submit_owned(
     pool: &ResultPool<OwnedJob, Decision, DecisionError>,
     requests: Vec<DecideRequest>,
@@ -65,7 +67,7 @@ async fn submit_owned(
 ) -> Vec<Result<Decision, DecisionError>> {
     let jobs = requests_to_jobs(requests);
     let mut out = Vec::with_capacity(jobs.len());
-    for result in pool.submit_all(jobs, abort).await {
+    for result in pool.try_submit_all(jobs, abort).await {
         out.push(result.map_err(pool_error));
     }
     out

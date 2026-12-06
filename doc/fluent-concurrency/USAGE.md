@@ -62,6 +62,8 @@ let mut scope = Scope::new();
 scope.spawn(async { /* work */ });   // inherits CURRENT_CAPS
 let _guard = scope.defer();          // RAII close_sync on drop
 // or: scope.close().await -> ScopeCloseReport; scope.close_graceful(timeout).await
+// Full close decision tree (close vs close_join vs close_sync vs
+// close_graceful[_on]): see "Closing a Scope" below.
 ```
 
 `Scope::spawn` captures the current `CURRENT_CAPS` and reinstalls it
@@ -116,6 +118,7 @@ queue.pop() }`. For results, use `ResultPool` below.
 whose `submit` acquires a credit token first; handler releases one
 per processed job. `new(runtime, credit_limit, queue_capacity,
 handler)`, `submit` (blocks only when credit is exhausted),
+`try_submit` (fail-fast on exhausted credit or full queue),
 `is_blocked()`, `drain()`, `worker_count()`.
 
 **`Limiter` — lightweight concurrency cap.** `Limiter::new(cap)`;
@@ -123,10 +126,11 @@ handler)`, `submit` (blocks only when credit is exhausted),
 for control-plane callers that genuinely cannot `await`; prefer
 async `run` everywhere else, never on throughput-critical paths).
 
-**`PriorityQueue<T>`** — `push(item, priority)` (0 → fast
-`VecDeque`; non-zero → `BTreeMap`); `pop()` (positive first, then 0,
-then negative); `peek`, `len`, `is_empty`, `into_iter`/`drain` in
-priority order. O(log P) push/pop.
+**Sync ordering — `queue::PriorityOrder<T>`** — `push(item, priority)`
+(0 → fast `VecDeque`; non-zero → `BTreeMap`); `pop()` (positive first,
+then 0, then negative); `peek`, `len`, `is_empty`, `into_iter`/`drain`
+in priority order. O(log P) push/pop. The async close-aware shell is
+`pool::PriorityQueue` (same ordering, `push`/`push_wait`/`pop`/`close`).
 
 **`CreditFlow` — chain backpressure.** `(sender, receiver) =
 flow::new(CreditSpec { initial, more_after })`. Producer:
@@ -141,14 +145,16 @@ gives `Arc<dyn WvrRuntime>`), `TestRuntime` (handle + seeded RNG for
 record-replay tests).
 
 **`ResultPool<T, R, E>`** — result-returning `WorkerPool`
-(`Fn(T) -> Future<Output = Result<R, E>>`): `submit` (backpressure —
-waits when full), `submit_with_abort(job, abort)` (abort cancels the
-in-flight handler → `ResultPoolError::Canceled`),
-`submit_with_backpressure`, `submit_all` (ordered fan-out),
-`shutdown`. One `oneshot` channel per submit. `PriorityResultPool`
-adds priority ordering (`submit(job, priority)`; queue sized
-`cap * 4` by default). Rule: any ordered first-success walk uses
-`first_accept_in_order` (below), not hand-rolled loops.
+(`Fn(T) -> Future<Output = Result<R, E>>`): `submit` (waits when full),
+`try_submit` (fail-fast `Pool(Full)`), `try_submit_all` (fail-fast batch),
+`submit_with_abort(job, abort)` / `try_submit_with_abort` (abort cancels
+the in-flight handler → `ResultPoolError::Canceled`),
+`submit_with_backpressure` (alias of `submit`), `submit_all` (ordered
+fan-out, waits per job), `shutdown`. One `oneshot` channel per submit.
+`PriorityResultPool` adds priority ordering (`submit(job, priority)` /
+`try_submit(job, priority)`; queue sized `cap * 4` by default). Rule:
+any ordered first-success walk uses `first_accept_in_order` (below),
+not hand-rolled loops.
 
 **`first_accept_in_order` — the first-Ok ladder** (canonical
 fallback combinator; canonical home `fluent_wvr::ladder`, re-exported
@@ -213,14 +219,42 @@ internally).
 | Fan out N jobs, collect N results | `ResultPool` / `PriorityResultPool` |
 | Just cap concurrency, no queue | `Limiter::run` (async); `run_sync` only where `await` is impossible |
 | First success across fallbacks | `first_accept_in_order` (never hand-roll) |
-| End-to-end chain backpressure | `CreditFlow::new` |
+| End-to-end chain backpressure | `CreditFlow::new` (`flow::new`) |
 | Supervised units with retry/timeout/dependency cancel | `SupervisedBatch` |
 | Async get-or-load, concurrent misses coalesce | `AsyncLoadCache` |
 | Stream lifetime signal | `StreamAbort` + `submit_with_abort` |
 | Deterministic tests | `TestRuntime` + `tokio::time::start_paused` |
+| Async FIFO queue directly | `pool::Queue` |
+| Async priority queue directly | `pool::PriorityQueue` (sync ordering alone: `queue::PriorityOrder`) |
+
+## Submit semantics (one rule per pool)
+
+`try_submit` never waits (fail-fast `Pool(Full)`); bare `submit` always
+waits for capacity (`Pool(Full)` is the sync fast-path error only).
+`submit_all` waits per job, preserving input order. `CreditGatedPool`
+additionally blocks on credit in both paths.
+
+| Pool | Fail-fast | Waits |
+|---|---|---|
+| `WorkerPool` | `try_submit` | `submit` |
+| `ResultPool` | `try_submit` | `submit`, `submit_all`, `submit_with_abort` waits for space then races abort |
+| `PriorityResultPool` | `try_submit` | `submit`, `submit_with_abort` |
+| `CreditGatedPool` | `try_submit` (credit or queue) | `submit` |
+
+## Closing a `Scope` (pick one per scope)
+
+| Call | Waits? | Aborts? | Report? | When |
+|---|---|---|---|---|
+| `close` | no | yes, then drains | `ScopeCloseReport` | default: tasks must not outlive the scope |
+| `close_join` | yes, unbounded | never | `ScopeCloseReport` | tasks must finish on their own; never with parked tasks |
+| `close_sync` | no | yes, detaches | none (panics unobservable) | `Drop` paths where awaiting is impossible |
+| `close_graceful` | bounded | leftovers after timeout | `ScopeCloseReport` | servers draining on shutdown signal |
+| `close_graceful_on` | bounded, runtime-paced | leftovers after timeout | `ScopeCloseReport` | virtual-time tests (`TestRuntime`) |
 
 ## Rules
 
+- Bare `submit` waits for capacity on every pool; `try_submit` fails fast with `Pool(Full)`. Pick the verb, not the pool, to choose the backpressure contract.
+- Queue homes: both async shells live under `pool::` (`Queue`, `PriorityQueue`); `queue::` holds only the sync `PriorityOrder`. Import shells from `pool::`.
 - Raw `tokio::spawn`/`spawn_blocking` only inside `Scope`/`SupervisedBatch` install sites, pool workers, and capability-gated `DbCapability` offload. Every other async effect flows through `Scope::spawn`, `SupervisedBatch`, or a pool — otherwise it loses `CURRENT_CAPS` and fails closed at the first gated I/O.
 - No `async_trait` proc-macro; native AFIT only for non-object-safe, non-hot control-plane traits. No `dyn Trait` in per-item loops (`CapabilitySet::get` uses `TypeId`; priority dispatch uses maps).
 - No ambient `tokio::fs` / `tokio::time::sleep` in consumer code: gate I/O through capability methods, pace through `Limiter`/`retry`/`SupervisedBatch`.

@@ -1,7 +1,21 @@
 use super::*;
 use crate::pool::{Limiter, PoolError, Queue, ResultPool, ResultPoolError, WorkerPool};
-use crate::queue::{BoundedPriorityQueue, PriorityQueue};
+use crate::queue::{PriorityOrder, PriorityQueue};
 use std::sync::Arc;
+
+/// Both async shells are one mechanism: `pool::Queue` and
+/// `pool::PriorityQueue` share the close-wakes-waiters discipline, and the
+/// pre-rename `queue::BoundedPriorityQueue` path still resolves.
+#[tokio::test(start_paused = true)]
+async fn facade_and_alias_resolve_to_same_queues() {
+    let via_pool = crate::pool::PriorityQueue::<i32>::new(2).expect("capacity");
+    via_pool.push(1, 0).expect("push");
+    assert_eq!(via_pool.pop().await, Some(1));
+    #[allow(deprecated)]
+    let via_alias = crate::queue::BoundedPriorityQueue::<i32>::new(2).expect("capacity");
+    via_alias.push(2, 0).expect("push");
+    assert_eq!(via_alias.pop().await, Some(2));
+}
 
 #[tokio::test(start_paused = true)]
 async fn test_queue_push_and_pop_order() {
@@ -42,7 +56,7 @@ async fn test_queue_close_wakes_waiters() {
 /// remaining items then `None` once closed and drained.
 #[tokio::test(start_paused = true)]
 async fn test_bounded_priority_queue_push_wait_closed_after_close() {
-    let q = BoundedPriorityQueue::<i32>::new(1).expect("test capacity is nonzero");
+    let q = PriorityQueue::<i32>::new(1).expect("test capacity is nonzero");
     assert_eq!(q.push(1, 0), Ok(()));
     assert_eq!(q.push(2, 0), Err(PoolError::Full));
     assert_eq!(q.len(), 1);
@@ -165,7 +179,7 @@ async fn limiter_run_sync_inside_multithread_runtime_no_panic() {
 
 #[test]
 fn test_priority_queue_fast_path() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     pq.push("a", 0);
     pq.push("b", 0);
     pq.push("c", 0);
@@ -177,7 +191,7 @@ fn test_priority_queue_fast_path() {
 
 #[test]
 fn test_priority_queue_mixed() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     pq.push("low", -1);
     pq.push("normal", 0);
     pq.push("high", 1);
@@ -191,13 +205,13 @@ fn test_priority_queue_mixed() {
 
 #[test]
 fn test_priority_queue_empty() {
-    let mut pq: PriorityQueue<i32> = PriorityQueue::new();
+    let mut pq: PriorityOrder<i32> = PriorityOrder::new();
     assert_eq!(pq.pop(), None);
 }
 
 #[test]
 fn test_priority_queue_fifo_after_mixed() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     pq.push("first", 0);
     pq.push("high", 1);
     pq.push("second", 0);
@@ -209,7 +223,7 @@ fn test_priority_queue_fifo_after_mixed() {
 
 #[test]
 fn test_priority_queue_len_and_is_empty() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     assert!(pq.is_empty(), "expected empty");
     assert_eq!(pq.len(), 0);
     pq.push("a", 0);
@@ -226,7 +240,7 @@ fn test_priority_queue_len_and_is_empty() {
 
 #[test]
 fn test_priority_queue_peek() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     assert!(pq.peek().is_none());
     pq.push("low", -1);
     pq.push("normal", 0);
@@ -242,7 +256,7 @@ fn test_priority_queue_peek() {
 
 #[test]
 fn test_priority_queue_into_iter() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     pq.push("low", -1);
     pq.push("normal", 0);
     pq.push("high", 1);
@@ -252,7 +266,7 @@ fn test_priority_queue_into_iter() {
 
 #[test]
 fn test_priority_queue_drain() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     pq.push("a", 0);
     pq.push("high", 1);
     pq.push("b", 0);
@@ -262,11 +276,11 @@ fn test_priority_queue_drain() {
     assert!(pq.is_empty(), "expected empty");
 }
 
-/// High-contention efficiency: verify that PriorityQueue::len is O(1)
+/// High-contention efficiency: verify that PriorityOrder::len is O(1)
 /// and that the queue handles many items correctly.
 #[test]
 fn test_high_contention_priority_queue_len() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     for i in 0..10000 {
         pq.push(i, i % 10);
     }
@@ -387,7 +401,7 @@ fn queue_capacity_zero_is_refused() {
 
 #[test]
 fn bounded_priority_queue_capacity_zero_is_refused() {
-    assert!(BoundedPriorityQueue::<i32>::new(0).is_err());
+    assert!(PriorityQueue::<i32>::new(0).is_err());
 }
 
 #[test]
@@ -414,7 +428,7 @@ async fn test_queue_close_wakes_blocked_push_wait() {
 
 #[tokio::test(start_paused = true)]
 async fn test_bounded_priority_queue_close_wakes_blocked_push_wait() {
-    let q = BoundedPriorityQueue::<i32>::new(1).expect("test capacity is nonzero");
+    let q = PriorityQueue::<i32>::new(1).expect("test capacity is nonzero");
     q.push(1, 0).unwrap();
     let q = Arc::new(q);
     let q2 = Arc::clone(&q);
@@ -427,7 +441,7 @@ async fn test_bounded_priority_queue_close_wakes_blocked_push_wait() {
 /// `close()` wakes a `pop` blocked on an empty priority queue with `None`.
 #[tokio::test(start_paused = true)]
 async fn test_bounded_priority_queue_close_wakes_blocked_pop() {
-    let q = Arc::new(BoundedPriorityQueue::<i32>::new(2).expect("test capacity is nonzero"));
+    let q = Arc::new(PriorityQueue::<i32>::new(2).expect("test capacity is nonzero"));
     let q2 = Arc::clone(&q);
     let handle = tokio::spawn(async move { q2.pop().await });
     tokio::task::yield_now().await;
@@ -452,7 +466,7 @@ async fn test_queue_push_wait_racing_pop_completes() {
 
 #[tokio::test(start_paused = true)]
 async fn test_bounded_priority_queue_push_wait_racing_pop_completes() {
-    let q = Arc::new(BoundedPriorityQueue::new(1).expect("test capacity is nonzero"));
+    let q = Arc::new(PriorityQueue::new(1).expect("test capacity is nonzero"));
     q.push(1, 0).unwrap();
     let q2 = Arc::clone(&q);
     let waiter = tokio::spawn(async move { q2.push_wait(2, 5).await });
@@ -467,7 +481,7 @@ async fn test_bounded_priority_queue_push_wait_racing_pop_completes() {
 /// a priority, priority-0 between positive and negative.
 #[tokio::test(start_paused = true)]
 async fn test_bounded_priority_queue_concurrent_ordering() {
-    let q = BoundedPriorityQueue::new(8).expect("test capacity is nonzero");
+    let q = PriorityQueue::new(8).expect("test capacity is nonzero");
     q.push("neg", -1).unwrap();
     q.push("zero-a", 0).unwrap();
     q.push("hi-a", 10).unwrap();
@@ -488,7 +502,7 @@ async fn test_bounded_priority_queue_concurrent_ordering() {
 /// including emptied-bucket removal and negative priorities.
 #[test]
 fn priority_queue_iter_drain_order_golden() {
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     pq.push("neg", -1);
     pq.push("zero-a", 0);
     pq.push("hi-a", 10);
@@ -509,7 +523,7 @@ fn priority_queue_iter_drain_order_golden() {
     let got: Vec<(i32, &str)> = pq.into_iter().collect();
     assert_eq!(got, want);
 
-    let mut pq = PriorityQueue::new();
+    let mut pq = PriorityOrder::new();
     pq.push("neg", -1);
     pq.push("zero-a", 0);
     pq.push("hi-a", 10);
@@ -557,7 +571,7 @@ async fn fifo_queue_preserves_push_order_under_interleaving() {
 }
 
 /// Priority order property: same interleavings over
-/// `BoundedPriorityQueue` pop in priority-desc, FIFO-within-priority order
+/// `PriorityQueue` pop in priority-desc, FIFO-within-priority order
 /// with the priority-zero fast path between positive and negative.
 #[tokio::test(start_paused = true)]
 async fn priority_queue_preserves_priority_order_under_interleaving() {
@@ -569,7 +583,7 @@ async fn priority_queue_preserves_priority_order_under_interleaving() {
         state = state.wrapping_mul(0x2545_F491_4F6C_DD1D);
         state
     };
-    let q = BoundedPriorityQueue::new(64).expect("test capacity is nonzero");
+    let q = PriorityQueue::new(64).expect("test capacity is nonzero");
     // Model: one FIFO lane per priority, drained positive → zero → negative.
     let mut model: std::collections::BTreeMap<i32, std::collections::VecDeque<i32>> =
         std::collections::BTreeMap::new();

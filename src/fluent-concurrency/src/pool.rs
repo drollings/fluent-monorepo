@@ -3,8 +3,15 @@
 //! Compatibility facade: the public pool types live in the leaf modules
 //! below and are re-exported here, so every existing
 //! `fluent_concurrency::pool::X` path keeps resolving byte-identically.
+//! Both async close-aware queues live here: `pool::Queue` (FIFO) and
+//! `pool::PriorityQueue` (priority-ordered shell over the same core).
 //! New code may import the leaf path (for example
 //! `fluent_concurrency::pool::queue::Queue`) directly.
+//!
+//! Cost contract: fire-and-forget submits allocate nothing per job;
+//! result pools allocate one `oneshot` per submit (`submit_all`
+//! pre-sizes its output vec exactly). Queues never hold a lock across
+//! `.await`; pool sizing (cap/queue_capacity) is caller-owned tuning.
 
 mod common;
 pub mod limiter;
@@ -14,12 +21,12 @@ pub mod result;
 pub mod traits;
 pub mod worker;
 
-pub use self::common::global_pool_config;
 pub use self::limiter::Limiter;
 pub use self::priority::PriorityResultPool;
 pub use self::queue::Queue;
+pub use crate::queue::PriorityQueue;
 pub use self::result::{map_pool_error, ResultPool, ResultPoolError};
-pub use self::traits::{PoolError, PriorityRequestPool, RequestPool, SinkPool};
+pub use self::traits::{CapacityError, PoolError, PriorityRequestPool, RequestPool, SinkPool};
 pub use self::worker::WorkerPool;
 
 #[cfg(test)]

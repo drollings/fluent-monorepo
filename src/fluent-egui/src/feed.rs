@@ -398,7 +398,7 @@ where
             let _ = self.state_tx.send(BindState::Pending);
         }
         let abort = lock(&self.abort).clone();
-        let outcome = self.pool.submit_with_abort(job, Some(abort.clone())).await;
+        let outcome = self.pool.try_submit_with_abort(job, Some(abort.clone())).await;
         if abort.is_cancelled() {
             return;
         }
@@ -440,6 +440,6 @@ where
     T: Send + 'static,
     E: Send + 'static,
 {
-    pool.submit_with_abort(job, Some(handle.abort().clone()))
+    pool.try_submit_with_abort(job, Some(handle.abort().clone()))
         .await
 }

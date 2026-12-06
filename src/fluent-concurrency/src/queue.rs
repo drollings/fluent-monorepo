@@ -1,19 +1,24 @@
-//! A priority queue with a fast path for zero-priority items.
+//! Priority ordering plus the async priority shell.
+//!
+//! `PriorityOrder` is the sync ordering (no I/O, `&mut self`); the async
+//! close-aware shell is `PriorityQueue` (import it as `pool::PriorityQueue`).
+//! Both async shells (`pool::Queue`, `pool::PriorityQueue`) share the
+//! `queue_core::BoundedCloseQueue` blocking discipline.
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::pool::PoolError;
+use crate::pool::{CapacityError, PoolError};
 use crate::queue_core::{BoundedCloseQueue, QueueStorage};
 
-/// A priority queue combining O(1) fast path for priority-0 items
-/// with a `BTreeMap`-backed ordered queue for non-zero priorities.
-pub struct PriorityQueue<T> {
+/// Sync priority ordering: O(1) fast path for priority-0 items plus a
+/// `BTreeMap`-backed ordered queue for non-zero priorities.
+pub struct PriorityOrder<T> {
     simple: VecDeque<T>,
     prioritized: BTreeMap<i32, VecDeque<T>>,
     count: usize,
 }
 
-impl<T> PriorityQueue<T> {
+impl<T> PriorityOrder<T> {
     /// Creates a new empty priority queue.
     pub fn new() -> Self {
         Self {
@@ -114,7 +119,7 @@ enum Pick {
     Empty,
 }
 
-impl<T> PriorityQueue<T> {
+impl<T> PriorityOrder<T> {
     /// Returns the total number of items across all priority levels in O(1).
     pub fn len(&self) -> usize {
         self.count
@@ -153,22 +158,22 @@ impl<T> PriorityQueue<T> {
     }
 }
 
-impl<T> Default for PriorityQueue<T> {
+impl<T> Default for PriorityOrder<T> {
     fn default() -> Self {
         Self::new()
     }
 }
 
 /// Storage adapter: the shared bounded shell orders through the single
-/// [`PriorityQueue`] implementation above, never a second ordering.
+/// [`PriorityOrder`] implementation above, never a second ordering.
 struct PriorityAdapter<T> {
-    inner: PriorityQueue<T>,
+    inner: PriorityOrder<T>,
 }
 
 impl<T> Default for PriorityAdapter<T> {
     fn default() -> Self {
         Self {
-            inner: PriorityQueue::new(),
+            inner: PriorityOrder::new(),
         }
     }
 }
@@ -195,19 +200,19 @@ impl<T: Send> QueueStorage<T> for PriorityAdapter<T> {
 ///
 /// Thin wrapper over the shared `BoundedCloseQueue` shell parameterized by
 /// the priority adapter: same close-wakes-waiters behavior as
-/// `crate::pool::Queue`, same [`PriorityQueue`] ordering (descending, FIFO
+/// `crate::pool::Queue`, same [`PriorityOrder`] ordering (descending, FIFO
 /// within priority, priority-zero fast path). Ordering, capacity errors, and
 /// wake semantics are unchanged.
-pub struct BoundedPriorityQueue<T> {
+pub struct PriorityQueue<T> {
     inner: BoundedCloseQueue<T, PriorityAdapter<T>>,
 }
 
-impl<T: Send + 'static> BoundedPriorityQueue<T> {
+impl<T: Send + 'static> PriorityQueue<T> {
     /// Creates a new bounded priority queue with the given capacity.
     ///
     /// Refuses zero capacity: a zero-slot queue could never hand an item
     /// from a blocked `push_wait` to a `pop`, hanging both sides.
-    pub fn new(capacity: usize) -> Result<Self, String> {
+    pub fn new(capacity: usize) -> Result<Self, CapacityError> {
         Ok(Self {
             inner: BoundedCloseQueue::new(capacity, "priority queue")?,
         })
@@ -246,3 +251,7 @@ impl<T: Send + 'static> BoundedPriorityQueue<T> {
         self.inner.is_empty()
     }
 }
+
+/// Pre-rename alias: `pool::PriorityQueue` is the canonical path now.
+#[deprecated(note = "use pool::PriorityQueue")]
+pub type BoundedPriorityQueue<T> = PriorityQueue<T>;

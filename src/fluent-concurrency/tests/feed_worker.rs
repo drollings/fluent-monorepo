@@ -375,3 +375,17 @@ async fn lossy_paths_are_counted_and_explicit_alternatives_exist() {
     worker.drain();
     handle.await.expect("drain completes");
 }
+
+/// `FeedConfig::default` mirrors the router `TierConfig` load-bearing
+/// values: drift here silently retunes every ledger tier worker that
+/// copies these numbers, so the defaults are pinned, not just documented.
+#[test]
+fn feed_config_defaults_match_tier_tuning() {
+    let defaults = FeedConfig::default();
+    assert_eq!(defaults.queue_capacity, 1024);
+    assert_eq!(defaults.credit_limit, 256);
+    assert_eq!(defaults.credit_more_after, 8);
+    assert_eq!(defaults.max_concurrent, 8);
+    assert_eq!(defaults.batch_size, 8);
+    assert_eq!(defaults.poll_interval_ms, 100);
+}

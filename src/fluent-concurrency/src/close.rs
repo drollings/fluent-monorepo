@@ -1,11 +1,10 @@
 //! Shared close-wakes-waiters core for the bounded queues.
 //!
-//! `pool::Queue` (FIFO) and `queue::BoundedPriorityQueue` (priority-ordered)
+//! `pool::Queue` (FIFO) and `pool::PriorityQueue` (priority-ordered)
 //! share exactly one discipline: a closed flag plus two wait channels (items
 //! available, space available) with register-`notified()`-before-lock
-//! anti-missed-wakeup ordering. This type owns that discipline so the two
-//! queues keep only their own storage (`VecDeque` vs. `PriorityQueue` +
-//! capacity). Ordering, capacity errors, and wake semantics are unchanged.
+//! anti-missed-wakeup ordering. Intra-crate mechanism only — cross-crate
+//! cancellation is `stream::StreamAbort`, never this type.
 
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},

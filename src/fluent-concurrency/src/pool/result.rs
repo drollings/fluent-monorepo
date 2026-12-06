@@ -47,10 +47,8 @@ pub fn map_pool_error<E, F>(
 /// Worker pool where the handler returns a `Result<R, E>` and `submit`
 /// returns a future resolving to that result.
 ///
-/// **Fail-fast:** `submit` returns `Pool(Full)` immediately when the queue
-/// is at capacity; [`submit_with_backpressure`](Self::submit_with_backpressure)
-/// waits for space instead. Contrast [`PriorityResultPool`](super::priority::PriorityResultPool),
-/// whose `submit` always applies backpressure.
+/// `submit` waits for queue space; `try_submit` fails fast with
+/// `Pool(Full)` instead. Same rule as every other pool here.
 pub struct ResultPool<T, R, E>
 where
     T: Send + 'static,
@@ -115,31 +113,56 @@ where
         self.worker_count
     }
 
-    /// Submits a job and awaits the handler's result.
-    /// Returns `ResultPoolError::Canceled` if the worker panics, the pool shuts
-    /// down, or the submission's abort signal fires.
-    ///
-    /// Fail-fast: a full queue yields `Pool(Full)` immediately (no waiting).
-    /// See [`submit_with_backpressure`](Self::submit_with_backpressure).
+    /// Submits a job and awaits the handler's result, waiting for queue
+    /// space when full. Returns `ResultPoolError::Canceled` if the worker
+    /// panics, the pool shuts down, or the submission's abort signal fires.
+    /// Fail-fast instead with [`try_submit`](Self::try_submit).
     pub async fn submit(&self, job: T) -> Result<R, ResultPoolError<E>> {
-        self.submit_inner(job, false, None).await
-    }
-
-    /// Submits a job, waiting for queue space instead of failing when full.
-    ///
-    /// Unlike [`submit`](Self::submit) (fail-fast `Pool(Full)`), this waits
-    /// for capacity via [`Queue::push_wait`](super::queue::Queue::push_wait),
-    /// then awaits the handler's result exactly like `submit_with_abort`
-    /// with `None`. A closed queue still errors immediately; cancellation
-    /// semantics are unchanged.
-    pub async fn submit_with_backpressure(&self, job: T) -> Result<R, ResultPoolError<E>> {
         self.submit_inner(job, true, None).await
     }
 
-    /// Submits a job with an optional abort signal and awaits the handler's
-    /// result. When the signal fires mid-flight the handler future is dropped
-    /// and the submitter observes [`ResultPoolError::Canceled`].
+    /// Fail-fast submit: a full queue yields `Pool(Full)` immediately
+    /// instead of waiting. Same handler path as [`submit`](Self::submit).
+    pub async fn try_submit(&self, job: T) -> Result<R, ResultPoolError<E>> {
+        self.submit_inner(job, false, None).await
+    }
+
+    /// Fail-fast batch: like [`submit_all`](Self::submit_all) but a full
+    /// queue fails that job with `Pool(Full)` instead of waiting.
+    pub async fn try_submit_all(
+        &self,
+        jobs: Vec<T>,
+        abort: Option<crate::stream::StreamAbort>,
+    ) -> Vec<Result<R, ResultPoolError<E>>> {
+        let futures: Vec<_> = jobs
+            .into_iter()
+            .map(|job| self.submit_inner(job, false, abort.clone()))
+            .collect();
+        futures_util::future::join_all(futures).await
+    }
+
+    /// Waiting submit under its explicit backpressure name: identical to
+    /// [`submit`](Self::submit). Kept so existing call sites keep resolving.
+    pub async fn submit_with_backpressure(&self, job: T) -> Result<R, ResultPoolError<E>> {
+        self.submit(job).await
+    }
+
+    /// Submits a job with an optional abort signal and awaits the result,
+    /// waiting for queue space when full. When the abort fires mid-flight
+    /// the handler future is dropped and the submitter observes
+    /// [`ResultPoolError::Canceled`]. Fail-fast instead with
+    /// [`try_submit_with_abort`](Self::try_submit_with_abort).
     pub async fn submit_with_abort(
+        &self,
+        job: T,
+        abort: Option<crate::stream::StreamAbort>,
+    ) -> Result<R, ResultPoolError<E>> {
+        self.submit_inner(job, true, abort).await
+    }
+
+    /// Fail-fast submit with an abort signal: a full queue yields
+    /// `Pool(Full)` immediately; otherwise races like `submit_with_abort`.
+    pub async fn try_submit_with_abort(
         &self,
         job: T,
         abort: Option<crate::stream::StreamAbort>,
@@ -174,8 +197,8 @@ where
     }
 
     /// Submits every job concurrently and returns per-job outcomes in
-    /// submission order. Joins the existing `submit_with_abort` futures with
-    /// no spawning and no new pool. `None` behaves exactly like `submit`.
+    /// submission order, waiting for queue space per job. No spawning and
+    /// no new pool. Fail-fast instead with [`try_submit_all`](Self::try_submit_all).
     pub async fn submit_all(
         &self,
         jobs: Vec<T>,
@@ -183,7 +206,7 @@ where
     ) -> Vec<Result<R, ResultPoolError<E>>> {
         let futures: Vec<_> = jobs
             .into_iter()
-            .map(|job| self.submit_inner(job, false, abort.clone()))
+            .map(|job| self.submit_inner(job, true, abort.clone()))
             .collect();
         futures_util::future::join_all(futures).await
     }

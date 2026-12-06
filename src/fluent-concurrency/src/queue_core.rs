@@ -1,6 +1,6 @@
 //! Private storage trait plus the single bounded close-wakes-waiters queue.
 //!
-//! `Queue` (FIFO) and `BoundedPriorityQueue` (priority-ordered) share exactly
+//! `Queue` (FIFO) and `PriorityQueue` (priority-ordered) share exactly
 //! one blocking discipline — the [`crate::close::CloseWaker`] close/wake core
 //! with register-before-lock anti-missed-wakeup ordering. Only the ordering
 //! differs, so the queue is parameterized over storage while the shutdown
@@ -10,10 +10,10 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use common_core::capacity::nonzero_capacity;
+use std::num::NonZeroUsize;
 
 use crate::close::{CloseWaker, WaitChannel};
-use crate::pool::PoolError;
+use crate::pool::{CapacityError, PoolError};
 use crate::sync::lock;
 
 /// Ordering backend for [`BoundedCloseQueue`]. Implemented once by FIFO
@@ -63,7 +63,7 @@ impl<T: Send> QueueStorage<T> for FifoStorage<T> {
 
 /// The single bounded close-wakes-waiters queue shell.
 ///
-/// Thin wrappers (`Queue`, `BoundedPriorityQueue`) own the public names and
+/// Thin wrappers (`Queue`, `PriorityQueue`) own the public names and
 /// delegate here so push/wait/pop/close bodies exist exactly once. Shutdown
 /// stays caller-side: FIFO pools combine `close` with `Notify`, priority
 /// pools with the sticky `watch` in `pool::common`.
@@ -75,8 +75,13 @@ pub(crate) struct BoundedCloseQueue<T, S> {
 }
 
 impl<T: Send + 'static, S: QueueStorage<T> + Default + Send> BoundedCloseQueue<T, S> {
-    pub(crate) fn new(capacity: usize, kind: &str) -> Result<Self, String> {
-        let capacity = nonzero_capacity(capacity, kind)?.get();
+    pub(crate) fn new(capacity: usize, kind: &'static str) -> Result<Self, CapacityError> {
+        let capacity = NonZeroUsize::new(capacity)
+            .ok_or(CapacityError {
+                what: kind,
+                got: capacity,
+            })?
+            .get();
         Ok(Self {
             inner: Mutex::new(S::default()),
             capacity,

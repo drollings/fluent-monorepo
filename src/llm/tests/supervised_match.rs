@@ -19,7 +19,7 @@ async fn abort_cancels_queued_pool_submit() {
     let abort = StreamAbort::new();
     abort.cancel();
     let out = pool
-        .submit_with_abort("quick".to_string(), Some(abort))
+        .try_submit_with_abort("quick".to_string(), Some(abort))
         .await;
     assert!(matches!(out, Err(ResultPoolError::Canceled) | Ok(_)));
 }

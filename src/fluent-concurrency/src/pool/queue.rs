@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::traits::PoolError;
+use super::traits::{CapacityError, PoolError};
 use crate::queue_core::{BoundedCloseQueue, FifoStorage};
 
 /// A bounded, concurrent, multi-producer/multi-consumer queue with
@@ -11,7 +11,7 @@ use crate::queue_core::{BoundedCloseQueue, FifoStorage};
 ///
 /// Thin wrapper over the shared `BoundedCloseQueue` shell parameterized by
 /// FIFO storage: same close-wakes-waiters discipline as
-/// `crate::queue::BoundedPriorityQueue`, FIFO order. The backing store is a
+/// `crate::queue::PriorityQueue`, FIFO order. The backing store is a
 /// `std::sync::Mutex` — never held across an `.await` (every guard is scoped
 /// so it drops before the future yields), so the async mutex's waker
 /// bookkeeping would be pure overhead. Poisoned mutexes are recovered via
@@ -42,7 +42,7 @@ impl<T: Send + 'static> Queue<T> {
     ///
     /// Refuses zero capacity: a zero-slot queue could never hand an item
     /// from a blocked `push_wait` to a `pop`, hanging both sides.
-    pub fn new(capacity: usize) -> Result<Self, String> {
+    pub fn new(capacity: usize) -> Result<Self, CapacityError> {
         Ok(Self {
             inner: Arc::new(BoundedCloseQueue::new(capacity, "queue")?),
         })

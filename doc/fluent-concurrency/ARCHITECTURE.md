@@ -21,11 +21,11 @@
 | `thread_resource` | `thread_local_resource!` + `with_tlr` per-thread reuse | `src/fluent-concurrency/src/thread_resource.rs` |
 | `close` / `sync` | Close-wake primitives (`CloseWaker`) / poison-safe lock helpers | `src/fluent-concurrency/src/close.rs`, `src/fluent-concurrency/src/sync.rs` |
 | `retry` | Re-export of the `common_core::retry` schedule math | `src/fluent-concurrency/src/retry.rs` |
-| `pool` | Facade over leaves: `pool/queue.rs` (`Queue`), `pool/worker.rs` (`WorkerPool`), `pool/result.rs` (`ResultPool`: `submit/submit_with_backpressure/submit_all/submit_with_abort`), `pool/priority.rs` (`PriorityResultPool`), `pool/limiter.rs` (`Limiter`), `pool/traits.rs` (`PoolError`, pool traits), `pool/common.rs` (shared loop) | `src/fluent-concurrency/src/pool.rs` |
-| `flow` | `CreditSpec`, `CreditSender`, `CreditReceiver`, `flow::new` | `src/fluent-concurrency/src/flow.rs` |
+| `pool` | Facade over leaves: `pool/queue.rs` (`Queue`), `PriorityQueue` (async priority shell, defined in `queue`, re-exported here), `pool/worker.rs` (`WorkerPool`), `pool/result.rs` (`ResultPool`: `try_submit`/`try_submit_all` fail-fast, `submit`/`submit_all` wait), `pool/priority.rs` (`PriorityResultPool`), `pool/limiter.rs` (`Limiter`), `pool/traits.rs` (`PoolError`, `CapacityError`, pool traits), `pool/common.rs` (shared loop) | `src/fluent-concurrency/src/pool.rs` |
+| `flow` | `CreditSpec`, `CreditSender` (+`try_send`), `CreditReceiver`, `flow::new`, `Backpressure` vocabulary | `src/fluent-concurrency/src/flow.rs` |
 | `feed_worker` | `CreditedFeedWorker`, `FeedConfig` | `src/fluent-concurrency/src/feed_worker.rs` |
 | `credit_pool` | `CreditGatedPool` credit-gated worker pool | `src/fluent-concurrency/src/credit_pool.rs` |
-| `queue` | `PriorityQueue`, `BoundedPriorityQueue` | `src/fluent-concurrency/src/queue.rs` |
+| `queue` | `PriorityOrder` (sync ordering), `PriorityQueue` (async shell; import as `pool::PriorityQueue`), `BoundedPriorityQueue` (deprecated alias) | `src/fluent-concurrency/src/queue.rs` |
 | `stream` | `StreamAbort` sticky cancellation | `src/fluent-concurrency/src/stream.rs` |
 
 ## Runtime-lifetime and HTTP-client ownership

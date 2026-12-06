@@ -15,19 +15,18 @@ use super::traits::PriorityRequestPool;
 /// A worker pool where jobs are dispatched in priority order.
 ///
 /// Higher priority values are dispatched first. Jobs with the same priority
-/// are dispatched in FIFO order. Backed by a
-/// [`crate::queue::BoundedPriorityQueue`] — the same close-wakes-waiters
-/// discipline as `Queue`, with `PriorityQueue` ordering. `submit`/`submit_with_abort`
-/// apply backpressure: they block while the queue is at capacity instead of
-/// growing without bound. Contrast [`ResultPool`](super::result::ResultPool),
-/// whose `submit` fails fast with `Pool(Full)`.
+/// are dispatched in FIFO order. Backed by a [`super::PriorityQueue`] —
+/// the same close-wakes-waiters discipline as `Queue`, with
+/// `PriorityOrder` ordering. `submit` and `submit_with_abort` wait for
+/// queue space; `try_submit` and `try_submit_with_abort` fail fast with
+/// `Pool(Full)` instead. Same rule as every other pool here.
 pub struct PriorityResultPool<T, R, E>
 where
     T: Send + 'static,
     R: Send + 'static,
     E: Send + 'static,
 {
-    queue: Arc<crate::queue::BoundedPriorityQueue<WrappedJob<T, R, E>>>,
+    queue: Arc<super::PriorityQueue<WrappedJob<T, R, E>>>,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     workers: Vec<JoinHandle<()>>,
 }
@@ -61,7 +60,7 @@ where
     /// Creates a new priority result pool with `cap` workers and an explicit
     /// queue capacity. `submit`/`submit_with_abort` block while the queue is
     /// at capacity (`PoolError::Full` is never returned on the submit path —
-    /// it is the synchronous [`crate::queue::BoundedPriorityQueue::push`]
+    /// it is the synchronous [`super::PriorityQueue::push`]
     /// fast path's error). Returns `Err(Pool(Closed))` from a submit once the
     /// pool has shut down.
     ///
@@ -81,9 +80,8 @@ where
         let cap = nonzero_capacity(cap, "priority result pool worker")
             .unwrap_or_else(|refused| panic!("{refused}"))
             .get();
-        let queue: Arc<crate::queue::BoundedPriorityQueue<WrappedJob<T, R, E>>> = Arc::new(
-            crate::queue::BoundedPriorityQueue::new(queue_capacity)
-                .unwrap_or_else(|refused| panic!("{refused}")),
+        let queue: Arc<super::PriorityQueue<WrappedJob<T, R, E>>> = Arc::new(
+            super::PriorityQueue::new(queue_capacity).unwrap_or_else(|refused| panic!("{refused}")),
         );
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let handler = Arc::new(handler);
@@ -106,9 +104,27 @@ where
 
     /// Submits a job with the given priority and awaits the handler's result.
     /// Higher priority values are dispatched first. Applies backpressure:
-    /// blocks while the queue is at capacity.
+    /// blocks while the queue is at capacity. Fail-fast instead with
+    /// [`try_submit`](Self::try_submit).
     pub async fn submit(&self, job: T, priority: i32) -> Result<R, ResultPoolError<E>> {
-        self.submit_inner(job, priority, None).await
+        self.submit_inner(job, priority, true, None).await
+    }
+
+    /// Fail-fast submit: a full queue yields `Pool(Full)` immediately
+    /// instead of waiting. Same priority ordering as [`submit`](Self::submit).
+    pub async fn try_submit(&self, job: T, priority: i32) -> Result<R, ResultPoolError<E>> {
+        self.submit_inner(job, priority, false, None).await
+    }
+
+    /// Fail-fast submit with an abort signal: a full queue yields
+    /// `Pool(Full)` immediately; otherwise races like `submit_with_abort`.
+    pub async fn try_submit_with_abort(
+        &self,
+        job: T,
+        priority: i32,
+        abort: Option<crate::stream::StreamAbort>,
+    ) -> Result<R, ResultPoolError<E>> {
+        self.submit_inner(job, priority, false, abort).await
     }
 
     /// Submits a job with the given priority and an optional abort signal.
@@ -122,16 +138,17 @@ where
         priority: i32,
         abort: Option<crate::stream::StreamAbort>,
     ) -> Result<R, ResultPoolError<E>> {
-        self.submit_inner(job, priority, abort).await
+        self.submit_inner(job, priority, true, abort).await
     }
 
-    /// Single submit core for this pool: oneshot plus backpressure push plus
-    /// receive live here exactly once. Priority is always required (no
-    /// `Option` mode flag on the hot path); abort races via `run_wrapped`.
+    /// Single submit core for this pool: oneshot plus push plus receive live
+    /// here exactly once. `backpressure` selects fail-fast `push` vs waiting
+    /// `push_wait`; abort races via `run_wrapped`.
     async fn submit_inner(
         &self,
         job: T,
         priority: i32,
+        backpressure: bool,
         abort: Option<crate::stream::StreamAbort>,
     ) -> Result<R, ResultPoolError<E>> {
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -140,7 +157,11 @@ where
             result_tx: tx,
             abort,
         };
-        self.queue.push_wait(wrapped, priority).await?;
+        if backpressure {
+            self.queue.push_wait(wrapped, priority).await?;
+        } else {
+            self.queue.push(wrapped, priority)?;
+        }
         rx.await
             .map_err(|_| ResultPoolError::Canceled)?
             .map_err(ResultPoolError::Inner)

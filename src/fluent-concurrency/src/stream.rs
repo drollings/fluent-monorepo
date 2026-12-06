@@ -24,7 +24,8 @@ use tokio::sync::Notify;
 ///
 /// Fire it with [`StreamAbort::cancel`] (idempotent); wait on it with
 /// [`StreamAbort::cancelled`] (resolves immediately if already fired); inspect
-/// it with [`StreamAbort::is_cancelled`].
+/// it with [`StreamAbort::is_cancelled`]. This is the public cross-crate
+/// signal; the intra-crate queue primitive is `close::CloseWaker`.
 #[derive(Clone, Default)]
 pub struct StreamAbort {
     state: Arc<AbortState>,

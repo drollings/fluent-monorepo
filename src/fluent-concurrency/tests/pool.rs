@@ -312,7 +312,7 @@ async fn close_wakes_pop() {
 #[test]
 fn zero_capacity_refused() {
     assert!(Queue::<i32>::new(0).is_err());
-    assert!(crate::queue::BoundedPriorityQueue::<i32>::new(0).is_err());
+    assert!(crate::queue::PriorityQueue::<i32>::new(0).is_err());
     assert!(std::panic::catch_unwind(|| Limiter::new(0)).is_err());
 }
 
@@ -321,7 +321,7 @@ fn zero_capacity_refused() {
 #[test]
 fn nonzero_boundary_accepts_one() {
     assert!(Queue::<i32>::new(1).is_ok());
-    assert!(crate::queue::BoundedPriorityQueue::<i32>::new(1).is_ok());
+    assert!(crate::queue::PriorityQueue::<i32>::new(1).is_ok());
     let _limiter = Limiter::new(1);
 }
 
@@ -436,9 +436,7 @@ async fn close_storm_wakes_pushers_and_poppers() {
 /// `push_wait` and `pop` tasks all terminate once closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn bounded_priority_close_storm_wakes_pushers_and_poppers() {
-    let q = Arc::new(
-        crate::queue::BoundedPriorityQueue::<i32>::new(4).expect("test capacity is nonzero"),
-    );
+    let q = Arc::new(crate::queue::PriorityQueue::<i32>::new(4).expect("test capacity is nonzero"));
     for i in 0..4 {
         q.push(i, 0).expect("fill");
     }
@@ -470,4 +468,152 @@ async fn bounded_priority_close_storm_wakes_pushers_and_poppers() {
             .expect("blocked popper must terminate after close")
             .expect("join");
     }
+}
+
+/// The submit rule, pinned per pool: bare `submit` waits for capacity,
+/// `try_submit` fails fast with `Pool(Full)`. One test per pool so a
+/// future semantic drift in any one of them fails loudly here.
+#[tokio::test]
+async fn result_pool_submit_waits_while_try_submit_fails_fast() {
+    use futures_util::FutureExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::new(AtomicBool::new(false));
+    let pool = ResultPool::new(crate::tokio_runtime(), 1, 1, {
+        let gate = Arc::clone(&gate);
+        let started = Arc::clone(&started);
+        move |job: i32| {
+            let gate = Arc::clone(&gate);
+            let started = Arc::clone(&started);
+            async move {
+                started.store(true, Ordering::SeqCst);
+                gate.notified().await;
+                Ok::<i32, String>(job)
+            }
+        }
+    });
+    // Drive job 1 until the worker is parked in the handler: job popped,
+    // so the single slot is genuinely free for the next push below.
+    let mut first = Box::pin(pool.submit(1).fuse());
+    while !started.load(Ordering::SeqCst) {
+        assert!(futures_util::poll!(&mut first).is_pending());
+        tokio::task::yield_now().await;
+    }
+    // Job 2 fills the single queue slot.
+    let mut second = Box::pin(pool.submit(2).fuse());
+    let _ = futures_util::poll!(&mut second);
+    // Fail-fast: full means `Pool(Full)` now, not a wait.
+    assert!(matches!(
+        pool.try_submit(3).await,
+        Err(ResultPoolError::Pool(PoolError::Full))
+    ));
+    // Waiting submit parks while full.
+    let mut third = Box::pin(pool.submit(3).fuse());
+    assert!(futures_util::poll!(&mut third).is_pending());
+    gate.notify_one();
+    assert_eq!(first.await.expect("first"), 1);
+    gate.notify_one();
+    assert_eq!(second.await.expect("second"), 2);
+    gate.notify_one();
+    assert_eq!(third.await.expect("third"), 3);
+    pool.shutdown().await;
+}
+
+/// Same rule on the priority pool: `submit` waits, `try_submit` fails fast.
+#[tokio::test]
+async fn priority_pool_try_submit_fails_fast_when_full() {
+    let pool = Arc::new(PriorityResultPool::new(crate::tokio_runtime(), 1, {
+        move |job: i32| async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok::<i32, String>(job)
+        }
+    }));
+    // Default queue is cap*4 = 4 slots: worker takes job 1, jobs 2..=5 fill it.
+    let mut pending = Vec::new();
+    for job in 1..=5 {
+        let p = Arc::clone(&pool);
+        pending.push(tokio::spawn(async move { p.submit(job, 0).await }));
+    }
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(matches!(
+        pool.try_submit(6, 0).await,
+        Err(ResultPoolError::Pool(PoolError::Full))
+    ));
+    assert!(matches!(
+        pool.try_submit_with_abort(7, 0, None).await,
+        Err(ResultPoolError::Pool(PoolError::Full))
+    ));
+    let mut out = Vec::new();
+    for task in pending {
+        out.push(task.await.expect("join").expect("drains"));
+    }
+    assert_eq!(out.len(), 5);
+    if let Ok(pool) = Arc::try_unwrap(pool) {
+        pool.shutdown().await;
+    }
+}
+
+/// Same rule on the credit-gated pool: `submit` waits on credit,
+/// `try_submit` fails fast when credit is exhausted.
+#[tokio::test]
+async fn credit_pool_try_submit_fails_fast_without_credit() {
+    use crate::credit_pool::CreditGatedPool;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    // Credit limit 1, handler parked on a gate: the first submit consumes
+    // the only token while the handler is still parked, so `try_submit`
+    // must fail fast while a second `submit` parks on credit.
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::new(AtomicBool::new(false));
+    let pool = Arc::new(CreditGatedPool::new(crate::tokio_runtime(), 1, 8, {
+        let gate = Arc::clone(&gate);
+        let started = Arc::clone(&started);
+        // Only the first job parks: the gate is one-shot, and any later
+        // job parking on it after the single notify would miss the wakeup
+        // and strand shutdown. Later jobs complete immediately.
+        move |job: i32| {
+            let gate = Arc::clone(&gate);
+            let started = Arc::clone(&started);
+            async move {
+                if job == 1 {
+                    started.store(true, Ordering::SeqCst);
+                    gate.notified().await;
+                }
+            }
+        }
+    }));
+    pool.submit(1).await.expect("first submit queues");
+    while !started.load(Ordering::SeqCst) {
+        tokio::task::yield_now().await;
+    }
+    assert!(matches!(pool.try_submit(2).await, Err(PoolError::Full)));
+    // A waiting submit parks on the exhausted credit instead of failing.
+    let p = Arc::clone(&pool);
+    let mut waiting = Box::pin(p.submit(3));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(
+        !futures_util::FutureExt::now_or_never(&mut waiting).is_some(),
+        "submit must park on exhausted credit, not fail"
+    );
+    gate.notify_one();
+    waiting.await.expect("waiting submit drains after release");
+    drop(p);
+    if let Ok(pool) = Arc::try_unwrap(pool) {
+        pool.drain().await;
+    }
+}
+
+/// The trait family is the extension seam: every pool implements its
+/// facade trait, so generic code bounds on `SinkPool`/`RequestPool`
+/// instead of concrete pools. This fails at compile time if a pool
+/// ever stops implementing its trait.
+#[test]
+fn every_pool_implements_its_facade_trait() {
+    use crate::credit_pool::CreditGatedPool;
+    fn assert_sink<P: crate::pool::SinkPool>() {}
+    fn assert_request<P: crate::pool::RequestPool>() {}
+    fn assert_priority_request<P: crate::pool::PriorityRequestPool>() {}
+    assert_sink::<WorkerPool<i32>>();
+    assert_sink::<CreditGatedPool<i32>>();
+    assert_request::<ResultPool<String, String, String>>();
+    assert_priority_request::<PriorityResultPool<String, String, String>>();
 }

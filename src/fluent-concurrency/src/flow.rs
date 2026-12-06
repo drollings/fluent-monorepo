@@ -39,6 +39,27 @@ pub struct CreditSender {
 }
 
 impl CreditSender {
+    /// Non-blocking send: runs `op` once iff credit is available now,
+    /// else returns `None` without parking. Pairs with [`send`](Self::send).
+    pub async fn try_send<F, Fut, T>(&self, op: F) -> Option<T>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = T>,
+    {
+        let current = self.credit.load(Ordering::Acquire);
+        if current <= 0 {
+            return None;
+        }
+        if self
+            .credit
+            .compare_exchange(current, current - 1, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return None;
+        }
+        Some(op().await)
+    }
+
     pub async fn send<F, Fut, T>(&self, op: F) -> T
     where
         F: FnOnce() -> Fut,
@@ -173,10 +194,9 @@ impl Backpressure {
     }
 }
 
-/// The one bounded-channel mechanism: FIFO `Queue`. `BoundedPriorityQueue` is
-/// the priority-ordered adapter over the same `BoundedCloseQueue` shell, not
-/// a second mechanism. Pools and feeds are thin policy adapters over this.
-pub type BoundedChannel<T> = crate::pool::Queue<T>;
+// The one bounded-channel mechanism: FIFO `pool::Queue`. `pool::PriorityQueue`
+// is the priority-ordered adapter over the same `BoundedCloseQueue` shell,
+// not a second mechanism. Pools and feeds are thin policy adapters over this.
 
 #[cfg(test)]
 #[path = "../tests/flow.rs"]

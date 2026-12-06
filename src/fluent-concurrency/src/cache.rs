@@ -83,8 +83,9 @@ where
     V: Clone,
 {
     /// Create a bounded cache holding up to `capacity` entries.
-    pub fn try_new(capacity: usize) -> Result<Self, String> {
-        let cap = common_core::capacity::nonzero_capacity(capacity, "cache")?;
+    pub fn try_new(capacity: usize) -> Result<Self, crate::pool::CapacityError> {
+        let cap = std::num::NonZeroUsize::new(capacity)
+            .ok_or(crate::pool::CapacityError { what: "cache", got: capacity })?;
         Ok(Self {
             inner: Mutex::new(LruCache::new(cap)),
             inflight: Mutex::new(HashMap::new()),

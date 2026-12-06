@@ -6,9 +6,9 @@ use fluent_concurrency::batch::SupervisedBatch;
 #[allow(unused_imports)]
 use fluent_concurrency::credit_pool::CreditGatedPool;
 #[allow(unused_imports)]
-use fluent_concurrency::pool::{Limiter, ResultPool, WorkerPool};
+use fluent_concurrency::pool::{Limiter, PriorityQueue, ResultPool, WorkerPool};
 #[allow(unused_imports)]
-use fluent_concurrency::queue::PriorityQueue;
+use fluent_concurrency::queue::PriorityOrder;
 #[allow(unused_imports)]
 use fluent_concurrency::scope::Scope;
 #[allow(unused_imports)]
@@ -29,6 +29,9 @@ fn stubs_name_only_real_public_items() {
         "Limiter",
         "CreditGatedPool",
         "PriorityQueue",
+        "PriorityOrder",
+        "CapacityError",
+        "try_submit",
         "StreamAbort",
         "tokio_runtime",
     ] {

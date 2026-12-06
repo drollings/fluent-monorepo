@@ -304,7 +304,7 @@ impl OverlayStage {
         let mut handles = Vec::new();
         for residual in residuals {
             let p = Arc::clone(&pool);
-            handles.push(async move { p.submit(residual).await });
+            handles.push(async move { p.try_submit(residual).await });
         }
         let results = futures_util::future::join_all(handles).await;
         let mut contributions: Vec<OverlayContribution> = Vec::new();

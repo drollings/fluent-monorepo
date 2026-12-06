@@ -27,7 +27,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common_core::capacity::nonzero_capacity;
 use common_core::sync::lock;
 use fluent_wvr::WvrRuntime;
 use tokio::sync::mpsc;
@@ -60,8 +59,14 @@ impl FeedConfig {
     /// Refuse degenerate sizing before any channel is created: a zero
     /// `queue_capacity` would build an `mpsc` channel that can never
     /// carry an item.
-    pub fn validate(&self) -> Result<(), String> {
-        nonzero_capacity(self.queue_capacity, "feed").map(|_| ())
+    pub fn validate(&self) -> Result<(), crate::pool::CapacityError> {
+        if self.queue_capacity == 0 {
+            return Err(crate::pool::CapacityError {
+                what: "feed",
+                got: self.queue_capacity,
+            });
+        }
+        Ok(())
     }
 }
 

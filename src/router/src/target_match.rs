@@ -962,7 +962,7 @@ impl TargetMatcher {
         let mut submitters = Vec::with_capacity(jobs.len());
         for job in jobs {
             let pool = Arc::clone(&pool);
-            submitters.push(tokio::spawn(async move { pool.submit(job).await }));
+            submitters.push(tokio::spawn(async move { pool.try_submit(job).await }));
         }
         let mut results = Vec::with_capacity(submitters.len());
         for submitter in submitters {

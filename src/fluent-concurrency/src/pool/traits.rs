@@ -17,6 +17,23 @@ pub enum PoolError {
     Closed,
 }
 
+/// Refused bounded construction: zero capacity can never hold an item,
+/// so constructors fail instead of building a pool that hangs submitters.
+#[derive(Error, Debug, Clone, PartialEq)]
+#[error("{what} capacity must be non-zero, got {got}")]
+pub struct CapacityError {
+    /// Which bound refused (`"queue"`, `"cache"`, `"feed"`, …).
+    pub what: &'static str,
+    /// The rejected capacity.
+    pub got: usize,
+}
+
+impl From<CapacityError> for String {
+    fn from(error: CapacityError) -> Self {
+        error.to_string()
+    }
+}
+
 // ─── Pool trait family (AFIT) ────────────────────────────────────────────
 // Native `async fn` in trait (AFIT, stable since 1.75) — no `async_trait`
 // crate, no hidden `Box`. These are control-plane traits (not hot-loop per-item

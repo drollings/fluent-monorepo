@@ -2571,7 +2571,7 @@ impl NlpPipeline {
         let mut out = Vec::with_capacity(docs.len());
         for doc in docs {
             let (doc, result) = pool
-                .submit((doc, fetch.clone(), encoder.clone()))
+                .try_submit((doc, fetch.clone(), encoder.clone()))
                 .await
                 .map_err(|e| PipelineError::Ladder(pool_error(e)))?;
             let mut doc = doc;
