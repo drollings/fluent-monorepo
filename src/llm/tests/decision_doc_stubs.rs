@@ -4,9 +4,8 @@
 //! every public item must appear in a `///` line of its own module, so
 //! documentation cannot silently stop naming what it documents.
 //!
-//! Deprecated shims are still public API: the `allow` below keeps the
-//! guard pinning their documentation too.
-#![allow(deprecated)]
+//! Deprecated shims removed: every public item below is canonical and
+//! must appear in a `///` line of its own module.
 
 #[allow(unused_imports)]
 use fluent_llm::decision::{
@@ -23,11 +22,10 @@ use fluent_llm::decision::{
     decide_all, decide_noul_verdict, decide_score_verdict, decide_verdict, decode_choice,
     decode_noul, decode_score, dispatch, dispatch_component, emit_point_artifact, evaluate_point,
     filter_noul, filter_set, gate_for_point, gate_for_point_with, handler_fn, instrumented_shadow,
-    mask_and, mask_and_truncating, mask_not, mask_or, mask_or_truncating, noul_p_yes,
-    partition_set, rank_score, render_point_table, render_prompt, replay_shadow_log,
-    rotated_options, rotation_agreement, route_choice, route_hierarchical, score_moment,
-    semantic_all, semantic_any, semantic_any_with_stats, shadow_adapter, sort_positions,
-    sort_positions_with_prompt, switch, switch_ref, switch_stable, try_mask_and, try_mask_not,
+    mask_not, noul_p_yes, partition_set, rank_score, render_point_table, render_prompt,
+    replay_shadow_log, rotated_options, rotation_agreement, route_choice, route_hierarchical,
+    score_moment, semantic_all, semantic_any, semantic_any_with_stats, shadow_adapter,
+    sort_positions, sort_positions_with_prompt, switch, switch_ref, switch_with, try_mask_and,
     try_mask_or, verify_canary,
 };
 
@@ -148,7 +146,8 @@ fn stubs_name_only_documented_public_items() {
         "replay_shadow_log",
         "score_moment",
         "switch",
-        "switch_stable",
+        "switch_with",
+        "SwitchOptions",
         "handler_fn",
         "SwitchFn",
         "VTable",
@@ -161,15 +160,10 @@ fn stubs_name_only_documented_public_items() {
         "filter_set",
         "partition_set",
         "FilterFallback",
-        "mask_and",
-        "mask_and_truncating",
         "try_mask_and",
-        "mask_or",
-        "mask_or_truncating",
         "try_mask_or",
         "MaskLenError",
         "mask_not",
-        "try_mask_not",
         "sort_positions",
         "sort_positions_with_prompt",
         "switch_ref",

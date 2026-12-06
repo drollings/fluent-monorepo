@@ -3,7 +3,7 @@
 //! These free functions are the single source of truth for the statement
 //! shapes every consumer re-implemented inline: `query_row` maps
 //! `QueryReturnedNoRows` to `None`, `query_rows` to `vec![]`, and
-//! `query_rows_from_iter` generalizes the `in_clause` + `params_from_iter`
+//! `query_rows_from_iter` generalizes the `in_clause_or_null` + `params_from_iter`
 //! combo that coral and vector-search hand-rolled (see
 //! `coral/src/db/hnsw.rs` name resolution and
 //! `vector-search/src/vector_store.rs` `hnsw_search`).

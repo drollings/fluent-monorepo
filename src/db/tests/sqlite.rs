@@ -88,14 +88,12 @@ fn unique_and_pk_violations_classify_but_other_errors_do_not() {
 
 #[test]
 fn in_clause_shapes() {
-    // Legacy `in_clause(0) == ""` (invalid `IN ()`) is pinned as the
-    // migration motive: new code must use `in_clause_or_null`.
-    #[allow(deprecated)]
-    {
-        assert_eq!(crate::sqlite::in_clause(0), "");
-        assert_eq!(crate::sqlite::in_clause(1), "?");
-        assert_eq!(crate::sqlite::in_clause(3), "?,?,?");
-    }
+    // `in_clause_or_null` is the single placeholder constructor: valid SQL
+    // at every arity (`n == 0` yields `IN (NULL)`, which matches nothing,
+    // instead of the invalid `IN ()`).
+    assert_eq!(in_clause_or_null(0), "NULL");
+    assert_eq!(in_clause_or_null(1), "?");
+    assert_eq!(in_clause_or_null(3), "?,?,?");
     // The empty case is a caller-guarded edge: `IN ()` matches nothing.
     let conn = open_in_memory().unwrap();
     run_batch(&conn, "CREATE TABLE t (id INTEGER PRIMARY KEY)").unwrap();

@@ -30,33 +30,6 @@ fn requests_to_jobs(requests: Vec<DecideRequest>) -> Vec<OwnedJob> {
     requests
 }
 
-/// Owned-request pool fan-out: one `try_submit_all` round over `pool`,
-/// outputs aligned with inputs, pool errors mapped into `Unavailable`.
-///
-/// Deprecated: the canonical pre-rendered fan-out is
-/// [`decide_bulk_requests`]; this shim exists for external callers only.
-#[deprecated(note = "use `decide_bulk_requests(pool, requests, BulkAdmission::FailFast, abort)`")]
-pub async fn decide_requests_with_pool(
-    pool: &DecidePool,
-    requests: Vec<DecideRequest>,
-    abort: Option<fluent_concurrency::stream::StreamAbort>,
-) -> Vec<Result<Decision, DecisionError>> {
-    decide_bulk_requests(pool, requests, BulkAdmission::FailFast, abort).await
-}
-
-/// Bounded owned-request pool fan-out: one `submit_all` round over
-/// `pool` (waits for space).
-///
-/// Deprecated: see [`decide_requests_with_pool`].
-#[deprecated(note = "use `decide_bulk_requests(pool, requests, BulkAdmission::Wait, abort)`")]
-pub async fn decide_requests_with_pool_wait(
-    pool: &DecidePool,
-    requests: Vec<DecideRequest>,
-    abort: Option<fluent_concurrency::stream::StreamAbort>,
-) -> Vec<Result<Decision, DecisionError>> {
-    decide_bulk_requests(pool, requests, BulkAdmission::Wait, abort).await
-}
-
 /// One `try_submit_all` round over a raw pool with the shared mapping.
 /// Fail-fast preserved: a full queue fails that job instead of waiting,
 /// so bulk behavior is unchanged by the pool's submit convention.
@@ -114,8 +87,8 @@ fn pool_error(error: ResultPoolError<DecisionError>) -> DecisionError {
 ///
 /// Canonical bulk surface is [`decide_bulk`] (questions) plus
 /// [`decide_bulk_requests`] (pre-rendered requests) parameterized by
-/// [`BulkPool`]/[`BulkAdmission`]/[`BulkCache`]; the `decide_all*` and
-/// `decide_requests_*` names below are thin delegates for compatibility.
+/// [`BulkPool`]/[`BulkAdmission`]/[`BulkCache`]; [`decide_all`] is the
+/// ephemeral-pool short form for single calls.
 pub struct DecidePool {
     pool: ResultPool<OwnedJob, Decision, DecisionError>,
     api_base: String,
@@ -518,88 +491,6 @@ fn reject_pool_mismatch(
     finalize(outcomes)
 }
 
-/// Decide every question concurrently over a caller-owned pool,
-/// preserving input order in the outputs.
-///
-/// Deprecated: the canonical question fan-out is [`decide_bulk`]; this
-/// shim exists for external callers only.
-///
-/// ```rust
-/// # #[allow(deprecated)]
-/// use std::sync::Arc;
-/// use fluent_llm::client::{block_on, LlmClient};
-/// use fluent_llm::decision::{
-///     decide_all_with_pool, DecidePool, Decision, Question, QuestionSpec, ScriptedDecideBackend,
-/// };
-///
-/// let backend = Arc::new(ScriptedDecideBackend::canned(
-///     Decision::from_distribution(
-///         "B",
-///         vec![("B".to_string(), 0.9), ("A".to_string(), 0.1)],
-///         "stub".to_string(),
-///         1,
-///         0,
-///         false,
-///     )
-///     .expect("canned"),
-/// ));
-/// let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
-/// client.decider.decide_backend = Some(backend);
-/// # let spec = QuestionSpec::new()
-/// #     .id("q".to_string()).version(1).kind("choice".to_string())
-/// #     .prompt_template("Pick.".to_string()).options_csv("A,B".to_string())
-/// #     .act_threshold(0.9).review_threshold(0.7)
-/// #     .timeout_ms(1000).cacheable(false).build();
-/// let out = block_on(async {
-///     let pool = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 2, 4);
-///     let questions = [Question { spec: &spec, state: "st", question: "qq?" }];
-///     let out = decide_all_with_pool(&client, &pool, &questions, None).await;
-///     assert_eq!(out.len(), 1);
-///     pool.shutdown().await;
-/// });
-/// ```
-#[deprecated(
-    note = "use `decide_bulk(client, questions, BulkPool::Borrowed(pool), BulkAdmission::FailFast, None, abort)`"
-)]
-pub async fn decide_all_with_pool(
-    client: &LlmClient,
-    pool: &DecidePool,
-    questions: &[Question<'_>],
-    abort: Option<fluent_concurrency::stream::StreamAbort>,
-) -> Vec<Result<Decision, DecisionError>> {
-    decide_bulk(
-        client,
-        questions,
-        BulkPool::Borrowed(pool),
-        BulkAdmission::FailFast,
-        None,
-        abort,
-    )
-    .await
-}
-
-/// Bounded bulk over a caller-owned pool: waits for queue space instead
-/// of failing fast.
-///
-/// Deprecated: see [`decide_all_with_pool`].
-#[deprecated(note = "use `decide_bulk` with `BulkAdmission::Wait`")]
-pub async fn decide_all_with_pool_bounded(
-    client: &LlmClient,
-    pool: &DecidePool,
-    questions: &[Question<'_>],
-    abort: Option<fluent_concurrency::stream::StreamAbort>,
-) -> Vec<Result<Decision, DecisionError>> {
-    decide_bulk(
-        client,
-        questions,
-        BulkPool::Borrowed(pool),
-        BulkAdmission::Wait,
-        None,
-        abort,
-    )
-    .await
-}
-
 /// Decide every question concurrently, preserving input order in the outputs.
 ///
 /// With a configured backend the batch goes through its multi-question
@@ -654,78 +545,6 @@ pub async fn decide_all(
         },
         BulkAdmission::FailFast,
         None,
-        abort,
-    )
-    .await
-}
-
-/// Default-cap `decide_all`: `cap = len`, `queue = 2*len`.
-///
-/// Deprecated: see [`decide_all_with_pool`].
-#[deprecated(note = "use `decide_all` or `decide_bulk` with default bounds")]
-pub async fn decide_all_default(
-    client: &LlmClient,
-    questions: &[Question<'_>],
-    abort: Option<fluent_concurrency::stream::StreamAbort>,
-) -> Vec<Result<Decision, DecisionError>> {
-    let cap = questions.len().max(1);
-    decide_all(client, questions, cap, cap.saturating_mul(2), abort).await
-}
-
-/// Cache-aware `decide_all`: same fan-out, but valid questions consult
-/// `cache` first via `CacheKeyInput` (spec id/version plus pack hash,
-/// state, question, model, endpoint, fingerprint). Hits return
-/// `cached=true` without a pool slot; misses fan out exactly like
-/// `decide_all` and only non-degraded successes populate. Additive:
-/// existing `decide_all` callers behave byte-identically until they
-/// opt into this entry.
-/// Cache-aware `decide_all` over a caller-owned pool: hits return
-/// `cached=true` without a pool slot; misses fan out through `pool` and
-/// only non-degraded successes populate. The pool outlives the call —
-/// build one, share it across calls, shut it down when done.
-///
-/// Deprecated: the canonical cache-aware fan-out is [`decide_bulk`]
-/// with `Some(BulkCache)`; this shim exists for external callers only.
-#[deprecated(note = "use `decide_bulk` with `Some(BulkCache)`")]
-pub async fn decide_all_cached_with_pool(
-    client: &LlmClient,
-    pool: &DecidePool,
-    questions: &[Question<'_>],
-    cache: &DecisionCache,
-    fingerprint: Option<String>,
-    abort: Option<fluent_concurrency::stream::StreamAbort>,
-) -> Vec<Result<Decision, DecisionError>> {
-    decide_bulk(
-        client,
-        questions,
-        BulkPool::Borrowed(pool),
-        BulkAdmission::FailFast,
-        Some(BulkCache::new(cache, fingerprint)),
-        abort,
-    )
-    .await
-}
-
-/// Deprecated: see [`decide_all_cached_with_pool`].
-#[deprecated(note = "use `decide_bulk` with `Some(BulkCache)`")]
-pub async fn decide_all_cached(
-    client: &LlmClient,
-    questions: &[Question<'_>],
-    cache: &DecisionCache,
-    fingerprint: Option<String>,
-    cap: usize,
-    queue_capacity: usize,
-    abort: Option<fluent_concurrency::stream::StreamAbort>,
-) -> Vec<Result<Decision, DecisionError>> {
-    decide_bulk(
-        client,
-        questions,
-        BulkPool::Ephemeral {
-            cap,
-            queue_capacity,
-        },
-        BulkAdmission::FailFast,
-        Some(BulkCache::new(cache, fingerprint)),
         abort,
     )
     .await

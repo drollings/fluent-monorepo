@@ -257,8 +257,7 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `decision/bulk.rs` — Canonical fan-out: `decide_bulk`
   (questions × `BulkPool::{Borrowed, Ephemeral}` × `BulkAdmission::{FailFast, Wait}` × `Option<BulkCache>`)
   and `decide_bulk_requests` (pre-rendered, over a borrowed pool);
-  `decide_all` stays as the one-call canonical; suffixed `decide_all_*` /
-  `decide_requests_*` are deprecated 1-line delegates. Validate-then-fan-out
+  `decide_all` is the ephemeral-pool one-call short form. Validate-then-fan-out
   via `ResultPool`, order-preserving; backend batch path or `OwnedJob` pool;
   `finalize` fail-closed per index (`Unavailable` slot, never panic);
   `aggregate_rotations/rotation_agreement/decide_aggregated`
@@ -315,13 +314,11 @@ Facade `decision/mod.rs` re-exports all submodules.
   `handler_fn`/`SwitchFn` type-erased async arms) + `switch` (one-call
   table dispatch → `(output, Option<Decision>)`) and `switch_with` with
   `SwitchOptions { gate, rotations, hierarchical }` (the canonical
-  composed entry; `switch_reasoned/switch_gated(_reasoned)/switch_stable/
-  switch_many` are deprecated delegates); boolean gates
+  composed entry); boolean gates
   `semantic_all`/`semantic_any` (one batch each); set ops
   `filter_set`/`partition_set` (`FilterFallback::KeepAll` default —
   filtering must never lose data on outage) + pure `try_mask_and/
-  try_mask_or/mask_not` (`mask_and/mask_or` + truncating twins and
-  `try_mask_not` deprecated); `sort_positions`/`sort_positions_with_prompt`
+  try_mask_or/mask_not`; `sort_positions`/`sort_positions_with_prompt`
   + `Ranked<T>` score-ordered iteration over `SortItem`/`SetItem`
   (`= TextItem` aliases, one `{id, text}` shape).
   Owned monomorphized arms — no vtable in the walk, per the ladder rule.
@@ -517,13 +514,13 @@ payoff; apply in any order.
   `decider.config` fields.
 - **Bulk fan-out**: prefer `decide_bulk` (questions) /
   `decide_bulk_requests` (pre-rendered) with `BulkPool` + `BulkAdmission`
-  + `BulkCache`; the suffixed `decide_all_*` / `decide_requests_*` names
-  are deprecated delegates. Single questions go through
+  + `BulkCache` (`decide_all` is the ephemeral-pool one-call short form).
+  Single questions go through
   `client.decide_async` directly.
 - **Dispatch**: prefer `switch` / `switch_with` with `SwitchOptions
-  { gate, rotations, hierarchical }`; `switch_reasoned`,
-  `switch_gated(_reasoned)`, `switch_stable`, `switch_many` are deprecated
-  delegates. Gate task-value actions with `CalibratedGate::authorizes`
+  { gate, rotations, hierarchical }` (both resolve to
+  `(output, Option<Decision>)`; unasked tables and transport failures
+  fall closed to `(default, None)`). Gate task-value actions with `CalibratedGate::authorizes`
   (earned on a human-labeled corpus + must-not-fire controls), never with
   producer confidence alone. `SetItem` / `SortItem` / `RerankItem` are one
   `TextItem` shape; masks use `try_mask_and` / `try_mask_or` / `mask_not`.

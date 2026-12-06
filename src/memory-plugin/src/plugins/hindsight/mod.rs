@@ -165,8 +165,8 @@ impl MemoryOps for HindsightMemory {
         {
             let data = common_core::io::read_to_string_err(path)
                 .map_err(|e| MemoryError::InitFailed(e.to_string()))?;
-            let graph: KnowledgeGraph = serde_json::from_str(&data)
-                .map_err(|e| MemoryError::InitFailed(e.to_string()))?;
+            let graph: KnowledgeGraph =
+                serde_json::from_str(&data).map_err(|e| MemoryError::InitFailed(e.to_string()))?;
             tracing::info!(
                 "loaded knowledge graph v{} from {}",
                 graph.version,

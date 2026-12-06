@@ -35,7 +35,7 @@
 //!
 //! `fluent_db::sqlite` is the canonical home of the *raw* SQLite helpers
 //! (`open_wal`, `open_in_memory`, `open_shared_in_memory`, `run_batch`,
-//! `in_clause`, `is_unique_violation`). `fluent-db` is both the
+//! `in_clause_or_null`, `is_unique_violation`). `fluent-db` is both the
 //! mechanics layer (these functions) and the policy layer (pooling, typing,
 //! orchestration) above it. The previous home, `common-core::sqlite`, was
 //! removed after callers migrated.
@@ -69,10 +69,9 @@ pub mod sqlite;
 pub mod store;
 
 #[cfg(feature = "sqlite")]
-#[allow(deprecated)]
 pub use sqlite::{
-    in_clause, in_clause_or_null, is_unique_violation, open_in_memory, open_shared_in_memory,
-    open_wal, quote_ident, run_batch,
+    in_clause_or_null, is_unique_violation, open_in_memory, open_shared_in_memory, open_wal,
+    quote_ident, run_batch,
 };
 
 #[cfg(all(test, feature = "sqlite"))]

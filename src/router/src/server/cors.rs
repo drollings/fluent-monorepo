@@ -6,8 +6,7 @@
 //! `super::responses` (plus `instances_api` and `admin` via `responses`)
 //! carries these headers.
 //!
-//! M11 deleted the `common-core::http` byte-identical shim copies (kept
-//! through M10 under `#[deprecated]`); the owner values locked by
+//! Single home: no second copy exists — the values locked by
 //! `cors_headers_unchanged` (`tests/server_responses.rs`) are the lasting
 //! contract.
 

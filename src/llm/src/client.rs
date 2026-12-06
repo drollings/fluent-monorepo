@@ -387,12 +387,6 @@ impl ChatBackend for LlmClient {
 /// timeout/retry invariants (see the `WvrWorkUnit` purity contract).
 pub use common_core::runtime::block_on;
 
-/// Shared-runtime bridge for concurrent sync callers.
-/// Re-export of `common_core::runtime::block_on` (now backed by the shared
-/// multi-thread runtime).
-#[allow(deprecated)]
-pub use common_core::runtime::block_on_shared;
-
 /// Checked bridge refusing ambiguous current-thread contexts.
 /// Re-export of `common_core::runtime::block_on_checked`.
 pub use common_core::runtime::block_on_checked;

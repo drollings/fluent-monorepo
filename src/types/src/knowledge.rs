@@ -53,11 +53,6 @@ pub trait KnowledgeStore: Send + Sync {
     fn knn_search(&self, embedding: &[f32], k: usize) -> Result<Vec<KnnHit>, KnowledgeError>;
 }
 
-/// Deprecated alias: use [`KnowledgeStore`] instead. The old name read
-/// as a `fluent-wvr` capability token, which this vocabulary never is.
-#[deprecated(note = "use KnowledgeStore instead")]
-pub type KnowledgeCapability = dyn KnowledgeStore;
-
 #[cfg(test)]
 #[path = "../tests/knowledge.rs"]
 mod tests;

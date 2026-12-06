@@ -49,11 +49,6 @@ pub use bulk::{
     bulk_route, decide_aggregated, decide_all, decide_bulk, decide_bulk_requests, filter_noul,
     rank_score, rotation_agreement, route_choice, route_hierarchical,
 };
-#[allow(deprecated)]
-pub use bulk::{
-    decide_all_cached, decide_all_cached_with_pool, decide_all_default, decide_all_with_pool,
-    decide_all_with_pool_bounded, decide_requests_with_pool, decide_requests_with_pool_wait,
-};
 pub use cache::{CacheKeyInput, DecisionCache};
 pub use canary::{CanaryCase, CanaryDrift, canary_signature, canary_suite, verify_canary};
 pub use eval::{
@@ -71,11 +66,6 @@ pub use logic::{
     handler_fn, mask_not, partition_set, semantic_all, semantic_any, semantic_any_with_stats,
     sort_positions, sort_positions_with_prompt, switch, switch_ref, switch_with, try_mask_and,
     try_mask_or,
-};
-#[allow(deprecated)]
-pub use logic::{
-    mask_and, mask_and_truncating, mask_or, mask_or_truncating, switch_gated,
-    switch_gated_reasoned, switch_many, switch_reasoned, switch_stable, try_mask_not,
 };
 pub use registry::{
     CalibratedGate, CalibrationRegistry, CalibrationStatus, CaseOrigin, CaseProvenance, Corpus,

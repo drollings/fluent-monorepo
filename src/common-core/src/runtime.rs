@@ -69,19 +69,6 @@ pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     }
 }
 
-/// Deprecated alias for [`block_on`], kept for existing callers.
-///
-/// [`block_on`] is now backed by the shared multi-thread runtime, so this
-/// forwards to it — including the in-runtime relaxation (callers inside an
-/// active multi-threaded runtime drive via `block_in_place` instead of
-/// panicking on the shared handle).
-#[deprecated(
-    note = "use `block_on` (now backed by the shared multi-thread runtime) or `block_on_checked`"
-)]
-pub fn block_on_shared<F: std::future::Future>(fut: F) -> F::Output {
-    block_on(fut)
-}
-
 /// Fallible bridge for supported sync uses: the same dispatch as [`block_on`]
 /// except the ambiguous current-thread context is a typed refusal instead of
 /// a `block_on` panic.

@@ -27,8 +27,6 @@ pub use interlingua::{
     id_for_namespace, lemma_id_for_str, local_id_of, property_id_for_iri, yago_class_id_for_iri,
     yago_entity_id_for_iri,
 };
-#[allow(deprecated)]
-pub use knowledge::KnowledgeCapability;
 pub use knowledge::{KnowledgeError, KnowledgeStore};
 pub use openai_wire::{
     ContentPart, FunctionCall, FunctionDef, ImageUrl, RouterChoice, RouterMessage,

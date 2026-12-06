@@ -261,16 +261,6 @@ pub fn render_calibration_table(reports: &[(f64, CalibrationReport)]) -> String 
     out
 }
 
-/// Render a markdown table for `reports` (from `sweep_thresholds`).
-///
-/// Legacy name for [`render_calibration_table`]: same schema, same output.
-/// New code prefers `render_calibration_table`, which does not collide with
-/// the generic `format::render_markdown_table`.
-#[deprecated(note = "use `render_calibration_table` instead (same output)")]
-pub fn render_markdown_table(reports: &[(f64, CalibrationReport)]) -> String {
-    render_calibration_table(reports)
-}
-
 /// Write `reports` as markdown to the first writable `target/calibration/<name>.md`.
 /// Creates the directory if missing. Never panics — logs on error.
 /// Tries workspace root and current dir to be robust under `cargo test -p`.

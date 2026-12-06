@@ -1,7 +1,6 @@
 //! Backpressure calibration: must-not-drop controls plus a capacity sweep.
 //! The sweep tunes numbers, never the loss-vs-block decision.
 
-use super::*;
 use crate::feed_worker::{CreditedFeedWorker, FeedConfig};
 use crate::pool::PoolError;
 use std::sync::Arc;
@@ -100,19 +99,15 @@ async fn sweep_reports_drop_rate_vs_capacity() {
         }
         let dropped = worker.dropped_count();
         eprintln!("[calibration] capacity={capacity} dropped={dropped}");
+        // Policy identity: explicit entry points carry the contract, never
+        // an enum. The lossy `enqueue` path counted drops above; the credit
+        // and wait paths asserted zero drops in `controls_never_drop`, and
+        // `FailFast` is pinned by `failfast_never_blocks`. No conversion
+        // between lossy and blocking paths exists to test.
         assert!(
             dropped > 0 || capacity >= 16,
             "tiny capacities must show loss (capacity={capacity})"
         );
-        // Policy identity: the lossy path is `DropCounted`, never `Wait`.
-        // (`Backpressure` is deprecated — allowed here to pin that the
-        // deprecated vocabulary still reports its own contract.)
-        #[allow(deprecated)]
-        {
-            assert!(Backpressure::DropCounted.is_lossy());
-            assert!(!Backpressure::Wait.is_lossy());
-            assert!(!Backpressure::FailFast.is_lossy());
-        }
     }
 }
 

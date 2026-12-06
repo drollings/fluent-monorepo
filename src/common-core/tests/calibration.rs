@@ -240,26 +240,3 @@ fn gate_bars_match_shipping_gate() {
     };
     assert!(!below.passes_gate());
 }
-
-/// M11 replacement proof: the legacy calibration table name renders
-/// byte-identical output to the canonical spelling on the same report,
-/// so a future removal (with approval + release boundary) is byte-safe.
-#[test]
-#[allow(deprecated)]
-fn legacy_calibration_table_name_matches_canonical_bytes() {
-    let cases = vec![
-        Case {
-            score: 0.9,
-            label: true,
-        },
-        Case {
-            score: 0.1,
-            label: false,
-        },
-    ];
-    let reports = sweep_thresholds(&cases, |c| c.score, |c| c.label, &[0.5]);
-    assert_eq!(
-        render_markdown_table(&reports),
-        render_calibration_table(&reports)
-    );
-}

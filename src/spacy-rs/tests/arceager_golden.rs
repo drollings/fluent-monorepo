@@ -2663,15 +2663,15 @@ fn ambiguity_of(
     let margins = result.oracle_margins.clone().unwrap_or_default();
     spacy_rs::llm::attach(&mut doc, &result.records).expect("attach");
     spacy_rs::Sentencizer::new().process(&mut doc);
-    let store: std::sync::Arc<spacy_rs::InMemoryConceptStore> =
-        std::sync::Arc::new(spacy_rs::InMemoryConceptStore::new());
+    let store: std::sync::Arc<fluent_concept::InMemoryConceptStore> =
+        std::sync::Arc::new(fluent_concept::InMemoryConceptStore::new());
     let resolver = std::sync::Arc::new(spacy_rs::InterlinguaResolver::new(
-        store.clone() as std::sync::Arc<dyn spacy_rs::ConceptStore>,
+        store.clone() as std::sync::Arc<dyn fluent_concept::ConceptStore>,
         std::sync::Arc::clone(vocab.strings()),
     ));
     let ex = spacy_rs::FrameExtractor::new(
         resolver,
-        store.clone() as std::sync::Arc<dyn spacy_rs::ConceptStore>,
+        store.clone() as std::sync::Arc<dyn fluent_concept::ConceptStore>,
     );
     let analysis = ex.extract(&doc, Some(&margins));
     let keys = ex.keys(&doc, &analysis);
@@ -2760,10 +2760,10 @@ fn refine_of(text: &str) -> (spacy_rs::RefineReason, bool) {
         .expect("parse");
     spacy_rs::llm::attach(&mut doc, &result.records).expect("attach");
     spacy_rs::Sentencizer::new().process(&mut doc);
-    let store: std::sync::Arc<spacy_rs::InMemoryConceptStore> =
-        std::sync::Arc::new(spacy_rs::InMemoryConceptStore::new());
+    let store: std::sync::Arc<fluent_concept::InMemoryConceptStore> =
+        std::sync::Arc::new(fluent_concept::InMemoryConceptStore::new());
     let resolver = spacy_rs::InterlinguaResolver::new(
-        store.clone() as std::sync::Arc<dyn spacy_rs::ConceptStore>,
+        store.clone() as std::sync::Arc<dyn fluent_concept::ConceptStore>,
         std::sync::Arc::clone(vocab.strings()),
     );
     resolver.resolve_doc(&mut doc, result.token_confidence());

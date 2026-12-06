@@ -43,8 +43,8 @@ pub mod vector_store;
 #[cfg(feature = "sqlite")]
 pub use embed::SqliteEmbeddingStore;
 pub use embed::{
-    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
-    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
+    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingContentKey,
+    EmbeddingError, EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
     check_embed_batch_output, validate_embed_batch,
 };
 pub use math::QuantizedEmbedding;

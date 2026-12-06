@@ -19,13 +19,6 @@ pub fn system_time_ns(time: SystemTime) -> u64 {
         })
 }
 
-/// Wall clock now, in nanoseconds since the UNIX epoch.
-///
-/// Canonical home is [`crate::time::now_ns`]; this re-export stays
-/// while callers migrate.
-#[deprecated(note = "use common_core::time::now_ns instead")]
-pub use crate::time::now_ns;
-
 /// First line of the file at `path`; `None` when the file cannot
 /// be read or is empty. No trailing newline required. Shared core
 /// for header-line reads (sidecar receipts, generation markers).
@@ -195,10 +188,6 @@ pub fn read_file_alloc_opt(path: &str) -> Option<String> {
     read_file_alloc_result(path).ok()
 }
 
-/// Deprecated alias: use [`read_file_alloc_opt`] instead.
-#[deprecated(note = "use read_file_alloc_opt instead")]
-pub use self::read_file_alloc_opt as read_file_alloc;
-
 /// Read a file to a string, returning `std::io::Error` on failure.
 /// Unlike [`read_to_string_err`] this reports the raw OS error (no
 /// [`IoError`](crate::error::IoError) wrapping, no size cap): use at
@@ -206,10 +195,6 @@ pub use self::read_file_alloc_opt as read_file_alloc;
 pub fn read_file_alloc_result(path: &str) -> Result<String, std::io::Error> {
     fs::read_to_string(path)
 }
-
-/// Deprecated alias: use [`read_file_alloc_result`] instead.
-#[deprecated(note = "use read_file_alloc_result instead")]
-pub use self::read_file_alloc_result as read_file_alloc_err;
 
 /// Join `relative` onto the parent directory of `base` without touching the
 /// filesystem (pure string join; no normalization, no existence check).

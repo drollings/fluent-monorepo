@@ -117,8 +117,6 @@ pub use catalog::{
     list_embedding_models,
 };
 pub use chat_transport::ChatTransport;
-#[allow(deprecated)]
-pub use client::block_on_shared;
 pub use client::{
     ChatBackend, LlmClient, block_on, block_on_blocking_thread, block_on_checked,
     chat_complete_http, extract_comment_tag, is_blank_or_plausible, is_malformed_response,

@@ -213,79 +213,29 @@ impl OnnxRoleConfigView {
         Ok(())
     }
 
-    /// Round-trips the covered subset through [`Self::validate`]; `0`
-    /// timeouts mean inherit, `params`/`instances`/model use defaults.
+    /// Patch the covered subset onto a caller-held base: `pinned` and
+    /// `no_sleep` always apply; empty `sleep_idle_seconds` and `0`
+    /// timeouts mean inherit (copied from `base`); `params`/`instances`/
+    /// model stay exactly as `base` holds them, so uncovered fields are
+    /// never fabricated and never reset.
     ///
-    /// Fabricates the uncovered block (defaults) by design — kept for
-    /// backward compatibility. Prefer [`Self::try_to_config_partial`],
-    /// which patches a caller-held base so no field is fabricated.
-    ///
-    /// Deprecated: new code must use [`Self::try_to_config_partial`].
-    #[deprecated(
-        note = "fabricates uncovered fields; use `try_to_config_partial` on a caller-held base"
-    )]
-    pub fn to_config(&self) -> Result<crate::onnx_config::OnnxRoleConfig, MetadataError> {
-        self.validate()?;
-        let trimmed = self.sleep_idle_seconds.trim();
-        let sleep_idle_seconds = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.parse::<i32>().map_err(|_| {
-                MetadataError::Bad("sleep_idle_seconds", self.sleep_idle_seconds.clone())
-            })?)
-        };
-        Ok(crate::onnx_config::OnnxRoleConfig {
-            pinned: self.pinned,
-            no_sleep: self.no_sleep,
-            sleep_idle_seconds,
-            total_timeout: Duration::from_millis(self.total_timeout_ms),
-            idle_timeout: Duration::from_millis(self.idle_timeout_ms),
-            params: None,
-            instances: None,
-            model: crate::onnx_config::OnnxConfig {
-                model_path: std::path::PathBuf::new(),
-                tokenizer_path: None,
-                task: crate::onnx_config::OnnxTask::FillMask,
-                execution_provider: "cpu".to_string(),
-                intra_threads: 1,
-                optimization_level: "all".to_string(),
-                quantization: crate::onnx_config::Quant::Q8,
-                resident: true,
-                label_source: None,
-                policy_labels: None,
-                max_seq_len: 1024,
-                dims: None,
-                annotation_heads: None,
-                max_gen_tokens: 512,
-                resident_bytes: None,
-                llm_io: None,
-                max_ctx: None,
-            },
-        })
-    }
-
-    /// Patch the covered subset onto a caller-held base: `pinned`,
-    /// `no_sleep`, `sleep_idle_seconds`, and the two timeouts come from
-    /// the view; `params`/`instances`/model stay exactly as `base` holds
-    /// them, so uncovered fields are never fabricated and never reset.
-    /// `0` timeouts mean inherit (copied from `base`).
+    /// This is the only write path: subset views cannot implement
+    /// [`common::View::to_source`] honestly (a full source cannot be
+    /// rebuilt from the covered subset), so there is no `to_config`.
     pub fn try_to_config_partial(
         &self,
         base: &crate::onnx_config::OnnxRoleConfig,
     ) -> Result<crate::onnx_config::OnnxRoleConfig, MetadataError> {
         self.validate()?;
         let trimmed = self.sleep_idle_seconds.trim();
-        let sleep_idle_seconds = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.parse::<i32>().map_err(|_| {
-                MetadataError::Bad("sleep_idle_seconds", self.sleep_idle_seconds.clone())
-            })?)
-        };
         let mut merged = base.clone();
         merged.pinned = self.pinned;
         merged.no_sleep = self.no_sleep;
-        merged.sleep_idle_seconds = sleep_idle_seconds;
+        if !trimmed.is_empty() {
+            merged.sleep_idle_seconds = Some(trimmed.parse::<i32>().map_err(|_| {
+                MetadataError::Bad("sleep_idle_seconds", self.sleep_idle_seconds.clone())
+            })?);
+        }
         if self.total_timeout_ms != 0 {
             merged.total_timeout = Duration::from_millis(self.total_timeout_ms);
         }
@@ -631,9 +581,10 @@ impl fluent_wvr::WvrValidate for LlmConfigView {
 /// thread counts, sequence lengths, and IO contracts stay in config files.
 ///
 /// Deliberately *not* a [`common::View`]: the covered subset cannot
-/// reconstruct its source (same fabrication problem as the deprecated
-/// [`OnnxRoleConfigView::to_config`]), so there is no honest `to_source`.
-/// GUIs render it via `describe()` and write back knob-by-knob.
+/// reconstruct its source (same reason `OnnxRoleConfigView` has no
+/// `to_config` — only `try_to_config_partial` on a caller-held base),
+/// so there is no honest `to_source`. GUIs render it via `describe()`
+/// and write back knob-by-knob.
 /// Local fleet only: built with the `local-inference` feature.
 #[cfg(feature = "local-inference")]
 #[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
@@ -740,27 +691,6 @@ impl common::View for GgufModelOptionsView {
 
     fn to_source(&self) -> Result<Self::Source, MetadataError> {
         self.to_options()
-    }
-}
-
-/// Uniform view contract over the existing inherent constructors (additive:
-/// `from_config`/`try_to_config_partial` are the honest paths — see the
-/// `to_config` deprecation; this only spells the shared [`common::View`]
-/// surface on top of them).
-//
-// `to_source` necessarily covers the view subset: callers needing
-// full-fidelity writes use `try_to_config_partial` directly.
-#[allow(deprecated)]
-#[cfg(feature = "local-inference")]
-impl common::View for OnnxRoleConfigView {
-    type Source = crate::onnx_config::OnnxRoleConfig;
-
-    fn from_source(source: &Self::Source) -> Self {
-        Self::from_config(source)
-    }
-
-    fn to_source(&self) -> Result<Self::Source, MetadataError> {
-        self.to_config()
     }
 }
 

@@ -8,7 +8,7 @@
 //!
 //! The `UNIQUE(query_hash)` gate is identity, not quality —
 //! cached-embedding reuse is key-equality, never similarity.
-//! Generic `open_*` / `run_batch` / `is_unique_violation` / `in_clause`
+//! Generic `open_*` / `run_batch` / `is_unique_violation` / `in_clause_or_null`
 //! helpers are the sibling `crate::sqlite` suite, composed here, not
 //! re-implemented.
 

@@ -6,8 +6,7 @@
 //! dependency is the generic `common_core::string::find_subseq` (a byte
 //! subsequence search — stays in `common-core`).
 //!
-//! M11 deleted the `common-core::string` byte-identical shim copies (kept
-//! through M10 under `#[deprecated]`); the owner goldens in
+//! Single home: no second copy exists — the owner goldens in
 //! `tests/thinking.rs` are the lasting contract.
 
 use common_core::string::find_subseq;

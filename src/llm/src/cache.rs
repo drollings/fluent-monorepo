@@ -64,9 +64,7 @@ pub use common_core::cache::{CacheAdmission, CacheIdentity, TtlPolicy, frame_par
 
 /// `(model, request_json)` identity: `"{model}:{sha256(request_json)}"`.
 /// The canonical single-part response-key format, pinned by goldens.
-/// (Moved here from `common_core::cache`: response keying is LLM-domain
-/// vocabulary. The old path keeps a deprecated alias until external
-/// consumers migrate.)
+/// Response keying is LLM-domain vocabulary homed here.
 #[derive(Debug, Clone, Copy)]
 pub struct ModelRequestKey<'a> {
     /// Model scope: the same request under another model must miss.
@@ -85,34 +83,11 @@ impl CacheIdentity for ModelRequestKey<'_> {
     }
 }
 
-/// Content-hash identity for immutable embedding vectors: hex of
-/// `content_hash_with_model(text, model)`, extended by an optional namespace
-/// (LoRA adapter) joined with a `\x00` separator that can never collide with
-/// a bare model name, so `None` keys stay byte-identical to unscoped ones.
-/// (Moved here from `common_core::cache`: embedding keying is LLM-domain
-/// vocabulary. The old path keeps a deprecated alias until external
-/// consumers migrate.)
-#[derive(Debug, Clone, Copy)]
-pub struct EmbeddingContentKey<'a> {
-    /// Model name scoping the content hash.
-    pub model: &'a str,
-    /// The embedded text.
-    pub text: &'a str,
-    /// Adapter namespace (`None` = default, unscoped).
-    pub namespace: Option<&'a str>,
-}
-
-impl CacheIdentity for EmbeddingContentKey<'_> {
-    fn cache_key(&self) -> String {
-        let model = match self.namespace {
-            Some(namespace) => format!("{}\x00{namespace}", self.model),
-            None => self.model.to_string(),
-        };
-        common_core::hash::hex_encode(&common_core::hash::content_hash_with_model(
-            self.text, &model,
-        ))
-    }
-}
+/// Content-hash identity for immutable embedding vectors, composed from
+/// the single home in `vector-search` (which owns the provider stack and
+/// has no `fluent-llm` dependency, so no cycle). Re-exported here so every
+/// existing `fluent_llm::cache::` path keeps working unchanged.
+pub use vector_search::EmbeddingContentKey;
 
 /// Raw key/value store behind `ResponseCache`. TTL and key format stay in
 /// `ResponseCache`; the backend only stores opaque entries under opaque

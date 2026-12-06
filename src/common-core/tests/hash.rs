@@ -22,6 +22,29 @@ fn fnv1a64_basic() {
     assert_eq!(fnv1a64(b"hello"), fnv1a64(b"hello"));
 }
 
+/// MurmurHash64A seed-1 goldens from the authoritative C implementation
+/// (cross-checked against a pure-Python port): the single home every
+/// content-addressing caller composes, so a drift here fails the build
+/// instead of forking a second copy.
+#[test]
+fn murmur_hash_utf8_matches_spacy_goldens() {
+    let cases: &[(&str, u64)] = &[
+        ("", 14313749767032693980),
+        ("hello", 5983625672228268878),
+        ("hello world", 2758594965276909933),
+        ("nsubj", 1638336668109737677),
+        ("éclair", 4594911457355527430),
+        ("ABCDEF", 7176860159450443390),
+        ("ABCDEFGH", 16318043397631462693),
+    ];
+    for (s, expected) in cases {
+        assert_eq!(hash_utf8(s), *expected, "hash mismatch for {s:?}");
+    }
+    // Control group: near-identical inputs must not collide.
+    assert_ne!(hash_utf8("the"), hash_utf8("teh"));
+    assert_ne!(hash_utf8("1234567"), hash_utf8("12345678"));
+}
+
 #[test]
 fn digest_length_values() {
     assert_eq!(HashAlgorithm::Sha256.digest_length(), 32);

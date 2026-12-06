@@ -20,7 +20,7 @@ crate.
 Belongs: `SqlitePool` pooled store (`PooledConnection` RAII checkout),
 `SqliteStore` single-connection store, typed `query::query_row` /
 `query_rows` / `execute` / `transaction` helpers over `query::OwnedValue`,
-`sqlite` raw mechanics (`open_wal`, `quote_ident`, `in_clause`),
+`sqlite` raw mechanics (`open_wal`, `quote_ident`, `in_clause_or_null`),
 `SqliteTtlCache` (TTL plus write-order FIFO, never LRU),
 `DbCapability` token (exactly `open` / `open_with_config` /
 `pool` — statement execution goes only through the typed helpers),

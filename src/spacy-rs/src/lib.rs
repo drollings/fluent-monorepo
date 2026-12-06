@@ -23,16 +23,6 @@
 
 pub mod arc_eager;
 pub mod attrs;
-/// Neutral-home re-export: the
-/// `ConceptStore` trait, `TaxonomyHierarchy`, and the hermetic
-/// `InMemoryConceptStore` live in `fluent-concept`. spacy-rs keeps only a
-/// read-only view import — resolver/frame/triple/yago-stage read through it;
-/// boot-only registration is owned elsewhere. The re-export below is a
-/// backward-compat alias; new code should import from `fluent_concept`.
-pub use fluent_concept::{
-    ConceptStore, ConceptStoreError, InMemoryConceptStore, PlausibilityTriple, ScoredLemma,
-    TaxonomyHierarchy,
-};
 pub mod doc;
 pub mod entity_gate;
 pub mod error;

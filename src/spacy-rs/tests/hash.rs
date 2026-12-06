@@ -53,17 +53,18 @@ fn block_boundary_handling() {
     assert_ne!(hash_utf8("1234567"), hash_utf8("12345678"));
 }
 
-// ── Murmur drift guard (intentional-fork agreement) ──
+// ── Single-home guard ──
 //
-// `fluent-types` carries a private copy of this module's `murmur64a` /
-// `hash_utf8` (its header documents why: no `types → spacy-rs` edge). This
-// test routes the SAME inputs through both copies — the local `hash_utf8`
-// and the types copy inside `lemma_id_for_str` — and requires agreement
-// through the shared public truncation seam (`id_for_namespace`). A vector
-// mismatch fails the test; the expectation is never "updated" —
-// investigate which copy drifted (the C-reference `hash_parity` test above
-// independently pins this copy, so a failure here with that green means the
-// types copy moved).
+// `common_core::hash` owns the implementation; `spacy-rs` and
+// `fluent-types` compose it. This test routes the SAME inputs through
+// all three paths — the local `hash_utf8`, the shared
+// `common_core::hash::hash_utf8`, and the types copy inside
+// `lemma_id_for_str` — and requires agreement through the shared public
+// truncation seam (`id_for_namespace`). A vector mismatch fails the
+// test; the expectation is never "updated" — investigate which caller
+// stopped delegating (the C-reference `hash_parity` test above and the
+// `common-core` golden independently pin the implementation, so a
+// failure here means a fork reappeared).
 //
 // Control group: empty, ASCII, multibyte, every tail length 0..7 (lengths
 // 8..16), and multi-block inputs.
@@ -96,12 +97,16 @@ fn murmur_copies_agree_across_crates() {
         "www.example.com",
     ];
     for s in vectors {
-        let via_spacy_copy =
-            id_for_namespace(hash_utf8(s) as i64, InterlinguaNamespace::SpacyLemma);
+        assert_eq!(
+            hash_utf8(s),
+            common_core::hash::hash_utf8(s),
+            "spacy hash diverged from the single home on {s:?}"
+        );
+        let via_shared = id_for_namespace(hash_utf8(s) as i64, InterlinguaNamespace::SpacyLemma);
         assert_eq!(
             lemma_id_for_str(s),
-            via_spacy_copy,
-            "murmur fork drift on {s:?}: investigate before touching either copy"
+            via_shared,
+            "types id diverged from the single home on {s:?}"
         );
     }
 }

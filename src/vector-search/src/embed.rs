@@ -12,11 +12,6 @@
 use std::sync::{Arc, Mutex};
 
 use common_core::cache::CacheIdentity;
-// Shim use (migration pending): `vector-search` cannot depend on
-// `fluent-llm`, so it stays on the deprecated alias until the key type
-// moves to a dependency both crates can share.
-#[allow(deprecated)]
-use common_core::cache::EmbeddingContentKey;
 use common_core::sync::lock;
 
 #[derive(Debug, thiserror::Error)]
@@ -181,6 +176,35 @@ pub fn check_embed_batch_output(
     Ok(())
 }
 
+/// Content-hash identity for immutable embedding vectors: hex of
+/// `content_hash_with_model(text, model)`, extended by an optional namespace
+/// (LoRA adapter) joined with a `\x00` separator that can never collide with
+/// a bare model name, so `None` keys stay byte-identical to unscoped ones.
+///
+/// Single home for this vocabulary: `fluent-llm` composes it from here
+/// (it already depends on `vector-search`), never a second copy.
+#[derive(Debug, Clone, Copy)]
+pub struct EmbeddingContentKey<'a> {
+    /// Model name scoping the content hash.
+    pub model: &'a str,
+    /// The embedded text.
+    pub text: &'a str,
+    /// Adapter namespace (`None` = default, unscoped).
+    pub namespace: Option<&'a str>,
+}
+
+impl common_core::cache::CacheIdentity for EmbeddingContentKey<'_> {
+    fn cache_key(&self) -> String {
+        let model = match self.namespace {
+            Some(namespace) => format!("{}\x00{namespace}", self.model),
+            None => self.model.to_string(),
+        };
+        common_core::hash::hex_encode(&common_core::hash::content_hash_with_model(
+            self.text, &model,
+        ))
+    }
+}
+
 /// Composable embedding-vector storage: opaque key to vector bytes.
 /// Implementations must be `Send + Sync`; keys are content hashes
 /// (`EmbeddingContentKey`), values are immutable vectors.
@@ -343,7 +367,6 @@ impl<P: EmbeddingProvider, S: EmbeddingStore> CachedEmbeddingProvider<P, S> {
         self.adapter.as_deref()
     }
 
-    #[allow(deprecated)]
     pub fn cache_key(&self, text: &str) -> String {
         EmbeddingContentKey {
             model: self.inner.name(),

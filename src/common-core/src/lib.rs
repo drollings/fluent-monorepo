@@ -31,16 +31,12 @@ pub mod cite;
 pub mod score;
 pub mod telemetry;
 
+#[cfg(feature = "async-runtime")]
+pub use cache::evict_until_fit;
 pub use cache::{
     ArcLoadCache, Budget, CacheAdmission, CacheIdentity, LoadCache, TtlPolicy, eviction_order,
     eviction_score, frame_parts,
 };
-// Deprecated shims (migration pending): re-exported with an explicit
-// allow so the deprecation fires at downstream use sites, not here.
-#[cfg(feature = "async-runtime")]
-pub use cache::evict_until_fit;
-#[allow(deprecated)]
-pub use cache::{EmbeddingContentKey, ModelRequestKey};
 
 #[cfg(feature = "fs")]
 pub mod config;
@@ -94,9 +90,8 @@ pub use hash::{
 };
 pub use interner::CapabilityInterner;
 pub use io::{
-    ensure_dir, ensure_dir_or_panic, make_path_absolute, mtime, read_file_alloc,
-    read_file_alloc_err, read_file_alloc_opt, read_file_alloc_result, read_to_string_err,
-    resolve_path, strip_path_prefix, write_atomic,
+    ensure_dir, ensure_dir_or_panic, make_path_absolute, mtime, read_file_alloc_opt,
+    read_file_alloc_result, read_to_string_err, resolve_path, strip_path_prefix, write_atomic,
 };
 pub use jsonrpc::{
     JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse, METHOD_NOT_FOUND,
@@ -115,9 +110,6 @@ pub use retry::{PollResult, Retryable, backoff_ms, capped_backoff_ms, capped_exp
 pub use retry::{retry_async, retry_async_with_sleep, retry_with_retryable};
 #[cfg(feature = "async-runtime")]
 pub mod runtime;
-#[cfg(feature = "async-runtime")]
-#[allow(deprecated)]
-pub use runtime::block_on_shared;
 #[cfg(feature = "async-runtime")]
 pub use runtime::{BridgeError, block_on, block_on_blocking_thread, block_on_checked};
 pub use shell::{CommandOutput, run_capture, run_command, run_shell_capture, shell_cmd};

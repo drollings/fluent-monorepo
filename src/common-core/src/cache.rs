@@ -482,65 +482,11 @@ pub trait CacheIdentity {
     fn cache_key(&self) -> String;
 }
 
-/// `(model, request_json)` identity: `"{model}:{sha256(request_json)}"`.
-/// The single-part response-key format, pinned by goldens.
-///
-/// Deprecated: the canonical definition moved to
-/// `fluent_llm::cache::ModelRequestKey` (response keying is LLM-domain
-/// vocabulary). Kept until external consumers migrate; do not extend.
-#[deprecated(note = "moved to fluent_llm::cache::ModelRequestKey")]
-#[derive(Debug, Clone, Copy)]
-pub struct ModelRequestKey<'a> {
-    /// Model scope: the same request under another model must miss.
-    pub model: &'a str,
-    /// Opaque request blob (needs no boundary markers: one part).
-    pub request_json: &'a str,
-}
-
-#[allow(deprecated)]
-impl CacheIdentity for ModelRequestKey<'_> {
-    fn cache_key(&self) -> String {
-        format!(
-            "{}:{}",
-            self.model,
-            crate::hash::sha256_hex(self.request_json.as_bytes())
-        )
-    }
-}
-
-/// Content-hash identity for immutable embedding vectors: hex of
-/// `content_hash_with_model(text, model)`, extended by an optional namespace
-/// (LoRA adapter) joined with a `\x00` separator that can never collide with
-/// a bare model name, so `None` keys stay byte-identical to unscoped ones.
-///
-/// Deprecated: the canonical definition moved to
-/// `fluent_llm::cache::EmbeddingContentKey` (embedding keying is LLM-domain
-/// vocabulary). Kept until external consumers migrate; do not extend.
-#[deprecated(note = "moved to fluent_llm::cache::EmbeddingContentKey")]
-#[derive(Debug, Clone, Copy)]
-pub struct EmbeddingContentKey<'a> {
-    /// Model name scoping the content hash.
-    pub model: &'a str,
-    /// The embedded text.
-    pub text: &'a str,
-    /// Adapter namespace (`None` = default, unscoped).
-    pub namespace: Option<&'a str>,
-}
-
-#[allow(deprecated)]
-impl CacheIdentity for EmbeddingContentKey<'_> {
-    fn cache_key(&self) -> String {
-        let model = match self.namespace {
-            Some(namespace) => format!("{}\x00{namespace}", self.model),
-            None => self.model.to_string(),
-        };
-        crate::hash::hex_encode(&crate::hash::content_hash_with_model(self.text, &model))
-    }
-}
-
-// The LLM response policy/keying lives in `fluent_llm::cache`; what stays is
-// the generic cache mechanism (`LoadCache`, `ArcLoadCache`, weighted-LRU)
-// plus the shared vocabulary above (framing, admission, TTL, identity).
+// The LLM response policy/keying lives in `fluent_llm::cache`; the embedding
+// content key lives in `vector-search` (provider stack, no `fluent-llm`
+// dependency, so no cycle); what stays here is the generic cache mechanism
+// (`LoadCache`, `ArcLoadCache`, weighted-LRU) plus the shared vocabulary
+// (framing, admission, TTL, identity).
 
 // ─── Weighted-LRU eviction engine ─────────────────────────────────────────
 //

@@ -11,8 +11,7 @@ use common_core::calibration::{ClassCounts, GateBars};
 #[allow(unused_imports)]
 use common_core::io::read_first_line;
 #[allow(unused_imports)]
-#[allow(deprecated)]
-use common_core::runtime::{block_on, block_on_shared as block_on_shared_path};
+use common_core::runtime::block_on;
 #[allow(unused_imports)]
 use common_core::score::{ScoreDimension, ScoreMatrix};
 #[allow(unused_imports)]
@@ -35,7 +34,6 @@ fn stubs_name_only_real_public_items() {
         "LatencyHistogram",
         "retry_async",
         "block_on",
-        "block_on_shared",
         "CapabilityInterner",
         "ScoreMatrix",
         "ScoreDimension",

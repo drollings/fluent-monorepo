@@ -472,96 +472,6 @@ pub async fn switch<R>(
     .await
 }
 
-/// Reasoned [`switch`]: like [`switch`], but records why nothing ran —
-/// over-cap ballot, invalid spec, below-gate winner, or transport
-/// failure — so callers can tell "never asked" from "asked but
-/// doubtful". The gate is producer self-doubt, never a correctness
-/// claim.
-///
-/// Prefer [`switch_with`]: this shim exists for external callers that
-/// match on the reason.
-#[deprecated(note = "use `switch_with` with `SwitchOptions::default()`")]
-pub async fn switch_reasoned<R>(
-    client: &LlmClient,
-    state: &str,
-    question: &str,
-    table: VTable<SwitchFn<R>>,
-    ask: &FlowAsk,
-    default: R,
-) -> SwitchOutcome<R> {
-    switch_with_reasoned(
-        client,
-        state,
-        question,
-        table,
-        ask,
-        &SwitchOptions::default(),
-        default,
-    )
-    .await
-}
-
-/// Gated [`switch`]: like [`switch`], but the winning arm runs only when
-/// the calibrated gate authorizes the decision for task-value use. A
-/// confident-but-uncalibrated winner resolves `(default, None)` with a
-/// `Gate` reason (fail-closed toward inaction); unknown winners clearing
-/// both bars still return `(default, Some(decision))`.
-///
-/// Prefer [`switch_with`]: this shim exists for external callers only.
-#[deprecated(note = "use `switch_with` with `SwitchOptions { gate, .. }`")]
-pub async fn switch_gated<R>(
-    client: &LlmClient,
-    state: &str,
-    question: &str,
-    table: VTable<SwitchFn<R>>,
-    ask: &FlowAsk,
-    gate: &CalibratedGate,
-    default: R,
-) -> (R, Option<Decision>) {
-    switch_with(
-        client,
-        state,
-        question,
-        table,
-        ask,
-        &SwitchOptions {
-            gate: Some(gate),
-            ..SwitchOptions::default()
-        },
-        default,
-    )
-    .await
-}
-
-/// Reasoned [`switch_gated`]: like [`switch_reasoned`], but dispatch
-/// additionally requires gate authorization.
-///
-/// Prefer [`switch_with`]: this shim exists for external callers only.
-#[deprecated(note = "use `switch_with` with `SwitchOptions { gate, .. }`")]
-pub async fn switch_gated_reasoned<R>(
-    client: &LlmClient,
-    state: &str,
-    question: &str,
-    table: VTable<SwitchFn<R>>,
-    ask: &FlowAsk,
-    gate: &CalibratedGate,
-    default: R,
-) -> SwitchOutcome<R> {
-    switch_with_reasoned(
-        client,
-        state,
-        question,
-        table,
-        ask,
-        &SwitchOptions {
-            gate: Some(gate),
-            ..SwitchOptions::default()
-        },
-        default,
-    )
-    .await
-}
-
 /// [`switch_ref`]: borrowed-table `switch` for reusable ballots with cloneable handlers.
 /// `FnOnce` handlers cannot rerun from a borrow, so this variant clones
 /// an `Arc`-wrapped handler per call; use plain [`switch`] for inline
@@ -633,70 +543,6 @@ async fn run_switch<R>(
             unasked: Some(UnaskedReason::Transport),
         },
     }
-}
-
-/// [`switch_stable`]: [`switch`] with order-debiasing: `rotations` renderings with seeds
-/// `seed..` are decided and merged by mass sum before dispatch.
-/// Spends `rotations`× calls — use where position bias was measured,
-/// not by default (single-pass [`switch`] otherwise). Same gate as
-/// [`switch`]: merged winners below the bar resolve `(default, None)`.
-///
-/// Prefer [`switch_with`]: this shim exists for external callers only.
-#[deprecated(note = "use `switch_with` with `SwitchOptions { rotations, .. }`")]
-pub async fn switch_stable<R>(
-    client: &LlmClient,
-    state: &str,
-    question: &str,
-    table: VTable<SwitchFn<R>>,
-    ask: &FlowAsk,
-    rotations: usize,
-    seed: u64,
-    default: R,
-) -> (R, Option<Decision>) {
-    switch_with(
-        client,
-        state,
-        question,
-        table,
-        ask,
-        &SwitchOptions {
-            rotations: Some((rotations, seed)),
-            ..SwitchOptions::default()
-        },
-        default,
-    )
-    .await
-}
-
-/// [`switch_many`]: bounded hierarchical [`switch`]: at-or-under-cap
-/// tables delegate byte-identically; over-cap tables tournament through
-/// the shared `route_hierarchical` core (never a second tournament).
-/// Same gate as [`switch`]; best-effort caveat applies (weak chunk
-/// winner can eliminate a strong runner-up).
-///
-/// Prefer [`switch_with`]: this shim exists for external callers only.
-#[deprecated(note = "use `switch_with` with `SwitchOptions { hierarchical, .. }`")]
-pub async fn switch_many<R>(
-    client: &LlmClient,
-    state: &str,
-    question: &str,
-    table: VTable<SwitchFn<R>>,
-    ask: &FlowAsk,
-    default: R,
-) -> (R, Option<Decision>) {
-    switch_with(
-        client,
-        state,
-        question,
-        table,
-        ask,
-        &SwitchOptions {
-            hierarchical: true,
-            ..SwitchOptions::default()
-        },
-        default,
-    )
-    .await
 }
 
 fn noul_spec_for(id: &str, version: u64, ask: &FlowAsk) -> QuestionSpec {
@@ -999,45 +845,7 @@ pub async fn partition_set(
     (passing, failing)
 }
 
-/// [`mask_and`]: boolean algebra over decision masks.
-/// Prefer [`try_mask_and`]; mismatch warns and truncates for compat.
-///
-/// Deprecated: the truncating fallback hides caller bugs — fail loudly
-/// with [`try_mask_and`] or handle lengths explicitly.
-#[deprecated(note = "use `try_mask_and`")]
-#[allow(deprecated)]
-#[must_use]
-pub fn mask_and(a: &[bool], b: &[bool]) -> Vec<bool> {
-    debug_assert!(
-        a.len() == b.len(),
-        "mask_and length mismatch: {} vs {}",
-        a.len(),
-        b.len()
-    );
-    if let Ok(masked) = try_mask_and(a, b) {
-        masked
-    } else {
-        tracing::warn!(
-            a_len = a.len(),
-            b_len = b.len(),
-            "mask_and length mismatch; truncating"
-        );
-        mask_and_truncating(a, b)
-    }
-}
-
-/// [`mask_and_truncating`]: explicit truncating intersection over decision
-/// masks: zips to the shorter input.
-///
-/// Deprecated: the named legacy contract behind [`mask_and`]; prefer
-/// length-checked [`try_mask_and`] when lengths must match.
-#[deprecated(note = "use `try_mask_and`")]
-#[must_use]
-pub fn mask_and_truncating(a: &[bool], b: &[bool]) -> Vec<bool> {
-    a.iter().zip(b.iter()).map(|(x, y)| *x && *y).collect()
-}
-
-/// [`try_mask_and`]: length-checked [`mask_and`]: `Err` on mismatched lengths instead of
+/// [`try_mask_and`]: length-checked boolean intersection: `Err` on mismatched lengths instead of
 /// silent truncation.
 pub fn try_mask_and(a: &[bool], b: &[bool]) -> Result<Vec<bool>, MaskLenError> {
     if a.len() != b.len() {
@@ -1049,44 +857,7 @@ pub fn try_mask_and(a: &[bool], b: &[bool]) -> Result<Vec<bool>, MaskLenError> {
     Ok(a.iter().zip(b.iter()).map(|(x, y)| *x && *y).collect())
 }
 
-/// [`mask_or`]: boolean algebra over decision masks: union.
-/// Prefer [`try_mask_or`]; mismatch warns and truncates for compat.
-///
-/// Deprecated: see [`mask_and`].
-#[deprecated(note = "use `try_mask_or`")]
-#[allow(deprecated)]
-#[must_use]
-pub fn mask_or(a: &[bool], b: &[bool]) -> Vec<bool> {
-    debug_assert!(
-        a.len() == b.len(),
-        "mask_or length mismatch: {} vs {}",
-        a.len(),
-        b.len()
-    );
-    if let Ok(masked) = try_mask_or(a, b) {
-        masked
-    } else {
-        tracing::warn!(
-            a_len = a.len(),
-            b_len = b.len(),
-            "mask_or length mismatch; truncating"
-        );
-        mask_or_truncating(a, b)
-    }
-}
-
-/// [`mask_or_truncating`]: explicit truncating union over decision masks:
-/// zips to the shorter input.
-///
-/// Deprecated: the named legacy contract behind [`mask_or`];
-/// prefer length-checked [`try_mask_or`] when lengths must match.
-#[deprecated(note = "use `try_mask_or`")]
-#[must_use]
-pub fn mask_or_truncating(a: &[bool], b: &[bool]) -> Vec<bool> {
-    a.iter().zip(b.iter()).map(|(x, y)| *x || *y).collect()
-}
-
-/// [`try_mask_or`]: length-checked [`mask_or`].
+/// [`try_mask_or`]: length-checked boolean union.
 pub fn try_mask_or(a: &[bool], b: &[bool]) -> Result<Vec<bool>, MaskLenError> {
     if a.len() != b.len() {
         return Err(MaskLenError {
@@ -1118,17 +889,6 @@ impl std::error::Error for MaskLenError {}
 /// the full set). Total (unary, cannot fail on length).
 #[must_use]
 pub fn mask_not(a: &[bool]) -> Vec<bool> {
-    a.iter().map(|x| !x).collect()
-}
-
-/// [`try_mask_not`]: total complement core behind [`mask_not`].
-///
-/// Deprecated: the `try_` prefix implies fallibility it does not have
-/// (unary: no length pair to check) — call [`mask_not`] directly so
-/// generic `try_mask_*` pipelines name only the fallible checks.
-#[deprecated(note = "use `mask_not`")]
-#[must_use]
-pub fn try_mask_not(a: &[bool]) -> Vec<bool> {
     a.iter().map(|x| !x).collect()
 }
 

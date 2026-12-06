@@ -62,64 +62,9 @@ pub fn id_for_namespace(hash: i64, ns: InterlinguaNamespace) -> InterlinguaId {
     InterlinguaId::new(ns, local_id_of(hash))
 }
 
-// ─── Hash primitives (DRY, hoisted from spacy-rs / fluent-rdf) ───────────
-
-/// MurmurHash64A with seed 1 — the spaCy `hash_utf8`.
-///
-/// Copied from `spacy-rs/src/hash.rs` so the helper can live in `types` without
-/// creating a `types → spacy-rs` edge (import boundary). Byte-exact with the
-/// authoritative C implementation.
-fn murmur64a(data: &[u8], seed: u64) -> u64 {
-    const M: u64 = 0xc6a4_a793_5bd1_e995;
-    const R: u32 = 47;
-    let len = data.len();
-    let mut h = seed ^ (len as u64).wrapping_mul(M);
-    let mut i = 0;
-    while i + 8 <= len {
-        let mut k = u64::from_le_bytes(data[i..i + 8].try_into().unwrap());
-        k = k.wrapping_mul(M);
-        k ^= k >> R;
-        k = k.wrapping_mul(M);
-        h ^= k;
-        h = h.wrapping_mul(M);
-        i += 8;
-    }
-    let mut tail = 0u64;
-    let remaining = len - i;
-    if remaining >= 7 {
-        tail |= u64::from(data[i + 6]) << 48;
-    }
-    if remaining >= 6 {
-        tail |= u64::from(data[i + 5]) << 40;
-    }
-    if remaining >= 5 {
-        tail |= u64::from(data[i + 4]) << 32;
-    }
-    if remaining >= 4 {
-        tail |= u64::from(data[i + 3]) << 24;
-    }
-    if remaining >= 3 {
-        tail |= u64::from(data[i + 2]) << 16;
-    }
-    if remaining >= 2 {
-        tail |= u64::from(data[i + 1]) << 8;
-    }
-    if remaining >= 1 {
-        tail |= u64::from(data[i]);
-    }
-    if remaining != 0 {
-        h ^= tail;
-        h = h.wrapping_mul(M);
-    }
-    h ^= h >> R;
-    h = h.wrapping_mul(M);
-    h ^= h >> R;
-    h
-}
-
-fn hash_utf8(s: &str) -> u64 {
-    murmur64a(s.as_bytes(), 1)
-}
+// Hash primitives compose the single home in `common_core::hash` (both
+// this leaf and `spacy-rs` depend on it, so neither carries a copy).
+use common_core::hash::hash_utf8;
 
 fn hash_iri(iri: &str) -> i64 {
     let hash = common_core::hash::blake3_hash(iri.as_bytes());
@@ -200,14 +145,6 @@ impl InterlinguaId {
     #[must_use]
     pub const fn from_stored_u64(v: u64) -> Self {
         Self(v)
-    }
-
-    /// Deprecated alias: use [`Self::from_stored_u64`] instead. The old
-    /// name hid the DB-round-trip-only contract.
-    #[must_use]
-    #[deprecated(note = "use from_stored_u64 instead")]
-    pub const fn from_u64(v: u64) -> Self {
-        Self::from_stored_u64(v)
     }
 
     pub fn as_i64(self) -> i64 {

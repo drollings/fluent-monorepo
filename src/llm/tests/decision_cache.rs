@@ -489,7 +489,7 @@ async fn cache_publish_wakes_waiter() {
 }
 
 #[test]
-fn decide_all_cached_serves_second_call_without_backend() {
+fn bulk_cache_serves_second_call_without_backend() {
     use fluent_llm::client::{LlmClient, block_on};
     use fluent_llm::decision::{
         BulkAdmission, BulkCache, BulkPool, Question, QuestionSpec, ScriptedDecideBackend,
@@ -555,7 +555,7 @@ fn decide_all_cached_serves_second_call_without_backend() {
 }
 
 #[test]
-fn decide_all_cached_never_stores_degraded() {
+fn bulk_cache_never_stores_degraded() {
     use fluent_llm::client::{LlmClient, block_on};
     use fluent_llm::decision::{
         BulkAdmission, BulkCache, BulkPool, Question, QuestionSpec, ScriptedDecideBackend,

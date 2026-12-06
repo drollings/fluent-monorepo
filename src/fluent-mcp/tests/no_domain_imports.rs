@@ -129,7 +129,9 @@ fn manifest_declares_only_allowed_direct_deps() {
             in_deps = trimmed == "[dependencies]" || trimmed == "[dev-dependencies]";
             continue;
         }
-        if in_deps && !trimmed.is_empty() && !trimmed.starts_with('#')
+        if in_deps
+            && !trimmed.is_empty()
+            && !trimmed.starts_with('#')
             && let Some(name) = trimmed.split([' ', '=']).next()
         {
             let name = name.trim();

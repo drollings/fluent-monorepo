@@ -39,14 +39,6 @@ fn roundtrip_via_u64_and_i64() {
     assert_eq!(InterlinguaId::from_i64(-1), None);
 }
 
-/// The deprecated `from_u64` spelling still resolves while the shim lives.
-#[test]
-#[allow(deprecated)]
-fn deprecated_from_u64_still_resolves() {
-    let id = InterlinguaId::new(InterlinguaNamespace::SpacyLemma, 42);
-    assert_eq!(InterlinguaId::from_u64(id.as_u64()), id);
-}
-
 #[test]
 fn from_sql_roundtrip() {
     let id = InterlinguaId::new(InterlinguaNamespace::YagoClass, 0x1234_5678_9abc);
@@ -241,13 +233,12 @@ fn helpers_parity_with_murmur_golden_vectors() {
 fn raw_id_constructors_stay_single_homed() {
     // Source assertion: ids are content-derived (F1), so the only raw-bits
     // entry points are the reconstruction constructors in
-    // `src/types/src/interlingua.rs` — `from_stored_u64` plus its deprecated
-    // `from_u64` alias on `InterlinguaId`, and the closed namespace mapping
-    // `from_u16` on `InterlinguaNamespace` (unknown values map to
-    // `Reserved`, so it cannot manufacture an id). A second raw id
-    // constructor (e.g. a `from_raw`/`from_bits` spelling) would reopen the
-    // F1 hole, so any new `const fn from_*` spelling beyond the allow-list
-    // below fails here.
+    // `src/types/src/interlingua.rs` — `from_stored_u64` on `InterlinguaId`,
+    // and the closed namespace mapping `from_u16` on `InterlinguaNamespace`
+    // (unknown values map to `Reserved`, so it cannot manufacture an id).
+    // A second raw id constructor (e.g. a `from_raw`/`from_bits`/`from_u64`
+    // spelling) would reopen the F1 hole, so any new `const fn from_*`
+    // spelling beyond the allow-list below fails here.
     const SRC: &str = include_str!("../src/interlingua.rs");
     let mut raw_ctors = Vec::new();
     for line in SRC.lines() {
@@ -262,12 +253,8 @@ fn raw_id_constructors_stay_single_homed() {
     raw_ctors.sort();
     assert_eq!(
         raw_ctors,
-        vec![
-            "from_stored_u64".to_string(),
-            "from_u16".to_string(),
-            "from_u64".to_string()
-        ],
-        "no second raw-bits constructor beyond from_stored_u64 (+deprecated from_u64 alias; from_u16 is the closed namespace mapping)"
+        vec!["from_stored_u64".to_string(), "from_u16".to_string()],
+        "no second raw-bits constructor beyond from_stored_u64 (from_u16 is the closed namespace mapping)"
     );
 }
 

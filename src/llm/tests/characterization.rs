@@ -10,7 +10,7 @@ use crate::client::LlmClient;
 use crate::decision::{
     BulkAdmission, BulkPool, DecidePool, Decision, FlowAsk, Question, QuestionSpec,
     ScriptedDecideBackend, TreeLevel, VTable, decide_all, decide_bulk, descend_tree, handler_fn,
-    match_arm, switch,
+    match_arm, switch, switch_with,
 };
 
 fn spec(id: &str, options: &str) -> QuestionSpec {
@@ -674,13 +674,12 @@ fn ballot_validator_single_home() {
     ));
 }
 
-/// Over-cap is "never asked", not "asked but doubtful": the reasoned twins
-/// report `OverCap` while never sending, and a below-gate winner reports
+/// Over-cap is "never asked": the ballot never sends and dispatch falls
+/// closed to the caller default, while a below-gate winner reports
 /// `Gate` instead.
 #[tokio::test]
-#[allow(deprecated)]
 async fn over_cap_reason_is_over_cap_not_gate() {
-    use crate::decision::{DecisionError, UnaskedReason, match_arm_reasoned, switch_reasoned};
+    use crate::decision::{DecisionError, SwitchOptions, UnaskedReason, match_arm_reasoned};
 
     let (client, probe) = client_with(canned_choice("A0"));
     let arms: Vec<String> = (0..11).map(|i| format!("A{i}")).collect();
@@ -693,10 +692,18 @@ async fn over_cap_reason_is_over_cap_not_gate() {
     for arm in &arms {
         table = table.arm([arm.clone()], handler_fn(|_decision| async { 0u32 }));
     }
-    let outcome = switch_reasoned(&client, "st", "q?", table, &FlowAsk::ask(0.9), 7u32).await;
-    assert_eq!(outcome.output, 7);
-    assert!(outcome.decision.is_none());
-    assert_eq!(outcome.unasked, Some(UnaskedReason::OverCap(11)));
+    let (output, decision) = switch_with(
+        &client,
+        "st",
+        "q?",
+        table,
+        &FlowAsk::ask(0.9),
+        &SwitchOptions::default(),
+        7u32,
+    )
+    .await;
+    assert_eq!(output, 7);
+    assert!(decision.is_none());
     assert!(
         probe.requests().is_empty(),
         "over-cap ballots must never send: {:?}",
@@ -830,9 +837,8 @@ async fn descend_tree_partial_on_transport_unchanged() {
 /// confidence-only helpers behave exactly as before. Confidence is
 /// self-doubt; authorization is task-value trust earned on labels.
 #[tokio::test]
-#[allow(deprecated)]
 async fn confidence_high_but_uncalibrated_does_not_authorize() {
-    use crate::decision::{CalibratedGate, CalibrationRegistry, semantic_if_gated, switch_gated};
+    use crate::decision::{CalibratedGate, CalibrationRegistry, SwitchOptions, semantic_if_gated};
 
     let gate = CalibratedGate::new(
         "intent".to_string(),
@@ -885,8 +891,19 @@ async fn confidence_high_but_uncalibrated_does_not_authorize() {
     let mut table = VTable::new();
     table = table.arm(["A"], handler_fn(|_decision| async { 1u32 }));
     table = table.arm(["B"], handler_fn(|_decision| async { 2u32 }));
-    let (output, decision) =
-        switch_gated(&client, "st", "q?", table, &FlowAsk::ask(0.5), &gate, 0u32).await;
+    let (output, decision) = switch_with(
+        &client,
+        "st",
+        "q?",
+        table,
+        &FlowAsk::ask(0.5),
+        &SwitchOptions {
+            gate: Some(&gate),
+            ..SwitchOptions::default()
+        },
+        0u32,
+    )
+    .await;
     assert_eq!(output, 0);
     assert!(decision.is_none());
 }
@@ -1202,24 +1219,13 @@ fn sync_judge_for_backend_needs_no_pool() {
     judge.shutdown_blocking();
 }
 
-/// The truncating mask legacy is pinned, and the length-checked twins
-/// refuse mismatches: release callers keep truncating behavior
-/// byte-identical, new code names `try_mask_*` when lengths must match.
+/// Length-mismatched masks fail closed: the length-checked twins refuse
+/// ragged input instead of silently truncating.
 #[test]
-#[allow(deprecated)]
-fn mask_truncation_pinned_and_try_variant_errors() {
-    use crate::decision::{
-        MaskLenError, mask_and, mask_and_truncating, mask_or, mask_or_truncating, try_mask_and,
-        try_mask_or,
-    };
+fn mask_length_mismatch_fails_closed() {
+    use crate::decision::{MaskLenError, try_mask_and, try_mask_or};
 
-    // The legacy truncating contract lives in the named functions (the
-    // bare `mask_*` wrappers `debug_assert` on ragged input in dev builds
-    // before delegating to the same truncation).
-    assert_eq!(mask_and(&[true, false], &[true, true]), vec![true, false]);
-    assert_eq!(mask_and_truncating(&[true, false], &[true]), vec![true]);
-    assert_eq!(mask_or(&[false, false], &[true, false]), vec![true, false]);
-    assert_eq!(mask_or_truncating(&[false, false], &[true]), vec![true]);
+    // Length-checked entries refuse ragged input instead of truncating.
     assert_eq!(
         try_mask_and(&[true, false], &[true]),
         Err(MaskLenError { a_len: 2, b_len: 1 })

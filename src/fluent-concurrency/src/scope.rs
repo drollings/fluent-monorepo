@@ -224,13 +224,6 @@ impl Scope {
         self.tasks = tokio::task::JoinSet::new();
     }
 
-    /// Never-panicking abandon: abort without drain or report.
-    /// Use in `Drop` paths where `close` cannot run.
-    #[deprecated(note = "use `close_sync`")]
-    pub fn close_abandon(&mut self) {
-        self.close_sync();
-    }
-
     /// Gracefully shuts down: waits up to `timeout` for tasks to complete,
     /// then aborts any remaining tasks. Returns the same drain report as
     /// `close`, covering both the graceful window and the abort sweep.

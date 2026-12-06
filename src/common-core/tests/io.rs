@@ -21,14 +21,6 @@ fn read_file_alloc_reads_content() {
     );
 }
 
-/// The deprecated `_err`-less names keep resolving while the shim lives.
-#[test]
-#[allow(deprecated)]
-fn deprecated_read_file_alloc_aliases_still_resolve() {
-    assert!(read_file_alloc("/nonexistent/path/file.txt").is_none());
-    assert!(read_file_alloc_err("/nonexistent/path/file.txt").is_err());
-}
-
 #[test]
 fn make_path_absolute_is_pure_resolution() {
     // `make_path_absolute` resolves without creating anything; directory
@@ -551,22 +543,4 @@ fn read_first_line_edge_table() {
     writeln!(file, "first").expect("write");
     writeln!(file, "second").expect("write");
     assert_eq!(read_first_line(&multi).as_deref(), Some("first"));
-}
-
-/// M11 replacement proof: the deprecated I/O spellings read byte-identical
-/// content to the canonical ones (missing-file behavior was already
-/// pinned above), so a future removal (with approval + release boundary)
-/// is behavior-safe. Until then the shims stay as thin forwarders.
-#[test]
-#[allow(deprecated)]
-fn deprecated_io_aliases_match_canonical_content() {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("content.txt");
-    fs::write(&path, "payload").unwrap();
-    let name = path.to_string_lossy().to_string();
-    assert_eq!(read_file_alloc(&name), read_file_alloc_opt(&name));
-    assert_eq!(
-        read_file_alloc_err(&name).unwrap(),
-        read_file_alloc_result(&name).unwrap()
-    );
 }

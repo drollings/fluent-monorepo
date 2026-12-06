@@ -182,22 +182,3 @@ fn block_on_supports_not_send_futures() {
     .expect("thread must not panic");
     assert_eq!(value, 42);
 }
-
-#[test]
-fn deprecated_shared_bridge_delegates_to_block_on() {
-    // The deprecated alias stays a 1-line delegate: runtime-less callers
-    // complete, and multi-thread in-runtime callers drive via
-    // `block_in_place` instead of panicking on the shared handle.
-    #![allow(deprecated)]
-    let value = std::thread::spawn(|| common_core::block_on_shared(async { 40 + 2 }))
-        .join()
-        .expect("thread must not panic");
-    assert_eq!(value, 42);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn deprecated_shared_bridge_accepts_multi_thread_worker() {
-    #![allow(deprecated)]
-    let value = common_core::block_on_shared(async { 40 + 2 });
-    assert_eq!(value, 42);
-}

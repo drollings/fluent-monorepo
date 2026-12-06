@@ -101,6 +101,70 @@ pub fn fnv1a64(input: &[u8]) -> u64 {
     hash
 }
 
+/// Seed for the spaCy-compatible [`hash_utf8`] (MurmurHash64A seed 1,
+/// matching `spacy/strings.pyx:67-68`). Single home for the workspace's
+/// content-addressing hash: `spacy-rs` and `fluent-types` compose this
+/// rather than carrying private copies.
+pub const MURMUR_SEED: u64 = 1;
+
+/// MurmurHash64A (seeded): the content-addressing hash behind spaCy's
+/// `hash_utf8`/`hash_string`. Byte-exact with the authoritative C
+/// implementation; pinned by goldens in `tests/hash.rs`.
+#[must_use]
+pub fn murmur64a(data: &[u8], seed: u64) -> u64 {
+    const M: u64 = 0xc6a4_a793_5bd1_e995;
+    const R: u32 = 47;
+    let len = data.len();
+    let mut h = seed ^ (len as u64).wrapping_mul(M);
+    let mut i = 0;
+    while i + 8 <= len {
+        let mut k = u64::from_le_bytes(data[i..i + 8].try_into().unwrap());
+        k = k.wrapping_mul(M);
+        k ^= k >> R;
+        k = k.wrapping_mul(M);
+        h ^= k;
+        h = h.wrapping_mul(M);
+        i += 8;
+    }
+    let mut tail = 0u64;
+    let remaining = len - i;
+    if remaining >= 7 {
+        tail |= u64::from(data[i + 6]) << 48;
+    }
+    if remaining >= 6 {
+        tail |= u64::from(data[i + 5]) << 40;
+    }
+    if remaining >= 5 {
+        tail |= u64::from(data[i + 4]) << 32;
+    }
+    if remaining >= 4 {
+        tail |= u64::from(data[i + 3]) << 24;
+    }
+    if remaining >= 3 {
+        tail |= u64::from(data[i + 2]) << 16;
+    }
+    if remaining >= 2 {
+        tail |= u64::from(data[i + 1]) << 8;
+    }
+    if remaining >= 1 {
+        tail |= u64::from(data[i]);
+    }
+    if remaining != 0 {
+        h ^= tail;
+        h = h.wrapping_mul(M);
+    }
+    h ^= h >> R;
+    h = h.wrapping_mul(M);
+    h ^= h >> R;
+    h
+}
+
+/// spaCy's `hash_utf8`: MurmurHash64A over UTF-8 bytes with [`MURMUR_SEED`].
+#[must_use]
+pub fn hash_utf8(s: &str) -> u64 {
+    murmur64a(s.as_bytes(), MURMUR_SEED)
+}
+
 /// Constant-time byte-slice equality: no content-dependent branch.
 ///
 /// Iterates the longer input once, folding the length difference and

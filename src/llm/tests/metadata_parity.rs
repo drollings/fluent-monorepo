@@ -243,21 +243,77 @@ fn llm_config_view_round_trips_through_view_contract() {
 }
 
 #[test]
-#[allow(deprecated)]
-fn onnx_role_view_contract_covers_subset_without_hiding_fabrication() {
-    // `to_source` covers the view subset (the uncovered model block is
-    // fabricated by the deprecated `to_config`; full-fidelity writes use
-    // `try_to_config_partial`). The contract holds: valid views convert,
-    // and converting back is stable.
+fn onnx_role_view_partial_write_preserves_uncovered_base() {
+    // Subset views never fabricate: writes patch a caller-held base via
+    // `try_to_config_partial`, so the uncovered model block survives
+    // byte-identical while the covered fields apply. Zero timeouts inherit.
+    use crate::onnx_config::{OnnxConfig, OnnxRoleConfig, OnnxTask, Quant};
+    let base = OnnxRoleConfig {
+        pinned: false,
+        no_sleep: false,
+        sleep_idle_seconds: Some(7),
+        total_timeout: std::time::Duration::from_millis(111),
+        idle_timeout: std::time::Duration::from_millis(222),
+        params: None,
+        instances: None,
+        model: OnnxConfig {
+            model_path: std::path::PathBuf::from("/models/qwen.gguf"),
+            tokenizer_path: None,
+            task: OnnxTask::CausalLm,
+            execution_provider: "cpu".to_string(),
+            intra_threads: 4,
+            optimization_level: "all".to_string(),
+            quantization: Quant::Q8,
+            resident: true,
+            label_source: None,
+            policy_labels: None,
+            max_seq_len: 2048,
+            dims: None,
+            annotation_heads: None,
+            max_gen_tokens: 512,
+            resident_bytes: None,
+            llm_io: None,
+            max_ctx: None,
+        },
+    };
     let view = OnnxRoleConfigView {
+        pinned: true,
+        no_sleep: true,
+        sleep_idle_seconds: "30".to_string(),
+        total_timeout_ms: 0,
+        idle_timeout_ms: 0,
+    };
+    assert!(view.validate().is_ok());
+    let merged = view
+        .try_to_config_partial(&base)
+        .expect("partial write must succeed");
+    assert!(merged.pinned);
+    assert!(merged.no_sleep);
+    // Covered fields apply; zero timeouts inherit; the uncovered model
+    // block is untouched.
+    assert_eq!(merged.sleep_idle_seconds, Some(30));
+    assert_eq!(merged.total_timeout, std::time::Duration::from_millis(111));
+    assert_eq!(merged.idle_timeout, std::time::Duration::from_millis(222));
+    assert_eq!(merged.model.model_path, base.model.model_path);
+    assert_eq!(merged.model.max_seq_len, 2048);
+    assert_eq!(merged.model.intra_threads, 4);
+    // Empty view fields inherit instead of clearing: the base's idle
+    // override survives a view that states no opinion.
+    let inherit_view = OnnxRoleConfigView {
         pinned: false,
         no_sleep: false,
         sleep_idle_seconds: String::new(),
         total_timeout_ms: 0,
         idle_timeout_ms: 0,
     };
-    assert!(view.validate().is_ok());
-    crate::assert_view_roundtrip!(view, OnnxRoleConfigView);
+    let inherited = inherit_view
+        .try_to_config_partial(&base)
+        .expect("inherit must succeed");
+    assert_eq!(inherited.sleep_idle_seconds, Some(7));
+    assert_eq!(
+        inherited.total_timeout,
+        std::time::Duration::from_millis(111)
+    );
 }
 
 #[test]

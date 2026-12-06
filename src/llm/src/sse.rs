@@ -5,8 +5,7 @@
 //! [`crate::openai`], which re-exports it) and has zero cross-crate
 //! dependencies.
 //!
-//! M11 deleted the `common-core::string` byte-identical shim copy (kept
-//! through M10 under `#[deprecated]`); the owner goldens in `tests/sse.rs`
+//! Single home: no second copy exists — the owner goldens in `tests/sse.rs`
 //! are the lasting contract.
 
 /// Deferred-UTF-8-decode SSE line drainer.
