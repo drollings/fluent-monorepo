@@ -11,14 +11,17 @@
 //!
 //! `Ok(Some)` wins, `Ok(None)` skips, `Err` continues unless the stop
 //! predicate says terminal. `Unavailable` is a skip-to-fallback signal,
-//! never a label; only `Rejected` is terminal — including a sanitize
-//! refusal, which gates before the rule rung.
+//! never a label; `Rejected` and `Decode` are terminal — including a
+//! sanitize refusal, which gates before the rule rung.
 
 use std::future::Future;
 
 use crate::decision::dag::ladder_plan;
-use crate::decision::rungs::{LadderInputs, ModelRung, Rung, Supervision};
-use crate::decision::{Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport};
+use crate::decision::rungs::{LadderInputs, ModelRung, Rung, Supervision, is_terminal_error};
+use crate::decision::{
+    DecideBackend, DecideRequest, Decision, DecisionBreaker, DecisionCache, DecisionError,
+    DecisionTransport,
+};
 
 /// Run the full chain under `supervision`.
 ///
@@ -226,7 +229,7 @@ where
                 }
             }
         },
-        |error: &DecisionError| matches!(error, DecisionError::Rejected(_)),
+        |error: &DecisionError| is_terminal_error(error),
     )
     .await;
     match outcome {
@@ -328,4 +331,159 @@ where
         model,
     )
     .await
+}
+
+/// Which rung served one row of [`decide_batch_with_ladder`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchRung {
+    /// Per-row rule bypass fired without dialing.
+    Rule,
+    /// Shared-cache hit served without dialing.
+    Cache,
+    /// Backend judgment for a cache/rule miss.
+    Judged,
+    /// Unserved: breaker open (never dialed) — the caller applies its
+    /// own fallback.
+    Fallback,
+}
+
+/// One row of [`decide_batch_with_ladder`]: the serving rung plus the
+/// decision, if any was produced. `decision` is `None` exactly when the
+/// row was never judged (open breaker, backend error).
+#[derive(Debug, Clone)]
+pub struct BatchRungOutcome {
+    pub rung: BatchRung,
+    pub decision: Option<Decision>,
+}
+
+/// Batched ladder over owned requests: per-row rule bypasses and shared
+/// cache hits resolve without dialing, then the remaining misses share
+/// ONE backend batch under a single RAII trial. Breaker accounting is
+/// exact (one record per batch call): any transport failure records a
+/// transport failure, else any permanent error records permanent, else
+/// success. Non-degraded judgments populate the cache under their
+/// `question_id` (empty ids skip the cache). A panicking backend releases
+/// the trial via drop instead of wedging half-open.
+pub async fn decide_batch_with_ladder(
+    rules: &[Option<Decision>],
+    cache: &DecisionCache,
+    breaker: &DecisionBreaker,
+    backend: &dyn DecideBackend,
+    requests: Vec<DecideRequest>,
+) -> Vec<BatchRungOutcome> {
+    let mut outcomes: Vec<Option<BatchRungOutcome>> = (0..requests.len()).map(|_| None).collect();
+    let mut miss_positions: Vec<usize> = Vec::new();
+    let mut miss_requests: Vec<DecideRequest> = Vec::new();
+    for (index, request) in requests.into_iter().enumerate() {
+        if let Some(rule) = rules.get(index).and_then(Option::clone) {
+            outcomes[index] = Some(BatchRungOutcome {
+                rung: BatchRung::Rule,
+                decision: Some(rule),
+            });
+            continue;
+        }
+        if !request.question_id.is_empty()
+            && let Some(hit) = cache.get(&request.question_id)
+        {
+            outcomes[index] = Some(BatchRungOutcome {
+                rung: BatchRung::Cache,
+                decision: Some(hit),
+            });
+            continue;
+        }
+        miss_positions.push(index);
+        miss_requests.push(request);
+    }
+    if miss_requests.is_empty() {
+        return outcomes
+            .into_iter()
+            .map(|slot| {
+                slot.unwrap_or(BatchRungOutcome {
+                    rung: BatchRung::Fallback,
+                    decision: None,
+                })
+            })
+            .collect();
+    }
+    let Ok(trial) = breaker.acquire_trial() else {
+        for index in miss_positions {
+            outcomes[index] = Some(BatchRungOutcome {
+                rung: BatchRung::Fallback,
+                decision: None,
+            });
+        }
+        return outcomes
+            .into_iter()
+            .map(|slot| {
+                slot.unwrap_or(BatchRungOutcome {
+                    rung: BatchRung::Fallback,
+                    decision: None,
+                })
+            })
+            .collect();
+    };
+    // Decision-point identity rides the request, not the backend reply:
+    // restore it per row (as `Decider` does) so cache keys and rung
+    // outcomes name the asked point, never an empty string.
+    let miss_ids: Vec<String> = miss_requests
+        .iter()
+        .map(|request| request.question_id.clone())
+        .collect();
+    let batch = backend.decide_batch(miss_requests).await;
+    let mut saw_unavailable = false;
+    let mut saw_permanent = false;
+    for ((position, question_id), outcome) in miss_positions.into_iter().zip(miss_ids).zip(batch) {
+        match outcome {
+            Ok(mut decision) => {
+                decision.question_id = question_id;
+                if !decision.degraded && !decision.question_id.is_empty() {
+                    cache.insert(decision.question_id.clone(), decision.clone());
+                }
+                outcomes[position] = Some(BatchRungOutcome {
+                    rung: BatchRung::Judged,
+                    decision: Some(decision),
+                });
+            }
+            Err(DecisionError::Unavailable(_)) => {
+                saw_unavailable = true;
+                outcomes[position] = Some(BatchRungOutcome {
+                    rung: BatchRung::Judged,
+                    decision: None,
+                });
+            }
+            Err(_) => {
+                saw_permanent = true;
+                outcomes[position] = Some(BatchRungOutcome {
+                    rung: BatchRung::Judged,
+                    decision: None,
+                });
+            }
+        }
+    }
+    // Unfilled miss slots (short backend batch) fail closed as judged.
+    for slot in &mut outcomes {
+        if slot.is_none() {
+            *slot = Some(BatchRungOutcome {
+                rung: BatchRung::Judged,
+                decision: None,
+            });
+            saw_permanent = true;
+        }
+    }
+    if saw_unavailable {
+        trial.record_transport_failure();
+    } else if saw_permanent {
+        trial.record_permanent();
+    } else {
+        trial.record_success();
+    }
+    outcomes
+        .into_iter()
+        .map(|slot| {
+            slot.unwrap_or(BatchRungOutcome {
+                rung: BatchRung::Fallback,
+                decision: None,
+            })
+        })
+        .collect()
 }

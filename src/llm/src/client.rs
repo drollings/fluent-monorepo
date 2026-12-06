@@ -137,6 +137,24 @@ impl LlmClient {
         client
     }
 
+    /// Decision-ready client sharing one transport between the Decider
+    /// and the backend: both ends redact through the same policy, so the
+    /// request is scrubbed exactly once (the backend trusts the flag the
+    /// Decider sets). Prefer this over hand-pairing when the backend posts
+    /// through the same redaction boundary as the Decider.
+    #[must_use]
+    pub fn deciding_with_transport(
+        api_base: &str,
+        model: &str,
+        transport: crate::decision::DecisionTransport,
+        backend: std::sync::Arc<dyn crate::decision::DecideBackend>,
+    ) -> Self {
+        let mut client = Self::new(api_base, model);
+        client.decider.decision_transport = transport;
+        client.decider.decide_backend = Some(backend);
+        client
+    }
+
     /// Attaches a pre-built `LlmRequestQueue` (worker pool) and a fully
     /// resolved `LlmConfig` (think flag, debug, show_prompts, timeout).
     #[must_use]
@@ -319,6 +337,28 @@ impl ChatBackend for LlmClient {
 /// timeout/retry invariants (see the `WvrWorkUnit` purity contract).
 pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     common_core::runtime::block_on(fut)
+}
+
+/// Shared-runtime bridge for concurrent sync callers.
+/// Delegates to `common_core::runtime::block_on_shared`.
+pub fn block_on_shared<F: std::future::Future>(fut: F) -> F::Output {
+    common_core::runtime::block_on_shared(fut)
+}
+
+/// Checked bridge refusing ambiguous current-thread contexts.
+/// Delegates to `common_core::runtime::block_on_checked`.
+pub fn block_on_checked<F: std::future::Future>(
+    fut: F,
+) -> Result<F::Output, common_core::runtime::BridgeError> {
+    common_core::runtime::block_on_checked(fut)
+}
+
+/// Explicit blocking-thread boundary.
+/// Delegates to `common_core::runtime::block_on_blocking_thread`.
+pub fn block_on_blocking_thread<F: std::future::Future>(
+    fut: F,
+) -> Result<F::Output, common_core::runtime::BridgeError> {
+    common_core::runtime::block_on_blocking_thread(fut)
 }
 
 /// Async chat completion HTTP call. Honors `LlmConfig::timeout` via

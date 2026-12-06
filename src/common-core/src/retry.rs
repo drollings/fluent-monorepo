@@ -88,6 +88,7 @@
 //! }
 //! ```
 
+#[cfg(feature = "async-runtime")]
 use std::future::Future;
 use std::time::Duration;
 
@@ -116,16 +117,47 @@ pub fn backoff_ms(base_ms: u64, attempt: u32, jitter_pct: u32) -> u64 {
 /// error (per `is_retryable`) short-circuits immediately; a retryable
 /// error sleeps `backoff_ms(base_ms, attempt, jitter_pct)` before the
 /// next attempt. On exhaustion, the last error is returned.
+#[cfg(feature = "async-runtime")]
 pub async fn retry_async<F, Fut, T, E>(
     max_attempts: u32,
     base_ms: u64,
     jitter_pct: u32,
     is_retryable: impl Fn(&E) -> bool,
+    op: F,
+) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+{
+    retry_async_with_sleep(
+        max_attempts,
+        base_ms,
+        jitter_pct,
+        is_retryable,
+        tokio::time::sleep,
+        op,
+    )
+    .await
+}
+
+/// Retry with an injected sleep: the same jittered-exponential loop as
+/// [`retry_async`], but backoff sleeps run through `sleep`, so runtimes
+/// with virtual time (e.g. `TestRuntime`) drive retries deterministically
+/// instead of parking on the wall clock.
+#[cfg(feature = "async-runtime")]
+pub async fn retry_async_with_sleep<F, Fut, S, SFut, T, E>(
+    max_attempts: u32,
+    base_ms: u64,
+    jitter_pct: u32,
+    is_retryable: impl Fn(&E) -> bool,
+    mut sleep: S,
     mut op: F,
 ) -> Result<T, E>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, E>>,
+    S: FnMut(Duration) -> SFut,
+    SFut: Future<Output = ()>,
 {
     assert!(max_attempts >= 1);
     let mut attempt = 0u32;
@@ -138,7 +170,7 @@ where
                     return Err(e);
                 }
                 let delay = backoff_ms(base_ms, attempt, jitter_pct);
-                tokio::time::sleep(Duration::from_millis(delay)).await;
+                sleep(Duration::from_millis(delay)).await;
             }
         }
     }
@@ -226,6 +258,7 @@ pub trait Retryable {
 /// Retry an async operation using the error's [`Retryable`] impl.
 ///
 /// Thin delegate over [`retry_async`]: same schedule, same short-circuit.
+#[cfg(feature = "async-runtime")]
 pub async fn retry_with_retryable<F, Fut, T, E>(
     max_attempts: u32,
     base_ms: u64,
@@ -276,6 +309,8 @@ pub enum PollResult {
 
 /// A poll-until-condition loop with capped linear backoff between ticks.
 ///
+/// (Async-runtime feature: the driver is async.)
+///
 /// Runs `tick` immediately; when it returns `true` the loop stops with
 /// [`PollResult::Ready`]. Otherwise the failure count is incremented, the
 /// loop sleeps `capped_backoff_ms(base, failures, cap)`, and `tick` is tried
@@ -283,12 +318,14 @@ pub enum PollResult {
 /// forever-task); with a `max_failures` budget it gives up with
 /// [`PollResult::Exhausted`]. The caller maps the outcome to its own
 /// terminal error (residency log-and-continue vs bootstrap give-up).
+#[cfg(feature = "async-runtime")]
 pub struct PollWithBackoff {
     base: Duration,
     cap: u32,
     max_failures: Option<u32>,
 }
 
+#[cfg(feature = "async-runtime")]
 impl PollWithBackoff {
     /// Build a poll loop with `base` interval and a `cap`-times-base ceiling.
     pub fn new(base: Duration, cap: u32) -> Self {
@@ -311,8 +348,10 @@ impl PollWithBackoff {
     }
 
     /// Poll until `tick()` returns `true`. The tick is an async closure so
+    /// (async-runtime feature)
     /// pollers that need to `await` (reconcile, `/health`, a residency cycle)
     /// can be expressed directly; it stays monomorphized (no trait object).
+    #[cfg(feature = "async-runtime")]
     pub async fn run<F, Fut>(&self, mut tick: F) -> PollResult
     where
         F: FnMut() -> Fut,

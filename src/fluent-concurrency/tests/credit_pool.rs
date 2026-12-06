@@ -262,3 +262,40 @@ async fn invalid_refill_config_fails_closed() {
         "default tuning builds"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn parked_submit_rejected_when_drain_starts() {
+    use crate::pool::PoolError;
+    // Exhaust the single credit, park a submitter in `acquire_checked`,
+    // then drain: the parked submitter must fail closed instead of
+    // enqueueing work after the pool started shutting down.
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let s = Arc::clone(&started);
+    let r = Arc::clone(&release);
+    let pool = Arc::new(CreditGatedPool::new(
+        runtime(),
+        1,
+        8,
+        move |_: usize| {
+            let s = Arc::clone(&s);
+            let r = Arc::clone(&r);
+            async move {
+                s.notify_one();
+                r.notified().await;
+            }
+        },
+    ));
+    pool.submit(0).await.expect("first submit consumes credit");
+    started.notified().await; // job running, credit exhausted
+    let p = Arc::clone(&pool);
+    let parked = tokio::spawn(async move { p.submit(1).await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(pool.is_blocked(), "second submit parks on credit");
+    release.notify_waiters(); // let the job finish...
+    pool.drain().await; // ...and shut down while the waiter parks
+    assert!(matches!(
+        parked.await.expect("waiter joins"),
+        Err(PoolError::Closed)
+    ));
+}

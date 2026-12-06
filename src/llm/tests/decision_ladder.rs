@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fluent_llm::decision::{
-    Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport, LadderInputs,
-    Supervision, decide, ladder_plan,
+    DecideRequest, Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionKind,
+    DecisionOption, DecisionTransport, LadderInputs, Supervision, decide, ladder_plan,
 };
 
 fn canned(label: &str) -> Decision {
@@ -306,9 +306,8 @@ fn terminal_reject_stops_walk_while_transient_continues() {
 
 /// Outcome table, both modes: `Unavailable` (and a tripped breaker)
 /// falls through to the static fallback; `Rejected`/`Decode` are
-/// terminal; a degraded model win answers but never populates the
-/// cache. Differences between modes are recorded here before any
-/// consolidation.
+/// terminal in both drivers; a degraded model win answers but never
+/// populates the cache.
 #[test]
 fn outcome_table_parity_across_supervisions() {
     for supervision in [Supervision::Unsupervised, Supervision::Supervised] {
@@ -355,11 +354,9 @@ fn outcome_table_parity_across_supervisions() {
         .expect_err("rejected is terminal");
         assert!(matches!(err, DecisionError::Rejected(_)), "{supervision:?}");
 
-        // Decode: recorded difference — unsupervised falls through to
-        // the static fallback (stop predicate is `Rejected`-only) while
-        // supervised is terminal. Kept as compatibility projection
-        // until caller-approved behavior and tests agree (M07.3).
-        let outcome = fluent_llm::block_on(decide(
+        // Decode is terminal in both drivers: an undecodable model
+        // answer never falls through to the static fallback.
+        let err = fluent_llm::block_on(decide(
             LadderInputs {
                 rule: None,
                 cache: &cache(),
@@ -374,17 +371,9 @@ fn outcome_table_parity_across_supervisions() {
             },
             supervision,
             |_| async { Err::<Decision, _>(DecisionError::Decode("garbage".to_string())) },
-        ));
-        match supervision {
-            Supervision::Unsupervised => {
-                let out = outcome.expect("unsupervised decode falls through");
-                assert_eq!(out.label, "FALLBACK", "{supervision:?}");
-            }
-            Supervision::Supervised => {
-                let err = outcome.expect_err("supervised decode is terminal");
-                assert!(matches!(err, DecisionError::Decode(_)), "{supervision:?}");
-            }
-        }
+        ))
+        .expect_err("decode is terminal");
+        assert!(matches!(err, DecisionError::Decode(_)), "{supervision:?}");
 
         // Degraded win answers but never populates the cache.
         let degraded_cache = cache();
@@ -841,4 +830,138 @@ async fn pretrip_cancel_keeps_half_open_trial_exclusive() {
         "released trial admits one successor"
     );
     assert!(breaker.check().is_err(), "successor trial is exclusive");
+}
+
+#[test]
+fn batch_ladder_resolves_mixed_rows_with_one_backend_call() {
+    use fluent_llm::decision::{
+        BatchRung, DecisionBreaker, DecisionCache, ScriptedDecideBackend, decide_batch_with_ladder,
+    };
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned("JUDGED")));
+    let probe = Arc::clone(&backend);
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let mut cached = canned("CACHED");
+    cached.cached = true;
+    cache.insert("cached-row".to_string(), canned("CACHED"));
+    let breaker = DecisionBreaker::new(3, 60_000).expect("breaker");
+    let req = |qid: &str| DecideRequest {
+        instructions: String::new(),
+        redacted: false,
+        prompt: "p".to_string(),
+        state: "st".to_string(),
+        question: "q?".to_string(),
+        question_id: qid.to_string(),
+        options: vec![DecisionOption {
+            label: "JUDGED".to_string(),
+            description: String::new(),
+        }],
+        kind: DecisionKind::Choice,
+        version: 1,
+        timeout: std::time::Duration::from_secs(2),
+        model: "m".to_string(),
+    };
+    let rules = vec![Some(canned("RULE")), None, None, None];
+    let requests = vec![req(""), req("cached-row"), req("judged-row"), req("other")];
+    let out = fluent_llm::block_on(decide_batch_with_ladder(
+        &rules, &cache, &breaker, backend.as_ref(), requests,
+    ));
+    assert_eq!(out.len(), 4);
+    assert!(matches!(out[0].rung, BatchRung::Rule));
+    assert_eq!(out[0].decision.as_ref().expect("rule").label, "RULE");
+    assert!(matches!(out[1].rung, BatchRung::Cache));
+    assert!(out[1].decision.as_ref().expect("cache").cached);
+    assert!(matches!(out[2].rung, BatchRung::Judged));
+    assert_eq!(out[2].decision.as_ref().expect("judged").label, "JUDGED");
+    assert!(matches!(out[3].rung, BatchRung::Judged));
+    assert_eq!(probe.requests().len(), 2, "only misses dial");
+    // Non-degraded judgments populate under their question ids.
+    assert!(cache.get("judged-row").is_some());
+}
+
+#[test]
+fn batch_ladder_open_breaker_serves_cache_and_marks_fallback() {
+    use fluent_llm::decision::{
+        BatchRung, DecisionBreaker, DecisionCache, ScriptedDecideBackend, decide_batch_with_ladder,
+    };
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned("JUDGED")));
+    let probe = Arc::clone(&backend);
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    cache.insert("cached-row".to_string(), canned("CACHED"));
+    let breaker = DecisionBreaker::new(1, 60_000).expect("breaker");
+    breaker.record_transport_failure();
+    assert!(breaker.is_open());
+    let req = |qid: &str| DecideRequest {
+        instructions: String::new(),
+        redacted: false,
+        prompt: "p".to_string(),
+        state: "st".to_string(),
+        question: "q?".to_string(),
+        question_id: qid.to_string(),
+        options: Vec::new(),
+        kind: DecisionKind::Noul,
+        version: 1,
+        timeout: std::time::Duration::from_secs(2),
+        model: "m".to_string(),
+    };
+    let out = fluent_llm::block_on(decide_batch_with_ladder(
+        &[None, None],
+        &cache,
+        &breaker,
+        backend.as_ref(),
+        vec![req("cached-row"), req("miss")],
+    ));
+    assert!(matches!(out[0].rung, BatchRung::Cache));
+    assert!(out[0].decision.is_some());
+    assert!(matches!(out[1].rung, BatchRung::Fallback));
+    assert!(out[1].decision.is_none());
+    assert_eq!(probe.requests().len(), 0, "open breaker never dials");
+}
+
+#[test]
+fn batch_ladder_backend_panic_releases_trial() {
+    use fluent_llm::decision::{
+        DecideBackend, DecideRequest, Decision, DecisionBreaker, DecisionCache, DecisionError,
+        decide_batch_with_ladder,
+    };
+    use std::future::Future;
+    use std::pin::Pin;
+    struct PanicBackend;
+    impl DecideBackend for PanicBackend {
+        fn decide(
+            &self,
+            _request: DecideRequest,
+        ) -> Pin<Box<dyn Future<Output = Result<Decision, DecisionError>> + Send + '_>> {
+            panic!("backend blew up");
+        }
+    }
+    let backend = PanicBackend;
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let breaker = DecisionBreaker::new(3, 60_000).expect("breaker");
+    let req = DecideRequest {
+        instructions: String::new(),
+        redacted: false,
+        prompt: "p".to_string(),
+        state: "st".to_string(),
+        question: "q?".to_string(),
+        question_id: "k".to_string(),
+        options: Vec::new(),
+        kind: DecisionKind::Noul,
+        version: 1,
+        timeout: std::time::Duration::from_secs(2),
+        model: "m".to_string(),
+    };
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fluent_llm::block_on(decide_batch_with_ladder(
+            &[None],
+            &cache,
+            &breaker,
+            &backend,
+            vec![req],
+        ))
+    }));
+    assert!(outcome.is_err(), "backend panic propagates");
+    assert!(
+        breaker.acquire_trial().is_ok(),
+        "dropped trial releases the next admission"
+    );
 }

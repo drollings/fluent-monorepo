@@ -72,11 +72,8 @@ fn arm_matches<H>(arm: &VArm<H>, label: &str) -> bool {
 }
 
 /// Ordered dispatch table (vtable): first matching arm wins.
-///
-/// A `VTable` is match-as-data: the same table drives pure lookup
-/// ([`VTable::resolve`]), async handler dispatch ([`switch`]), and
-/// component dispatch ([`dispatch_component`]). Arms are owned and tried
-/// in order — no trait-object vtable in the walk itself.
+/// Two justified shapes: `VTable<SwitchFn>` one-shot via `switch`,
+/// `VTable<Arc<F>>` reusable via `switch_ref`.
 #[derive(Debug, Default)]
 pub struct VTable<H> {
     arms: Vec<VArm<H>>,
@@ -457,7 +454,10 @@ pub async fn switch_stable<R>(
     default: R,
 ) -> (R, Option<Decision>) {
     let options = table.labels().join(",");
-    let spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
+    let mut spec = choice_spec_for(&format!("{}:switch", ask.id), ask.version, &options, ask);
+    // Order-debiasing only works when rotations permute the ballot:
+    // force shuffle so the aggregate is not N copies of one rendering.
+    spec.rotation = "shuffle".to_string();
     if spec.validate().is_err() || rotations == 0 {
         return (default, None);
     }
@@ -498,7 +498,10 @@ pub async fn switch_many<R>(
     // `switch` reports its outcome); only over-cap tournaments below.
     // `switch` itself validates the label-union ballot through the shared
     // gate, and the tournament below validates each chunk.
-    if matches!(validate_ballot(table.len()), Err(QuestionError::OverCap(_))) {
+    if matches!(
+        validate_ballot(table.labels().len()),
+        Err(QuestionError::OverCap(_))
+    ) {
     } else {
         return switch(client, state, question, table, ask, default).await;
     }
@@ -810,14 +813,8 @@ pub async fn partition_set(
     (passing, failing)
 }
 
-/// [`mask_and`]: boolean algebra over decision masks (same-length position vectors):
-/// intersection. Truncates to the shorter input for backward compatibility;
-/// prefer length-checked [`try_mask_and`] when lengths must match — new code
-/// should name the `try_` variant so a length mismatch fails loudly instead
-/// of silently dropping tail positions.
-///
-/// Delegates to [`try_mask_and`]; on a length mismatch it `debug_assert`s,
-/// emits a `tracing::debug`, and falls back to [`mask_and_truncating`].
+/// [`mask_and`]: boolean algebra over decision masks.
+/// Prefer [`try_mask_and`]; mismatch warns and truncates for compat.
 #[must_use]
 pub fn mask_and(a: &[bool], b: &[bool]) -> Vec<bool> {
     debug_assert!(
@@ -829,7 +826,7 @@ pub fn mask_and(a: &[bool], b: &[bool]) -> Vec<bool> {
     if let Ok(masked) = try_mask_and(a, b) {
         masked
     } else {
-        tracing::debug!(
+        tracing::warn!(
             a_len = a.len(),
             b_len = b.len(),
             "mask_and length mismatch; truncating"
@@ -859,14 +856,8 @@ pub fn try_mask_and(a: &[bool], b: &[bool]) -> Result<Vec<bool>, MaskLenError> {
     Ok(a.iter().zip(b.iter()).map(|(x, y)| *x && *y).collect())
 }
 
-/// [`mask_or`]: boolean algebra over decision masks: union. Truncating
-/// legacy contract (zips to the shorter input) for backward compatibility;
-/// prefer length-checked [`try_mask_or`] when lengths must match — new code
-/// should name the `try_` variant so a length mismatch fails loudly instead
-/// of silently dropping tail positions.
-///
-/// Delegates to [`try_mask_or`]; on a length mismatch it `debug_assert`s,
-/// emits a `tracing::debug`, and falls back to [`mask_or_truncating`].
+/// [`mask_or`]: boolean algebra over decision masks: union.
+/// Prefer [`try_mask_or`]; mismatch warns and truncates for compat.
 #[must_use]
 pub fn mask_or(a: &[bool], b: &[bool]) -> Vec<bool> {
     debug_assert!(
@@ -878,7 +869,7 @@ pub fn mask_or(a: &[bool], b: &[bool]) -> Vec<bool> {
     if let Ok(masked) = try_mask_or(a, b) {
         masked
     } else {
-        tracing::debug!(
+        tracing::warn!(
             a_len = a.len(),
             b_len = b.len(),
             "mask_or length mismatch; truncating"

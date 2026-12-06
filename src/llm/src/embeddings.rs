@@ -142,11 +142,51 @@ impl EmbeddingProvider for OllamaEmbedding {
     }
 }
 
+/// Flexible constructor for [`OpenAiEmbedding`]: unauthenticated
+/// endpoints (no `api_key`), chunked batch fan-out (`max_batch_size`),
+/// and model params. Built via [`OpenAiEmbedding::builder`]; dimensions
+/// stay required so width drift fails at construction, not at read.
+#[derive(Debug, Clone, bon::Builder)]
+pub struct OpenAiEmbeddingConfig {
+    /// Model id sent on every request.
+    #[builder(default = "text-embedding-3-small".to_string())]
+    pub model: String,
+    /// OpenAI-compatible base URL (endpoint derived per call).
+    #[builder(default = "https://api.openai.com/v1".to_string())]
+    pub base_url: String,
+    /// Bearer token (`None` omits the `Authorization` header).
+    pub api_key: Option<String>,
+    /// Expected embedding width.
+    pub dims: u32,
+    /// Model-level params merged into every request body.
+    pub params: Option<serde_json::Value>,
+    /// Chunk bound for batch fan-out (`None` = one POST per batch).
+    pub max_batch_size: Option<usize>,
+}
+
+impl OpenAiEmbeddingConfig {
+    /// Validate and build the provider (same URL hygiene as `new`).
+    pub fn build_provider(self) -> Result<OpenAiEmbedding, EmbeddingError> {
+        validate_https_or_local_http(&self.base_url)?;
+        Ok(OpenAiEmbedding {
+            base_url: self.base_url,
+            api_key: self.api_key,
+            model: self.model,
+            dims: self.dims,
+            params: self.params,
+            max_batch_size: self.max_batch_size,
+            client: shared_http_client().clone(),
+        })
+    }
+}
+
 pub struct OpenAiEmbedding {
     base_url: String,
-    api_key: String,
+    api_key: Option<String>,
     model: String,
     dims: u32,
+    /// Chunk bound for batch fan-out (`None` = one POST per batch).
+    max_batch_size: Option<usize>,
     /// Model-level inference params merged into every embeddings request body
     /// (e.g. `num_ctx` for llama.cpp slot sizing). Kept on the embedding so the
     /// chart HNSW embedder reuses the same slot configuration as the chat
@@ -181,12 +221,62 @@ impl OpenAiEmbedding {
         validate_https_or_local_http(&base_url)?;
         Ok(Self {
             base_url,
-            api_key: api_key.to_string(),
+            api_key: Some(api_key.to_string()),
             model: model.unwrap_or("text-embedding-3-small").to_string(),
             dims,
             params,
+            max_batch_size: None,
             client: shared_http_client().clone(),
         })
+    }
+
+    /// Flexible builder: `api_key` is optional (omitted `Authorization`
+    /// header), `max_batch_size` chunks batch fan-out, and `dims` stays
+    /// required so dimension drift fails at construction, not at read.
+    #[must_use = "the builder does nothing until built into a provider"]
+    pub fn builder() -> OpenAiEmbeddingConfigBuilder {
+        OpenAiEmbeddingConfig::builder()
+    }
+
+    /// Probe the endpoint's embedding width with one minimal request.
+    /// Returns the measured dimensions. A response with no usable
+    /// embedding (or inconsistent widths) is a mismatch error, never a
+    /// silent zero.
+    pub async fn probe_dimensions_async(
+        base_url: &str,
+        model: &str,
+        api_key: Option<&str>,
+        client: &reqwest::Client,
+    ) -> Result<u32, EmbeddingError> {
+        let url = crate::url::embeddings_url(base_url);
+        let body = serde_json::json!({ "model": model, "input": ["probe"] });
+        let bytes = do_http_post_async(client, &url, &body, api_key).await?;
+        let batch = parse_openai_batch_response(&bytes)?;
+        // Ragged entry widths are a dimension mismatch, never a silent
+        // first-row width: every entry must match the measured width.
+        let value: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| EmbeddingError::ParseError(e.to_string()))?;
+        let entries = value["data"].as_array().cloned().unwrap_or_default();
+        for (position, entry) in entries.iter().enumerate() {
+            let width = entry
+                .get("embedding")
+                .and_then(serde_json::Value::as_array)
+                .map_or(0, Vec::len);
+            if width != batch.dims {
+                return Err(EmbeddingError::InvalidBatchOutput(format!(
+                    "probe entry {position} has width {width}, expected {}",
+                    batch.dims
+                )));
+            }
+        }
+        let dims = u32::try_from(batch.dims)
+            .map_err(|_| EmbeddingError::ParseError("dims overflow".into()))?;
+        if dims == 0 {
+            return Err(EmbeddingError::ParseError(
+                "probe returned a zero-width embedding".into(),
+            ));
+        }
+        Ok(dims)
     }
 
     /// Use `client` for embedding POSTs instead of the shared default
@@ -234,24 +324,16 @@ impl EmbeddingProvider for OpenAiEmbedding {
             &self.client,
             &self.embeddings_url(),
             &body,
-            Some(&self.api_key),
+            self.api_key.as_deref(),
         )?;
         parse_openai_response(&resp_bytes)
     }
 
     fn embed_batch(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
-        let inputs: Vec<serde_json::Value> = texts
-            .iter()
-            .map(|t| serde_json::Value::String(t.to_string()))
-            .collect();
-        let body = self.request_body(&serde_json::Value::Array(inputs));
-        let resp_bytes = do_http_post(
-            &self.client,
-            &self.embeddings_url(),
-            &body,
-            Some(&self.api_key),
-        )?;
-        parse_openai_batch_response(&resp_bytes)
+        let Some(bound) = self.max_batch_size else {
+            return self.embed_batch_single(texts);
+        };
+        self.embed_batch_chunked(texts, bound.max(1))
     }
 
     async fn embed_async(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
@@ -263,13 +345,40 @@ impl EmbeddingProvider for OpenAiEmbedding {
             &self.client,
             &self.embeddings_url(),
             &body,
-            Some(&self.api_key),
+            self.api_key.as_deref(),
         )
         .await?;
         parse_openai_response(&resp_bytes)
     }
 
     async fn embed_batch_async(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+        let Some(bound) = self.max_batch_size else {
+            return self.embed_batch_single_async(texts).await;
+        };
+        self.embed_batch_chunked_async(texts, bound.max(1)).await
+    }
+}
+
+impl OpenAiEmbedding {
+    fn embed_batch_single(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+        let inputs: Vec<serde_json::Value> = texts
+            .iter()
+            .map(|t| serde_json::Value::String(t.to_string()))
+            .collect();
+        let body = self.request_body(&serde_json::Value::Array(inputs));
+        let resp_bytes = do_http_post(
+            &self.client,
+            &self.embeddings_url(),
+            &body,
+            self.api_key.as_deref(),
+        )?;
+        parse_openai_batch_response(&resp_bytes)
+    }
+
+    async fn embed_batch_single_async(
+        &self,
+        texts: &[&str],
+    ) -> Result<BatchEmbedding, EmbeddingError> {
         let inputs: Vec<serde_json::Value> = texts
             .iter()
             .map(|t| serde_json::Value::String(t.to_string()))
@@ -279,11 +388,130 @@ impl EmbeddingProvider for OpenAiEmbedding {
             &self.client,
             &self.embeddings_url(),
             &body,
-            Some(&self.api_key),
+            self.api_key.as_deref(),
         )
         .await?;
         parse_openai_batch_response(&resp_bytes)
     }
+
+    /// Chunked fan-out: one POST per `bound` inputs, concatenated in
+    /// order. Each chunk response must carry contiguous `index` values
+    /// from zero, so a reordered or short chunk fails loudly instead of
+    /// misaligning the batch.
+    fn embed_batch_chunked(
+        &self,
+        texts: &[&str],
+        bound: usize,
+    ) -> Result<BatchEmbedding, EmbeddingError> {
+        let mut flats: Vec<f32> = Vec::new();
+        let mut count = 0usize;
+        let mut dims = 0usize;
+        for chunk in texts.chunks(bound) {
+            let batch = self.embed_batch_checked(chunk)?;
+            if count == 0 {
+                dims = batch.dims;
+            } else if batch.dims != dims {
+                return Err(EmbeddingError::InvalidBatchOutput(format!(
+                    "chunk width {} differs from first chunk {}",
+                    batch.dims, dims
+                )));
+            }
+            count += batch.count;
+            flats.extend_from_slice(&batch.flat);
+        }
+        Ok(BatchEmbedding {
+            flat: flats,
+            count,
+            dims,
+        })
+    }
+
+    async fn embed_batch_chunked_async(
+        &self,
+        texts: &[&str],
+        bound: usize,
+    ) -> Result<BatchEmbedding, EmbeddingError> {
+        let mut flats: Vec<f32> = Vec::new();
+        let mut count = 0usize;
+        let mut dims = 0usize;
+        for chunk in texts.chunks(bound) {
+            let batch = self.embed_batch_checked_async(chunk).await?;
+            if count == 0 {
+                dims = batch.dims;
+            } else if batch.dims != dims {
+                return Err(EmbeddingError::InvalidBatchOutput(format!(
+                    "chunk width {} differs from first chunk {}",
+                    batch.dims, dims
+                )));
+            }
+            count += batch.count;
+            flats.extend_from_slice(&batch.flat);
+        }
+        Ok(BatchEmbedding {
+            flat: flats,
+            count,
+            dims,
+        })
+    }
+
+    fn embed_batch_checked(&self, texts: &[&str]) -> Result<BatchEmbedding, EmbeddingError> {
+        let inputs: Vec<serde_json::Value> = texts
+            .iter()
+            .map(|t| serde_json::Value::String(t.to_string()))
+            .collect();
+        let body = self.request_body(&serde_json::Value::Array(inputs));
+        let resp_bytes = do_http_post(
+            &self.client,
+            &self.embeddings_url(),
+            &body,
+            self.api_key.as_deref(),
+        )?;
+        parse_openai_batch_response_indexed(&resp_bytes)
+    }
+
+    async fn embed_batch_checked_async(
+        &self,
+        texts: &[&str],
+    ) -> Result<BatchEmbedding, EmbeddingError> {
+        let inputs: Vec<serde_json::Value> = texts
+            .iter()
+            .map(|t| serde_json::Value::String(t.to_string()))
+            .collect();
+        let body = self.request_body(&serde_json::Value::Array(inputs));
+        let resp_bytes = do_http_post_async(
+            &self.client,
+            &self.embeddings_url(),
+            &body,
+            self.api_key.as_deref(),
+        )
+        .await?;
+        parse_openai_batch_response_indexed(&resp_bytes)
+    }
+}
+
+/// Indexed batch parse: like [`parse_openai_batch_response`], but every
+/// entry must carry a contiguous `index` from zero, so chunked assembly
+/// cannot silently misalign.
+fn parse_openai_batch_response_indexed(json: &[u8]) -> Result<BatchEmbedding, EmbeddingError> {
+    let v: serde_json::Value =
+        serde_json::from_slice(json).map_err(|e| EmbeddingError::ParseError(e.to_string()))?;
+    let data = v["data"]
+        .as_array()
+        .ok_or_else(|| EmbeddingError::ParseError("missing data array".into()))?;
+    for (position, entry) in data.iter().enumerate() {
+        let index = entry
+            .get("index")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| {
+                EmbeddingError::InvalidBatchOutput(format!("entry {position} has no index"))
+            })?;
+        if index != position as u64 {
+            return Err(EmbeddingError::InvalidBatchOutput(format!(
+                "non-contiguous index: expected {position}, got {index}"
+            )));
+        }
+    }
+    parse_openai_batch_response(json)
 }
 
 /// Embedding POST over a caller-supplied HTTP client. Production callers

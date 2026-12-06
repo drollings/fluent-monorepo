@@ -244,6 +244,8 @@ impl Decider {
             )));
         }
         self.decide_request(DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt,
             state: String::new(),
             question: String::new(),
@@ -274,6 +276,8 @@ impl Decider {
     ///
     /// # let client = LlmClient::new("http://127.0.0.1:8080", "model");
     /// let decision = block_on(client.decide_request(DecideRequest {
+    ///     instructions: String::new(),
+    ///     redacted: false,
     ///     prompt: "hi".to_string(),
     ///     state: "st".to_string(),
     ///     question: "hi".to_string(),
@@ -306,6 +310,7 @@ impl Decider {
         if let Some(backend) = &self.decide_backend {
             check_backend_max_options(backend.as_ref(), &request)?;
             self.decision_transport.redact_request(&mut request);
+            request.redacted = true;
             let mut decision = backend.decide(request).await?;
             decision.question_id = question_id;
             return Ok(decision);
@@ -387,6 +392,10 @@ impl Decider {
             }
             DecisionKind::Noul => crate::decision::decode_noul(&value, &model, version)?,
         };
+        // Wire sizes for the call that produced this decision, so sync
+        // callers read telemetry off the decision, not audit sinks.
+        decision.request_bytes = Some(serde_json::to_string(&body).map_or(0, |s| s.len()));
+        decision.response_bytes = Some(serde_json::to_string(&value).map_or(0, |s| s.len()));
         decision.latency_ms = latency_ms;
         decision.question_id = question_id;
         Ok(decision)
@@ -455,6 +464,7 @@ impl Decider {
                 continue;
             }
             self.decision_transport.redact_request(&mut request);
+            request.redacted = true;
             valid_indices.push(index);
             scrubbed.push(request);
         }
@@ -511,6 +521,24 @@ impl Decider {
         &self,
     ) -> Result<crate::decision::DecisionProbe, crate::decision::DecisionError> {
         use crate::decision::DecisionError;
+        let (host, remote) = self.decision_transport.check_endpoint(&self.api_base)?;
+        if remote {
+            let prompt_len = "Reply with only the letter A.".len();
+            self.decision_transport
+                .audit_send(&self.model, host, prompt_len);
+        }
+        if let Some(backend) = &self.decide_backend
+            && !backend.is_local_trusted()
+        {
+            match backend.probe(&self.model).await? {
+                Some(native) => return Ok(native),
+                None => {
+                    return Err(DecisionError::Rejected(
+                        "decision backend owns probing; chat-style probe refused".to_string(),
+                    ));
+                }
+            }
+        }
         let messages = vec![ChatMessage {
             role: "user".into(),
             content: "Reply with only the letter A.".to_string(),

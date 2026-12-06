@@ -710,3 +710,44 @@ async fn bulk_cache_key_binds_redaction_policy() {
     assert_eq!(b[0].as_ref().expect("redacted").label, "B");
     assert_eq!(backend.requests().len(), 2, "redaction drift must miss");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn singleflight_waiter_reports_cached_hit() {
+    let cache = Arc::new(DecisionCache::try_new(16).expect("capacity"));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let g = Arc::clone(&gate);
+    let c = Arc::clone(&cache);
+    let leader = tokio::spawn(async move {
+        c.get_or_decide(
+            "k".to_string(),
+            async move {
+                g.notified().await;
+                Ok::<_, DecisionError>(canned("B"))
+            },
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let c2 = Arc::clone(&cache);
+    let waiter = tokio::spawn(async move {
+        c2.get_or_decide(
+            "k".to_string(),
+            async move { Ok::<_, DecisionError>(canned("B")) },
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    gate.notify_waiters();
+    let leader = tokio::time::timeout(std::time::Duration::from_secs(5), leader)
+        .await
+        .expect("no hang")
+        .expect("join")
+        .expect("leader ok");
+    let waiter = tokio::time::timeout(std::time::Duration::from_secs(5), waiter)
+        .await
+        .expect("no hang")
+        .expect("join")
+        .expect("waiter ok");
+    assert!(!leader.cached, "computing leader is not a hit");
+    assert!(waiter.cached, "coalesced waiter reports a hit");
+}

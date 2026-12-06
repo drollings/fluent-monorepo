@@ -9,11 +9,11 @@
 
 | Module | Purpose | Path |
 |--------|---------|------|
-| `cache` | `LoadCache`, `ArcLoadCache` bounded get-or-load LRU; `eviction_score` / `eviction_order` / `evict_until_fit` weighted-LRU engine; `Budget` | `src/common-core/src/cache.rs` |
+| `cache` | `LoadCache` (singleflight miss coalescing with cache re-check + re-election on loader error), `ArcLoadCache` bounded get-or-load LRU; `eviction_score` / `eviction_order` / `evict_until_fit` (async: `async-runtime` feature) weighted-LRU engine; `Budget` | `src/common-core/src/cache.rs` |
 | `registry` | `KeyedRegistry`, `ConcurrentRegistry` (`resolve_or_create` single-construction) | `src/common-core/src/registry.rs` |
 | `metrics` | `LatencyHistogram` lock-free `AtomicU64` buckets | `src/common-core/src/metrics.rs` |
-| `retry` | `retry_async`, `backoff_ms`, `capped_backoff_ms`, `capped_exp_backoff_ms`, `PollWithBackoff`/`PollResult` jittered backoff, plus whole-call timeout (`run_with_budget`/`BudgetExceeded`, `common_core::retry`-only, not at crate root) | `src/common-core/src/retry.rs` |
-| `runtime` | `block_on` (single-threaded fallback), `block_on_shared` (process-wide multi-thread fallback) | `src/common-core/src/runtime.rs` |
+| `retry` | `retry_async` / `retry_async_with_sleep` (injected-sleep seam for virtual-time runtimes) / `retry_with_retryable`, `backoff_ms`, `capped_backoff_ms`, `capped_exp_backoff_ms`, `PollWithBackoff`/`PollResult` (async driver: `async-runtime` feature) jittered backoff, plus whole-call timeout (`run_with_budget`/`BudgetExceeded`, `common_core::retry`-only, not at crate root) | `src/common-core/src/retry.rs` |
+| `runtime` | `block_on` (single-threaded fallback), `block_on_shared` (process-wide multi-thread fallback), `block_on_checked` / `block_on_blocking_thread` + `BridgeError` (fail-closed ambiguous current-thread); all behind the default-on `async-runtime` feature (tokio optional) | `src/common-core/src/runtime.rs` |
 | `sync` | `lock`, `lock_read`, `lock_write` poison-recovering helpers | `src/common-core/src/sync.rs` |
 | `hash` | `blake3_hex`, `sha256_hex`/`sha256_str`/`sha256_file`/`sha256_digest`, `fingerprint_framed`, chunked `hash_file` | `src/common-core/src/hash.rs` |
 | `score` | `ScoreMatrix` generic math, `ScoreDimension` closed enum, `normalize_score`, `top_k_by_score` | `src/common-core/src/score.rs` |
@@ -29,7 +29,7 @@
 | `shell` / `shell_parser` | subprocess capture (`shell_cmd`, `run_capture`) + `parse_command` | `src/common-core/src/shell.rs`, `shell_parser.rs` |
 | `duration_ms` | serde helper: `Duration` as whole-millisecond `u64` JSON numbers (plus `opt` submodule for `Option<Duration>`) | `src/common-core/src/duration_ms.rs` |
 | `jsonrpc` | `JsonRpcRequest/Response/Error`, `serve_stdio` MCP loop | `src/common-core/src/jsonrpc.rs` |
-| `http` | `shared_http_client`, `test_http_client` (test/`test-util`-only), `json_body` (feature-gated: `http`) | `src/common-core/src/http.rs` |
+| `http` | `shared_http_client`, `shared_http_client_no_timeout` (per-request timeouts without the 30s cap), `test_http_client` (test/`test-util`-only), `json_body` (feature-gated: `http`) | `src/common-core/src/http.rs` |
 | `error` / `error_context` | `IoError`, feature-gated `SqliteError`, `ErrorContext`, `HeapErrorContext` + `impl_from_io_error!` macro | `src/common-core/src/error.rs`, `error_context.rs` |
 | `constants` | `MAX_FILE_SIZE`, `HnswParams`, `MAX_KNN_CANDIDATES`, `MAX_MCP_REQUEST_SIZE`, … | `src/common-core/src/constants.rs` |
 | `blob_spec` | versioned blob framing (`BlobHeader`, `BlobCursor`) — generic framing, no domain vocabulary (callers own their magic values) | `src/common-core/src/blob_spec.rs` |

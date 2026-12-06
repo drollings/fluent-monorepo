@@ -34,9 +34,11 @@ async fn receiver_counter_accumulates_below_more_after_without_bump() {
     // more_after=5: the first four recv()s must NOT produce a bump, so a
     // blocked send stays blocked (credit stays 0).
     let (sender, receiver) = new(CreditSpec {
-        initial: 0,
+        initial: 1,
         more_after: 5,
     });
+    sender.send(|| async {}).await; // consume the single initial credit
+    assert_eq!(sender.current_credit(), 0);
     let sender = Arc::new(sender);
     let s = Arc::clone(&sender);
     let blocked = tokio::spawn(async move {
@@ -78,11 +80,12 @@ async fn more_after_one_bumps_every_recv() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn zero_initial_credit_blocks_first_send_until_bump() {
+async fn exhausted_credit_blocks_send_until_bump() {
     let (sender, receiver) = new(CreditSpec {
-        initial: 0,
+        initial: 1,
         more_after: 2,
     });
+    sender.send(|| async {}).await; // exhaust the single initial credit
     let sender = Arc::new(sender);
     let s = Arc::clone(&sender);
     let handle = tokio::spawn(async move {
@@ -124,9 +127,10 @@ async fn queued_bumps_are_consumed_on_demand() {
     // recv() bumps are delivered through the channel, not applied to the
     // atomic eagerly: a send that needs credit drains the queued bumps.
     let (sender, receiver) = new(CreditSpec {
-        initial: 0,
+        initial: 1,
         more_after: 1,
     });
+    sender.send(|| async {}).await; // exhaust initial credit
     receiver.recv(); // bump(1) queued
     receiver.recv(); // bump(1) queued
     // Each send consumes exactly one queued bump; both complete without
@@ -275,7 +279,7 @@ async fn contention_try_acquire_never_spurious() {
 #[tokio::test(start_paused = true)]
 async fn receiver_drop_surfaces_closed() {
     let (sender, receiver) = new(CreditSpec {
-        initial: 0,
+        initial: 1,
         more_after: 1,
     });
     drop(receiver);
@@ -334,4 +338,14 @@ fn try_new_rejects_zero_more_after() {
         })
         .is_err()
     );
+}
+
+/// Zero initial credit is a dead flow: rejected at construction.
+#[test]
+fn try_new_rejects_zero_initial() {
+    assert!(crate::flow::try_new(CreditSpec {
+        initial: 0,
+        more_after: 1,
+    })
+    .is_err());
 }

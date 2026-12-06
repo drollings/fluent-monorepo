@@ -649,3 +649,133 @@ fn embed_error_parse() {
         "parse error: bad json"
     );
 }
+
+#[test]
+fn openai_builder_without_key_omits_authorization() {
+    // An unauthenticated endpoint must never see an Authorization header:
+    // the auth-matching mock stays at zero hits while the open mock
+    // serves the request.
+    let server = httpmock::MockServer::start();
+    let authed = server.mock(|when, then| {
+        when.method(httpmock::Method::POST)
+            .path("/v1/embeddings")
+            .header("Authorization", "Bearer anything");
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [0.1, 0.2, 0.3], "index": 0}]}"#);
+    });
+    let open = server.mock(|when, then| {
+        when.method(httpmock::Method::POST).path("/v1/embeddings");
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [0.1, 0.2, 0.3], "index": 0}]}"#);
+    });
+    let p = OpenAiEmbedding::builder()
+        .model("m".to_string())
+        .base_url(server.url(""))
+        .dims(3)
+        .build()
+        .build_provider()
+        .expect("keyless build")
+        .with_client(mock_client());
+    let vec = p.embed("hello").expect("keyless embed");
+    assert_eq!(vec.len(), 3);
+    assert_eq!(authed.hits(), 0, "no Authorization header sent");
+    assert_eq!(open.hits(), 1);
+}
+
+#[test]
+fn openai_builder_chunks_batches_in_order() {
+    let server = httpmock::MockServer::start();
+    // Chunk identity rides the input words: each mock only matches its
+    // own slice, so a misordered assembly cannot hide.
+    let m0 = server.mock(|when, then| {
+        when.method(httpmock::Method::POST)
+            .path("/v1/embeddings")
+            .body_contains("t0")
+            .body_contains("t1");
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [0.0, 0.0], "index": 0}, {"embedding": [1.0, 1.0], "index": 1}]}"#);
+    });
+    let m1 = server.mock(|when, then| {
+        when.method(httpmock::Method::POST)
+            .path("/v1/embeddings")
+            .body_contains("t2")
+            .body_contains("t3");
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [2.0, 2.0], "index": 0}, {"embedding": [3.0, 3.0], "index": 1}]}"#);
+    });
+    let m2 = server.mock(|when, then| {
+        when.method(httpmock::Method::POST)
+            .path("/v1/embeddings")
+            .body_contains("t4");
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [4.0, 4.0], "index": 0}]}"#);
+    });
+    let p = OpenAiEmbedding::builder()
+        .model("m".to_string())
+        .base_url(server.url(""))
+        .api_key("sk-test".to_string())
+        .dims(2)
+        .max_batch_size(2)
+        .build()
+        .build_provider()
+        .expect("chunked build")
+        .with_client(mock_client());
+    let batch = p.embed_batch(&["t0", "t1", "t2", "t3", "t4"]).expect("chunked batch");
+    assert_eq!(batch.count, 5);
+    assert_eq!(batch.dims, 2);
+    for i in 0..5 {
+        assert_eq!(
+            batch.vector(i),
+            &[i as f32, i as f32],
+            "chunk assembly preserves input order"
+        );
+    }
+    assert_eq!(m0.hits() + m1.hits() + m2.hits(), 3, "three chunked POSTs");
+}
+
+#[tokio::test]
+async fn openai_probe_reports_width_and_mismatch() {
+    let server = httpmock::MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST).path("/v1/embeddings");
+            then.status(200)
+                .header("Content-Type", "application/json")
+                .body(r#"{"data": [{"embedding": [0.1, 0.2, 0.3], "index": 0}]}"#);
+        })
+        .await;
+    let dims = OpenAiEmbedding::probe_dimensions_async(
+        &server.url(""),
+        "m",
+        None,
+        &mock_client(),
+    )
+    .await
+    .expect("probe measures width");
+    assert_eq!(dims, 3);
+    // Inconsistent entry widths are a dimension mismatch, never a silent
+    // first-row width.
+    let bad = httpmock::MockServer::start_async().await;
+    bad.mock_async(|when, then| {
+        when.method(httpmock::Method::POST).path("/v1/embeddings");
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [0.1, 0.2, 0.3], "index": 0}, {"embedding": [0.1], "index": 1}]}"#);
+    })
+    .await;
+    let err = OpenAiEmbedding::probe_dimensions_async(&bad.url(""), "m", None, &mock_client())
+        .await
+        .expect_err("ragged widths mismatch");
+    assert!(
+        matches!(
+            err,
+            EmbeddingError::InvalidBatchOutput(_)
+        ),
+        "got {err:?}"
+    );
+}

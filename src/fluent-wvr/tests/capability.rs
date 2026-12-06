@@ -134,3 +134,21 @@ fn capability_aware_fs_allowed_with_token() {
     assert!(result.is_ok());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gated_blocking_panic_parity_multi_thread() {
+    let err = run_gated_blocking(CapabilitySet::new(), || -> () {
+        panic!("boom-multi");
+    })
+    .expect_err("panic must surface as BlockingJoinError");
+    assert!(err.to_string().contains("boom-multi"), "got {err}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn gated_blocking_panic_parity_current_thread() {
+    let err = run_gated_blocking(CapabilitySet::new(), || -> () {
+        panic!("boom-current");
+    })
+    .expect_err("panic must surface as BlockingJoinError");
+    assert!(err.to_string().contains("boom-current"), "got {err}");
+}

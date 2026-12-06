@@ -17,3 +17,5 @@ pub use crate::{
     ensure_dir_or_panic, fnv1a64, format_json, format_size, hex_encode, lock, lock_read,
     lock_write, method_not_found, now_secs, read_to_string_err, sha256_hex, write_atomic,
 };
+#[cfg(feature = "async-runtime")]
+pub use crate::{block_on_blocking_thread, block_on_checked};

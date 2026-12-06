@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use common_core::sync::lock;
 
-use crate::decision::{Decision, DecisionError, DecisionKind};
+use crate::decision::{Decision, DecisionError, DecisionKind, DecisionProbe};
 
 /// One labelled option with an optional description for native endpoints
 /// that rank option text rather than single tokens.
@@ -38,6 +38,14 @@ pub struct DecideRequest {
     pub prompt: String,
     pub state: String,
     pub question: String,
+    /// Rendered template plus question without the state: what a native
+    /// endpoint should discriminate on. Empty for legacy raw callers (who
+    /// send `question`/`prompt` directly); populated by the spec renderer.
+    pub instructions: String,
+    /// True once a `DecisionTransport` redacted this request: backends
+    /// trust the flag and skip re-scrubbing, so shared-transport flows
+    /// redact exactly once. Direct backend callers leave it false.
+    pub redacted: bool,
     /// Decision-point identity (the calibration point). Empty is the legacy
     /// raw-prompt path; task-value gates reject empty.
     pub question_id: String,
@@ -91,12 +99,30 @@ pub trait DecideBackend: Send + Sync {
         false
     }
 
+    /// Native probe for non-chat backends. The default reports no native
+    /// probe (`Ok(None)`) so the caller refuses chat-style probing rather
+    /// than sending OpenAI chat JSON to a non-generative endpoint.
+    fn probe(
+        &self,
+        _model: &str,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<DecisionProbe>, DecisionError>> + Send + '_>>
+    {
+        Box::pin(async move { Ok(None) })
+    }
+
     /// Maximum options this backend accepts in one request (`None` for
     /// no backend-specific cap). The default is the chat single-token
     /// distribution cap; capable native backends override to lift it
     /// instead of inheriting a universal chat limit.
     fn max_options(&self) -> Option<usize> {
         Some(crate::decision::MAX_DECISION_OPTIONS)
+    }
+
+    /// Cache scope for this backend (`None` for in-process doubles with no
+    /// endpoint). Network backends return their normalized endpoint URL so
+    /// distinct backends never collide in a shared [`DecisionCache`].
+    fn cache_identity(&self) -> Option<&str> {
+        None
     }
 
     /// Answer many requests, outputs aligned with inputs. The default fans
@@ -158,6 +184,8 @@ pub trait DecideBackend: Send + Sync {
 ///     .expect("canned"),
 /// );
 /// let request = DecideRequest {
+///     instructions: String::new(),
+///     redacted: false,
 ///     prompt: "hi".to_string(),
 ///     state: String::new(),
 ///     question: "hi".to_string(),

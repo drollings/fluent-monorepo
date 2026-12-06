@@ -26,8 +26,16 @@ pub struct CreditSpec {
 
 impl CreditSpec {
     /// A zero refill can never release a parked sender (every bump would be
-    /// zero), so it is a dead flow rather than a valid tuning.
+    /// zero), so it is a dead flow rather than a valid tuning. A zero
+    /// initial credit is likewise dead: with no in-flight work to generate
+    /// bumps, the first acquisition parks forever.
     pub fn validate(&self) -> Result<(), crate::pool::CapacityError> {
+        if self.initial == 0 {
+            return Err(crate::pool::CapacityError {
+                what: "credit initial",
+                got: 0,
+            });
+        }
         if self.more_after == 0 {
             return Err(crate::pool::CapacityError {
                 what: "credit refill",
@@ -247,6 +255,14 @@ impl CreditSender {
     /// Returns the current credit balance (may be negative if over-drafted).
     pub fn current_credit(&self) -> isize {
         self.credit.load(Ordering::Acquire)
+    }
+
+    /// Close the flow: parked `acquire_checked` waiters wake promptly with
+    /// `CreditClosed` instead of parking until a bump that will never come.
+    /// Idempotent; safe to call before the receiver is dropped.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.credit_wake.notify_waiters();
     }
 }
 

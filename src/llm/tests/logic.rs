@@ -761,3 +761,55 @@ fn aggregated_rotation_keeps_degraded_sticky() {
     assert!(merged.degraded, "mixed evidence never reads clean");
     assert!(!rotation_agreement(&[choice("A", 0.8), choice("B", 0.8)]));
 }
+
+#[test]
+fn switch_stable_rotates_options_across_rotations() {
+    use fluent_llm::decision::switch_stable;
+    let backend = Arc::new(ScriptedDecideBackend::canned(choice("A", 0.9)));
+    let probe = Arc::clone(&backend);
+    let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+    let ask = FlowAsk::ask(0.5);
+    let table = VTable::new()
+        .arm(["A", "B", "C", "D"], handler_fn(|d: Decision| async move {
+            d.label.clone()
+        }));
+    let (out, decision) = block_on(switch_stable(&client, "st", "pick?", table, &ask, 3, 7, "dflt".to_string()));
+    assert_eq!(out, "A");
+    assert!(decision.is_some());
+    let requests = probe.requests();
+    assert_eq!(requests.len(), 3, "three rotations send three requests");
+    let orders: Vec<Vec<String>> = requests
+        .iter()
+        .map(|r| r.options.iter().map(|o| o.label.clone()).collect())
+        .collect();
+    assert!(
+        !(orders[0] == orders[1] && orders[1] == orders[2]),
+        "rotations must permute options, got {orders:?}"
+    );
+}
+
+#[test]
+fn switch_many_tournaments_over_cap_label_sets() {
+    use fluent_llm::decision::switch_many;
+    // 2 arms x 6 labels = 12 labels: over the single-token cap, so the
+    // tournament must run and select the winning arm (not refuse on the
+    // arm count of 2). Chunk winners differ so the final round stays a
+    // valid distinct ballot.
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(choice("L0", 0.9)),
+        Ok(choice("M4", 0.9)),
+        Ok(choice("L0", 0.9)),
+    ]));
+    let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+    let ask = FlowAsk::ask(0.5);
+    let table = VTable::new()
+        .arm(["L0", "L1", "L2", "L3", "L4", "L5"], handler_fn(|_: Decision| async move {
+            "left".to_string()
+        }))
+        .arm(["M0", "M1", "M2", "M3", "M4", "M5"], handler_fn(|_: Decision| async move {
+            "right".to_string()
+        }));
+    let (out, decision) = block_on(switch_many(&client, "st", "pick?", table, &ask, "dflt".to_string()));
+    assert_eq!(out, "left");
+    assert_eq!(decision.expect("decision").label, "L0");
+}

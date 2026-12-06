@@ -4,7 +4,12 @@ version.workspace = true
 edition.workspace = true
 
 [features]
-default = []
+default = ["async-runtime"]
+# Async runtime bridging: sync->async bridges (`runtime`), async retry
+# drivers (`retry_async`, `PollWithBackoff::run`), and async eviction
+# (`evict_until_fit`). Pure-sync consumers opt out with
+# `default-features = false`; every workspace crate keeps defaults.
+async-runtime = ["dep:tokio"]
 test-util = []
 http = ["dep:reqwest", "dep:rustls"]
 sqlite = ["dep:rusqlite"]
@@ -31,7 +36,7 @@ crc32fast = "1"
 regex = { workspace = true }
 ignore = { workspace = true, optional = true }
 thiserror = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, optional = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

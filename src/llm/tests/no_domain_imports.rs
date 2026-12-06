@@ -228,3 +228,29 @@ fn no_consumer_imports_in_shared_crates() {
         hits.join("\n")
     );
 }
+
+/// Manifest hygiene: `common-core/test-util` must never leak into
+/// `fluent-llm` production builds (dev/prod parity — test doubles stay in
+/// `[dev-dependencies]`).
+#[test]
+fn production_deps_never_enable_test_util() {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let cargo = std::fs::read_to_string(manifest.join("Cargo.toml")).expect("read Cargo.toml");
+    let mut in_deps = false;
+    let mut hits = Vec::new();
+    for (i, line) in cargo.lines().enumerate() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            in_deps = t == "[dependencies]";
+            continue;
+        }
+        if in_deps && line.contains("test-util") {
+            hits.push(format!("line {}: {line}", i + 1));
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "production [dependencies] must not enable test-util:\n{}",
+        hits.join("\n")
+    );
+}

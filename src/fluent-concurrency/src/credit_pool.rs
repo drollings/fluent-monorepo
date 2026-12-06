@@ -21,7 +21,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use fluent_wvr::WvrRuntime;
-use tokio::sync::{Mutex, Notify};
+use std::sync::Mutex;
+use tokio::sync::Notify;
+
+use common_core::sync::lock;
 
 use crate::flow::{self, CreditSender, CreditSpec};
 use crate::pool::{PoolError, SinkPool, WorkerPool};
@@ -64,9 +67,10 @@ impl Default for CreditGatedConfig {
 pub struct CreditGatedPool<J: Send + 'static> {
     pool: Mutex<Option<Arc<WorkerPool<J>>>>,
     /// Set under the pool mutex in `drain`, checked under the same mutex
-    /// in `submit`: submit-before-drain runs, drain-before-submit is
-    /// `Closed`, and a concurrent pair resolves to either (both sound —
-    /// the in-flight counter below keeps the pool alive for the winner).
+    /// in `submit` and re-checked after the credit gate: submit-before-drain
+    /// runs, drain-before-submit is `Closed`, and a concurrent pair resolves
+    /// to either (both sound — the in-flight counter below keeps the pool
+    /// alive for the winner).
     closed: AtomicBool,
     /// Snapshots currently outside the mutex (submitted but not yet
     /// returned). `drain` waits for zero before shutting down, so the
@@ -236,7 +240,7 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
         self.inflight.fetch_add(1, Ordering::AcqRel);
         let _in_flight = InFlight { pool: self };
         let pool = {
-            let guard = self.pool.lock().await;
+            let guard = lock(&self.pool);
             if self.closed.load(Ordering::Acquire) {
                 return Err(PoolError::Closed);
             }
@@ -250,6 +254,9 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
             .acquire_checked()
             .await
             .map_err(|_| PoolError::Closed)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(PoolError::Closed);
+        }
         let outcome = pool.submit(job).await;
         match outcome {
             Ok(()) => {
@@ -267,7 +274,7 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
         self.inflight.fetch_add(1, Ordering::AcqRel);
         let _in_flight = InFlight { pool: self };
         let pool = {
-            let guard = self.pool.lock().await;
+            let guard = lock(&self.pool);
             if self.closed.load(Ordering::Acquire) {
                 return Err(PoolError::Closed);
             }
@@ -277,6 +284,9 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
             Arc::clone(pool)
         };
         let permit = self.credit.try_acquire().ok_or(PoolError::Full)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(PoolError::Closed);
+        }
         let outcome = pool.try_submit(job).await;
         match outcome {
             Ok(()) => {
@@ -304,10 +314,13 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
     /// against their own types, not this one.
     pub async fn drain(&self) {
         let pool = {
-            let mut guard = self.pool.lock().await;
+            let mut guard = lock(&self.pool);
             self.closed.store(true, Ordering::Release);
             guard.take()
         };
+        // Wake parked credit waiters immediately so they observe `Closed`
+        // instead of enqueueing into the pool after `drain` started.
+        self.credit.close();
         // Wait out snapshotted submitters (they hold the only other `Arc`s
         // and balance `inflight` on exit, even on cancellation). No new
         // snapshot can be taken past the closed flag + take above. The

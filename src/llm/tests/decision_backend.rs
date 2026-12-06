@@ -99,6 +99,8 @@ async fn batch_default_fans_per_question_in_order() {
     let requests: Vec<DecideRequest> = ["a", "b", "c"]
         .iter()
         .map(|q| DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt: q.to_string(),
             state: String::new(),
             question: q.to_string(),
@@ -145,6 +147,8 @@ async fn backend_sees_redacted_question_and_options() {
     client.decider.decision_transport =
         DecisionTransport::local_only().with_redact(anonymize_hook());
     let request = DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: "server 192.168.1.1 pick".to_string(),
         state: "from 10.0.0.7".to_string(),
         question: "call jane@example.com?".to_string(),
@@ -191,6 +195,8 @@ async fn batch_scrubs_options_before_backend() {
         DecisionTransport::local_only().with_redact(anonymize_hook());
     let requests: Vec<DecideRequest> = (0..2)
         .map(|i| DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt: "clean".to_string(),
             state: "clean".to_string(),
             question: format!("q{i}?"),
@@ -280,6 +286,8 @@ async fn backend_batch_abort_preserves_slot_count() {
     client.decider.decide_backend = Some(Arc::new(Hanging));
     let requests: Vec<DecideRequest> = (0..3)
         .map(|i| DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt: format!("p{i}"),
             state: "st".to_string(),
             question: format!("q{i}?"),
@@ -335,6 +343,8 @@ async fn batch_max_options_rejects_only_over_cap_index() {
     client.decider.decide_backend = Some(Arc::new(Capped));
     fn req(prompt: &str, n: usize) -> DecideRequest {
         DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt: prompt.to_string(),
             state: "s".to_string(),
             question: "q".to_string(),
@@ -388,6 +398,8 @@ async fn short_backend_batch_fails_closed_without_panic() {
     let mut client = LlmClient::new("http://127.0.0.1:9", "m");
     client.decider.decide_backend = Some(Arc::new(Short));
     let req = |i: usize| DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: format!("p{i}"),
         state: "s".to_string(),
         question: format!("q{i}"),
@@ -434,6 +446,8 @@ async fn long_backend_batch_fails_closed_without_panic() {
     let mut client = LlmClient::new("http://127.0.0.1:9", "m");
     client.decider.decide_backend = Some(Arc::new(Long));
     let req = |i: usize| DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: format!("p{i}"),
         state: "s".to_string(),
         question: format!("q{i}"),
@@ -459,6 +473,8 @@ async fn long_backend_batch_fails_closed_without_panic() {
 fn pii_request(label: &str) -> DecideRequest {
     use fluent_llm::decision::DecisionOption;
     DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: "pick".to_string(),
         state: "clean".to_string(),
         question: "who?".to_string(),

@@ -537,18 +537,8 @@ async fn hierarchical_tournament_carries_descriptions() {
         }
         Decision::from_distribution(label, dist, "stub".to_string(), 1, 0, false).expect("canned")
     };
-    let single = Decision::from_distribution(
-        "O10",
-        vec![("O10".to_string(), 1.0)],
-        "stub".to_string(),
-        1,
-        0,
-        false,
-    )
-    .expect("canned");
     let backend = Arc::new(ScriptedDecideBackend::new(vec![
         Ok(win("O3", &["O0", "O1"])),
-        Ok(single),
         Ok(win("O10", &["O3"])),
     ]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
@@ -567,19 +557,16 @@ async fn hierarchical_tournament_carries_descriptions() {
         .expect("described tournament");
     assert_eq!(winner.label, "O10");
     let seen = backend.requests();
-    assert_eq!(seen.len(), 3);
-    // First-round chunks carry criteria parallel to their options.
-    for chunk in &seen[0..2] {
-        assert!(!chunk.options.is_empty());
-        for option in &chunk.options {
-            assert!(!option.description.is_empty(), "chunk kept criteria");
-        }
-    }
+    // The trailing single-option chunk advances unopposed: two model
+    // calls (first chunk, final), never a call to elect one candidate.
+    assert_eq!(seen.len(), 2);
     assert_eq!(seen[0].options.len(), 10);
-    assert_eq!(seen[1].options.len(), 1);
+    for option in &seen[0].options {
+        assert!(!option.description.is_empty(), "chunk kept criteria");
+    }
     // The final carries winner criteria end to end: O3 won the first
     // chunk with "desc 3", so it arrives described — never a bare label.
-    let final_labels: Vec<(&str, &str)> = seen[2]
+    let final_labels: Vec<(&str, &str)> = seen[1]
         .options
         .iter()
         .map(|o| (o.label.as_str(), o.description.as_str()))
@@ -1178,4 +1165,42 @@ async fn pool_matches_client_rejects_policy_drift() {
     extras.decider.config.extra_body_params = Some(serde_json::json!({"temperature": 0.1}));
     assert!(!pool.matches_client(&extras), "extras drift refuses");
     pool.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn duplicate_questions_share_one_backend_call() {
+    use std::sync::Arc;
+    use fluent_llm::decision::{
+        Decision, DecisionCache, Question, ScriptedDecideBackend, decide_all_cached,
+    };
+    let backend = Arc::new(ScriptedDecideBackend::canned(
+        Decision::from_distribution(
+            "A",
+            vec![("A".to_string(), 0.9), ("B".to_string(), 0.1)],
+            "stub".to_string(),
+            1,
+            0,
+            false,
+        )
+        .expect("canned"),
+    ));
+    let probe = Arc::clone(&backend);
+    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+    client.decider.decide_backend = Some(backend);
+    let mut s = spec("dup", "A,B");
+    s.cacheable = true;
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let questions = [
+        Question { spec: &s, state: "st", question: "q?" },
+        Question { spec: &s, state: "st", question: "q?" },
+    ];
+    let out = decide_all_cached(&client, &questions, &cache, None, 2, 4, None).await;
+    assert_eq!(out.len(), 2);
+    assert!(out[0].as_ref().is_ok_and(|d| d.label == "A"));
+    assert!(out[1].as_ref().is_ok_and(|d| d.label == "A"));
+    assert_eq!(
+        probe.requests().len(),
+        1,
+        "identical misses share one backend call"
+    );
 }

@@ -78,6 +78,8 @@ pub enum QuestionError {
     DescriptionsMismatch { expected: usize, found: usize },
     #[error("option description must not be empty")]
     EmptyDescription,
+    #[error("option description must not contain ',': {0:?}")]
+    BadDescription(String),
     #[error("options_csv must list at least one label")]
     EmptyOptions,
     #[error("score needs at least two rungs")]
@@ -94,7 +96,88 @@ impl From<crate::decision::UnknownDecisionKind> for QuestionError {
     }
 }
 
+/// Closed ballot: labels plus parallel descriptions.
+/// Single home for csv parsing so `options()` cannot drift.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ballot {
+    /// Canonical labels in declared order.
+    pub labels: Vec<String>,
+    /// Parallel descriptions (`[]` = labels only).
+    pub descriptions: Vec<String>,
+}
+
+impl Ballot {
+    /// Parse `options_csv`/`descriptions_csv` once.
+    #[must_use]
+    pub fn parse(options_csv: &str, descriptions_csv: &str) -> Self {
+        let labels = options_csv
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let descriptions = if descriptions_csv.trim().is_empty() {
+            Vec::new()
+        } else {
+            descriptions_csv
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .collect()
+        };
+        Self {
+            labels,
+            descriptions,
+        }
+    }
+
+    /// Render back to csv columns.
+    #[must_use]
+    pub fn to_csv(&self) -> (String, String) {
+        (self.labels.join(","), self.descriptions.join(","))
+    }
+}
+
 impl QuestionSpec {
+    /// Canonical ballot for the held csv columns.
+    #[must_use]
+    pub fn ballot(&self) -> Ballot {
+        Ballot::parse(&self.options_csv, &self.descriptions_csv)
+    }
+
+    /// Build from a ballot instead of raw csv columns.
+    #[must_use]
+    pub fn from_ballot(mut self, ballot: Ballot) -> Self {
+        let Ballot {
+            labels,
+            descriptions,
+        } = ballot;
+        self.options_csv = labels.join(",");
+        self.descriptions_csv = descriptions.join(",");
+        self
+    }
+
+    /// Fallible ballot build: embedded commas would silently corrupt the
+    /// csv columns on join/split, so labels and descriptions containing
+    /// `','` are refused loudly instead of corrupting. Prefer this over
+    /// [`from_ballot`](Self::from_ballot) for programmatic ballots.
+    pub fn try_from_ballot(mut self, ballot: Ballot) -> Result<Self, QuestionError> {
+        let Ballot {
+            labels,
+            descriptions,
+        } = ballot;
+        for label in &labels {
+            if label.contains(',') {
+                return Err(QuestionError::BadLabel(label.clone()));
+            }
+        }
+        for description in &descriptions {
+            if description.contains(',') {
+                return Err(QuestionError::BadDescription(description.clone()));
+            }
+        }
+        self.options_csv = labels.join(",");
+        self.descriptions_csv = descriptions.join(",");
+        Ok(self)
+    }
     /// Fallible validation: kind spelling, kind-shaped options, thresholds.
     pub fn validate(&self) -> Result<(), QuestionError> {
         let kind = crate::decision::DecisionKind::parse(&self.kind).map_err(QuestionError::from)?;
@@ -188,23 +271,13 @@ impl QuestionSpec {
     /// Canonical option labels in declared order.
     #[must_use]
     pub fn options(&self) -> Vec<String> {
-        self.options_csv
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
+        self.ballot().labels
     }
 
     /// Raw descriptions column split on comma, trimmed, empties kept so a
     /// blank entry is a loud shape error in `validate` rather than a shift.
     pub(crate) fn descriptions_raw(&self) -> Vec<String> {
-        if self.descriptions_csv.trim().is_empty() {
-            return Vec::new();
-        }
-        self.descriptions_csv
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect()
+        self.ballot().descriptions
     }
 
     /// Per-option descriptions in declared order, parallel to `options()`.

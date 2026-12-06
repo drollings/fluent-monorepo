@@ -660,3 +660,84 @@ fn task_value_positive_group_authorizes_in_band() {
     assert!(seed_entry.gate.fpr <= 0.05);
     assert!(seed_entry.gate.recall > 0.0);
 }
+
+#[test]
+fn zero_positive_support_fails_closed() {
+    use fluent_llm::decision::{GateParams, ScoredCase, gate_for_point_with};
+    let provenance = fluent_llm::decision::CaseProvenance::human("test", "2026-11-08");
+    let mk = |score: f64| ScoredCase {
+        score,
+        expected: false,
+        control: false,
+        provenance: provenance.clone(),
+    };
+    // Negative-only evidence: no positives to earn a bar, so the gate
+    // refuses even a perfect-looking separation.
+    let cases = vec![mk(0.10), mk(0.20), mk(0.05)];
+    assert!(!gate_for_point_with(&cases, 0.5, &GateParams::default()));
+    // All-false expected with a control flag is equally supportless.
+    let ctrls: Vec<ScoredCase> = cases
+        .into_iter()
+        .map(|mut c| {
+            c.control = true;
+            c
+        })
+        .collect();
+    assert!(!gate_for_point_with(&ctrls, 0.5, &GateParams::default()));
+}
+
+#[test]
+fn calibrate_with_params_honors_custom_floors() {
+    use fluent_llm::decision::{
+        Corpus, CorpusProvenance, GateParams, RegistryEntry, ScoredCase, ThresholdSet,
+    };
+    let provenance = fluent_llm::decision::CaseProvenance::human("test", "2026-11-08");
+    let mk = |score: f64, expected: bool| ScoredCase {
+        score,
+        expected,
+        control: false,
+        provenance: provenance.clone(),
+    };
+    let corpus = Corpus {
+        point: "intent".to_string(),
+        model_fingerprint: "fp".to_string(),
+        question_version: 1,
+        provenance: CorpusProvenance {
+            source: "test".to_string(),
+            labeller: "test".to_string(),
+            date: "2026-11-08".to_string(),
+            dataset: String::new(),
+        },
+        cases: vec![mk(0.95, true), mk(0.30, true), mk(0.10, false)],
+    };
+    // Default floors pass this firing threshold.
+    let entry = RegistryEntry::calibrate_with_params(
+        "intent",
+        "fp",
+        1,
+        &corpus,
+        0.5,
+        Some(ThresholdSet { act: 0.9, review: 0.5 }),
+        &GateParams::default(),
+    )
+    .expect("calibrate");
+    assert!(entry.gate.passed, "default floors pass");
+    // A stricter true-positive floor fails the same evidence.
+    let strict = RegistryEntry::calibrate_with_params(
+        "intent",
+        "fp",
+        1,
+        &corpus,
+        0.5,
+        Some(ThresholdSet { act: 0.9, review: 0.5 }),
+        &GateParams {
+            min_true_positives: 2,
+            ..GateParams::default()
+        },
+    )
+    .expect("calibrate");
+    assert!(!strict.gate.passed, "custom floors refuse thin support");
+    // calibrate_with delegates to the default floors (no hidden override).
+    let plain = RegistryEntry::calibrate("intent", "fp", 1, &corpus, 0.5).expect("calibrate");
+    assert_eq!(plain.gate.passed, entry.gate.passed);
+}

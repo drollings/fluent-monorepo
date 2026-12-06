@@ -56,8 +56,12 @@ use crate::decision::{
 const PROMPT_KEY: &str = "prompt";
 /// Typed-channel key carrying the redacted text out of the sanitize rung.
 const REDACTED_KEY: &str = "redacted";
-/// Typed-channel key recording the winning decision.
-const DECISION_KEY: &str = "decision";
+/// Typed-channel key carrying the rule rung's verdict.
+const RULE_KEY: &str = "rule";
+/// Typed-channel key carrying the cache rung's hit.
+const CACHE_KEY: &str = "cache";
+/// Typed-channel key carrying the static fallback decision.
+const FALLBACK_KEY: &str = "fallback";
 
 /// Rule rung as a supervised `WvrComponent`: carries the deterministic verdict.
 pub struct LadderRuleUnit {
@@ -89,12 +93,13 @@ impl WvrWorkUnit for LadderRuleUnit {
             LazyLock::new(|| [ArcIntern::from("ladder.ruled")]);
         &*PROVIDES
     }
-    fn execute(&self, _ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+    fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
         match &self.verdict {
             Some(hit) => {
                 let mut hit = hit.clone();
                 hit.cached = false;
-                WorkOutput::typed("rule", &hit)
+                ctx.outputs.set(RULE_KEY, hit);
+                Ok(WorkOutput::ok("rule"))
             }
             None => Ok(WorkOutput::fail("ladder.rule declines")),
         }
@@ -147,9 +152,12 @@ impl WvrWorkUnit for LadderCacheUnit {
             LazyLock::new(|| [ArcIntern::from("ladder.cached")]);
         &*PROVIDES
     }
-    fn execute(&self, _ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+    fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
         match &self.hit {
-            Some(hit) => WorkOutput::typed("cache", hit),
+            Some(hit) => {
+                ctx.outputs.set(CACHE_KEY, hit.clone());
+                Ok(WorkOutput::ok("cache"))
+            }
             None => Ok(WorkOutput::fail("ladder.cache declines")),
         }
     }
@@ -198,8 +206,9 @@ impl WvrWorkUnit for LadderFallbackUnit {
     fn provides(&self) -> &[ArcIntern<str>] {
         &[]
     }
-    fn execute(&self, _ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
-        WorkOutput::typed("fallback", &self.fallback)
+    fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+        ctx.outputs.set(FALLBACK_KEY, self.fallback.clone());
+        Ok(WorkOutput::ok("fallback"))
     }
 }
 
@@ -283,67 +292,34 @@ where
         "supervised ladder walk order drifted from ExecutionPlan",
     );
 
-    // The cache lookup is sync, so snapshot it before the wave: the carrier
-    // then holds exactly what the canonical cache rung would have seen.
-    // A rule hit never reads the cache: the rule rung precedes it and
-    // wins first, so no model future is constructed and no cache probe
-    // warms an unvisited rung.
-    let cache_hit = if cacheable && rule.is_none() {
-        cache.get(key.as_str())
-    } else {
-        None
-    };
-
-    // One typed accumulator threads the decision; the prompt seed and the
-    // redacted handoff below travel as typed `String`s, the winner as a
-    // typed `Decision` — never through the stringly metadata map.
-    let mut ladder_ctx = WorkContext::default();
-    ladder_ctx.set(PROMPT_KEY, prompt);
-
-    // Phase 1 — supervised prefix wave: the real sanitize unit plus the
-    // value-rung carriers as graph nodes. The sanitize unit reads its typed
-    // `prompt` seed from its own context (seeded here from the typed
-    // accumulator). The wave is fixed-size and bounded by construction
-    // (one spawn per registered carrier, all pure/sync); the size is
-    // asserted below so growth is deliberate, never silent.
+    // Phase 1a — sanitize gate wave: the real sanitize unit runs alone
+    // first. A refused remote send returns here, before any cache lookup
+    // can touch cache LRU state and before any carrier spawns.
     let rt = fluent_concurrency::tokio_runtime();
     let caps = fluent_wvr::CapabilitySet::new();
-    let mut batch = fluent_concurrency::batch::SupervisedBatch::new(Arc::clone(&rt), caps.clone());
+    let shared = fluent_wvr::OutputStore::default();
     let mut sanitize_ctx = WorkContext::for_unit_in_batch(&rt, &caps, |_| {});
-    if let Some(seed) = ladder_ctx.get::<String>(PROMPT_KEY) {
-        sanitize_ctx.set(PROMPT_KEY, (*seed).clone());
-    }
+    sanitize_ctx.outputs = shared.clone();
+    sanitize_ctx.set(PROMPT_KEY, prompt);
     let sanitize: Arc<dyn WvrComponent> = Arc::new(SanitizeUnit::new(
         transport.clone(),
         base_url.to_string(),
         model_name.to_string(),
     ));
-    let rule_unit: Arc<dyn WvrComponent> = Arc::new(LadderRuleUnit::new(rule));
-    let cache_unit: Arc<dyn WvrComponent> = Arc::new(LadderCacheUnit::new(cache_hit));
-    let fallback_unit: Arc<dyn WvrComponent> = Arc::new(LadderFallbackUnit::new(fallback));
-    batch
-        .register_with_context(Arc::clone(&sanitize), sanitize_ctx)
-        .map_err(|error| batch_registration_error(&error))?
-        .register(Arc::clone(&rule_unit))
-        .map_err(|error| batch_registration_error(&error))?
-        .register(Arc::clone(&cache_unit))
-        .map_err(|error| batch_registration_error(&error))?
-        .register(Arc::clone(&fallback_unit))
+    let mut gate = fluent_concurrency::batch::SupervisedBatch::new(Arc::clone(&rt), caps.clone());
+    gate.register_with_context(Arc::clone(&sanitize), sanitize_ctx)
         .map_err(|error| batch_registration_error(&error))?;
-    let summary = (&mut batch).await;
-    let settled = summary.completed.len()
-        + summary.failed.len()
-        + summary.cancelled.len()
-        + summary.panicked.len();
-    debug_assert_eq!(
-        settled, PREFIX_WAVE_SIZE,
-        "prefix wave must settle exactly its registered carriers",
-    );
+    let gate_summary = (&mut gate).await;
+    let gate_settled = gate_summary.completed.len()
+        + gate_summary.failed.len()
+        + gate_summary.cancelled.len()
+        + gate_summary.panicked.len();
+    debug_assert_eq!(gate_settled, 1, "sanitize gate wave settles its one unit");
 
     // Sanitize refusal is terminal: the walk never reaches rule, cache,
     // model, or fallback (mirrors the canonical sanitize gate).
-    let Some(sanitize_out) = completed_output(&summary, "decision.sanitize") else {
-        let detail = summary
+    let Some(sanitize_out) = completed_output(&gate_summary, "decision.sanitize") else {
+        let detail = gate_summary
             .failed
             .iter()
             .find_map(|event| match event {
@@ -358,17 +334,64 @@ where
             "supervised sanitize rung refused: {detail}"
         )));
     };
-    let redacted: String = sanitize_out.data_ref().map_err(|error: WorkError| {
-        DecisionError::Rejected(format!(
-            "supervised sanitize rung emitted untyped redacted text: {error}"
-        ))
-    })?;
-    ladder_ctx.set(REDACTED_KEY, redacted);
+    if !sanitize_out.is_accept() {
+        return Err(DecisionError::Rejected(
+            "supervised sanitize rung declined".to_string(),
+        ));
+    }
+    let redacted: std::sync::Arc<String> =
+        shared.get::<String>(REDACTED_KEY).ok_or_else(|| {
+            DecisionError::Rejected(
+                "supervised sanitize rung emitted no redacted text".to_string(),
+            )
+        })?;
+
+    // The cache lookup runs only after the gate passes: the carrier then
+    // holds exactly what the canonical cache rung would have seen, and a
+    // refused send never warms the cache. A rule hit never reads the
+    // cache: the rule rung precedes it and wins first, so no model future
+    // is constructed and no cache probe warms an unvisited rung.
+    let cache_hit = if cacheable && rule.is_none() {
+        cache.get(key.as_str())
+    } else {
+        None
+    };
+
+    // Phase 1b — value carriers as graph nodes. Each carrier writes its
+    // verdict into the shared typed store; the success markers in the
+    // summary only record accept/decline, never JSON payloads.
+    let mut batch = fluent_concurrency::batch::SupervisedBatch::new(Arc::clone(&rt), caps.clone());
+    let carrier_ctx = || {
+        let mut ctx = WorkContext::for_unit_in_batch(&rt, &caps, |_| {});
+        ctx.outputs = shared.clone();
+        ctx
+    };
+    let rule_unit: Arc<dyn WvrComponent> = Arc::new(LadderRuleUnit::new(rule));
+    let cache_unit: Arc<dyn WvrComponent> = Arc::new(LadderCacheUnit::new(cache_hit));
+    let fallback_unit: Arc<dyn WvrComponent> = Arc::new(LadderFallbackUnit::new(fallback));
+    batch
+        .register_with_context(Arc::clone(&rule_unit), carrier_ctx())
+        .map_err(|error| batch_registration_error(&error))?
+        .register_with_context(Arc::clone(&cache_unit), carrier_ctx())
+        .map_err(|error| batch_registration_error(&error))?
+        .register_with_context(Arc::clone(&fallback_unit), carrier_ctx())
+        .map_err(|error| batch_registration_error(&error))?;
+    let summary = (&mut batch).await;
+    let settled = summary.completed.len()
+        + summary.failed.len()
+        + summary.cancelled.len()
+        + summary.panicked.len();
+    debug_assert_eq!(
+        settled + gate_settled,
+        PREFIX_WAVE_SIZE,
+        "both waves must settle exactly their registered carriers",
+    );
 
     // Phase 2 — order-driven dispatch over the supervised summary, then the
     // shared model send at the model position. Rule/cache winners are read
-    // from the wave outputs in rung order (never re-executed); the model
-    // rung sends the supervised redacted text, never the raw prompt.
+    // from the shared typed store in rung order (never re-executed, never
+    // deserialized); the model rung sends the supervised redacted text,
+    // never the raw prompt.
     let model_rung = ModelRung {
         cache,
         key: key.as_str(),
@@ -383,28 +406,34 @@ where
                 // Declined rungs complete with a failure verdict (`success
                 // == false`), not an error: only accepted outputs win, and
                 // declines fall through to the next rung in plan order.
-                if let Some(out) = completed_output(&summary, LadderRuleUnit::NAME)
-                    .filter(|output| output.is_accept())
+                // The verdict itself travels through the shared typed
+                // store, never a JSON round-trip.
+                if completed_output(&summary, LadderRuleUnit::NAME)
+                    .is_some_and(fluent_wvr::WorkOutput::is_accept)
                 {
-                    let hit: Decision = out.data_ref().map_err(|error: WorkError| {
-                        DecisionError::Decode(format!(
-                            "supervised rule rung emitted an untyped decision: {error}"
-                        ))
-                    })?;
-                    ladder_ctx.set(DECISION_KEY, hit.clone());
+                    let hit: Decision = shared
+                        .get::<Decision>(RULE_KEY)
+                        .map(|arc| (*arc).clone())
+                        .ok_or_else(|| {
+                            DecisionError::Decode(
+                                "supervised rule rung emitted no decision".to_string(),
+                            )
+                        })?;
                     return Ok(hit);
                 }
             }
             Rung::Cache => {
-                if let Some(out) = completed_output(&summary, LadderCacheUnit::NAME)
-                    .filter(|output| output.is_accept())
+                if completed_output(&summary, LadderCacheUnit::NAME)
+                    .is_some_and(fluent_wvr::WorkOutput::is_accept)
                 {
-                    let hit: Decision = out.data_ref().map_err(|error: WorkError| {
-                        DecisionError::Decode(format!(
-                            "supervised cache rung emitted an untyped decision: {error}"
-                        ))
-                    })?;
-                    ladder_ctx.set(DECISION_KEY, hit.clone());
+                    let hit: Decision = shared
+                        .get::<Decision>(CACHE_KEY)
+                        .map(|arc| (*arc).clone())
+                        .ok_or_else(|| {
+                            DecisionError::Decode(
+                                "supervised cache rung emitted no decision".to_string(),
+                            )
+                        })?;
                     return Ok(hit);
                 }
             }
@@ -412,44 +441,39 @@ where
                 let Some(factory) = model.take() else {
                     continue;
                 };
-                let Some(text) = ladder_ctx
-                    .get::<String>(REDACTED_KEY)
-                    .map(|arc| (*arc).clone())
-                else {
-                    continue;
-                };
-                // `Unavailable` falls through to the fallback rung below
-                // (the shared send already recorded the transport failure);
-                // `Rejected`/`Decode` are terminal.
+                let text: String = (*redacted).clone();
                 match model_rung.send(factory, text).await {
                     Ok(decision) => {
-                        ladder_ctx.set(DECISION_KEY, decision.clone());
                         return Ok(decision);
                     }
-                    // `Unavailable` (including a tripped breaker) falls through
-                    // to the fallback rung below (the shared send already
-                    // recorded the transport failure); `Rejected`/`Decode`
-                    // are terminal.
-                    Err(DecisionError::Unavailable(_)) => {}
-                    Err(error) => return Err(error),
+                    Err(error) => {
+                        if super::rungs::is_terminal_error(&error) {
+                            return Err(error);
+                        }
+                        // `Unavailable` (including a tripped breaker) falls
+                        // through to the fallback rung below.
+                    }
                 }
             }
             Rung::Fallback => {
                 // Static fallback from the supervised wave (always accepts,
                 // so its absence here means the plan exhausted — the dag
                 // tail signal).
-                let Some(fallback_out) = completed_output(&summary, LadderFallbackUnit::NAME)
+                let Some(_fallback_out) =
+                    completed_output(&summary, LadderFallbackUnit::NAME)
                 else {
                     return Err(DecisionError::Unavailable(
                         "ladder plan exhausted without a decision".to_string(),
                     ));
                 };
-                let ordered: Decision = fallback_out.data_ref().map_err(|error: WorkError| {
-                    DecisionError::Decode(format!(
-                        "supervised fallback rung emitted an untyped decision: {error}"
-                    ))
-                })?;
-                ladder_ctx.set(DECISION_KEY, ordered.clone());
+                let ordered: Decision = shared
+                    .get::<Decision>(FALLBACK_KEY)
+                    .map(|arc| (*arc).clone())
+                    .ok_or_else(|| {
+                        DecisionError::Decode(
+                            "supervised fallback rung emitted no decision".to_string(),
+                        )
+                    })?;
                 return Ok(ordered);
             }
         }

@@ -43,8 +43,9 @@ gets it without building infrastructure: bounded get-or-load caches
 with eviction math, keyed registries safe for concurrent use,
 jittered retry with deadline math, runtime bridges that never strand
 pooled connections, and lock-free latency histograms — each promoted
-here only after its second consumer, each composable without an
-async runtime, a database, or a model.
+here only after its second consumer, each composable without a
+mandatory async runtime (the `async-runtime` feature is default-on but
+opt-out), a database, or a model.
 
 ## Non-goals
 

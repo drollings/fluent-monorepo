@@ -7,6 +7,8 @@ use crate::decision::{
 
 fn choice_request(label_a: &str, label_b: &str) -> DecideRequest {
     DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: "Pick one.".to_string(),
         state: "query context".to_string(),
         question: "Which label?".to_string(),
@@ -525,6 +527,8 @@ async fn interleaved_states_preserve_input_order_with_two_posts() {
     use crate::decision::{DecisionKind, DecisionOption};
     fn req(state: &str, question: &str) -> DecideRequest {
         DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt: "p".to_string(),
             state: state.to_string(),
             question: question.to_string(),
@@ -596,6 +600,8 @@ fn float_score_rungs_decode_with_declared_labels() {
     use crate::decision::{DecisionKind, DecisionOption};
     for declared in [vec!["0.0", "0.5", "1.0"], vec!["1.0", "2.0", "3.0"]] {
         let request = DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt: "p".to_string(),
             state: "s".to_string(),
             question: "q".to_string(),
@@ -651,6 +657,8 @@ fn float_score_rungs_decode_with_declared_labels() {
     }
     // Off-ballot winner and missing rung still fail closed.
     let request = DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: "p".to_string(),
         state: "s".to_string(),
         question: "q".to_string(),
@@ -692,4 +700,397 @@ fn float_score_rungs_decode_with_declared_labels() {
         decision_from_answer(&missing, &request, 0),
         Err(DecisionError::Decode(_))
     ));
+}
+
+#[test]
+fn template_reaches_instructions_without_state_duplication() {
+    use crate::decision::{PromptPack, QuestionSpec, bulk};
+    let pack = PromptPack {
+        id: "triage".to_string(),
+        version: 2,
+        kind: "choice".to_string(),
+        template: "TEMPLATE-XYZ classifies the matter.".to_string(),
+        options_csv: "A,B".to_string(),
+    };
+    let spec = QuestionSpec::new()
+        .id("q".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template(pack.template.clone())
+        .options_csv("A,B".to_string())
+        .act_threshold(0.9)
+        .review_threshold(0.7)
+        .timeout_ms(1000)
+        .cacheable(false)
+        .build();
+    let request =
+        bulk::build_request_from_spec("m", &spec, "STATE-SECRET", "Which?").expect("render");
+    assert!(
+        request.instructions.contains("TEMPLATE-XYZ"),
+        "template reaches instructions: {:?}",
+        request.instructions
+    );
+    assert!(
+        !request.instructions.contains("STATE-SECRET"),
+        "state never duplicates into instructions: {:?}",
+        request.instructions
+    );
+    let body = batch_body("STATE-SECRET", std::slice::from_ref(&request));
+    let wire = &body["questions"]["q1"]["instructions"];
+    assert!(
+        wire.as_str().is_some_and(|s| s.contains("TEMPLATE-XYZ")),
+        "wire carries template: {wire}"
+    );
+    assert!(
+        wire.as_str().is_some_and(|s| !s.contains("STATE-SECRET")),
+        "wire instructions exclude state: {wire}"
+    );
+    assert_eq!(body["state"], "STATE-SECRET");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn distinct_states_fan_out_bounded() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    async fn read_body(stream: &mut tokio::net::TcpStream) -> String {
+        use tokio::io::AsyncReadExt;
+        let mut buf = vec![0u8; 65536];
+        let mut len = 0usize;
+        let header_end = loop {
+            let n = stream.read(&mut buf[len..]).await.unwrap_or(0);
+            if n == 0 {
+                break len;
+            }
+            len += n;
+            if let Some(end) = buf[..len]
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .map(|i| i + 4)
+            {
+                break end;
+            }
+        };
+        let content_len = String::from_utf8_lossy(&buf[..header_end])
+            .lines()
+            .find_map(|l| {
+                l.trim()
+                    .to_lowercase()
+                    .strip_prefix("content-length:")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+            })
+            .unwrap_or(0);
+        let mut body = buf[header_end..len].to_vec();
+        while body.len() < content_len {
+            let mut chunk = vec![0u8; 8192];
+            let n = stream.read(&mut chunk).await.unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&chunk[..n]);
+        }
+        String::from_utf8_lossy(&body).to_string()
+    }
+    let current = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let hits = Arc::new(AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let server_current = Arc::clone(&current);
+    let server_peak = Arc::clone(&peak);
+    let server_hits = Arc::clone(&hits);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let current = Arc::clone(&server_current);
+            let peak = Arc::clone(&server_peak);
+            let hits = Arc::clone(&server_hits);
+            tokio::spawn(async move {
+                use tokio::io::AsyncWriteExt;
+                let _ = read_body(&mut stream).await;
+                let now = current.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                hits.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                current.fetch_sub(1, Ordering::SeqCst);
+                let payload = serde_json::json!({
+                    "answers": {"q1": {"type": "choice", "choice": "A",
+                        "probabilities": {"A": 0.8, "B": 0.2}}},
+                });
+                let text = payload.to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    let transport = crate::decision::DecisionTransport::local_only();
+    let backend = SystemOneBackend::with_config(
+        format!("http://127.0.0.1:{port}"),
+        transport,
+        crate::decision::SystemOneConfig::builder()
+            .max_concurrent_groups(3)
+            .build(),
+    );
+    let mut requests = Vec::new();
+    for i in 0..6 {
+        let mut request = choice_request("A", "B");
+        request.state = format!("state-{i}");
+        requests.push(request);
+    }
+    let outcomes = backend.decide_batch(requests).await;
+    assert_eq!(outcomes.len(), 6);
+    assert!(outcomes.iter().all(|o| o.as_ref().is_ok_and(|d| d.label == "A")));
+    let peak = peak.load(Ordering::SeqCst);
+    assert!(peak > 1, "groups run concurrently, peak={peak}");
+    assert!(peak <= 3, "limiter caps concurrency, peak={peak}");
+    assert_eq!(hits.load(Ordering::SeqCst), 6);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn transient_failures_retry_then_succeed_with_per_attempt_audit() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    // Loopback server speaking a remote identity: `[::ffff:127.0.0.1]` is
+    // not loopback under the decision boundary, but dials 127.0.0.1.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let server_attempts = Arc::clone(&attempts);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let n = server_attempts.fetch_add(1, Ordering::SeqCst) + 1;
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let mut buf = vec![0u8; 65536];
+                let mut len = 0usize;
+                let header_end = loop {
+                    let r = stream.read(&mut buf[len..]).await.unwrap_or(0);
+                    if r == 0 {
+                        break len;
+                    }
+                    len += r;
+                    if let Some(end) = buf[..len]
+                        .windows(4)
+                        .position(|w| w == b"\r\n\r\n")
+                        .map(|i| i + 4)
+                    {
+                        break end;
+                    }
+                };
+                let content_len = String::from_utf8_lossy(&buf[..header_end])
+                    .lines()
+                    .find_map(|l| {
+                        l.trim().to_lowercase().strip_prefix("content-length:").and_then(
+                            |v| v.trim().parse::<usize>().ok(),
+                        )
+                    })
+                    .unwrap_or(0);
+                let mut seen = len - header_end;
+                while seen < content_len {
+                    let mut chunk = vec![0u8; 8192];
+                    let r = stream.read(&mut chunk).await.unwrap_or(0);
+                    if r == 0 {
+                        break;
+                    }
+                    seen += r;
+                }
+                let (status, payload) = if n == 1 {
+                    ("503 Service Unavailable", serde_json::json!({"error": "busy"}))
+                } else {
+                    (
+                        "200 OK",
+                        serde_json::json!({
+                            "answers": {"q1": {"type": "choice", "choice": "A",
+                                "probabilities": {"A": 0.8, "B": 0.2}}},
+                        }),
+                    )
+                };
+                let text = payload.to_string();
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    let audits = Arc::new(AtomicUsize::new(0));
+    let audit_hits = Arc::clone(&audits);
+    let transport = crate::decision::DecisionTransport::local_only()
+        .with_allow_remote(true)
+        .with_redact(crate::decision::anonymize_hook())
+        .with_audit(Arc::new(move |_| {
+            audit_hits.fetch_add(1, Ordering::SeqCst);
+        }));
+    let backend = SystemOneBackend::new(format!("http://[::ffff:127.0.0.1]:{port}"), transport);
+    let decision = backend
+        .decide(choice_request("A", "B"))
+        .await
+        .expect("retry succeeds");
+    assert_eq!(decision.label, "A");
+    assert_eq!(attempts.load(Ordering::SeqCst), 2, "one retry after 503");
+    assert_eq!(audits.load(Ordering::SeqCst), 2, "each attempt audits when remote");
+    assert!(decision.request_bytes.is_some_and(|n| n > 0));
+    assert!(decision.response_bytes.is_some_and(|n| n > 0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hard_reject_never_retries() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let server_attempts = Arc::clone(&attempts);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            server_attempts.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let mut buf = vec![0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                let text = serde_json::json!({"error": "bad"}).to_string();
+                let reply = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    let backend = SystemOneBackend::new(
+        format!("http://127.0.0.1:{port}"),
+        crate::decision::DecisionTransport::local_only(),
+    );
+    let err = backend
+        .decide(choice_request("A", "B"))
+        .await
+        .expect_err("400 rejects");
+    assert!(matches!(err, DecisionError::Rejected(_)));
+    assert_eq!(attempts.load(Ordering::SeqCst), 1, "no retry on 400");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shared_transport_redacts_state_exactly_once() {
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    // Capturing loopback server: records the raw POST body for layer
+    // counting, then answers the single choice question.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let server_seen = Arc::clone(&seen);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let seen = Arc::clone(&server_seen);
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let mut buf = vec![0u8; 65536];
+                let mut len = 0usize;
+                let header_end = loop {
+                    let r = stream.read(&mut buf[len..]).await.unwrap_or(0);
+                    if r == 0 {
+                        break len;
+                    }
+                    len += r;
+                    if let Some(end) = buf[..len]
+                        .windows(4)
+                        .position(|w| w == b"\r\n\r\n")
+                        .map(|i| i + 4)
+                    {
+                        break end;
+                    }
+                };
+                let content_len = String::from_utf8_lossy(&buf[..header_end])
+                    .lines()
+                    .find_map(|l| {
+                        l.trim().to_lowercase().strip_prefix("content-length:").and_then(
+                            |v| v.trim().parse::<usize>().ok(),
+                        )
+                    })
+                    .unwrap_or(0);
+                let mut body = buf[header_end..len].to_vec();
+                while body.len() < content_len {
+                    let mut chunk = vec![0u8; 8192];
+                    let r = stream.read(&mut chunk).await.unwrap_or(0);
+                    if r == 0 {
+                        break;
+                    }
+                    body.extend_from_slice(&chunk[..r]);
+                }
+                seen.lock().expect("seen").push(String::from_utf8_lossy(&body).to_string());
+                let payload = serde_json::json!({
+                    "answers": {"q1": {"type": "choice", "choice": "A",
+                        "probabilities": {"A": 0.8, "B": 0.2}}},
+                });
+                let text = payload.to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    // Non-idempotent layering hook: every application wraps the text, so
+    // the wire state names the exact redaction count.
+    let hook: crate::decision::RedactHook = Arc::new(|text: &str| {
+        if text.contains("SENSITIVE") {
+            format!("<r>{text}")
+        } else {
+            text.to_string()
+        }
+    });
+    let transport = crate::decision::DecisionTransport::local_only().with_redact(hook);
+    let backend = Arc::new(SystemOneBackend::new(
+        format!("http://127.0.0.1:{port}"),
+        transport.clone(),
+    ));
+    let client = crate::client::LlmClient::deciding_with_transport(
+        "unused",
+        "m",
+        transport,
+        backend,
+    );
+    let spec = crate::decision::QuestionSpec::new()
+        .id("q".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template("Pick.".to_string())
+        .options_csv("A,B".to_string())
+        .act_threshold(0.9)
+        .review_threshold(0.7)
+        .timeout_ms(5000)
+        .cacheable(false)
+        .build();
+    let question = crate::decision::Question {
+        spec: &spec,
+        state: "SENSITIVE-STATE",
+        question: "Which?",
+    };
+    let decision = client.decide_async(&question).await.expect("decide");
+    assert_eq!(decision.label, "A");
+    let seen = seen.lock().expect("seen");
+    assert_eq!(seen.len(), 1, "one POST");
+    let body: serde_json::Value = serde_json::from_str(&seen[0]).expect("wire json");
+    let state = body.get("state").and_then(|v| v.as_str()).unwrap_or("");
+    assert_eq!(
+        state, "<r>SENSITIVE-STATE",
+        "exactly one redaction layer, got {state:?}"
+    );
+    assert!(decision.request_bytes.is_some_and(|n| n > 0));
+    assert!(decision.response_bytes.is_some_and(|n| n > 0));
 }

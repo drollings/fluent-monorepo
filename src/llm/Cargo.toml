@@ -6,7 +6,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-common-core = { path = "../common-core", features = ["http", "test-util"] }
+common-core = { path = "../common-core", features = ["http"] }
 # No default features: the `db` (pooled-sqlite) surface is unused here and
 # would drag bundled SQLite into every consumer for nothing.
 fluent-concurrency = { path = "../fluent-concurrency", default-features = false }
@@ -32,6 +32,7 @@ sha2 = { workspace = true }
 getrandom = { workspace = true }
 
 [dev-dependencies]
+common-core = { path = "../common-core", features = ["http", "test-util"] }
 httpmock = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
@@ -171,6 +172,10 @@ name = "decision_prompts"
 path = "tests/decision_prompts.rs"
 
 [[test]]
+name = "decision_breaker"
+path = "tests/decision_breaker.rs"
+
+[[test]]
 name = "decision_bulk"
 path = "tests/decision_bulk.rs"
 
@@ -193,6 +198,14 @@ path = "tests/decision_question.rs"
 [[test]]
 name = "decision_decode"
 path = "tests/decision_decode.rs"
+
+[[test]]
+name = "decision_decode_calibration"
+path = "tests/decision_decode_calibration.rs"
+
+[[test]]
+name = "decision_composability"
+path = "tests/decision_composability.rs"
 
 [[test]]
 name = "decision_flow"

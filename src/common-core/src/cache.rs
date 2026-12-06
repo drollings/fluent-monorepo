@@ -17,11 +17,11 @@ type LruLoadFn<K, V, E> = Box<dyn Fn(&K) -> Result<V, E> + Send + Sync>;
 
 /// Outcome of one in-flight `load`.
 ///
-/// Waiters share successes (`Ready`) and re-run the load individually on
-/// `Failed` (errors are never cached, so error sharing would require an
-/// `E: Clone` bound the API does not impose — the fallback is exactly the
-/// pre-change behavior). `Pending` with no map entry means the loader
-/// vanished (panic path cleaned up); waiters then fall back as well.
+/// Waiters share successes (`Ready`); on `Failed` they re-check the cache
+/// and re-enter election (errors are never cached, so error sharing would
+/// require an `E: Clone` bound the API does not impose). `Pending` with no
+/// map entry means the loader vanished (panic path cleaned up); waiters
+/// then re-check and re-elect as well.
 enum SlotState<V> {
     Pending,
     Ready(Arc<V>),
@@ -97,9 +97,9 @@ where
 /// Concurrent misses for one key coalesce: the first thread loads while the
 /// rest wait on a per-key slot and share its success (no lock is ever held
 /// across `load`, so distinct keys load in parallel). Loader errors are not
-/// shared — each waiter falls back to its own load, exactly the pre-change
-/// behavior — because errors are never cached and sharing them would impose
-/// an `E: Clone` bound the API does not have.
+/// shared — waiters re-check the cache and re-enter election instead —
+/// because errors are never cached and sharing them would impose an
+/// `E: Clone` bound the API does not have.
 ///
 /// Write-through consumers (caches filled explicitly via `insert`, never via
 /// load-on-miss) can use the plain `get`/`insert`/`remove`/`contains`
@@ -180,71 +180,83 @@ where
         if let Some(value) = self.get(&key) {
             return Ok(value);
         }
-        // Elect exactly one loader per key via the in-flight map. The
-        // election scope ends before any waiting/loading, so no guard is
-        // held across the blocking sections below.
-        enum Arrival<V> {
-            Loader(Arc<Slot<V>>),
-            Waiter(Arc<Slot<V>>),
-        }
-        let arrival = {
-            let mut inflight = lock(&self.inflight);
-            match inflight.entry(key.clone()) {
-                Entry::Vacant(entry) => {
-                    let slot = Arc::new(Slot::new());
-                    entry.insert(Arc::clone(&slot));
-                    Arrival::Loader(slot)
+        // Election loop: waiters that observe a failed or vanished loader
+        // re-check the cache and re-enter election, so at most one load
+        // runs at a time per key. A loader that fails returns its own
+        // error directly without spinning.
+        loop {
+            enum Arrival<V> {
+                Loader(Arc<Slot<V>>),
+                Waiter(Arc<Slot<V>>),
+            }
+            let arrival = {
+                let mut inflight = lock(&self.inflight);
+                match inflight.entry(key.clone()) {
+                    Entry::Vacant(entry) => {
+                        let slot = Arc::new(Slot::new());
+                        entry.insert(Arc::clone(&slot));
+                        Arrival::Loader(slot)
+                    }
+                    Entry::Occupied(entry) => Arrival::Waiter(Arc::clone(entry.get())),
                 }
-                Entry::Occupied(entry) => Arrival::Waiter(Arc::clone(entry.get())),
+            };
+            let slot = match arrival {
+                Arrival::Waiter(slot) => {
+                    if let Some(value) = self.wait_for_slot(&key, &slot) {
+                        return Ok(value);
+                    }
+                    if let Some(value) = self.get(&key) {
+                        return Ok(value);
+                    }
+                    continue;
+                }
+                Arrival::Loader(slot) => slot,
+            };
+            // Loader path. The retire guard removes the entry (and wakes
+            // stragglers) on every exit, including a panicking `load`.
+            let _retire = Retire {
+                inflight: &self.inflight,
+                slot: Arc::clone(&slot),
+                key: Some(key.clone()),
+            };
+            // A staggered arrival may have populated the cache between the
+            // outer miss and the election win: share it instead of reloading.
+            if let Some(value) = self.get(&key) {
+                slot.publish(SlotState::Ready(Arc::new(value.clone())));
+                return Ok(value);
             }
-        };
-        let slot = match arrival {
-            Arrival::Waiter(slot) => return self.wait_for_slot(&key, &slot),
-            Arrival::Loader(slot) => slot,
-        };
-        // Loader path. The retire guard removes the entry (and wakes
-        // stragglers) on every exit, including a panicking `load`.
-        let _retire = Retire {
-            inflight: &self.inflight,
-            slot: Arc::clone(&slot),
-            key: Some(key.clone()),
-        };
-        // A staggered arrival may have populated the cache between the
-        // outer miss and the election win — share it instead of reloading.
-        if let Some(value) = self.get(&key) {
-            slot.publish(SlotState::Ready(Arc::new(value.clone())));
-            return Ok(value);
-        }
-        match (self.load)(&key) {
-            Ok(value) => {
-                self.insert(key, value.clone());
-                let shared = Arc::new(value);
-                slot.publish(SlotState::Ready(Arc::clone(&shared)));
-                // Sole-owner fast path: no waiter cloned the outcome, so
-                // return it without a second clone.
-                Ok(Arc::try_unwrap(shared).unwrap_or_else(|s| s.as_ref().clone()))
-            }
-            Err(e) => {
-                slot.publish(SlotState::Failed);
-                Err(e)
+            match (self.load)(&key) {
+                Ok(value) => {
+                    self.insert(key, value.clone());
+                    let shared = Arc::new(value);
+                    slot.publish(SlotState::Ready(Arc::clone(&shared)));
+                    // Sole-owner fast path: no waiter cloned the outcome, so
+                    // return it without a second clone.
+                    return Ok(Arc::try_unwrap(shared).unwrap_or_else(|s| s.as_ref().clone()));
+                }
+                Err(e) => {
+                    slot.publish(SlotState::Failed);
+                    return Err(e);
+                }
             }
         }
     }
 
-    /// Waiter path: share the in-flight load's success, or fall back to an
-    /// individual load when the loader failed or vanished.
-    fn wait_for_slot(&self, key: &K, slot: &Arc<Slot<V>>) -> Result<V, E> {
+    /// Waiter path: share the in-flight load's success (`Some`), or report
+    /// a failed or vanished loader (`None`) so the caller re-checks the
+    /// cache and re-enters election.
+    fn wait_for_slot(&self, key: &K, slot: &Arc<Slot<V>>) -> Option<V> {
         let mut state = lock(&slot.state);
         loop {
             match &*state {
-                SlotState::Ready(shared) => return Ok(shared.as_ref().clone()),
-                SlotState::Failed => break,
+                SlotState::Ready(shared) => return Some(shared.as_ref().clone()),
+                SlotState::Failed => return None,
                 SlotState::Pending => {
                     let loader_gone = lock(&self.inflight)
                         .get(key)
                         .is_none_or(|s| !Arc::ptr_eq(s, slot));
                     if loader_gone {
-                        break;
+                        return None;
                     }
                     state = slot
                         .ready
@@ -253,10 +265,6 @@ where
                 }
             }
         }
-        drop(state);
-        let value = (self.load)(key)?;
-        self.insert(key.clone(), value.clone());
-        Ok(value)
     }
 
     /// Number of entries currently held.
@@ -476,6 +484,11 @@ pub trait CacheIdentity {
 
 /// `(model, request_json)` identity: `"{model}:{sha256(request_json)}"`.
 /// The single-part response-key format, pinned by goldens.
+///
+/// Deprecated: the canonical definition moved to
+/// `fluent_llm::cache::ModelRequestKey` (response keying is LLM-domain
+/// vocabulary). Kept until external consumers migrate; do not extend.
+#[deprecated(note = "moved to fluent_llm::cache::ModelRequestKey")]
 #[derive(Debug, Clone, Copy)]
 pub struct ModelRequestKey<'a> {
     /// Model scope: the same request under another model must miss.
@@ -484,6 +497,7 @@ pub struct ModelRequestKey<'a> {
     pub request_json: &'a str,
 }
 
+#[allow(deprecated)]
 impl CacheIdentity for ModelRequestKey<'_> {
     fn cache_key(&self) -> String {
         format!(
@@ -498,6 +512,11 @@ impl CacheIdentity for ModelRequestKey<'_> {
 /// `content_hash_with_model(text, model)`, extended by an optional namespace
 /// (LoRA adapter) joined with a `\x00` separator that can never collide with
 /// a bare model name, so `None` keys stay byte-identical to unscoped ones.
+///
+/// Deprecated: the canonical definition moved to
+/// `fluent_llm::cache::EmbeddingContentKey` (embedding keying is LLM-domain
+/// vocabulary). Kept until external consumers migrate; do not extend.
+#[deprecated(note = "moved to fluent_llm::cache::EmbeddingContentKey")]
 #[derive(Debug, Clone, Copy)]
 pub struct EmbeddingContentKey<'a> {
     /// Model name scoping the content hash.
@@ -508,6 +527,7 @@ pub struct EmbeddingContentKey<'a> {
     pub namespace: Option<&'a str>,
 }
 
+#[allow(deprecated)]
 impl CacheIdentity for EmbeddingContentKey<'_> {
     fn cache_key(&self) -> String {
         let model = match self.namespace {
@@ -578,11 +598,13 @@ pub fn eviction_order<C>(
 }
 
 /// Evict candidates (already in [`eviction_order`]) until `used <= budget` or
+/// (async-runtime feature)
 /// `batch` candidates have been evicted.
 ///
 /// `evict(&candidate)` performs the actual eviction and returns the freed
 /// bytes, or `None` when the eviction failed (not counted toward `batch`).
 /// Returns the updated `used` total and the number of successful evictions.
+#[cfg(feature = "async-runtime")]
 pub async fn evict_until_fit<C, F, Fut>(
     mut used: u64,
     budget: u64,

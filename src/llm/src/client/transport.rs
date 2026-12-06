@@ -6,7 +6,7 @@
 //! wire lives here.
 use crate::http_class::HttpClass;
 use crate::protocol::{ChatMessage, LlmError};
-use common_core::http::shared_http_client;
+use common_core::http::shared_http_client_no_timeout;
 
 /// Merge per-call `extras` on top of the client's configured `base`
 /// `extra_body_params` (extras win on key conflicts). Returns `None` only when
@@ -108,14 +108,20 @@ pub(crate) async fn post_chat_json_async(
     if let Err(e) = crate::url::validate_https_or_local_http(url) {
         return Err(LlmError::Api(e.to_string()));
     }
-    let client = shared_http_client();
+    let client = shared_http_client_no_timeout();
     let body_str = serde_json::to_string(body).map_err(|e| LlmError::Api(e.to_string()))?;
 
     let send_fut = async {
-        let response = client
+        let builder = client
             .post(url)
             .header("Content-Type", "application/json")
-            .body(body_str)
+            .body(body_str);
+        let builder = if timeout.is_zero() {
+            builder
+        } else {
+            builder.timeout(timeout)
+        };
+        let response = builder
             .send()
             .await
             .map_err(|e| LlmError::Http(e.to_string()))?;

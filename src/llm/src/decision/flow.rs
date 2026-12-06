@@ -52,6 +52,14 @@ impl FlowAsk {
         }
     }
 
+    /// Checked ask: `act` must lie in `[0,1]`.
+    pub fn try_ask(act: f64) -> Result<Self, String> {
+        if !(0.0..=1.0).contains(&act) || !act.is_finite() {
+            return Err(format!("act {act} outside [0,1]"));
+        }
+        Ok(Self::ask(act))
+    }
+
     /// Ask with a cached workflow pack: the pack's template replaces the
     /// built-in wording, and its id/version ride the ask identity so
     /// cache keys and calibration points follow the pack.
@@ -247,8 +255,22 @@ pub async fn match_arm_reasoned(
     match outcome {
         Ok(decision) if confidence_act(&decision, ask.act) => {
             let options: Vec<&str> = arms.iter().map(String::as_str).collect();
-            let index = match_text_label(&decision.label, &options)
-                .and_then(|label| arms.iter().position(|arm| arm == label))
+            let Some(winner) = match_text_label(&decision.label, &options) else {
+                // An off-ballot winner settles nothing: fail closed on the
+                // default with the reason recorded, never a phantom index
+                // paired with the undecided distribution.
+                return ArmOutcome {
+                    index: default,
+                    decision: None,
+                    unasked: Some(UnaskedReason::Invalid(format!(
+                        "winner {:?} not on ballot",
+                        decision.label
+                    ))),
+                };
+            };
+            let index = arms
+                .iter()
+                .position(|arm| arm == winner)
                 .unwrap_or(default);
             ArmOutcome {
                 index,
@@ -477,10 +499,12 @@ pub async fn descend_tree(
             return outcome;
         };
         let options: Vec<&str> = level.options.iter().map(String::as_str).collect();
-        let label = match_text_label(&decision.label, &options)
-            .unwrap_or_default()
-            .to_string();
-        outcome.path.push((index, label));
+        // An off-ballot winner is not a path entry and never settles the
+        // walk: stop here with the path walked so far.
+        let Some(winner) = match_text_label(&decision.label, &options) else {
+            return outcome;
+        };
+        outcome.path.push((index, winner.to_string()));
         if confidence_act(&decision, level.act) {
             outcome.decision = Some(decision);
             outcome.settled = true;

@@ -13,8 +13,9 @@
 //!    competing providers. So this phase *chooses* providers — it does not
 //!    traverse a graph. It applies the narrowing pipeline (`narrowing.rs`),
 //!    resolves implicit name self-provision (`closure.rs`), and records
-//!    narrowing losers in a `rejected` set so they can never re-enter the
-//!    plan through a different capability path.
+//!    narrowing losers as capability-scoped `(capability, provider)`
+//!    bindings so a loser can never re-enter through the capability it
+//!    lost while staying eligible for capabilities it still provides.
 //!
 //! 2. **Phase 2 — pure Kahn's algorithm.** Once narrowing has reduced the
 //!    ambiguous, multi-provider capability graph to a clean selection,
@@ -35,7 +36,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::closure::{self, ClosureCtx};
+use crate::closure::{self, ClosureCtx, RejectionFilter};
 use crate::error::ResolverError;
 use crate::narrowing;
 use crate::target::{Target, TargetRegistry};
@@ -248,7 +249,11 @@ impl<'a> DependencyResolver<'a> {
             caps,
             strict: self.strict,
         };
-        let needed = closure::transitive_closure(&ctx, seed_bits, None, Some(excluded))?;
+        let filter = RejectionFilter {
+            excluded_targets: Some(excluded),
+            rejected_bindings: None,
+        };
+        let needed = closure::transitive_closure(&ctx, seed_bits, None, &filter)?;
         self.plan_from_set_with_caps(&needed, caps, &HashMap::new())
     }
 
@@ -257,10 +262,11 @@ impl<'a> DependencyResolver<'a> {
     /// targets that will execute.
     ///
     /// This is a *selection* pass (a fixpoint over provider contests), not a
-    /// graph walk. It records narrowing losers in the `rejected` set so the
-    /// Phase 2 Kahn sort (`plan_from_set`) never re-introduces them. Keep it
-    /// separate from the ordering phase — the two phases are deliberately
-    /// distinct and must not be collapsed into one.
+    /// graph walk. It records narrowing losers as capability-scoped bindings
+    /// so the Phase 2 Kahn sort (`plan_from_set`) never re-introduces them
+    /// for the capability they lost. Keep it separate from the ordering
+    /// phase — the two phases are deliberately distinct and must not be
+    /// collapsed into one.
     fn resolve_narrow_one(
         &self,
         seed_bits: &[usize],
@@ -273,9 +279,9 @@ impl<'a> DependencyResolver<'a> {
     /// `resolve_narrow_one` with an exclusion set (version pins): excluded
     /// providers never contest a capability — every provider list is filtered
     /// before the fast-path check, the fixpoint expansion, and the abstract
-    /// self-provision branch, and the fixpoint `rejected` set starts
-    /// pre-seeded so losers stay out of the final expansion. An empty set
-    /// behaves exactly like [`resolve`](Self::resolve).
+    /// self-provision branch, and the final expansion filters losers through
+    /// capability-scoped bindings so they stay out for the capability they
+    /// lost. An empty set behaves exactly like [`resolve`](Self::resolve).
     fn resolve_narrow_one_with(
         &self,
         seed_bits: &[usize],
@@ -308,8 +314,12 @@ impl<'a> DependencyResolver<'a> {
         // Step 2: compute full closure to check for multi-provider caps.
         // Discovery only (see above): missing deps of unselected
         // alternatives are collected past, never fatal here.
-        let closure_set =
-            closure::transitive_closure(&discovery_ctx, seed_bits.iter().copied(), None, None)?;
+        let closure_set = closure::transitive_closure(
+            &discovery_ctx,
+            seed_bits.iter().copied(),
+            None,
+            &RejectionFilter::none(),
+        )?;
 
         let mut multi_provider_cap = false;
         for &bit in &closure_set {
@@ -329,12 +339,38 @@ impl<'a> DependencyResolver<'a> {
             }
         }
 
+        // Transitive abstract guard: a concrete seed may depend through
+        // other targets on an `Abstract` node with competing providers for
+        // its self-named capability. The seed-only check above would miss
+        // it and take the `All` fast path, skipping narrowing entirely.
+        let mut transitive_abstract_contested = false;
+        if !has_abstract_seed {
+            for &bit in &closure_set {
+                if excluded.contains(&bit) {
+                    continue;
+                }
+                let Some(target) = self.registry.get_by_bit_index(bit) else {
+                    continue;
+                };
+                if target.target_type != TargetType::Abstract {
+                    continue;
+                }
+                let Some(cap_idx) = caps.get_index(&target.name) else {
+                    continue;
+                };
+                if live_providers(self.registry.get_providers(cap_idx), excluded).len() > 1 {
+                    transitive_abstract_contested = true;
+                    break;
+                }
+            }
+        }
+
         // Fast path: no ambiguity at all → delegate to All (zero narrowing overhead).
         // The discovered closure is reused directly when it is provably the
         // same set the strict recompute would produce: no version exclusions
         // to apply and a lenient resolver (in strict mode the recompute is
         // the missing-dependency check, so it must run).
-        if !has_abstract_seed && !multi_provider_cap {
+        if !has_abstract_seed && !transitive_abstract_contested && !multi_provider_cap {
             if excluded.is_empty() && !self.strict {
                 return self.plan_from_set_with_caps(&closure_set, Some(caps), &HashMap::new());
             }
@@ -342,7 +378,7 @@ impl<'a> DependencyResolver<'a> {
         }
 
         let mut resolved_set: HashSet<usize> = seed_bits.iter().copied().collect();
-        let mut rejected: HashSet<usize> = excluded.clone();
+        let mut rejected_bindings: HashSet<(usize, usize)> = HashSet::new();
         let mut narrowed_winners: HashMap<usize, Option<usize>> = HashMap::new();
         let mut changed = true;
 
@@ -411,7 +447,7 @@ impl<'a> DependencyResolver<'a> {
                             &full_provides,
                             EmptyNarrowing::Error,
                             &mut resolved_set,
-                            &mut rejected,
+                            &mut rejected_bindings,
                             &mut narrowed_winners,
                         )? {
                             changed = true;
@@ -436,7 +472,7 @@ impl<'a> DependencyResolver<'a> {
                                 &full_provides,
                                 EmptyNarrowing::Ignore,
                                 &mut resolved_set,
-                                &mut rejected,
+                                &mut rejected_bindings,
                                 &mut narrowed_winners,
                             )?
                         {
@@ -447,13 +483,17 @@ impl<'a> DependencyResolver<'a> {
             }
         }
 
-        // Step 5: Final expansion with satisfied + rejected guards
+        // Step 5: Final expansion with satisfied + rejection guards
         let full_provides = compute_full_provides(self.registry, &resolved_set);
+        let rejection = RejectionFilter {
+            excluded_targets: Some(excluded),
+            rejected_bindings: Some(&rejected_bindings),
+        };
         let final_expansion = closure::transitive_closure(
             &ctx,
             resolved_set.iter().copied(),
             Some(&full_provides),
-            Some(&rejected),
+            &rejection,
         )?;
         let mut combined: HashSet<usize> = resolved_set;
         combined.extend(final_expansion);
@@ -463,7 +503,8 @@ impl<'a> DependencyResolver<'a> {
             self.registry,
             caps,
             &combined,
-            &rejected,
+            excluded,
+            &rejected_bindings,
             &narrowed_winners,
             &final_full_provides,
         );
@@ -565,8 +606,9 @@ enum EmptyNarrowing {
 
 /// Apply one narrowing outcome: run the shared `narrow_providers` pipeline
 /// over `providers`, insert a lone winner into `resolved_set`, record its
-/// rivals in `rejected`, and record the winner per capability so the final
-/// binding pass orders every consumer by the chosen edge.
+/// rivals as `(capability, provider)` bindings, and record the winner per
+/// capability so the final binding pass orders every consumer by the
+/// chosen edge.
 fn apply_narrowed(
     target: &Target,
     caps: Option<&CapabilityInterner>,
@@ -575,7 +617,7 @@ fn apply_narrowed(
     full_provides: &HashSet<usize>,
     empty: EmptyNarrowing,
     resolved_set: &mut HashSet<usize>,
-    rejected: &mut HashSet<usize>,
+    rejected_bindings: &mut HashSet<(usize, usize)>,
     narrowed_winners: &mut HashMap<usize, Option<usize>>,
 ) -> Result<bool, ResolverError> {
     let narrowed = narrowing::narrow_providers(providers.clone(), full_provides);
@@ -598,7 +640,7 @@ fn apply_narrowed(
             }
             for candidate in providers {
                 if candidate.id != narrowed[0].id {
-                    rejected.insert(candidate.id as usize);
+                    rejected_bindings.insert((cap_idx, candidate.id as usize));
                 }
             }
             narrowed_winners.insert(cap_idx, Some(narrowed[0].id as usize));
@@ -612,7 +654,8 @@ fn bind_selected_edges(
     registry: &TargetRegistry,
     caps: &CapabilityInterner,
     combined: &HashSet<usize>,
-    rejected: &HashSet<usize>,
+    excluded: &HashSet<usize>,
+    rejected_bindings: &HashSet<(usize, usize)>,
     narrowed_winners: &HashMap<usize, Option<usize>>,
     full_provides: &HashSet<usize>,
 ) -> HashMap<(usize, usize), usize> {
@@ -633,7 +676,9 @@ fn bind_selected_edges(
                 .into_iter()
                 .filter(|t| {
                     let b = t.id as usize;
-                    combined.contains(&b) && !rejected.contains(&b)
+                    combined.contains(&b)
+                        && !excluded.contains(&b)
+                        && !rejected_bindings.contains(&(cap_idx, b))
                 })
                 .map(|t| t.id as usize)
                 .collect();

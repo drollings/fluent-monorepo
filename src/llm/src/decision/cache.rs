@@ -196,13 +196,15 @@ impl DecisionCache {
             decision.cached = true;
             return Ok(decision);
         }
-        let mut outcome = self
+        let (mut outcome, was_hit) = self
             .inner
-            .get_or_compute_with(key, decide, |d| {
+            .get_or_compute_with_status(key, decide, |d| {
                 CacheAdmission::AdmitNonDegraded.admits(d.degraded)
             })
             .await?;
-        outcome.cached = false;
+        // Coalesced singleflight waiters share the leader's value: they
+        // report a cache hit, while the computing leader reports a miss.
+        outcome.cached = was_hit;
         Ok(outcome)
     }
 

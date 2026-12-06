@@ -343,3 +343,73 @@ fn transport_policy_eq_compares_gates_and_hook_identity() {
         "audit sink refuses"
     );
 }
+
+#[test]
+fn local_only_refuses_at_sign_spoof() {
+    use fluent_llm::decision::DecisionTransport;
+    let transport = DecisionTransport::local_only();
+    assert!(
+        transport
+            .prepare(
+                "http://evil.com/x@127.0.0.1",
+                "m",
+                "hi".to_string()
+            )
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probe_refuses_remote_without_opt_in() {
+    let client = LlmClient::new("https://llm.example.invalid", "m");
+    let err = client
+        .probe_decision_support()
+        .await
+        .expect_err("remote probe must refuse");
+    assert!(matches!(
+        err,
+        fluent_llm::decision::DecisionError::Rejected(_)
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probe_refuses_chat_style_when_backend_owns_probing() {
+    use std::sync::Arc;
+    use fluent_llm::decision::{DecideBackend, Decision, DecisionKind, ScriptedDecideBackend};
+    struct OpaqueBackend;
+    impl DecideBackend for OpaqueBackend {
+        fn decide(
+            &self,
+            _request: fluent_llm::decision::DecideRequest,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Decision, fluent_llm::decision::DecisionError>> + Send + '_>,
+        > {
+            Box::pin(async move {
+                Err(fluent_llm::decision::DecisionError::Unavailable(
+                    "never".to_string(),
+                ))
+            })
+        }
+    }
+    let server = httpmock::MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method("POST").path("/v1/chat/completions");
+        then.status(200).json_body(choice_b_body());
+    });
+    let mut client = LlmClient::new(&server.base_url(), "m");
+    client.decider.decide_backend = Some(Arc::new(OpaqueBackend));
+    let err = client
+        .probe_decision_support()
+        .await
+        .expect_err("owned probe must refuse chat JSON");
+    assert!(matches!(
+        err,
+        fluent_llm::decision::DecisionError::Rejected(_)
+    ));
+    mock.assert_hits(0);
+    let _ = ScriptedDecideBackend::canned(
+        Decision::from_distribution("A", vec![("A".to_string(), 1.0)], "m".to_string(), 1, 0, false)
+            .expect("canned"),
+    );
+    let _ = DecisionKind::Choice;
+}

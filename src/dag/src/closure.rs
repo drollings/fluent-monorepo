@@ -12,6 +12,33 @@ pub(crate) struct ClosureCtx<'a> {
     pub strict: bool,
 }
 
+/// Capability-scoped rejection: version pins exclude a target globally,
+/// while narrowing losers are excluded only for the capability they lost.
+/// A target that loses capability `C1` stays eligible as the provider of
+/// an uncontested `C2`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RejectionFilter<'a> {
+    pub excluded_targets: Option<&'a HashSet<usize>>,
+    pub rejected_bindings: Option<&'a HashSet<(usize, usize)>>,
+}
+
+impl RejectionFilter<'_> {
+    pub fn none() -> Self {
+        Self {
+            excluded_targets: None,
+            rejected_bindings: None,
+        }
+    }
+
+    fn is_skipped(&self, cap_idx: usize, provider_bit: usize) -> bool {
+        self.excluded_targets
+            .is_some_and(|excluded| excluded.contains(&provider_bit))
+            || self
+                .rejected_bindings
+                .is_some_and(|bindings| bindings.contains(&(cap_idx, provider_bit)))
+    }
+}
+
 /// The shared implicit-name fallback: a capability with no registered
 /// providers resolves to the target whose name matches the capability name
 /// (NarrowOne only — callers pass `caps` through only in that mode).
@@ -33,7 +60,8 @@ pub(crate) fn implicit_provider_bit(
 ///
 /// For each required capability:
 ///   - skip if `satisfied` contains it (NarrowOne durability guard);
-///   - skip providers in `rejected` (narrowing losers;
+///   - skip providers the filter rejects for that capability (version pins
+///     globally, narrowing losers only for the capability they lost);
 ///   - 0 providers → implicit name fallback (NarrowOne only: a target whose
 ///     name matches the capability name), else strict-error or skip;
 ///   - N providers → push all non-rejected, non-visited providers.
@@ -41,7 +69,7 @@ pub(crate) fn transitive_closure(
     ctx: &ClosureCtx,
     seeds: impl IntoIterator<Item = usize>,
     satisfied: Option<&HashSet<usize>>,
-    rejected: Option<&HashSet<usize>>,
+    filter: &RejectionFilter,
 ) -> Result<HashSet<usize>, ResolverError> {
     let mut visited: HashSet<usize> = HashSet::new();
     let mut stack: Vec<usize> = seeds.into_iter().collect();
@@ -68,8 +96,7 @@ pub(crate) fn transitive_closure(
 
             if providers.is_empty() {
                 if let Some(p_bit) = implicit_provider_bit(ctx.registry, ctx.caps, cap_idx) {
-                    let skip = rejected.is_some_and(|r| r.contains(&p_bit));
-                    if !visited.contains(&p_bit) && !skip {
+                    if !visited.contains(&p_bit) && !filter.is_skipped(cap_idx, p_bit) {
                         stack.push(p_bit);
                     }
                     continue;
@@ -86,8 +113,7 @@ pub(crate) fn transitive_closure(
 
             for provider in &providers {
                 let p_bit = provider.id as usize;
-                let skip = rejected.is_some_and(|r| r.contains(&p_bit));
-                if !visited.contains(&p_bit) && !skip {
+                if !visited.contains(&p_bit) && !filter.is_skipped(cap_idx, p_bit) {
                     stack.push(p_bit);
                 }
             }

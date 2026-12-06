@@ -106,14 +106,25 @@ pub struct Decision {
     pub question_id: String,
     pub latency_ms: u64,
     pub cached: bool,
+    /// Wire bytes sent for the call that produced this decision, when the
+    /// producing transport measured them. Lets sync callers read sizes off
+    /// the decision instead of scraping audit sinks.
+    #[serde(default)]
+    pub request_bytes: Option<usize>,
+    /// Wire bytes received for the call that produced this decision.
+    #[serde(default)]
+    pub response_bytes: Option<usize>,
 }
 
 impl Decision {
     /// Build from a label plus its probability distribution.
     ///
     /// Rejects empty, label-absent, non-finite, negative, and all-zero
-    /// inputs with `Decode`. The returned decision starts with an empty
-    /// `question_id`; attach the point with [`with_question_id`](Self::with_question_id).
+    /// inputs with `Decode`. Stored weights are normalized to sum to
+    /// `1.0`, so unnormalized positive masses and `f32` rounding drift
+    /// cannot skew `confidence` or `certainty`. The returned decision
+    /// starts with an empty `question_id`; attach the point with
+    /// [`with_question_id`](Self::with_question_id).
     pub fn from_distribution(
         label: &str,
         distribution: Vec<(String, f64)>,
@@ -141,6 +152,10 @@ impl Decision {
                 "distribution mass {total} not positive"
             )));
         }
+        let distribution: Vec<(String, f64)> = distribution
+            .into_iter()
+            .map(|(label, p)| (label, p / total))
+            .collect();
         let mut sorted = distribution.clone();
         sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
         let top = sorted[0].1;
@@ -148,6 +163,8 @@ impl Decision {
         Ok(Self {
             label: label.to_string(),
             distribution,
+            request_bytes: None,
+            response_bytes: None,
             confidence: top,
             margin: (top - second).max(0.0),
             certainty: normalized_inverse_entropy(
@@ -305,6 +322,12 @@ pub enum ThresholdError {
 }
 
 impl ThresholdSet {
+    /// Checked constructor: bounds `[0,1]` and `act >= review`.
+    pub fn new(act: f64, review: f64) -> Result<Self, ThresholdError> {
+        let set = Self { act, review };
+        set.validate().map(|()| set)
+    }
+
     /// Check bounds (`[0,1]`) and ordering (`act >= review`).
     pub fn validate(&self) -> Result<(), ThresholdError> {
         for (name, v) in [("act", self.act), ("review", self.review)] {
@@ -352,6 +375,9 @@ pub enum Verdict {
 /// `Act`: it can ask for review, never act on invented confidence.
 #[must_use]
 pub fn decide_verdict(decision: &Decision, thresholds: &ThresholdSet) -> Verdict {
+    if thresholds.validate().is_err() || !decision.confidence.is_finite() {
+        return Verdict::Escalate;
+    }
     let verdict = if decision.confidence >= thresholds.act {
         Verdict::Act
     } else if decision.confidence >= thresholds.review {

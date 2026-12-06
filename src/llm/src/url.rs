@@ -87,9 +87,49 @@ fn canonical_host(host: &str, opts: HostEquivalence) -> String {
     }
 }
 
+/// Policy-typed host check: one enum, no bool-struct misuse.
+/// `DecisionBoundary` is the strict loopback gate for decision sends: exact
+/// loopback forms (`localhost` case-folded, `127.0.0.1`, `::1`) plus the
+/// documented full `127/8` range. `Transport` is the SSRF-range gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostPolicy {
+    /// Strict loopback gate for decision sends.
+    DecisionBoundary,
+    /// SSRF-range gate for general transport.
+    Transport,
+}
+
+impl HostPolicy {
+    fn equivalence(self) -> HostEquivalence {
+        match self {
+            Self::DecisionBoundary => HostEquivalence::EXACT_LOOPBACK,
+            Self::Transport => HostEquivalence::LOCAL_SSRF,
+        }
+    }
+
+    /// Check `host` is local under this policy.
+    #[must_use]
+    pub fn is_local(self, host: &str) -> bool {
+        match self {
+            Self::Transport => hosts_equivalent_with(host, "127.0.0.1", self.equivalence()),
+            Self::DecisionBoundary => {
+                let trimmed = host.trim();
+                let bare = trimmed
+                    .strip_prefix('[')
+                    .and_then(|s| s.strip_suffix(']'))
+                    .unwrap_or(trimmed);
+                let lower = bare.to_lowercase();
+                if lower == "localhost" || lower == "127.0.0.1" || lower == "::1" {
+                    return true;
+                }
+                is_loopback_ipv4(&lower)
+            }
+        }
+    }
+}
+
 /// Parameterized host equivalence: compare canonical forms under `opts`.
-/// Each side's current equivalence class is preserved by its own options
-/// (see [`HostEquivalence`]) — the classes are never merged.
+/// Prefer `HostPolicy::is_local`; this stays for compat.
 pub fn hosts_equivalent_with(a: &str, b: &str, opts: HostEquivalence) -> bool {
     canonical_host(a, opts) == canonical_host(b, opts)
 }
@@ -114,8 +154,11 @@ pub fn is_private_ip(host: &str) -> bool {
                 return v4.octets()[0] == 0;
             }
             std::net::IpAddr::V6(v6) => {
-                if v6.is_loopback() || v6.is_unspecified() {
+                if v6.is_loopback() {
                     return false;
+                }
+                if v6.is_unspecified() {
+                    return true;
                 }
                 if let Some(mapped) = v6.to_ipv4_mapped() {
                     if mapped.is_loopback() {
@@ -150,36 +193,49 @@ pub fn is_private_ip(host: &str) -> bool {
 /// Extract the host and optional port from a URL
 /// (`scheme://host[:port][/path]` → `(host, port)`).
 /// Scheme-less inputs pass through as `(input, None)`; bracket-aware: an
-/// IPv6 literal `[::1]` yields the inside (`::1`) plus its port, matching
-/// the router's `parse_bind_addr` host shape.
+/// IPv6 literal `[::1]` yields the inside (`::1`) plus its port. The
+/// authority is delimited before the first `/`, `?`, or `#`, and userinfo
+/// is stripped only inside that authority, so `@` in a path or query never
+/// changes the host. Unclosed brackets fail closed as `("", None)`.
 pub fn extract_host_and_port(url: &str) -> (&str, Option<&str>) {
     let Some(rest) = url.split("://").nth(1) else {
         return (url, None);
     };
-    // Strip userinfo (`user:pass@host`): the host follows the last `@`.
-    let rest = rest.rsplit('@').next().unwrap_or(rest);
-    if let Some(after) = rest.strip_prefix('[')
-        && let Some(end) = after.find(']')
-    {
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..auth_end];
+    // Strip userinfo (`user:pass@host`): the host follows the last `@`
+    // strictly inside the authority slice.
+    let hostport = authority.rsplit('@').next().unwrap_or(authority);
+    if let Some(after) = hostport.strip_prefix('[') {
+        let Some(end) = after.find(']') else {
+            return ("", None);
+        };
         let host = &after[..end];
+        if host.is_empty() {
+            return ("", None);
+        }
         let remainder = &after[end + 1..];
         if let Some(port) = remainder.strip_prefix(':') {
-            let port_end = port.find('/').unwrap_or(port.len());
-            let port = &port[..port_end];
-            if !port.is_empty() {
-                return (host, Some(port));
+            if port.is_empty() {
+                return (host, None);
             }
-        }
-        return (host, None);
-    }
-    let end = rest.find([':', '/']).unwrap_or(rest.len());
-    let host = &rest[..end];
-    if let Some(port) = rest[end..].strip_prefix(':') {
-        let port_end = port.find('/').unwrap_or(port.len());
-        let port = &port[..port_end];
-        if !port.is_empty() {
             return (host, Some(port));
         }
+        if remainder.is_empty() {
+            return (host, None);
+        }
+        return ("", None);
+    }
+    let end = hostport.find(':').unwrap_or(hostport.len());
+    let host = &hostport[..end];
+    if host.is_empty() {
+        return ("", None);
+    }
+    if let Some(port) = hostport[end..].strip_prefix(':') {
+        if port.is_empty() {
+            return (host, None);
+        }
+        return (host, Some(port));
     }
     (host, None)
 }

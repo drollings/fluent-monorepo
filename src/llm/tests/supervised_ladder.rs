@@ -421,3 +421,57 @@ fn pure_pipeline_supervises_render_decode_policy() {
     assert_eq!(outcome.decision.label, "B");
     assert_eq!(outcome.verdict, Verdict::Act);
 }
+
+#[test]
+fn refused_remote_send_leaves_cache_untouched() {
+    let cache = cache();
+    let transport = DecisionTransport::local_only();
+    let out = block_on(decide(
+        LadderInputs {
+            rule: None,
+            cache: &cache,
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker(),
+            transport: &transport,
+            base_url: "https://llm.example.invalid",
+            model_name: "m",
+            prompt: "hello".to_string(),
+            fallback: canned("FALLBACK"),
+        },
+        Supervision::Supervised,
+        |_| async move { Ok::<_, DecisionError>(canned("MODEL")) },
+    ));
+    assert!(
+        matches!(out, Err(DecisionError::Rejected(_))),
+        "refused remote send is terminal, got {out:?}"
+    );
+    assert!(cache.is_empty(), "refused send never touches cache LRU state");
+}
+
+#[test]
+fn model_decode_is_terminal() {
+    for supervision in [Supervision::Unsupervised, Supervision::Supervised] {
+        let err = block_on(decide(
+            LadderInputs {
+                rule: None,
+                cache: &cache(),
+                key: "k".to_string(),
+                cacheable: true,
+                breaker: &breaker(),
+                transport: &DecisionTransport::local_only(),
+                base_url: "http://127.0.0.1",
+                model_name: "m",
+                prompt: String::new(),
+                fallback: canned("FALLBACK"),
+            },
+            supervision,
+            |_| async move { Err::<Decision, _>(DecisionError::Decode("garbage".to_string())) },
+        ))
+        .expect_err("decode is terminal");
+        assert!(
+            matches!(err, DecisionError::Decode(_)),
+            "{supervision:?}"
+        );
+    }
+}

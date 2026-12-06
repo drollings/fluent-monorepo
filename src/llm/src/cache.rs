@@ -60,9 +60,59 @@ pub struct CachedResponse {
 // owned by `common_core::cache` — the sync-pure, `tokio`-free home — and
 // re-exported here so every existing `fluent_llm::cache::` path keeps
 // working unchanged.
-pub use common_core::cache::{
-    CacheAdmission, CacheIdentity, EmbeddingContentKey, ModelRequestKey, TtlPolicy, frame_parts,
-};
+pub use common_core::cache::{CacheAdmission, CacheIdentity, TtlPolicy, frame_parts};
+
+/// `(model, request_json)` identity: `"{model}:{sha256(request_json)}"`.
+/// The canonical single-part response-key format, pinned by goldens.
+/// (Moved here from `common_core::cache`: response keying is LLM-domain
+/// vocabulary. The old path keeps a deprecated alias until external
+/// consumers migrate.)
+#[derive(Debug, Clone, Copy)]
+pub struct ModelRequestKey<'a> {
+    /// Model scope: the same request under another model must miss.
+    pub model: &'a str,
+    /// Opaque request blob (needs no boundary markers: one part).
+    pub request_json: &'a str,
+}
+
+impl CacheIdentity for ModelRequestKey<'_> {
+    fn cache_key(&self) -> String {
+        format!(
+            "{}:{}",
+            self.model,
+            common_core::hash::sha256_hex(self.request_json.as_bytes())
+        )
+    }
+}
+
+/// Content-hash identity for immutable embedding vectors: hex of
+/// `content_hash_with_model(text, model)`, extended by an optional namespace
+/// (LoRA adapter) joined with a `\x00` separator that can never collide with
+/// a bare model name, so `None` keys stay byte-identical to unscoped ones.
+/// (Moved here from `common_core::cache`: embedding keying is LLM-domain
+/// vocabulary. The old path keeps a deprecated alias until external
+/// consumers migrate.)
+#[derive(Debug, Clone, Copy)]
+pub struct EmbeddingContentKey<'a> {
+    /// Model name scoping the content hash.
+    pub model: &'a str,
+    /// The embedded text.
+    pub text: &'a str,
+    /// Adapter namespace (`None` = default, unscoped).
+    pub namespace: Option<&'a str>,
+}
+
+impl CacheIdentity for EmbeddingContentKey<'_> {
+    fn cache_key(&self) -> String {
+        let model = match self.namespace {
+            Some(namespace) => format!("{}\x00{namespace}", self.model),
+            None => self.model.to_string(),
+        };
+        common_core::hash::hex_encode(&common_core::hash::content_hash_with_model(
+            self.text, &model,
+        ))
+    }
+}
 
 /// Raw key/value store behind `ResponseCache`. TTL and key format stay in
 /// `ResponseCache`; the backend only stores opaque entries under opaque

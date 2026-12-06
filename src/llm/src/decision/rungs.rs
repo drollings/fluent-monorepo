@@ -109,6 +109,15 @@ pub struct LadderInputs<'a> {
 /// fallback carriers): bounded by construction, asserted after the wave.
 pub const PREFIX_WAVE_SIZE: usize = 4;
 
+/// Terminal error predicate shared by both ladder drivers: only transport
+/// failure (`Unavailable`) skips to fallback. Permanent rejections and
+/// undecodable model output are task-value terminal in both walkers —
+/// a `Decode` that fell through would launder an unmeasured answer as a
+/// confident fallback trigger.
+pub(crate) fn is_terminal_error(error: &DecisionError) -> bool {
+    !matches!(error, DecisionError::Unavailable(_))
+}
+
 /// The model rung ([`ModelRung`]): breaker-gated async send with shared
 /// record/cache semantics. Single home for the outcome table both drivers use —
 /// `check` short-circuits an open breaker without sending; a success

@@ -143,35 +143,54 @@ where
     where
         Fut: std::future::Future<Output = Result<V, E>> + Send,
     {
+        self.get_or_compute_with_status(key, compute, admit)
+            .await
+            .map(|(value, _)| value)
+    }
+
+    /// Status-reporting singleflight: the flag is `true` when the value came
+    /// from the cache or a coalesced singleflight leader, `false` when this
+    /// caller's own `compute` future produced it.
+    pub async fn get_or_compute_with_status<Fut>(
+        &self,
+        key: K,
+        compute: Fut,
+        admit: impl Fn(&V) -> bool,
+    ) -> Result<(V, bool), E>
+    where
+        Fut: std::future::Future<Output = Result<V, E>> + Send,
+    {
+        enum Election {
+            Leader(Arc<Inflight>),
+            Waiter(Arc<Inflight>),
+        }
         loop {
             if let Some(hit) = self.get(&key) {
-                return Ok(hit);
+                return Ok((hit, true));
             }
-            let shared = match lock(&self.inflight).entry(key.clone()) {
+            let election = match lock(&self.inflight).entry(key.clone()) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     let shared = Arc::new(Inflight::new());
                     entry.insert(Arc::clone(&shared));
-                    None
+                    Election::Leader(shared)
                 }
-                std::collections::hash_map::Entry::Occupied(entry) => Some(Arc::clone(entry.get())),
+                std::collections::hash_map::Entry::Occupied(entry) => {
+                    Election::Waiter(Arc::clone(entry.get()))
+                }
             };
-            if let Some(shared) = shared {
-                let notified = shared.notify.notified();
-                tokio::pin!(notified);
-                notified.as_mut().enable();
-                if shared.published.load(Ordering::Acquire) {
+            let shared = match election {
+                Election::Waiter(shared) => {
+                    let notified = shared.notify.notified();
+                    tokio::pin!(notified);
+                    notified.as_mut().enable();
+                    if shared.published.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    notified.await;
                     continue;
                 }
-                notified.await;
-                continue;
-            }
-            // Leader election won above (this key maps to our slot), so the
-            // entry must still be ours here; a missing entry would mean the
-            // retire guard ran without us, which cannot happen on this path.
-            let shared = lock(&self.inflight)
-                .get(&key)
-                .map(Arc::clone)
-                .expect("AsyncLoadCache leader entry vanished mid-election");
+                Election::Leader(shared) => shared,
+            };
             let _retire = Retire {
                 table: &self.inflight,
                 key: key.clone(),
@@ -179,7 +198,7 @@ where
             };
             if let Some(hit) = self.get(&key) {
                 shared.published.store(true, Ordering::Release);
-                return Ok(hit);
+                return Ok((hit, true));
             }
             match compute.await {
                 Ok(value) => {
@@ -187,11 +206,11 @@ where
                         self.insert(key, value.clone());
                     }
                     shared.published.store(true, Ordering::Release);
-                    return Ok(value);
+                    return Ok((value, false));
                 }
                 outcome => {
                     shared.published.store(true, Ordering::Release);
-                    return outcome;
+                    return outcome.map(|value| (value, false));
                 }
             }
         }

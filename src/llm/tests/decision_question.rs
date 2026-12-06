@@ -222,3 +222,42 @@ fn duplicate_labels_rejected() {
         assert!(s.validate().is_err(), "{dupes}");
     }
 }
+
+#[test]
+fn try_from_ballot_rejects_embedded_commas() {
+    use fluent_llm::decision::{Ballot, QuestionError, QuestionSpec};
+    let base = || {
+        QuestionSpec::new()
+            .id("q".to_string())
+            .version(1)
+            .kind("choice".to_string())
+            .prompt_template("Pick.".to_string())
+            .options_csv("A,B".to_string())
+            .act_threshold(0.9)
+            .review_threshold(0.7)
+            .timeout_ms(1000)
+            .cacheable(false)
+            .build()
+    };
+    let err = base()
+        .try_from_ballot(Ballot {
+            labels: vec!["A,B".to_string(), "C".to_string()],
+            descriptions: Vec::new(),
+        })
+        .expect_err("label comma refused");
+    assert!(matches!(err, QuestionError::BadLabel(_)), "got {err:?}");
+    let err = base()
+        .try_from_ballot(Ballot {
+            labels: vec!["A".to_string(), "B".to_string()],
+            descriptions: vec!["x,y".to_string(), "z".to_string()],
+        })
+        .expect_err("description comma refused");
+    assert!(matches!(err, QuestionError::BadDescription(_)), "got {err:?}");
+    let ok = base()
+        .try_from_ballot(Ballot {
+            labels: vec!["A".to_string(), "B".to_string()],
+            descriptions: vec!["x".to_string(), "y".to_string()],
+        })
+        .expect("clean ballot builds");
+    assert!(ok.validate().is_ok());
+}

@@ -48,6 +48,9 @@ impl SyncJudge {
     /// (Never a runtime built for this one call.)
     #[must_use]
     pub fn new(client: LlmClient, cap: usize, queue_capacity: usize) -> Self {
+        if client.decider.decide_backend.is_some() {
+            return Self { client, pool: None };
+        }
         let pool = if tokio::runtime::Handle::try_current().is_ok() {
             DecidePool::new(
                 fluent_concurrency::tokio_runtime(),
@@ -160,7 +163,27 @@ impl SyncJudge {
 
     /// Blocking [`shutdown`](Self::shutdown) for synchronous owners.
     pub fn shutdown_blocking(self) {
-        common_core::runtime::block_on_shared(self.shutdown());
+        if tokio::runtime::Handle::try_current().is_ok() {
+            common_core::runtime::block_on(self.shutdown());
+        } else {
+            common_core::runtime::block_on_shared(self.shutdown());
+        }
+    }
+
+    /// Sync batched ladder over the async combinator: per-row rule and
+    /// cache hits resolve without dialing, misses share one backend batch
+    /// under a single breaker trial. The ambiguous current-thread context
+    /// is a typed refusal instead of a `block_on` panic.
+    pub fn decide_batch_with_ladder(
+        &self,
+        rules: &[Option<Decision>],
+        cache: &crate::decision::DecisionCache,
+        breaker: &crate::decision::DecisionBreaker,
+        backend: &dyn crate::decision::DecideBackend,
+        requests: Vec<DecideRequest>,
+    ) -> Result<Vec<crate::decision::BatchRungOutcome>, common_core::runtime::BridgeError> {
+        let fut = crate::decision::decide_batch_with_ladder(rules, cache, breaker, backend, requests);
+        common_core::runtime::block_on_checked(fut)
     }
 
     /// Fallible blocking shutdown: same as [`shutdown_blocking`](Self::shutdown_blocking)

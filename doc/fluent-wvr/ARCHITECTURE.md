@@ -26,3 +26,5 @@
   interior mutability inside the implementation.
 - `field_names` and `describe` are `&self` instance methods (object-safe
   through `dyn WvrComponent`); never `static fn`s.
+- `run_gated_blocking` contains panics on every runtime flavor, returning
+  `BlockingJoinError` instead of unwinding through the executor.

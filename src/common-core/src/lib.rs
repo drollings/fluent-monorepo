@@ -32,9 +32,15 @@ pub mod score;
 pub mod telemetry;
 
 pub use cache::{
-    ArcLoadCache, Budget, CacheAdmission, CacheIdentity, EmbeddingContentKey, LoadCache,
-    ModelRequestKey, TtlPolicy, evict_until_fit, eviction_order, eviction_score, frame_parts,
+    ArcLoadCache, Budget, CacheAdmission, CacheIdentity, LoadCache, TtlPolicy, eviction_order,
+    eviction_score, frame_parts,
 };
+// Deprecated shims (migration pending): re-exported with an explicit
+// allow so the deprecation fires at downstream use sites, not here.
+#[allow(deprecated)]
+pub use cache::{EmbeddingContentKey, ModelRequestKey};
+#[cfg(feature = "async-runtime")]
+pub use cache::evict_until_fit;
 
 #[cfg(feature = "fs")]
 pub mod config;
@@ -58,7 +64,6 @@ pub mod path;
 pub mod prelude;
 pub mod registry;
 pub mod retry;
-pub mod runtime;
 pub mod shell;
 pub mod shell_parser;
 pub mod sort;
@@ -104,10 +109,18 @@ pub use path::{
 };
 pub use registry::{ConcurrentRegistry, KeyedRegistry};
 pub use retry::{
-    PollResult, PollWithBackoff, Retryable, backoff_ms, capped_backoff_ms, capped_exp_backoff_ms,
-    retry_async, retry_with_retryable,
+    PollResult, Retryable, backoff_ms, capped_backoff_ms, capped_exp_backoff_ms,
 };
-pub use runtime::{block_on, block_on_shared};
+#[cfg(feature = "async-runtime")]
+pub use retry::PollWithBackoff;
+#[cfg(feature = "async-runtime")]
+pub use retry::{retry_async, retry_async_with_sleep, retry_with_retryable};
+#[cfg(feature = "async-runtime")]
+pub mod runtime;
+#[cfg(feature = "async-runtime")]
+pub use runtime::{
+    BridgeError, block_on, block_on_blocking_thread, block_on_checked, block_on_shared,
+};
 pub use shell::{CommandOutput, run_capture, run_command, run_shell_capture, shell_cmd};
 pub use sort::{dedup_sorted, sorted_by_vec, sorted_vec};
 pub use string::{

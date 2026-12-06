@@ -132,7 +132,7 @@ async fn credit_conserved_across_concurrent_returns() {
 /// A submitter blocked on exhausted credit still resolves when the pool
 /// drains: the drain waits out the in-flight snapshot instead of deadlocking.
 #[tokio::test]
-async fn drain_waits_out_credit_blocked_submitter() {
+async fn drain_rejects_credit_blocked_submitter() {
     // Two barrier rendezvous (never a notify gate, whose wakeup could be
     // lost): the first proves the worker picked the job up, the second
     // holds it parked until the drain is waiting.
@@ -164,7 +164,8 @@ async fn drain_waits_out_credit_blocked_submitter() {
     let blocked = tokio::spawn(async move { p.submit(2).await });
     tokio::time::sleep(Duration::from_millis(10)).await;
     assert!(pool.is_blocked(), "second submit blocked on credit");
-    // Drain waits out the parked snapshot instead of deadlocking.
+    // Drain rejects the parked submitter instead of letting it enqueue
+    // after shutdown started: close wakes it with `Closed` promptly.
     let p = Arc::clone(&pool);
     let draining = tokio::spawn(async move { p.drain().await });
     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -176,9 +177,12 @@ async fn drain_waits_out_credit_blocked_submitter() {
         .await
         .expect("drain returns")
         .expect("drain task joins");
-    blocked
-        .await
-        .expect("parked submitter resolves")
-        .expect("ok");
-    assert_eq!(ran.load(Ordering::SeqCst), 2, "both jobs ran");
+    assert!(
+        matches!(
+            blocked.await.expect("parked submitter resolves"),
+            Err(PoolError::Closed)
+        ),
+        "parked submitter fails closed"
+    );
+    assert_eq!(ran.load(Ordering::SeqCst), 1, "only the first job ran");
 }

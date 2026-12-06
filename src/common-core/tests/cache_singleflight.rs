@@ -282,3 +282,108 @@ fn waiter_in_window_on_loader_error_falls_back_individually() {
     );
     assert!(cache.get::<str>("k").is_some(), "success populates");
 }
+
+#[test]
+fn singleflight_error_reelects_instead_of_thundering() {
+    // First attempt fails, second succeeds: with re-election the storm
+    // must run exactly 2 loads and every waiter shares the success,
+    // instead of N concurrent fallback loads.
+    use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
+    use std::time::{Duration, Instant};
+    let loads = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicUsize::new(0));
+    let cache = Arc::new(
+        LoadCache::try_new(16, {
+            let loads = Arc::clone(&loads);
+            move |key: &String| {
+                let n = loads.fetch_add(1, Ordering::SeqCst) + 1;
+                if n == 1 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    Err::<String, String>("first fails".into())
+                } else if n == 2 {
+                    std::thread::sleep(Duration::from_millis(20));
+                    Ok(format!("v:{key}"))
+                } else {
+                    panic!("thundering herd: unexpected load #{n}");
+                }
+            }
+        })
+        .unwrap(),
+    );
+    let start = Arc::new(Barrier::new(8));
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let cache = Arc::clone(&cache);
+        let start = Arc::clone(&start);
+        let done = Arc::clone(&done);
+        handles.push(std::thread::spawn(move || {
+            start.wait();
+            let outcome = cache.get_or_load("k".to_string());
+            done.fetch_add(1, Ordering::SeqCst);
+            outcome
+        }));
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 8 {
+        assert!(Instant::now() <= deadline, "reelection storm hung");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut ok = 0;
+    let mut err = 0;
+    for h in handles {
+        match h.join().expect("storm thread") {
+            Ok(v) => {
+                assert_eq!(v, "v:k");
+                ok += 1;
+            }
+            Err(e) => {
+                assert_eq!(e, "first fails");
+                err += 1;
+            }
+        }
+    }
+    assert_eq!(err, 1, "exactly the first loader observes the first failure");
+    assert_eq!(ok, 7, "every waiter shares the reelected success");
+    assert_eq!(loads.load(Ordering::SeqCst), 2, "one failure plus one shared success");
+}
+
+#[test]
+fn singleflight_all_fail_terminates_promptly() {
+    // Every attempt fails: every waiter must receive an error and finish,
+    // with no deadlock and no unbounded spinning.
+    use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
+    use std::time::{Duration, Instant};
+    let loads = Arc::new(AtomicUsize::new(0));
+    let done = Arc::new(AtomicUsize::new(0));
+    let cache = Arc::new(
+        LoadCache::try_new(16, {
+            let loads = Arc::clone(&loads);
+            move |_: &String| {
+                loads.fetch_add(1, Ordering::SeqCst);
+                Err::<String, String>("always".into())
+            }
+        })
+        .unwrap(),
+    );
+    let start = Arc::new(Barrier::new(8));
+    let mut handles = Vec::new();
+    for _ in 0..8 {
+        let cache = Arc::clone(&cache);
+        let start = Arc::clone(&start);
+        let done = Arc::clone(&done);
+        handles.push(std::thread::spawn(move || {
+            start.wait();
+            assert!(cache.get_or_load("k".to_string()).is_err());
+            done.fetch_add(1, Ordering::SeqCst);
+        }));
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while done.load(Ordering::SeqCst) < 8 {
+        assert!(Instant::now() <= deadline, "all-fail storm hung");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for h in handles {
+        h.join().expect("storm thread");
+    }
+    assert!(cache.get::<str>("k").is_none(), "errors are never cached");
+}

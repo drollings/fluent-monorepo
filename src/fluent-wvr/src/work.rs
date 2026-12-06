@@ -310,6 +310,21 @@ impl WorkContext {
         self.outputs.set(key, value);
     }
 
+    /// Cooperative cancel flag backed by the typed store.
+    /// `register_async` work should poll this; sync `execute` must not block on it.
+    pub fn set_cancelled(&mut self) {
+        self.set("cancel", true);
+    }
+
+    /// True when `set_cancelled` was called.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.get::<bool>("cancel")
+            .as_deref()
+            .copied()
+            .unwrap_or(false)
+    }
+
     /// Read a typed value previously written with [`WorkContext::set`].
     ///
     /// Returns a shared `Arc` (no clone), or `None` if `key` is absent or

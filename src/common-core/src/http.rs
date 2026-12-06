@@ -20,6 +20,15 @@ pub fn ensure_tls_provider() {
     }
 }
 
+fn base_client_builder() -> reqwest::ClientBuilder {
+    ensure_tls_provider();
+    reqwest::Client::builder()
+        .user_agent(concat!("common-core/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(10))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+}
+
 /// Returns a process-wide shared `reqwest::Client` with sensible defaults.
 /// Amortizes TLS handshakes and connection pool setup across all callers.
 /// Proxy env is ignored (local inference never proxies) and redirects
@@ -27,15 +36,24 @@ pub fn ensure_tls_provider() {
 /// follow manually with a per-hop SSRF re-check.
 pub fn shared_http_client() -> &'static reqwest::Client {
     SHARED.get_or_init(|| {
-        ensure_tls_provider();
-        reqwest::Client::builder()
-            .user_agent(concat!("common-core/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(10))
+        base_client_builder()
             .timeout(Duration::from_secs(30))
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("build shared reqwest client")
+    })
+}
+
+/// Shared client without a client-level total timeout, for callers that
+/// enforce their own per-request `.timeout()` plus an outer
+/// `tokio::time::timeout` guard. Shares every other default with
+/// [`shared_http_client`]; only the 30s cap is omitted so long timeouts
+/// are honored instead of silently clipped.
+pub fn shared_http_client_no_timeout() -> &'static reqwest::Client {
+    static NO_TIMEOUT: OnceLock<reqwest::Client> = OnceLock::new();
+    NO_TIMEOUT.get_or_init(|| {
+        base_client_builder()
+            .build()
+            .expect("build shared no-timeout reqwest client")
     })
 }
 

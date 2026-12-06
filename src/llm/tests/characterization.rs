@@ -531,6 +531,8 @@ async fn native_body_carries_descriptions_as_criteria() {
     use crate::decision::{DecideRequest, DecisionKind, DecisionOption, batch_body};
 
     let request = DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: "Pick.".to_string(),
         state: "st".to_string(),
         question: "qq?".to_string(),
@@ -975,6 +977,8 @@ fn score_request(state: &str, question: &str) -> crate::decision::DecideRequest 
     use std::time::Duration;
 
     DecideRequest {
+        instructions: String::new(),
+        redacted: false,
         prompt: String::new(),
         state: state.to_string(),
         question: question.to_string(),

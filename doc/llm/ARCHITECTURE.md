@@ -55,11 +55,16 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
 - `sse.rs` — `drain_sse_lines(buffer, chunk)`: deferred-UTF8 SSE line drainer
   (moved in as owner; no deps).
 - `url.rs` — Endpoint hygiene. `UrlError`; `is_local_host/is_private_ip/
-  extract_host` (bracket-naive by contract) `validate_https_or_local_http/
-  chat_completions_url/derive_embeddings_url`; `HostEquivalence`
-  (`LOCAL_SSRF` treats any `127.` prefix as loopback; `EXACT_LOOPBACK` does
-  not) + `hosts_equivalent_with`. Dual classes are deliberate (DNS-spoof
-  note); `decision/transport` forks host parsing for this reason.
+  extract_host[_and_port]` (bracket-aware; the authority is delimited
+  before `/`, `?`, `#` and userinfo strips inside it only, so `@` in a
+  path never spoofs loopback; unclosed brackets fail closed)
+  `validate_https_or_local_http/ chat_completions_url/derive_embeddings_url/
+  systemone_url/embeddings_url`; `HostEquivalence` (`LOCAL_SSRF` treats
+  any `127.` prefix as loopback; `EXACT_LOOPBACK` does not) +
+  `hosts_equivalent_with`; `HostPolicy::{DecisionBoundary, Transport}`
+  (the boundary folds case, strips brackets, and covers the documented
+  `127/8` range). Dual classes are deliberate (DNS-spoof note);
+  `decision/transport` reuses `HostPolicy` instead of forking parsing.
 
 ### Embedding plane
 
@@ -68,8 +73,10 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   `BatchEmbedding` (`flat/count/dims`, `vector` panicking vs `try_vector`
   checked); `validate_embed_batch/check_embed_batch_output/block_on_provider`;
   `NoopEmbedding` (dims-0 sentinel), `OllamaEmbedding`
-  (`with_client/embed_raw`), `OpenAiEmbedding`
-  (`with_client`, plus private `request_body`/`embeddings_url`), `CachedEmbeddingProvider<T>`
+  (`with_client/embed_raw`), `OpenAiEmbedding` (`with_client`,
+  `builder()` → `OpenAiEmbeddingConfig` (optional key, chunked
+  `max_batch_size`, `probe_dimensions_async`), plus private
+  `request_body`/`embeddings_url`), `CachedEmbeddingProvider<T>`
   (`new/new_with_limit/with_adapter/adapter`; dedup+shard cache fan-out);
   `do_http_post_async/do_http_post/parse_float_array` (private helpers) +
   `parse_ollama_response[_batch]/parse_openai_response[_batch]/
@@ -189,13 +196,15 @@ Facade `decision/mod.rs` re-exports all submodules.
   reasoning_hijack)` + `read/degrades_to_text`; `DecisionAudit/
   PreparedPrompt` (redacted prompt text + audit flag); `DecisionTransport` (`local_only/
   with_allow_remote/with_redact/with_audit/redact_text/prepare/policy_id/
-  validate_ballot_stability`, localhost-only by default; labels must be
-  invariant under the configured hook or the request is refused). Own
-  `endpoint_host/is_exact_loopback` forked from `crate::url` (SSRF-range note
-  in comments).
+  validate_ballot_stability/check_endpoint`, localhost-only by default
+  (`DecisionBoundary`: case-folded `localhost`, exact `127.0.0.1`/`::1`
+  plus the documented `127/8` range); labels must be invariant under the
+  configured hook or the request is refused). Host parsing delegates to
+  `crate::url` (`extract_host`, `HostPolicy`) — no second parser.
 - `decision/cache.rs` — `CacheKeyInput` + `key` (framed `blake3_hex`; binds
-  wire state/question/prompt, options/descriptions/kind, endpoint/model,
-  extras, think, redaction policy, and caller fingerprint);
+  wire state/question/prompt, options/descriptions/kind, endpoint (backend
+  `cache_identity` when set, else base URL)/model, extras, think, redaction
+  policy, and caller fingerprint);
   `DecisionCache
   (get_or_decide/get/insert/len/is_empty/capacity)` over
   `fluent_concurrency::cache::AsyncLoadCache` (singleflight election owned
@@ -204,11 +213,15 @@ Facade `decision/mod.rs` re-exports all submodules.
 - `decision/ladder.rs` — Canonical composition example:
   `decide_with_ladder(rule/cache/key/cacheable/breaker/model/fallback
   fallback)` via `fluent_wvr::ladder::first_accept_in_order`
-  (`Unavailable` skips, only `Rejected` terminal, degraded never cached).
+  (`Unavailable` skips, `Rejected`/`Decode` terminal, degraded never cached);
+  `decide_batch_with_ladder` (batched: per-row rule/cache hits first, one
+  backend batch under one RAII `TrialGuard`, `BatchRungOutcome` per row).
   Private `Rung` enum drives the walk.
 - `decision/decode.rs` — `decode_choice/decode_score/decode_noul` over
-  `content.logprobs.top_logprobs` (variant-sum over space/case; all-labels-
-  must-appear else text fallback at 0.5/degraded prior; score needs ≥2 rungs;
+  `content.logprobs.top_logprobs` (variant-sum over space/case; strict
+  all-labels-must-appear else text fallback at 0.5/degraded prior, with
+  opt-in `DecodePolicy` partial admission gated on `allowed_token_mass`
+  plus a provable-top-1 residual check; score needs ≥2 rungs;
   noul fixed `Yes/No`); one `match_core` (exact then ASCII case-insensitive
   closed-enum match, fail-closed `None`) behind two normalizations —
   public `match_text_label` (trim both ends) and private token-level
@@ -304,7 +317,12 @@ Facade `decision/mod.rs` re-exports all submodules.
   `SystemOneBackend` (bounded classifier over shared `state` + named
   `choice`/`score`/`noul` questions) mapped onto the `DecideBackend` seam,
   so decision points never send chat-completion JSON to a non-generative
-  model. Loopback-only transport by default.
+  model. Loopback-only transport by default. `SystemOneConfig` (bounded
+  `max_concurrent_groups`, `max_attempts` retry, `probe_kind`,
+  `ScoreWireSchema::{Canonical, ValueLabel}`); template delivery via
+  `DecideRequest::instructions` (never duplicating `state`); per-call
+  `request_bytes`/`response_bytes` telemetry; `cache_identity` returns the
+  normalized endpoint; single redaction through the shared transport flag.
 
 ### Utilities
 

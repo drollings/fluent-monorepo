@@ -90,6 +90,10 @@ impl DecisionBreaker {
     /// Gate a send: `Unavailable` when open, without sending. The first
     /// call past the cooldown takes the single half-open trial.
     ///
+    /// Prefer [`acquire_trial`](Self::acquire_trial) at call sites that may
+    /// panic or cancel mid-send: the guard releases the trial on drop, while
+    /// a `check` + manual `record_*` pair wedges half-open on panic.
+    ///
     /// ```rust
     /// use fluent_llm::decision::DecisionBreaker;
     ///
@@ -101,7 +105,11 @@ impl DecisionBreaker {
         self.transition().map(|_| ())
     }
 
-    pub(crate) fn acquire_trial(&self) -> Result<TrialGuard<'_>, DecisionError> {
+    /// Admit one send as a RAII trial: the guard resolves through exactly
+    /// one terminal `record_*`, and a dropped (panicked or canceled) trial
+    /// releases without counting a failure, so the next caller gets a
+    /// fresh trial instead of wedging forever.
+    pub fn acquire_trial(&self) -> Result<TrialGuard<'_>, DecisionError> {
         self.transition().map(|token| TrialGuard {
             breaker: self,
             token,
@@ -169,7 +177,7 @@ impl DecisionBreaker {
     /// again exactly one trial. Only the exact generation releases —
     /// a guard that never owned a trial (`None`) never touches a live
     /// one. Terminal paths (`record_*`) already resolve the trial.
-    pub(crate) fn release_trial_token(&self, generation: u64) {
+    pub fn release_trial_token(&self, generation: u64) {
         let mut state = lock(&self.state);
         if state.half_open && state.trial_generation == generation {
             state.half_open = false;
@@ -182,23 +190,31 @@ impl DecisionBreaker {
 /// terminal accounting per trial — a dropped (canceled) trial never
 /// counts as a transport failure, and a tokenless guard never clears
 /// a live trial it did not acquire.
-pub(crate) struct TrialGuard<'a> {
+/// Half-open trial ownership: admitted by `acquire_trial`, released on
+/// drop unless a terminal `record_*` already resolved it. Exactly one
+/// terminal accounting per trial — a dropped (canceled) trial never
+/// counts as a transport failure, and a tokenless guard never clears
+/// a live trial it did not acquire.
+pub struct TrialGuard<'a> {
     breaker: &'a DecisionBreaker,
     token: Option<u64>,
 }
 
 impl TrialGuard<'_> {
-    pub(crate) fn record_success(mut self) {
+    /// Resolve the trial as a success: reset the count, close the breaker.
+    pub fn record_success(mut self) {
         self.token = None;
         self.breaker.record_success();
     }
 
-    pub(crate) fn record_transport_failure(mut self) {
+    /// Resolve the trial as a transport failure: count toward the trip.
+    pub fn record_transport_failure(mut self) {
         self.token = None;
         self.breaker.record_transport_failure();
     }
 
-    pub(crate) fn record_permanent(mut self) {
+    /// Resolve the trial as permanent (rejection or decode): reset without tripping.
+    pub fn record_permanent(mut self) {
         self.token = None;
         self.breaker.record_permanent();
     }

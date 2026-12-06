@@ -221,9 +221,13 @@ impl Scope {
         self.closed = true;
         self.tasks.abort_all();
         // Dropping the JoinSet also aborts any tasks still in flight.
-        // Aborted tasks are guaranteed not to make progress past their
-        // next yield point.
         self.tasks = tokio::task::JoinSet::new();
+    }
+
+    /// Never-panicking abandon: abort without drain or report.
+    /// Use in `Drop` paths where `close` cannot run.
+    pub fn close_abandon(&mut self) {
+        self.close_sync();
     }
 
     /// Gracefully shuts down: waits up to `timeout` for tasks to complete,

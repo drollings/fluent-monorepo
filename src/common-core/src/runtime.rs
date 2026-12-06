@@ -100,6 +100,10 @@ pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
 ///   worker pool services everything they spawn, so N concurrent bridges make
 ///   progress together instead of queueing.
 ///
+/// Calling this inside an active Tokio runtime panics (the shared handle
+/// cannot block an async driver); new call sites that may run in async
+/// context must use [`block_on_checked`] instead.
+///
 /// The worker pool is sized for servicing spawned continuations, not for CPU
 /// parallelism — concurrency of the work itself is the caller's limiter's job.
 pub fn block_on_shared<F: std::future::Future>(fut: F) -> F::Output {

@@ -160,31 +160,10 @@ fn endpoint_host(base_url: &str) -> &str {
     crate::url::extract_host(base_url)
 }
 
-/// Exact-loopback identity for the send boundary: only canonical loopback
-/// forms (plus numeric `127/8` quads) send unredacted. The shared
-/// SSRF-range class treats any `127.`-prefixed name as loopback, so a DNS
-/// name like `127.0.0.1.evil.example` (attacker-resolved, not loopback)
-/// would pass — the decision boundary must not trust DNS structure.
-///
-/// Delegates the canonical-three check to the shared
-/// `hosts_equivalent_with(EXACT_LOOPBACK)` primitive; the pre-normalization
-/// (trim, bracket-strip, case-fold) preserves this boundary's contract, and
-/// the numeric `127/8` range check preserves the documented range semantics
-/// that the trim-only `EXACT_LOOPBACK` class deliberately omits.
+/// Exact-loopback identity for the send boundary.
+/// Delegates to `HostPolicy::DecisionBoundary`.
 fn is_exact_loopback(host: &str) -> bool {
-    let normalized = host
-        .trim()
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_lowercase();
-    if crate::url::hosts_equivalent_with(
-        &normalized,
-        "127.0.0.1",
-        crate::url::HostEquivalence::EXACT_LOOPBACK,
-    ) {
-        return true;
-    }
-    crate::url::is_loopback_ipv4(&normalized)
+    crate::url::HostPolicy::DecisionBoundary.is_local(host)
 }
 
 /// Process-wide source of redaction-policy identities. Policy IDs are
@@ -384,7 +363,9 @@ impl DecisionTransport {
 /// Runs the transport gate (`prepare`) over the prompt: local-only without a
 /// hook is byte-identical passthrough, while a configured hook redacts before
 /// any send. A refusal (`Rejected`) surfaces as a `WorkError`, never a
-/// sanitized value and never a retryable signal.
+/// sanitized value and never a retryable signal. The redacted text travels
+/// through the context's typed [`OutputStore`](fluent_wvr::OutputStore)
+/// (`ctx.outputs`), never a JSON round-trip.
 ///
 /// ```rust
 /// use fluent_llm::decision::{DecisionTransport, SanitizeUnit};
@@ -398,8 +379,9 @@ impl DecisionTransport {
 /// let mut ctx = WorkContext::default();
 /// ctx.set("prompt".to_string(), "hello".to_string());
 /// let out = unit.execute(&ctx).expect("sanitize");
-/// let text: String = out.data_ref().expect("redacted");
-/// assert_eq!(text, "hello");
+/// assert!(out.success);
+/// let text = ctx.get::<String>("redacted").expect("redacted");
+/// assert_eq!(text.as_str(), "hello");
 /// ```
 pub struct SanitizeUnit {
     transport: DecisionTransport,
@@ -448,7 +430,10 @@ impl fluent_wvr::WvrWorkUnit for SanitizeUnit {
             .transport
             .prepare(&self.base_url, &self.model, prompt.clone())
         {
-            Ok(prepared) => fluent_wvr::WorkOutput::typed("redacted", &prepared.text),
+            Ok(prepared) => {
+                ctx.outputs.set("redacted", prepared.text);
+                Ok(fluent_wvr::WorkOutput::ok("redacted"))
+            }
             Err(error) => Err(fluent_wvr::WorkError::execution_display(error.to_string())),
         }
     }

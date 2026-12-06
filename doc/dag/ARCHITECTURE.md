@@ -27,4 +27,4 @@
 - `NarrowOne` without a `CapabilityInterner` is a typed error, never a panic.
 - Narrowing losers are recorded in a rejected set; the final closure skips them (no include-all leak through alternate paths). Rejection is per (consumer, capability) binding: independently required targets stay runnable, and the recorded winning edges — not re-derived provider matches — order the final Kahn sort.
 - Deterministic output: candidates sort by name before filtering; the narrowing fixpoint visits targets in sorted bit-index order.
-- Fast path: zero contested capabilities delegates straight to Kahn's, reusing the discovery closure when no version exclusions apply and the resolver is lenient (strict mode recomputes so missing dependencies still fail closed).
+- Fast path: zero contested capabilities delegates straight to Kahn's, reusing the discovery closure when no version exclusions apply and the resolver is lenient (strict mode recomputes so missing dependencies still fail closed). A transitive abstract node with competing providers for its self-named capability also disables the fast path (seed-only checks would miss it).

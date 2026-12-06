@@ -1289,3 +1289,62 @@ fn test_narrow_one_implicit_name_parity_strict_lenient() {
         );
     }
 }
+
+#[test]
+fn narrow_one_keeps_loser_for_uncontested_capability() {
+    // A target that loses one capability contest stays eligible for the
+    // capabilities it still provides: P2 loses C1 to the essential P1 but
+    // is the sole provider of C2, so the plan must contain both providers
+    // with P1 ordering C1 and P2 ordering C2.
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    let entries: &[Entry<'_>] = &[
+        (0, "p1", TargetType::File, &[], &["c1"], true),
+        (1, "mid", TargetType::File, &["c2"], &["mid"], false),
+        (2, "p2", TargetType::File, &[], &["c1", "c2"], false),
+        (3, "app", TargetType::File, &["c1", "mid"], &[], false),
+    ];
+    register_targets(&mut reg, &caps, entries);
+    let plan = DependencyResolver::with_narrowing(&reg, &caps)
+        .resolve(&["app"])
+        .expect("narrow one resolves");
+    for name in ["p1", "p2", "mid", "app"] {
+        assert!(
+            plan.target_names.contains(&name.to_string()),
+            "plan keeps {name}: {:?}",
+            plan.target_names
+        );
+    }
+    let pos = |name: &str| plan.target_names.iter().position(|n| n == name).unwrap();
+    assert!(pos("p1") < pos("app"), "p1 orders c1: {:?}", plan.target_names);
+    assert!(pos("p2") < pos("mid"), "p2 orders c2: {:?}", plan.target_names);
+}
+
+#[test]
+fn narrow_one_selects_transitive_abstract_provider() {
+    // A concrete seed depending through a single-provider chain on an
+    // abstract node must still narrow the abstract node's contested
+    // self-named capability: only the essential ToolFast is selected.
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    let entries: &[Entry<'_>] = &[
+        (0, "toolfast", TargetType::File, &[], &["tool"], true),
+        (1, "toolslow", TargetType::File, &[], &["tool"], false),
+        (2, "tool", TargetType::Abstract, &[], &["k"], false),
+        (3, "app", TargetType::File, &["k"], &[], false),
+    ];
+    register_targets(&mut reg, &caps, entries);
+    let plan = DependencyResolver::with_narrowing(&reg, &caps)
+        .resolve(&["app"])
+        .expect("narrow one resolves");
+    assert!(
+        plan.target_names.contains(&"toolfast".to_string()),
+        "essential provider selected: {:?}",
+        plan.target_names
+    );
+    assert!(
+        !plan.target_names.contains(&"toolslow".to_string()),
+        "losing provider excluded: {:?}",
+        plan.target_names
+    );
+}

@@ -15,19 +15,62 @@ use serde_json::{Value, json};
 
 use crate::decision::backend::{BatchFuture, DecideBackend, DecideRequest};
 use crate::decision::transport::DecisionTransport;
-use crate::decision::{Decision, DecisionError, DecisionKind};
+use crate::decision::{Decision, DecisionError, DecisionKind, DecisionProbe};
+
+/// Score criteria wire dialect: the canonical shape this backend has
+/// always sent, plus the legacy value/label compatibility shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScoreWireSchema {
+    /// `criteria: [{score, description}]` (and legend entries keyed the
+    /// same way).
+    #[default]
+    Canonical,
+    /// `criteria: [{value, label}]` for endpoints that speak the legacy
+    /// value/label shape. Responses parse either key spelling.
+    ValueLabel,
+}
+
+/// Tuning for [`SystemOneBackend`]: bounded concurrency, retry budget,
+/// probe question kind, and score wire dialect.
+#[derive(Debug, Clone, bon::Builder)]
+pub struct SystemOneConfig {
+    /// Cap on concurrent distinct-state group POSTs (default 8).
+    #[builder(default = 8)]
+    pub max_concurrent_groups: usize,
+    /// Total POST attempts per group, first try included (default 2).
+    #[builder(default = 2)]
+    pub max_attempts: u32,
+    /// Question kind for [`SystemOneBackend::probe`] (default Noul).
+    #[builder(default = crate::decision::DecisionKind::Noul)]
+    pub probe_kind: crate::decision::DecisionKind,
+    /// Score criteria wire dialect (default Canonical).
+    #[builder(default = ScoreWireSchema::Canonical)]
+    pub score_schema: ScoreWireSchema,
+}
+
+/// One guarded POST round trip: the parsed body plus the wire byte
+/// sizes that produced the decision.
+struct PostOutcome {
+    body: Value,
+    request_bytes: usize,
+    response_bytes: usize,
+}
 
 /// Native systemone decision backend.
 #[derive(Clone)]
 pub struct SystemOneBackend {
     base_url: String,
     transport: DecisionTransport,
+    config: SystemOneConfig,
+    limiter: std::sync::Arc<fluent_concurrency::pool::Limiter>,
+    normalized_endpoint: String,
 }
 
 impl std::fmt::Debug for SystemOneBackend {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SystemOneBackend")
             .field("base_url", &self.base_url)
+            .field("config", &self.config)
             .finish_non_exhaustive()
     }
 }
@@ -37,9 +80,38 @@ impl SystemOneBackend {
     /// the caller installs an explicit remote transport.
     #[must_use]
     pub fn new(base_url: impl Into<String>, transport: DecisionTransport) -> Self {
+        let base_url = base_url.into();
+        let normalized_endpoint = Self::endpoint(&base_url);
         Self {
-            base_url: base_url.into(),
+            base_url,
             transport,
+            config: SystemOneConfig::builder().build(),
+            limiter: std::sync::Arc::new(fluent_concurrency::pool::Limiter::new(
+                SystemOneConfig::builder().build().max_concurrent_groups.max(1),
+            )),
+            normalized_endpoint,
+        }
+    }
+
+    /// Build a backend with explicit tuning (same semantics as
+    /// [`new`](Self::new); see [`SystemOneConfig`] for the defaults).
+    #[must_use]
+    pub fn with_config(
+        base_url: impl Into<String>,
+        transport: DecisionTransport,
+        config: SystemOneConfig,
+    ) -> Self {
+        let base_url = base_url.into();
+        let normalized_endpoint = Self::endpoint(&base_url);
+        let limiter = std::sync::Arc::new(fluent_concurrency::pool::Limiter::new(
+            config.max_concurrent_groups.max(1),
+        ));
+        Self {
+            base_url,
+            transport,
+            config,
+            limiter,
+            normalized_endpoint,
         }
     }
 
@@ -51,7 +123,7 @@ impl SystemOneBackend {
         crate::url::systemone_url(base_url)
     }
 
-    async fn post(&self, requests: &[DecideRequest]) -> Result<Value, DecisionError> {
+    async fn post(&self, requests: &[DecideRequest]) -> Result<PostOutcome, DecisionError> {
         if requests.is_empty() {
             return Err(DecisionError::Rejected("empty decision batch".to_string()));
         }
@@ -61,56 +133,79 @@ impl SystemOneBackend {
             self.transport.validate_ballot_stability(request)?;
         }
         // Scrub clones so direct backend callers that bypass Decider still
-        // redact; Decider already scrubbed, and hooks are idempotent passes.
-        // Ballot labels are preserved by `redact_request` (identity, never
-        // scrubbed), so the wire ballot matches the requested one.
+        // redact; requests the Decider already scrubbed carry the flag and
+        // are not scrubbed twice. Ballot labels are preserved by
+        // `redact_request` (identity, never scrubbed), so the wire ballot
+        // matches the requested one.
         let scrubbed: Vec<DecideRequest> = requests
             .iter()
             .cloned()
             .map(|mut request| {
-                self.transport.redact_request(&mut request);
+                if !request.redacted {
+                    self.transport.redact_request(&mut request);
+                    request.redacted = true;
+                }
                 request
             })
             .collect();
         let first = &scrubbed[0];
-        // Endpoint policy applies once, before network I/O. The audit is
-        // emitted after the body is built so `sent_bytes` names what the
-        // POST actually carries, not just the shared state.
+        // Endpoint policy applies once, before network I/O.
         let (host, remote) = self.transport.check_endpoint(&self.base_url)?;
-        let state = self.transport.redact_text(&first.state);
-        let body = batch_body(&state, &scrubbed);
-        if remote {
-            let sent_bytes = serde_json::to_vec(&body).map_or(0, |bytes| bytes.len());
-            self.transport.audit_send(&first.model, host, sent_bytes);
-        }
+        let body = batch_body_with_schema(&first.state, &scrubbed, self.config.score_schema);
+        let sent_bytes = serde_json::to_vec(&body).map_or(0, |bytes| bytes.len());
         let url = Self::endpoint(&self.base_url);
-        let response = common_core::http::shared_http_client()
-            .post(&url)
-            .timeout(first.timeout.max(std::time::Duration::from_millis(1)))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|error| DecisionError::Unavailable(error.to_string()))?;
-        let status = response.status();
-        if status == reqwest::StatusCode::NOT_IMPLEMENTED
-            || status == reqwest::StatusCode::METHOD_NOT_ALLOWED
-        {
-            return Err(DecisionError::Rejected(
-                "systemone endpoint unsupported (model is not a decision model)".to_string(),
-            ));
-        }
-        if status.is_server_error() {
-            return Err(DecisionError::Unavailable(format!(
-                "systemone HTTP {status}"
-            )));
-        }
-        if !status.is_success() {
-            return Err(DecisionError::Rejected(format!("systemone HTTP {status}")));
-        }
-        response
-            .json::<Value>()
-            .await
-            .map_err(|error| DecisionError::Decode(format!("systemone body: {error}")))
+        let timeout = first.timeout.max(std::time::Duration::from_millis(1));
+        let max_attempts = self.config.max_attempts.max(1);
+        // One audit per attempted send, including retries: each attempt
+        // gets its own call id. Loopback never audits.
+        let outcome = common_core::retry::retry_async(
+            max_attempts,
+            100,
+            50,
+            DecisionError::is_retryable,
+            || async {
+                if remote {
+                    self.transport.audit_send(&first.model, host.clone(), sent_bytes);
+                }
+                let response = common_core::http::shared_http_client()
+                    .post(&url)
+                    .timeout(timeout)
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|error| DecisionError::Unavailable(error.to_string()))?;
+                let status = response.status();
+                if status == reqwest::StatusCode::NOT_IMPLEMENTED
+                    || status == reqwest::StatusCode::METHOD_NOT_ALLOWED
+                {
+                    return Err(DecisionError::Rejected(
+                        "systemone endpoint unsupported (model is not a decision model)"
+                            .to_string(),
+                    ));
+                }
+                if status.is_server_error() {
+                    return Err(DecisionError::Unavailable(format!("systemone HTTP {status}")));
+                }
+                if !status.is_success() {
+                    return Err(DecisionError::Rejected(format!("systemone HTTP {status}")));
+                }
+                let text = response
+                    .text()
+                    .await
+                    .map_err(|error| DecisionError::Unavailable(error.to_string()))?;
+                Ok((text, sent_bytes))
+            },
+        )
+        .await?;
+        let (text, sent) = outcome;
+        let response_bytes = text.len();
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|error| DecisionError::Decode(format!("systemone body: {error}")))?;
+        Ok(PostOutcome {
+            body: value,
+            request_bytes: sent,
+            response_bytes,
+        })
     }
 }
 
@@ -125,12 +220,50 @@ impl DecideBackend for SystemOneBackend {
     ) -> Pin<Box<dyn Future<Output = Result<Decision, DecisionError>> + Send + '_>> {
         Box::pin(async move {
             let started = Instant::now();
-            let body = self.post(std::slice::from_ref(&request)).await?;
-            let answer = body
+            let outcome = self.post(std::slice::from_ref(&request)).await?;
+            let answer = outcome
+                .body
                 .get("answers")
                 .and_then(|answers| answers.get("q1"))
                 .ok_or_else(|| DecisionError::Decode("missing answers.q1".to_string()))?;
-            decision_from_answer(answer, &request, started.elapsed().as_millis() as u64)
+            let mut decision =
+                decision_from_answer(answer, &request, started.elapsed().as_millis() as u64)?;
+            decision.request_bytes = Some(outcome.request_bytes);
+            decision.response_bytes = Some(outcome.response_bytes);
+            Ok(decision)
+        })
+    }
+
+    fn cache_identity(&self) -> Option<&str> {
+        Some(&self.normalized_endpoint)
+    }
+
+    fn probe(
+        &self,
+        model: &str,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<DecisionProbe>, DecisionError>> + Send + '_>>
+    {
+        let backend = self;
+        let model = model.to_string();
+        Box::pin(async move {
+            let support = backend.probe_native(&model).await;
+            Ok(Some(match support {
+                SystemOneSupport::Supported => DecisionProbe {
+                    logprobs: true,
+                    top_entries: 10,
+                    reasoning_hijack: false,
+                },
+                SystemOneSupport::Unsupported { .. } => DecisionProbe {
+                    logprobs: false,
+                    top_entries: 0,
+                    reasoning_hijack: false,
+                },
+                SystemOneSupport::Unreachable { .. } => DecisionProbe {
+                    logprobs: false,
+                    top_entries: 0,
+                    reasoning_hijack: true,
+                },
+            }))
         })
     }
 
@@ -158,15 +291,27 @@ impl DecideBackend for SystemOneBackend {
                 }
             }
             let total: usize = groups.iter().map(Vec::len).sum();
-            let mut slots: Vec<Option<Result<Decision, DecisionError>>> =
-                (0..total).map(|_| None).collect();
-            for group in &groups {
+            // Distinct-state groups run concurrently under the limiter so
+            // large fan-outs cannot flood the server; slot order is
+            // preserved by decoding back into the indexed slots.
+            let rounds = futures_util::future::join_all(groups.iter().map(|group| {
+                let backend = self;
                 let wire: Vec<DecideRequest> =
                     group.iter().map(|(_, request)| request.clone()).collect();
-                let started = Instant::now();
-                let body = self.post(&wire).await;
-                let elapsed = started.elapsed().as_millis() as u64;
-                decode_group_answers(body, group, elapsed, &mut slots);
+                async move {
+                    let started = Instant::now();
+                    let outcome = backend
+                        .limiter
+                        .run(|| async move { backend.post(&wire).await })
+                        .await;
+                    (outcome, started.elapsed().as_millis() as u64)
+                }
+            }))
+            .await;
+            let mut slots: Vec<Option<Result<Decision, DecisionError>>> =
+                (0..total).map(|_| None).collect();
+            for (group, (outcome, elapsed)) in groups.iter().zip(rounds) {
+                decode_group_answers(outcome, group, elapsed, &mut slots);
             }
             slots
                 .into_iter()
@@ -194,16 +339,25 @@ pub enum SystemOneSupport {
 }
 
 impl SystemOneBackend {
-    /// Probe native decision support with one minimal `noul` question.
-    /// Reuses the guarded POST path; no second HTTP client.
+    /// Probe native decision support with one minimal question of the
+    /// configured [`SystemOneConfig::probe_kind`]. Reuses the guarded POST
+    /// path; no second HTTP client.
     pub async fn probe(&self, model: &str) -> SystemOneSupport {
+        self.probe_native(model).await
+    }
+
+    /// Probe with the configured kind spelled out (the [`DecideBackend`]
+    /// seam delegates here).
+    pub async fn probe_native(&self, model: &str) -> SystemOneSupport {
         let request = DecideRequest {
+            instructions: String::new(),
+            redacted: false,
             prompt: "probe".to_string(),
             state: "probe".to_string(),
             question: String::new(),
             question_id: String::new(),
             options: Vec::new(),
-            kind: DecisionKind::Noul,
+            kind: self.config.probe_kind,
             version: 0,
             timeout: crate::timeouts::PerAttemptTimeout::DURATION,
             model: model.to_string(),
@@ -221,10 +375,25 @@ impl SystemOneBackend {
 /// Build the batched wire body. Pure and testable.
 #[must_use]
 pub fn batch_body(state: &str, requests: &[DecideRequest]) -> Value {
+    batch_body_with_schema(state, requests, ScoreWireSchema::Canonical)
+}
+
+/// [`batch_body`] with an explicit score wire dialect.
+#[must_use]
+pub fn batch_body_with_schema(
+    state: &str,
+    requests: &[DecideRequest],
+    schema: ScoreWireSchema,
+) -> Value {
     let questions: serde_json::Map<String, Value> = requests
         .iter()
         .enumerate()
-        .map(|(index, request)| (format!("q{}", index + 1), question_body(request)))
+        .map(|(index, request)| {
+            (
+                format!("q{}", index + 1),
+                question_body(request, schema),
+            )
+        })
         .collect();
     json!({
         "model": requests.first().map_or("", |request| request.model.as_str()),
@@ -233,11 +402,17 @@ pub fn batch_body(state: &str, requests: &[DecideRequest]) -> Value {
     })
 }
 
-fn question_body(request: &DecideRequest) -> Value {
-    let instructions = if request.question.trim().is_empty() {
-        request.prompt.clone()
-    } else {
+fn question_body(request: &DecideRequest, schema: ScoreWireSchema) -> Value {
+    // Template delivery without state duplication: the spec renderer
+    // carries `prompt_template` + `question` in `instructions` (never the
+    // shared state, which rides top-level). Legacy raw callers leave it
+    // empty and fall back to `question`, then `prompt`.
+    let instructions = if !request.instructions.trim().is_empty() {
+        request.instructions.clone()
+    } else if !request.question.trim().is_empty() {
         request.question.clone()
+    } else {
+        request.prompt.clone()
     };
     match request.kind {
         DecisionKind::Choice => {
@@ -273,14 +448,21 @@ fn question_body(request: &DecideRequest) -> Value {
                     .enumerate()
                     .map(|(index, option)| {
                         let score = option.label.parse::<f64>().unwrap_or(index as f64);
-                        json!({
-                            "score": score,
-                            "description": if option.description.trim().is_empty() {
-                                option.label.clone()
-                            } else {
-                                option.description.clone()
-                            },
-                        })
+                        let text = if option.description.trim().is_empty() {
+                            option.label.clone()
+                        } else {
+                            option.description.clone()
+                        };
+                        match schema {
+                            ScoreWireSchema::Canonical => json!({
+                                "score": score,
+                                "description": text,
+                            }),
+                            ScoreWireSchema::ValueLabel => json!({
+                                "value": score,
+                                "label": text,
+                            }),
+                        }
                     })
                     .collect()
             } else {
@@ -304,13 +486,13 @@ fn question_body(request: &DecideRequest) -> Value {
 }
 
 fn decode_group_answers(
-    body: Result<Value, DecisionError>,
+    outcome: Result<PostOutcome, DecisionError>,
     group: &[(usize, DecideRequest)],
     elapsed_ms: u64,
     slots: &mut [Option<Result<Decision, DecisionError>>],
 ) {
-    let body = match body {
-        Ok(body) => body,
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
         Err(error) => {
             for (index, _) in group {
                 slots[*index] = Some(Err(error.clone()));
@@ -318,6 +500,7 @@ fn decode_group_answers(
             return;
         }
     };
+    let body = outcome.body;
     let Some(answers) = body.get("answers").and_then(Value::as_object) else {
         for (index, _) in group {
             slots[*index] = Some(Err(DecisionError::Decode(
@@ -331,7 +514,11 @@ fn decode_group_answers(
             .get(&format!("q{}", wire_index + 1))
             .ok_or_else(|| DecisionError::Decode(format!("missing answers.q{}", wire_index + 1)));
         let outcome = match answer {
-            Ok(answer) => decision_from_answer(answer, request, elapsed_ms),
+            Ok(answer) => decision_from_answer(answer, request, elapsed_ms).map(|mut d| {
+                d.request_bytes = Some(outcome.request_bytes);
+                d.response_bytes = Some(outcome.response_bytes);
+                d
+            }),
             Err(error) => Err(error),
         };
         slots[*original] = Some(outcome);
@@ -454,8 +641,12 @@ pub fn decision_from_answer(
                     }
                     let legend_num = legend
                         .and_then(|legend| legend.get(key))
-                        .and_then(|entry| entry.get("score"))
-                        .and_then(Value::as_f64);
+                        .and_then(|entry| {
+                            entry
+                                .get("score")
+                                .or_else(|| entry.get("value"))
+                                .and_then(Value::as_f64)
+                        });
                     let candidate_raw =
                         legend_num.map_or_else(|| key.clone(), |score| score.to_string());
                     let numeric = legend_num.or_else(|| key.parse::<f64>().ok());

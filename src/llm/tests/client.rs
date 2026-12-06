@@ -489,3 +489,39 @@ async fn chat_transport_executes_natively() {
         .expect("arc entry delegates natively");
     assert_eq!(out, "hello world");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn per_request_timeout_is_honored() {
+    use crate::client::transport::post_chat_json_async;
+    let server = httpmock::MockServer::start();
+    server.mock(|when, then| {
+        when.method("POST").path("/v1/chat/completions");
+        then.status(200)
+            .delay(std::time::Duration::from_millis(300))
+            .json_body(chat_body());
+    });
+    let url = crate::url::chat_completions_url(&server.base_url());
+    let body = serde_json::json!({"model": "m"});
+    // A generous per-request budget succeeds.
+    let ok = post_chat_json_async(&url, &body, std::time::Duration::from_secs(60), "m").await;
+    assert!(ok.is_ok(), "60s budget must succeed, got {ok:?}");
+    // A tight budget fails promptly instead of waiting for the body.
+    let err = post_chat_json_async(&url, &body, std::time::Duration::from_millis(50), "m")
+        .await
+        .expect_err("50ms budget must time out");
+    assert!(matches!(err, crate::protocol::LlmError::Http(_)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn zero_timeout_disables_guard() {
+    use crate::client::transport::post_chat_json_async;
+    let server = httpmock::MockServer::start();
+    server.mock(|when, then| {
+        when.method("POST").path("/v1/chat/completions");
+        then.status(200).json_body(chat_body());
+    });
+    let url = crate::url::chat_completions_url(&server.base_url());
+    let body = serde_json::json!({"model": "m"});
+    let ok = post_chat_json_async(&url, &body, std::time::Duration::ZERO, "m").await;
+    assert!(ok.is_ok());
+}

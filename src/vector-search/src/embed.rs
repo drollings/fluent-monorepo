@@ -11,7 +11,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use common_core::cache::{CacheIdentity, EmbeddingContentKey};
+use common_core::cache::CacheIdentity;
+// Shim use (migration pending): `vector-search` cannot depend on
+// `fluent-llm`, so it stays on the deprecated alias until the key type
+// moves to a dependency both crates can share.
+#[allow(deprecated)]
+use common_core::cache::EmbeddingContentKey;
 use common_core::sync::lock;
 
 #[derive(Debug, thiserror::Error)]
@@ -338,6 +343,7 @@ impl<P: EmbeddingProvider, S: EmbeddingStore> CachedEmbeddingProvider<P, S> {
         self.adapter.as_deref()
     }
 
+    #[allow(deprecated)]
     pub fn cache_key(&self, text: &str) -> String {
         EmbeddingContentKey {
             model: self.inner.name(),

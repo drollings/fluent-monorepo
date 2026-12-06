@@ -14,7 +14,7 @@ fn test_linear_chain() {
         caps: None,
         strict: true,
     };
-    let result = transitive_closure(&ctx, [0, 1, 2], None, None).unwrap();
+    let result = transitive_closure(&ctx, [0, 1, 2], None, &RejectionFilter::none()).unwrap();
     assert_eq!(result.len(), 3);
     assert!(result.contains(&0));
     assert!(result.contains(&1));
@@ -30,7 +30,7 @@ fn test_diamond() {
         caps: None,
         strict: true,
     };
-    let result = transitive_closure(&ctx, [3], None, None).unwrap();
+    let result = transitive_closure(&ctx, [3], None, &RejectionFilter::none()).unwrap();
     assert_eq!(result.len(), 4);
     assert!(result.contains(&0));
     assert!(result.contains(&3));
@@ -45,7 +45,7 @@ fn test_self_providing_target() {
         caps: None,
         strict: true,
     };
-    let result = transitive_closure(&ctx, [0], None, None).unwrap();
+    let result = transitive_closure(&ctx, [0], None, &RejectionFilter::none()).unwrap();
     assert_eq!(result.len(), 1);
     assert!(result.contains(&0));
 }
@@ -68,7 +68,7 @@ fn test_strict_missing_provider_errors() {
         caps: None,
         strict: true,
     };
-    let err = transitive_closure(&ctx, [0], None, None).unwrap_err();
+    let err = transitive_closure(&ctx, [0], None, &RejectionFilter::none()).unwrap_err();
     assert!(matches!(err, ResolverError::MissingDependency(_)));
 }
 
@@ -90,7 +90,7 @@ fn test_non_strict_skips_missing_provider() {
         caps: None,
         strict: false,
     };
-    let result = transitive_closure(&ctx, [0], None, None).unwrap();
+    let result = transitive_closure(&ctx, [0], None, &RejectionFilter::none()).unwrap();
     assert_eq!(result.len(), 1);
 }
 
@@ -122,7 +122,7 @@ fn test_satisfied_guard_skips_cap() {
     };
     let mut satisfied = HashSet::new();
     satisfied.insert(1);
-    let result = transitive_closure(&ctx, [1], Some(&satisfied), None).unwrap();
+    let result = transitive_closure(&ctx, [1], Some(&satisfied), &RejectionFilter::none()).unwrap();
     assert_eq!(result.len(), 1);
     assert!(result.contains(&1));
 }
@@ -161,9 +161,13 @@ fn test_rejected_provider_skipped() {
         caps: None,
         strict: true,
     };
-    let mut rejected = HashSet::new();
-    rejected.insert(0);
-    let result = transitive_closure(&ctx, [2], None, Some(&rejected)).unwrap();
+    let mut rejected_bindings = HashSet::new();
+    rejected_bindings.insert((1, 0));
+    let filter = RejectionFilter {
+        excluded_targets: None,
+        rejected_bindings: Some(&rejected_bindings),
+    };
+    let result = transitive_closure(&ctx, [2], None, &filter).unwrap();
     assert!(result.contains(&1));
     assert!(!result.contains(&0));
 }
@@ -200,7 +204,7 @@ fn test_implicit_name_fallback() {
         caps: Some(&caps),
         strict: true,
     };
-    let result = transitive_closure(&ctx, [1], None, None).unwrap();
+    let result = transitive_closure(&ctx, [1], None, &RejectionFilter::none()).unwrap();
     assert!(result.contains(&0));
     assert!(result.contains(&1));
 }
@@ -213,6 +217,6 @@ fn test_empty_seeds_returns_empty_set() {
         caps: None,
         strict: true,
     };
-    let result = transitive_closure(&ctx, std::iter::empty(), None, None).unwrap();
+    let result = transitive_closure(&ctx, std::iter::empty(), None, &RejectionFilter::none()).unwrap();
     assert!(result.is_empty(), "expected empty");
 }

@@ -117,3 +117,24 @@ fn explicit_boundary_without_handle_is_rejected() {
         "handle-less boundary use must be refused, got {outcome:?}"
     );
 }
+
+#[test]
+fn bridge_root_reexports_resolve() {
+    let v: usize = common_core::block_on(async { 7 });
+    assert_eq!(v, 7);
+    let v: usize = std::thread::spawn(|| common_core::block_on_shared(async { 8 }))
+        .join()
+        .expect("thread");
+    assert_eq!(v, 8);
+    let v: Result<usize, common_core::BridgeError> =
+        std::thread::spawn(|| common_core::block_on_checked(async { 9 }))
+            .join()
+            .expect("thread");
+    assert_eq!(v.expect("checked"), 9);
+    let prelude_v: usize = {
+        use common_core::prelude::*;
+        block_on_checked(async { 10 }).expect("prelude checked")
+    };
+    assert_eq!(prelude_v, 10);
+    let _ = common_core::block_on_blocking_thread as fn(std::future::Ready<()>) -> Result<(), common_core::BridgeError>;
+}

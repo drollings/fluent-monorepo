@@ -8,7 +8,7 @@
 //! `client::block_on` (alias `embeddings::block_on_provider`);
 //! wire merge `openai::apply_params` over config merge
 //! `client::transport::merge_extra_params`;
-//! bulk `decide_all` + `decide_all_cached` over `Decider::decide_batch_requests`;
+//! bulk `decide_bulk` + `decide_bulk_requests` over `Decider::decide_batch_requests`;
 //! ladder `decide` (shims `decide_with_ladder*`, `decide_with_ladder_dag`,
 //! `supervised_ladder_plan` delegate to it);
 //! ergonomics `flow::{semantic_if,match_arm,rerank_items,descend_tree}` +
@@ -49,11 +49,11 @@ pub use bridge::{
     replay_shadow_log,
 };
 pub use bulk::{
-    DecidePool, aggregate_rotations, bulk_filter, bulk_rerank, bulk_route, decide_aggregated,
-    decide_all, decide_all_cached, decide_all_cached_with_pool, decide_all_default,
-    decide_all_with_pool, decide_all_with_pool_bounded, decide_requests_with_pool,
-    decide_requests_with_pool_wait, filter_noul, rank_score, rotation_agreement, route_choice,
-    route_hierarchical,
+    BulkAdmission, BulkCache, BulkPool, DecidePool, aggregate_rotations, bulk_filter, bulk_rerank,
+    bulk_route, decide_aggregated, decide_all, decide_all_cached, decide_all_cached_with_pool,
+    decide_all_default, decide_all_with_pool, decide_all_with_pool_bounded, decide_bulk,
+    decide_bulk_requests, decide_requests_with_pool, decide_requests_with_pool_wait, filter_noul,
+    rank_score, rotation_agreement, route_choice, route_hierarchical,
 };
 pub use cache::{CacheKeyInput, DecisionCache};
 pub use canary::{CanaryCase, CanaryDrift, canary_signature, canary_suite, verify_canary};
@@ -68,7 +68,7 @@ pub use flow::{
     ArmOutcome, DescentOutcome, FlowAsk, RerankItem, SkipReason, TreeLevel, descend_tree,
     match_arm, match_arm_many, match_arm_reasoned, rerank_items, semantic_if, semantic_if_gated,
 };
-pub use ladder::decide;
+pub use ladder::{BatchRung, BatchRungOutcome, decide, decide_batch_with_ladder};
 #[allow(deprecated)]
 pub use ladder::{decide_with_ladder, decide_with_ladder_sanitized};
 pub use logic::{
@@ -93,17 +93,23 @@ pub use supervised_ladder::{
 #[allow(deprecated)]
 pub use supervised_ladder::{decide_with_supervised_ladder, supervised_ladder_plan};
 pub use sync_judge::SyncJudge;
-pub use systemone::{SystemOneBackend, SystemOneSupport, batch_body, decision_from_answer};
+pub use systemone::{
+    ScoreWireSchema, SystemOneBackend, SystemOneConfig, SystemOneSupport, batch_body,
+    batch_body_with_schema, decision_from_answer,
+};
 pub use transport::{
     AuditSink, DecisionAudit, DecisionProbe, DecisionTransport, PreparedPrompt, RedactHook,
     SanitizeUnit, anonymize_hook,
 };
 
-pub use decode::{allowed_token_mass, decode_choice, decode_noul, decode_score, match_text_label};
+pub use decode::{
+    DecodePolicy, allowed_token_mass, decode_choice, decode_choice_with_policy,
+    decode_noul, decode_score, decode_score_with_policy, match_text_label,
+};
 pub use prompts::{PackError, PromptPack};
 pub use question::{
-    DecisionOptions, MAX_DECISION_OPTIONS, MAX_DECISION_PROMPT_BYTES, Question, QuestionError,
-    QuestionSpec, UnaskedReason, render_prompt, rotated_options, validate_ballot,
+    Ballot, DecisionOptions, MAX_DECISION_OPTIONS, MAX_DECISION_PROMPT_BYTES, Question,
+    QuestionError, QuestionSpec, UnaskedReason, render_prompt, rotated_options, validate_ballot,
 };
 pub use types::{
     Decision, DecisionError, DecisionKind, ScoreMoment, ThresholdError, ThresholdSet,

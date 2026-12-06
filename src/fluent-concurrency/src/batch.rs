@@ -56,6 +56,19 @@ pub enum CancelReason {
     Aborted,
 }
 
+/// Spawn discipline for a `SupervisedBatch`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExecutionOrder {
+    /// Spawn every unit at registration; a failure reactively cancels
+    /// running dependents. This is the historical behavior.
+    #[default]
+    EagerCancelOnFailure,
+    /// Hold units until their `depends` assets are all satisfied, spawning
+    /// each wave only after its prerequisites succeed; a prerequisite
+    /// failure cancels transitive dependents without ever starting them.
+    DependencyOrdered,
+}
+
 /// Configuration for a `SupervisedBatch`.
 #[derive(Debug, Clone, Copy)]
 pub struct SupervisedBatchConfig {
@@ -77,6 +90,9 @@ pub struct SupervisedBatchConfig {
     /// forwarded to `common_core::retry::retry_async` as `jitter_pct`.
     /// Default `50`.
     pub backoff_jitter_pct: u64,
+    /// Spawn discipline. Default [`ExecutionOrder::EagerCancelOnFailure`]
+    /// preserves the historical register-then-run behavior.
+    pub execution_order: ExecutionOrder,
 }
 
 impl PartialEq for SupervisedBatchConfig {
@@ -87,6 +103,7 @@ impl PartialEq for SupervisedBatchConfig {
         self.poll_budget == other.poll_budget
             && self.backoff_base == other.backoff_base
             && self.backoff_jitter_pct == other.backoff_jitter_pct
+            && self.execution_order == other.execution_order
     }
 }
 
@@ -99,6 +116,7 @@ impl Default for SupervisedBatchConfig {
             is_retryable: WorkError::is_retryable,
             backoff_base: std::time::Duration::from_millis(100),
             backoff_jitter_pct: 50,
+            execution_order: ExecutionOrder::EagerCancelOnFailure,
         }
     }
 }
@@ -138,11 +156,55 @@ pub struct SupervisedBatchSummary {
 /// assert!(summary.panicked.is_empty() && summary.failed.is_empty());
 /// # }
 /// ```
+/// Type-erased async attempt factory: built fresh per try, so a transient
+/// error rebuilds the attempt instead of replaying a consumed future.
+type AsyncFactory = Arc<
+    dyn Fn() -> Pin<Box<dyn Future<Output = Result<WorkOutput, WorkError>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// A registered unit held back under [`ExecutionOrder::DependencyOrdered`]
+/// until its `depends` assets are all satisfied.
+enum PendingEntry {
+    Sync {
+        name: ArcIntern<str>,
+        unit: Arc<dyn WvrWorkUnit>,
+        ctx: WorkContext,
+    },
+    Async {
+        name: ArcIntern<str>,
+        ctx: WorkContext,
+        factory: AsyncFactory,
+    },
+}
+
+impl PendingEntry {
+    fn name(&self) -> &ArcIntern<str> {
+        match self {
+            PendingEntry::Sync { name, .. } | PendingEntry::Async { name, .. } => name,
+        }
+    }
+}
+
 #[must_use = "SupervisedBatch must be awaited to completion to get a SupervisedBatchSummary"]
 pub struct SupervisedBatch {
     runtime: Arc<dyn WvrRuntime>,
     caps: CapabilitySet,
     config: SupervisedBatchConfig,
+    /// Units held back under `DependencyOrdered` until their dependencies
+    /// are satisfied (empty under `EagerCancelOnFailure`, which spawns at
+    /// registration).
+    pending: Vec<PendingEntry>,
+    /// Assets provided by successfully completed units; readiness is scored
+    /// against this via `DependencyGraph::ready_nodes`.
+    satisfied_assets: HashSet<ArcIntern<str>>,
+    /// Transitive dependents of failed units: never started, reported as
+    /// `Cancelled(DependencyFailed)` instead.
+    doomed: HashSet<ArcIntern<str>>,
+    /// Unit name to the assets it provides, recorded at registration so
+    /// completions can satisfy dependents without re-querying the graph.
+    provides_of: HashMap<ArcIntern<str>, Vec<ArcIntern<str>>>,
     /// Dependency graph: tracks which tasks depend on which assets,
     /// which tasks provide which assets, and an inverted index for
     /// O(1) dependent lookup. Composed from `fluent_dag::dep_graph`.
@@ -177,6 +239,10 @@ impl SupervisedBatch {
             runtime,
             caps,
             config,
+            pending: Vec::new(),
+            satisfied_assets: HashSet::new(),
+            doomed: HashSet::new(),
+            provides_of: HashMap::new(),
             graph: DependencyGraph::new(),
             task_names: HashMap::new(),
             abort_handles: HashMap::new(),
@@ -257,9 +323,15 @@ impl SupervisedBatch {
 
         self.graph
             .register(&name, &depends, &provides)
-            .map_err(|_| SupervisedBatchError::DuplicateName(name))?;
+            .map_err(|_| SupervisedBatchError::DuplicateName(name.clone()))?;
 
-        self.spawn_unit(unit, ctx);
+        self.provides_of.insert(name.clone(), provides);
+
+        if self.config.execution_order == ExecutionOrder::DependencyOrdered {
+            self.pending.push(PendingEntry::Sync { name, unit, ctx });
+        } else {
+            self.spawn_unit(unit, ctx);
+        }
         Ok(self)
     }
 
@@ -299,20 +371,32 @@ impl SupervisedBatch {
             .register(&name, &depends, &provides)
             .map_err(move |_| SupervisedBatchError::DuplicateName(duplicate))?;
 
-        self.spawn_async_unit(name, ctx, Arc::new(factory));
+        self.provides_of.insert(name.clone(), provides);
+
+        let factory: Arc<F> = Arc::new(factory);
+        let erased: AsyncFactory = Arc::new(move || {
+            let fut = factory();
+            Box::pin(fut) as Pin<Box<dyn Future<Output = Result<WorkOutput, WorkError>> + Send>>
+        });
+        if self.config.execution_order == ExecutionOrder::DependencyOrdered {
+            self.pending.push(PendingEntry::Async {
+                name,
+                ctx,
+                factory: erased,
+            });
+        } else {
+            self.spawn_async_unit(name, ctx, erased);
+        }
         Ok(self)
     }
 
-    fn spawn_async_unit<F, Fut>(&mut self, name: ArcIntern<str>, ctx: WorkContext, factory: Arc<F>)
-    where
-        F: Fn() -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<WorkOutput, WorkError>> + Send + 'static,
-    {
+    fn spawn_async_unit(&mut self, name: ArcIntern<str>, ctx: WorkContext, factory: AsyncFactory) {
         let max_retries = ctx.max_retries;
         let timeout = ctx.timeout;
         let is_retryable = self.config.is_retryable;
         let backoff_base = self.config.backoff_base;
         let backoff_jitter_pct = self.config.backoff_jitter_pct;
+        let runtime = Arc::clone(&self.runtime);
         // Same task-local capability install as the sync spawn path.
         let caps_for_task = ctx.caps;
         let name_for_future = name.clone();
@@ -321,6 +405,7 @@ impl SupervisedBatch {
             .spawn(
                 fluent_wvr::capability::CURRENT_CAPS.scope(caps_for_task, async move {
                     execute_async_with_timeout_and_retry(
+                        runtime,
                         factory,
                         name_for_future,
                         max_retries,
@@ -346,6 +431,7 @@ impl SupervisedBatch {
         let is_retryable = self.config.is_retryable;
         let backoff_base = self.config.backoff_base;
         let backoff_jitter_pct = self.config.backoff_jitter_pct;
+        let runtime = Arc::clone(&self.runtime);
         // Q2: install the batch's capability set into the task-local for the
         // lifetime of the task, mirroring `Scope::spawn`. Without this, any
         // `check_capability` call inside `unit.execute` would see an empty
@@ -359,6 +445,7 @@ impl SupervisedBatch {
             .spawn(
                 fluent_wvr::capability::CURRENT_CAPS.scope(caps_for_task, async move {
                     execute_with_timeout_and_retry(
+                        runtime,
                         unit,
                         ctx,
                         max_retries,
@@ -400,6 +487,104 @@ impl SupervisedBatch {
         name
     }
 
+    fn is_ordered(&self) -> bool {
+        self.config.execution_order == ExecutionOrder::DependencyOrdered
+    }
+
+    /// Record a successful completion: the unit's provided assets satisfy
+    /// waiting dependents. No-op under eager ordering.
+    fn note_completed(&mut self, name: &ArcIntern<str>) {
+        if !self.is_ordered() {
+            return;
+        }
+        if let Some(provides) = self.provides_of.get(name).cloned() {
+            self.satisfied_assets.extend(provides);
+        }
+    }
+
+    /// Record a terminal failure: transitive dependents can never run, so
+    /// mark them doomed and report pending ones as cancelled without ever
+    /// starting them. Running dependents are still aborted through
+    /// `cancel_dependents_of` by the poll arms. No-op under eager ordering.
+    fn note_failed(&mut self, name: &ArcIntern<str>) {
+        if !self.is_ordered() {
+            return;
+        }
+        for dependent in self.graph.dependents_of(name) {
+            self.doomed.insert(dependent);
+        }
+        self.sweep_doomed();
+    }
+
+    /// Drop pending units that can never run, reporting each as
+    /// `Cancelled(DependencyFailed)`.
+    fn sweep_doomed(&mut self) {
+        let mut kept: Vec<PendingEntry> = Vec::with_capacity(self.pending.len());
+        for entry in self.pending.drain(..) {
+            if self.doomed.contains(entry.name()) {
+                let name = match &entry {
+                    PendingEntry::Sync { name, .. } | PendingEntry::Async { name, .. } => {
+                        name.clone()
+                    }
+                };
+                self.summary
+                    .cancelled
+                    .push(SupervisedBatchEvent::Cancelled {
+                        name,
+                        reason: CancelReason::DependencyFailed,
+                    });
+            } else {
+                kept.push(entry);
+            }
+        }
+        self.pending = kept;
+    }
+
+    /// Spawn every pending unit whose dependencies are all satisfied.
+    /// Doomed units are swept first and never start.
+    fn launch_ready(&mut self) {
+        if !self.is_ordered() {
+            return;
+        }
+        self.sweep_doomed();
+        loop {
+            let ready = self.graph.ready_nodes(&self.satisfied_assets);
+            let mut next: Option<usize> = None;
+            for (index, entry) in self.pending.iter().enumerate() {
+                if ready.iter().any(|name| name == entry.name()) {
+                    next = Some(index);
+                    break;
+                }
+            }
+            let Some(index) = next else {
+                break;
+            };
+            match self.pending.remove(index) {
+                PendingEntry::Sync { unit, ctx, .. } => self.spawn_unit(unit, ctx),
+                PendingEntry::Async { name, ctx, factory } => {
+                    self.spawn_async_unit(name, ctx, factory);
+                }
+            }
+        }
+    }
+
+    /// Units that are still pending with nothing running hold dependencies
+    /// nobody will ever satisfy (a configuration error): report them as
+    /// `Aborted` rather than hanging the batch.
+    fn drain_stuck_as_aborted(&mut self) {
+        for entry in self.pending.drain(..) {
+            let name = match &entry {
+                PendingEntry::Sync { name, .. } | PendingEntry::Async { name, .. } => name.clone(),
+            };
+            self.summary
+                .cancelled
+                .push(SupervisedBatchEvent::Cancelled {
+                    name,
+                    reason: CancelReason::Aborted,
+                });
+        }
+    }
+
     fn cancel_dependents_of(&mut self, name: &ArcIntern<str>) {
         // Delegate the dependency traversal to `DependencyGraph::dependents_of`,
         // which performs the DFS with cycle detection (ported verbatim from
@@ -426,6 +611,13 @@ impl Future for SupervisedBatch {
         if this.done {
             return Poll::Ready(std::mem::take(&mut this.summary));
         }
+        // Ordered mode starts the first wave here: registrations only queued,
+        // so the initial spawn must happen on first poll (and after every
+        // terminal outcome below).
+        this.launch_ready();
+        if this.active_count == 0 && !this.pending.is_empty() {
+            this.drain_stuck_as_aborted();
+        }
 
         let mut budget = this.config.poll_budget;
         loop {
@@ -433,15 +625,18 @@ impl Future for SupervisedBatch {
             match join_set.as_mut().poll_join_next_with_id(cx) {
                 Poll::Ready(Some(Ok((id, Ok(output))))) => {
                     let name = this.take_finished_name(id);
+                    this.note_completed(&name);
                     this.summary
                         .completed
                         .push(SupervisedBatchEvent::Completed { name, output });
                     this.active_count = this.active_count.saturating_sub(1);
                     budget = budget.saturating_sub(1);
+                    this.launch_ready();
                 }
                 Poll::Ready(Some(Ok((id, Err(WorkError::Timeout { .. }))))) => {
                     let name = this.take_finished_name(id);
                     this.cancel_dependents_of(&name);
+                    this.note_failed(&name);
                     this.summary
                         .cancelled
                         .push(SupervisedBatchEvent::Cancelled {
@@ -450,19 +645,23 @@ impl Future for SupervisedBatch {
                         });
                     this.active_count = this.active_count.saturating_sub(1);
                     budget = budget.saturating_sub(1);
+                    this.launch_ready();
                 }
                 Poll::Ready(Some(Ok((id, Err(e))))) => {
                     let name = this.take_finished_name(id);
                     this.cancel_dependents_of(&name);
+                    this.note_failed(&name);
                     this.summary
                         .failed
                         .push(SupervisedBatchEvent::Failed { name, error: e });
                     this.active_count = this.active_count.saturating_sub(1);
                     budget = budget.saturating_sub(1);
+                    this.launch_ready();
                 }
                 Poll::Ready(Some(Err(e))) => {
                     let name = this.take_finished_name(e.id());
                     if e.is_cancelled() {
+                        this.note_failed(&name);
                         let reason = if this.cancelled_tasks.remove(&name) {
                             CancelReason::DependencyFailed
                         } else {
@@ -473,12 +672,14 @@ impl Future for SupervisedBatch {
                             .push(SupervisedBatchEvent::Cancelled { name, reason });
                     } else if e.is_panic() {
                         this.cancel_dependents_of(&name);
+                        this.note_failed(&name);
                         this.summary.panicked.push(SupervisedBatchEvent::Panicked {
                             name,
                             info: panic_payload_message(e.into_panic()),
                         });
                     } else {
                         this.cancel_dependents_of(&name);
+                        this.note_failed(&name);
                         this.summary.panicked.push(SupervisedBatchEvent::Panicked {
                             name,
                             info: "task terminated abnormally".into(),
@@ -486,6 +687,7 @@ impl Future for SupervisedBatch {
                     }
                     this.active_count = this.active_count.saturating_sub(1);
                     budget = budget.saturating_sub(1);
+                    this.launch_ready();
                 }
                 Poll::Ready(None) => {
                     this.done = true;
@@ -546,6 +748,7 @@ impl Drop for SupervisedBatch {
 /// implementor, it still cannot preempt a truly blocked syscall, and the
 /// guarantee above is exactly accounted without it.
 async fn execute_with_timeout_and_retry(
+    runtime: Arc<dyn WvrRuntime>,
     unit: Arc<dyn WvrWorkUnit>,
     ctx: WorkContext,
     max_retries: u32,
@@ -562,11 +765,12 @@ async fn execute_with_timeout_and_retry(
     let backoff_base_ms = u64::try_from(backoff_base.as_millis().max(1).min(u128::from(u64::MAX)))
         .unwrap_or(u64::MAX);
     let fut = async {
-        common_core::retry::retry_async(
+        common_core::retry::retry_async_with_sleep(
             max_retries.saturating_add(1).max(1),
             backoff_base_ms,
             backoff_jitter_pct as u32,
             is_retryable,
+            |d| runtime.sleep(d),
             || async {
                 // Allow abort signals to be processed before each attempt.
                 tokio::task::yield_now().await;
@@ -593,9 +797,11 @@ async fn execute_with_timeout_and_retry(
     if timeout.is_zero() {
         fut.await
     } else {
-        match tokio::time::timeout(timeout, fut).await {
-            Ok(result) => result,
-            Err(_) => Err(WorkError::Timeout {
+        let deadline = runtime.sleep(timeout);
+        tokio::pin!(deadline);
+        tokio::select! {
+            result = fut => result,
+            () = &mut deadline => Err(WorkError::Timeout {
                 duration: timeout,
                 unit: unit.name().to_string(),
             }),
@@ -612,30 +818,28 @@ async fn execute_with_timeout_and_retry(
 /// whole-unit timeout can fire mid-attempt and drop the in-flight future.
 /// Panics propagate to the `JoinSet` exactly like the sync path (recorded
 /// as `Panicked`, dependents cancelled, never restarted).
-async fn execute_async_with_timeout_and_retry<F, Fut>(
-    factory: Arc<F>,
+async fn execute_async_with_timeout_and_retry(
+    runtime: Arc<dyn WvrRuntime>,
+    factory: AsyncFactory,
     name: ArcIntern<str>,
     max_retries: u32,
     timeout: Duration,
     is_retryable: fn(&WorkError) -> bool,
     backoff_base: Duration,
     backoff_jitter_pct: u64,
-) -> Result<WorkOutput, WorkError>
-where
-    F: Fn() -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<WorkOutput, WorkError>> + Send + 'static,
-{
+) -> Result<WorkOutput, WorkError> {
     // Yield to allow pending abort signals to be processed before the first
     // attempt, mirroring the sync path.
     tokio::task::yield_now().await;
     let backoff_base_ms = u64::try_from(backoff_base.as_millis().max(1).min(u128::from(u64::MAX)))
         .unwrap_or(u64::MAX);
     let fut = async {
-        common_core::retry::retry_async(
+        common_core::retry::retry_async_with_sleep(
             max_retries.saturating_add(1).max(1),
             backoff_base_ms,
             backoff_jitter_pct as u32,
             is_retryable,
+            |d| runtime.sleep(d),
             || async {
                 // Allow abort signals to be processed before each attempt.
                 tokio::task::yield_now().await;
@@ -648,9 +852,11 @@ where
     if timeout.is_zero() {
         fut.await
     } else {
-        match tokio::time::timeout(timeout, fut).await {
-            Ok(result) => result,
-            Err(_) => Err(WorkError::Timeout {
+        let deadline = runtime.sleep(timeout);
+        tokio::pin!(deadline);
+        tokio::select! {
+            result = fut => result,
+            () = &mut deadline => Err(WorkError::Timeout {
                 duration: timeout,
                 unit: name.to_string(),
             }),

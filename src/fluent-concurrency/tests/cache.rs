@@ -205,3 +205,46 @@ async fn rejected_values_are_usable_once_never_stored() {
     assert_eq!(stored, "v");
     assert_eq!(cache.get("k").as_deref(), Some("v"));
 }
+
+#[tokio::test]
+async fn status_distinguishes_leader_from_waiter() {
+    let cache = Arc::new(AsyncLoadCache::<String, String, String>::try_new(16).expect("capacity"));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let g = Arc::clone(&gate);
+    let c = Arc::clone(&cache);
+    let leader = tokio::spawn(async move {
+        c.get_or_compute_with_status(
+            "k".to_string(),
+            async move {
+                g.notified().await;
+                Ok::<_, String>("v".to_string())
+            },
+            |_| true,
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let c2 = Arc::clone(&cache);
+    let waiter = tokio::spawn(async move {
+        c2.get_or_compute_with_status(
+            "k".to_string(),
+            async { Ok::<_, String>("w".to_string()) },
+            |_| true,
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gate.notify_waiters();
+    let waiter = tokio::time::timeout(Duration::from_secs(5), waiter)
+        .await
+        .expect("no hang")
+        .expect("join")
+        .expect("waiter shares");
+    assert_eq!(waiter, ("v".to_string(), true));
+    let leader = tokio::time::timeout(Duration::from_secs(5), leader)
+        .await
+        .expect("no hang")
+        .expect("join")
+        .expect("leader ok");
+    assert_eq!(leader, ("v".to_string(), false));
+}

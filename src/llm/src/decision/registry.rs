@@ -57,6 +57,12 @@ pub struct GateParams {
     pub max_fpr: f64,
     pub min_recall: f64,
     pub max_control_fires: usize,
+    /// Minimum positive cases (`tp + fn`) the corpus must hold: an empty
+    /// positive set proves nothing and fails closed.
+    pub min_positive_support: usize,
+    /// Minimum true positives at the threshold: a bar nobody clears
+    /// authorizes nobody.
+    pub min_true_positives: usize,
 }
 
 impl Default for GateParams {
@@ -66,6 +72,8 @@ impl Default for GateParams {
             max_fpr: 0.05,
             min_recall: 0.0,
             max_control_fires: 0,
+            min_positive_support: 1,
+            min_true_positives: 1,
         }
     }
 }
@@ -104,6 +112,8 @@ pub fn gate_for_point_with(
     report.precision >= params.min_precision
         && report.fpr <= params.max_fpr
         && report.recall > params.min_recall
+        && report.tp + report.r#fn >= params.min_positive_support
+        && report.tp >= params.min_true_positives
         && control_fires(cases, threshold) <= params.max_control_fires
 }
 
@@ -244,7 +254,10 @@ impl RegistryEntry {
     }
 
     /// Calibrate with explicit per-point thresholds mapped from one
-    /// operating point: `act`/`review` bound the shipped band.
+    /// operating point: `act`/`review` bound the shipped band. The gate
+    /// passes under the default floors; use
+    /// [`calibrate_with_params`](Self::calibrate_with_params) for custom
+    /// floors.
     pub fn calibrate_with(
         point: &str,
         model_fingerprint: &str,
@@ -252,6 +265,28 @@ impl RegistryEntry {
         corpus: &Corpus,
         threshold: f64,
         thresholds: Option<ThresholdSet>,
+    ) -> Result<Self, String> {
+        Self::calibrate_with_params(
+            point,
+            model_fingerprint,
+            question_version,
+            corpus,
+            threshold,
+            thresholds,
+            &GateParams::default(),
+        )
+    }
+
+    /// Calibrate with an explicit gate floor set: `gate.passed` reflects
+    /// `params`, never a hidden default override.
+    pub fn calibrate_with_params(
+        point: &str,
+        model_fingerprint: &str,
+        question_version: u64,
+        corpus: &Corpus,
+        threshold: f64,
+        thresholds: Option<ThresholdSet>,
+        params: &GateParams,
     ) -> Result<Self, String> {
         let report = common_core::calibration::calibrate_threshold(
             &corpus.cases,
@@ -276,7 +311,7 @@ impl RegistryEntry {
                 fpr: report.fpr,
                 support: report.support,
                 control_fires: fires,
-                passed: crate::decision::gate_for_point(&corpus.cases, threshold),
+                passed: gate_for_point_with(&corpus.cases, threshold, params),
                 date: corpus.provenance.date.clone(),
             },
             provenance: corpus.provenance.clone(),

@@ -351,3 +351,83 @@ fn derive_embeddings_url_keeps_custom_prefix_without_invented_v1() {
         "http://host:port/v1"
     );
 }
+
+#[test]
+fn authority_delimits_before_path_query_fragment() {
+    // An `@` outside the authority must never change the host.
+    assert_eq!(
+        extract_host("http://evil.com/path@127.0.0.1"),
+        "evil.com"
+    );
+    assert_eq!(
+        extract_host("http://evil.com/?q=@localhost"),
+        "evil.com"
+    );
+    assert_eq!(
+        extract_host("https://169.254.169.254/latest/@example.com"),
+        "169.254.169.254"
+    );
+    assert_eq!(
+        extract_host("http://[::1]:8080/x@evil.com"),
+        "::1"
+    );
+    assert!(validate_https_or_local_http("http://evil.com/x@127.0.0.1").is_err());
+    assert!(validate_https_or_local_http("http://evil.com/?q=@localhost").is_err());
+    assert!(validate_https_or_local_http("https://169.254.169.254/latest/@example.com").is_err());
+}
+
+#[test]
+fn userinfo_inside_authority_still_strips() {
+    assert_eq!(
+        extract_host_and_port("http://user@127.0.0.1:8080/v1"),
+        ("127.0.0.1", Some("8080"))
+    );
+    assert_eq!(extract_host("http://user@127.0.0.1:8080/v1"), "127.0.0.1");
+    assert!(validate_https_or_local_http("http://user@127.0.0.1:8080/v1").is_ok());
+}
+
+#[test]
+fn unspecified_ipv6_is_ssrf_blocked() {
+    assert!(is_private_ip("::"));
+    assert!(is_private_ip("0.0.0.0"));
+    assert!(!is_private_ip("::1"));
+    assert!(!is_private_ip("127.0.0.1"));
+    assert!(validate_https_or_local_http("https://[::]/v1").is_err());
+}
+
+#[test]
+fn decision_boundary_folds_case_and_loopback_range() {
+    assert!(HostPolicy::DecisionBoundary.is_local("LOCALHOST"));
+    assert!(HostPolicy::DecisionBoundary.is_local("localhost"));
+    assert!(HostPolicy::DecisionBoundary.is_local("127.0.0.1"));
+    assert!(HostPolicy::DecisionBoundary.is_local("127.99.99.99"));
+    assert!(HostPolicy::DecisionBoundary.is_local("::1"));
+    assert!(!HostPolicy::DecisionBoundary.is_local("evil.com"));
+    assert!(!HostPolicy::DecisionBoundary.is_local(""));
+}
+
+#[test]
+fn malformed_brackets_fail_closed() {
+    assert_eq!(extract_host_and_port("http://[::1/v1"), ("", None));
+    assert_eq!(extract_host("http://[::1/v1"), "");
+    assert!(!is_local_host(""));
+    assert!(validate_https_or_local_http("http://[::1/v1").is_err());
+}
+
+#[test]
+fn extract_host_never_reads_past_delimiter() {
+    // Exhaustive table: the host must equal the authority slice before
+    // the first `/`, `?`, or `#`, with userinfo stripped inside it.
+    let cases = [
+        ("http://evil.com/x@127.0.0.1", "evil.com"),
+        ("http://evil.com?q=@localhost", "evil.com"),
+        ("http://evil.com#@localhost", "evil.com"),
+        ("http://a@evil.com/x", "evil.com"),
+        ("http://user:pass@h:1/x?y#z", "h"),
+        ("http://[::1]:8080/x@evil.com", "::1"),
+        ("http://LOCALHOST:8080/v1", "LOCALHOST"),
+    ];
+    for (url, want) in cases {
+        assert_eq!(extract_host(url), want, "url {url:?}");
+    }
+}

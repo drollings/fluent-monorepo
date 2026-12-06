@@ -122,8 +122,9 @@ pub use catalog::{
 };
 pub use chat_transport::ChatTransport;
 pub use client::{
-    ChatBackend, LlmClient, block_on, chat_complete_http, extract_comment_tag,
-    is_blank_or_plausible, is_malformed_response, model_name, strip_preamble,
+    ChatBackend, LlmClient, block_on, block_on_blocking_thread, block_on_checked,
+    block_on_shared, chat_complete_http, extract_comment_tag, is_blank_or_plausible,
+    is_malformed_response, model_name, strip_preamble,
 };
 pub use constants::MAX_EMBEDDING_DIMENSIONS;
 pub use context_packer::ContextPacker;
@@ -134,7 +135,8 @@ pub use embeddings::SqliteEmbeddingStore;
 pub use embeddings::{
     BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
     EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding, OllamaEmbedding,
-    OpenAiEmbedding, check_embed_batch_output, create_embedding_provider, validate_embed_batch,
+    OpenAiEmbedding, OpenAiEmbeddingConfig, check_embed_batch_output, create_embedding_provider,
+    validate_embed_batch,
 };
 pub use factory::{
     CreateModelOptions, EmbeddingIdentity, RebuildField, RebuildMismatch, create_embedding_model,

@@ -162,6 +162,8 @@ fn match_arm_returns_winner_index() {
 fn match_arm_fails_closed() {
     let ask = FlowAsk::ask(0.5);
     let arms = vec!["a".to_string(), "b".to_string()];
+    // An unknown winner label resolves to the default with no decision:
+    // the ballot was not won, so nothing is reported as won.
     let (index, decision) = block_on(match_arm(
         &client(vec![Ok(choice("zzz", 0.9))]),
         "st",
@@ -171,7 +173,7 @@ fn match_arm_fails_closed() {
         1,
     ));
     assert_eq!(index, 1);
-    assert!(decision.is_some());
+    assert!(decision.is_none());
     let err = Err(DecisionError::Unavailable("down".to_string()));
     let (index, decision) = block_on(match_arm(&client(vec![err]), "st", "q?", &arms, &ask, 1));
     assert_eq!(index, 1);
@@ -362,4 +364,46 @@ fn match_arm_many_tournaments_over_cap() {
     let (index, decision) = block_on(match_arm_many(&client(script), "st", "q?", &arms, &ask, 0));
     assert_eq!(index, 1);
     assert_eq!(decision.expect("winner").label, "a1");
+}
+
+#[test]
+fn match_arm_reasoned_rejects_unknown_winner() {
+    use fluent_llm::decision::{UnaskedReason, match_arm_reasoned};
+    let ask = FlowAsk::ask(0.5);
+    let arms = vec!["red".to_string(), "blue".to_string()];
+    let outcome = block_on(match_arm_reasoned(
+        &client(vec![Ok(choice("zzz", 0.9))]),
+        "st",
+        "pick?",
+        &arms,
+        &ask,
+        7,
+    ));
+    assert_eq!(outcome.index, 7);
+    assert!(outcome.decision.is_none(), "unknown winner reports no decision");
+    assert!(
+        matches!(outcome.unasked, Some(UnaskedReason::Invalid(_))),
+        "recorded as invalid, got {:?}",
+        outcome.unasked
+    );
+}
+
+#[test]
+fn descend_tree_ignores_unknown_winner_without_settling() {
+    use fluent_llm::decision::TreeLevel;
+    let ask = FlowAsk::ask(0.5);
+    let levels = vec![TreeLevel {
+        state: "st".to_string(),
+        question: "q?".to_string(),
+        options: vec!["A".to_string(), "B".to_string()],
+        act: 0.5,
+    }];
+    let outcome = block_on(descend_tree(
+        &client(vec![Ok(choice("zzz", 0.9))]),
+        &ask,
+        &levels,
+    ));
+    assert!(!outcome.settled, "unknown winner never settles");
+    assert!(outcome.decision.is_none());
+    assert!(outcome.path.is_empty(), "no phantom path entry: {:?}", outcome.path);
 }

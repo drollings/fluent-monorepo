@@ -146,7 +146,12 @@ where
 {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-            Ok(CURRENT_CAPS.sync_scope(caps, || tokio::task::block_in_place(op)))
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                CURRENT_CAPS.sync_scope(caps, || tokio::task::block_in_place(op))
+            })) {
+                Ok(value) => Ok(value),
+                Err(payload) => Err(BlockingJoinError::panicked(payload.as_ref())),
+            }
         }
         _ => match std::thread::scope(|scope| {
             scope.spawn(|| CURRENT_CAPS.sync_scope(caps, op)).join()

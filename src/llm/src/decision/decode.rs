@@ -80,6 +80,48 @@ pub fn allowed_token_mass(top_logprobs: &[serde_json::Value], candidates: &[&str
     usable.then_some(mass)
 }
 
+/// Opt-in partial-coverage logprob policy: when `min_allowed_token_mass`
+/// is `None` (the `strict` default), every ballot candidate must appear in
+/// the top logprobs or decoding falls back to text. `Some(floor)` admits a
+/// non-degraded decision from partial coverage only when the ballot-token
+/// mass in the top entries reaches `floor` **and** the seen winner is
+/// provably top-1 (its raw mass exceeds the unseen residual
+/// `1.0 - total_top_logprob_mass`, so no missing candidate can outrank
+/// it). Unseen candidates carry `0.0` mass. Anything weaker falls back to
+/// text (`degraded = true`, never cached). Floors are producer-confidence
+/// heuristics: admitting one requires a calibrated task-value sweep plus
+/// a must-not-fire control group, never assertion.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DecodePolicy {
+    /// Minimum ballot-token mass for partial admission (`None` = strict).
+    pub min_allowed_token_mass: Option<f64>,
+}
+
+impl DecodePolicy {
+    /// Strict default: all candidates must appear in the top logprobs.
+    #[must_use]
+    pub fn strict() -> Self {
+        Self {
+            min_allowed_token_mass: None,
+        }
+    }
+
+    /// Partial-coverage admission at `floor`. The floor earns trust only
+    /// through a calibrated control-group sweep.
+    #[must_use]
+    pub fn with_allowed_token_mass(floor: f64) -> Self {
+        Self {
+            min_allowed_token_mass: Some(floor),
+        }
+    }
+}
+
+impl Default for DecodePolicy {
+    fn default() -> Self {
+        Self::strict()
+    }
+}
+
 /// Extract `(content, reasoning_content, top_logprobs)` from a chat response.
 fn parts(response: &serde_json::Value) -> (String, String, Vec<serde_json::Value>) {
     let choice = response
@@ -113,11 +155,15 @@ fn parts(response: &serde_json::Value) -> (String, String, Vec<serde_json::Value
 }
 
 /// Decode with summed variant masses normalized over the expected labels.
-fn from_tops(
+/// Strict admission needs every candidate in the top entries; partial
+/// admission (explicit policy) additionally proves the seen winner cannot
+/// be outranked by unseen mass.
+fn from_tops_with_policy(
     tops: &[serde_json::Value],
     candidates: &[&str],
     model: &str,
     version: u64,
+    policy: DecodePolicy,
 ) -> Option<Decision> {
     if tops.is_empty() || candidates.is_empty() {
         return None;
@@ -139,8 +185,29 @@ fn from_tops(
     }
     // Every expected label must appear among the top entries; otherwise the
     // single token cannot discriminate and the caller falls back to text.
+    // Partial coverage admits only under an explicit calibrated floor plus
+    // a provable-top-1 residual check.
     if seen.iter().any(|s| !s) {
-        return None;
+        let floor = policy.min_allowed_token_mass?;
+        if !floor.is_finite() || floor <= 0.0 || floor > 1.0 {
+            return None;
+        }
+        if !seen.iter().any(|s| *s) {
+            return None;
+        }
+        let ballot_mass: f64 = masses.iter().sum();
+        if !ballot_mass.is_finite() || ballot_mass < floor {
+            return None;
+        }
+        let total_top: f64 = tops.iter().filter_map(|entry| entry_prob(entry).map(|(_, p)| p)).sum();
+        if !total_top.is_finite() {
+            return None;
+        }
+        let residual = (1.0 - total_top).max(0.0);
+        let winner_raw = masses.iter().copied().fold(0.0f64, f64::max);
+        if winner_raw <= residual || !winner_raw.is_finite() {
+            return None;
+        }
     }
     let total: f64 = masses.iter().sum();
     if !total.is_finite() || total <= 0.0 {
@@ -260,7 +327,20 @@ pub fn decode_choice(
     model: &str,
     question_version: u64,
 ) -> Result<Decision, DecisionError> {
-    decode(response, candidates, model, question_version)
+    decode_with_policy(response, candidates, model, question_version, DecodePolicy::strict())
+}
+
+/// Decode a Choice response under an explicit partial-coverage policy.
+/// `strict()` behaves exactly like [`decode_choice`]; a calibrated floor
+/// admits strong partial majorities without text-fallback degradation.
+pub fn decode_choice_with_policy(
+    response: &serde_json::Value,
+    candidates: &[&str],
+    model: &str,
+    question_version: u64,
+    policy: DecodePolicy,
+) -> Result<Decision, DecisionError> {
+    decode_with_policy(response, candidates, model, question_version, policy)
 }
 
 /// Decode an ordinal Score response over ordered `rungs` (rank order =
@@ -296,7 +376,24 @@ pub fn decode_score(
             "score needs at least two rungs".to_string(),
         ));
     }
-    decode(response, rungs, model, question_version)
+    decode_with_policy(response, rungs, model, question_version, DecodePolicy::strict())
+}
+
+/// Decode a Score response under an explicit partial-coverage policy.
+/// `strict()` behaves exactly like [`decode_score`].
+pub fn decode_score_with_policy(
+    response: &serde_json::Value,
+    rungs: &[&str],
+    model: &str,
+    question_version: u64,
+    policy: DecodePolicy,
+) -> Result<Decision, DecisionError> {
+    if rungs.len() < 2 {
+        return Err(DecisionError::Decode(
+            "score needs at least two rungs".to_string(),
+        ));
+    }
+    decode_with_policy(response, rungs, model, question_version, policy)
 }
 
 /// Decode a yes/no response.
@@ -323,6 +420,22 @@ fn decode(
     model: &str,
     question_version: u64,
 ) -> Result<Decision, DecisionError> {
+    decode_with_policy(
+        response,
+        candidates,
+        model,
+        question_version,
+        DecodePolicy::strict(),
+    )
+}
+
+fn decode_with_policy(
+    response: &serde_json::Value,
+    candidates: &[&str],
+    model: &str,
+    question_version: u64,
+    policy: DecodePolicy,
+) -> Result<Decision, DecisionError> {
     let (content, reasoning, tops) = parts(response);
     // Reasoning hijack: the single token went to `reasoning_content`, so the
     // content logprobs cannot discriminate — straight to text fallback (which
@@ -330,7 +443,7 @@ fn decode(
     if content.trim().is_empty() && !reasoning.trim().is_empty() {
         return fallback(&content, candidates, model, question_version);
     }
-    if let Some(d) = from_tops(&tops, candidates, model, question_version) {
+    if let Some(d) = from_tops_with_policy(&tops, candidates, model, question_version, policy) {
         return Ok(d);
     }
     fallback(&content, candidates, model, question_version)
