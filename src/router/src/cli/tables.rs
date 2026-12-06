@@ -5,11 +5,11 @@
 //! `common_core::format::render_markdown_table` instead (pipe tables, never
 //! truncated).
 
+use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::layout::{Alignment, Constraint};
 use ratatui::text::Line;
 use ratatui::widgets::{Cell, Row, Table};
-use ratatui::Terminal;
 
 /// Render aligned plain-text columns over `width` terminal columns.
 /// `min_widths` fixes every column except `flex`, which absorbs the remaining
@@ -109,17 +109,16 @@ pub fn content_widths(headers: &[&str], rows: &[Vec<String>]) -> Vec<usize> {
 /// Live terminal width in columns: `crossterm` size, else `COLUMNS`, else a
 /// 100-column default — clamped to a readable band.
 pub(crate) fn terminal_width() -> u16 {
-    if let Ok((w, _)) = ratatui::crossterm::terminal::size() {
-        if w >= 60 {
-            return w.min(140);
-        }
+    if let Ok((w, _)) = ratatui::crossterm::terminal::size()
+        && w >= 60
+    {
+        return w.min(140);
     }
-    if let Ok(cols) = std::env::var("COLUMNS") {
-        if let Ok(w) = cols.parse::<u16>() {
-            if w >= 60 {
-                return w.min(140);
-            }
-        }
+    if let Ok(cols) = std::env::var("COLUMNS")
+        && let Ok(w) = cols.parse::<u16>()
+        && w >= 60
+    {
+        return w.min(140);
     }
     100
 }

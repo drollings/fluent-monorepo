@@ -133,7 +133,15 @@ remains; otherwise it returns
 
 Once a provider loses narrowing for a capability, its target bit-index
 enters a global `rejected` set — a narrowing loser cannot re-enter the
-plan through a different dependency path.
+plan through a different dependency path. Rejection is
+capability-specific, not a global ban: a target that is independently
+required — named explicitly as a seed or the sole provider of another
+capability — still runs for those reasons, but the recorded winning edge
+is the only edge its lost capability contributes to the final order. A
+losing edge can neither reorder the plan nor manufacture a cycle, because
+`plan_from_set` orders by the recorded `(consumer, capability) → provider`
+bindings (single-provider, implicit-name, and narrowing wins alike) and
+only falls back to provider matching for never-contested dependencies.
 
 `resolver::resolve(target_names)` returns `ExecutionPlan { order,
 target_names }` — a topologically-sorted list. Run the plan in

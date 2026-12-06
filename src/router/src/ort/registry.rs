@@ -195,20 +195,20 @@ pub fn build_onnx_registry(
 pub fn build_onnx_registry(
     config: &RouterConfig,
 ) -> Result<Option<Arc<OrtSessionRegistry>>, OrtError> {
-    if let Some(fleet) = config.onnx.as_ref() {
-        if !fleet.is_empty() {
-            let roles: Vec<&'static str> = fluent_llm::onnx_config::OnnxRole::all()
-                .iter()
-                .filter(|r| fleet.has(**r))
-                .map(|r| r.registry_key())
-                .collect();
-            tracing::warn!(
-                target: "router.ort",
-                roles = ?roles,
-                "onnx roles declared but this build has the `onnx` feature off; \
-                 treating them as unavailable (fail-open)",
-            );
-        }
+    if let Some(fleet) = config.onnx.as_ref()
+        && !fleet.is_empty()
+    {
+        let roles: Vec<&'static str> = fluent_llm::onnx_config::OnnxRole::all()
+            .iter()
+            .filter(|r| fleet.has(**r))
+            .map(|r| r.registry_key())
+            .collect();
+        tracing::warn!(
+            target: "router.ort",
+            roles = ?roles,
+            "onnx roles declared but this build has the `onnx` feature off; \
+             treating them as unavailable (fail-open)",
+        );
     }
     Ok(None)
 }

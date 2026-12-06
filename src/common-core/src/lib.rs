@@ -32,8 +32,8 @@ pub mod score;
 pub mod telemetry;
 
 pub use cache::{
-    evict_until_fit, eviction_order, eviction_score, frame_parts, ArcLoadCache, Budget,
-    CacheAdmission, CacheIdentity, EmbeddingContentKey, LoadCache, ModelRequestKey, TtlPolicy,
+    ArcLoadCache, Budget, CacheAdmission, CacheIdentity, EmbeddingContentKey, LoadCache,
+    ModelRequestKey, TtlPolicy, evict_until_fit, eviction_order, eviction_score, frame_parts,
 };
 
 #[cfg(feature = "fs")]
@@ -72,20 +72,20 @@ pub mod watchdog;
 
 #[cfg(feature = "fs")]
 pub use config::{find_hierarchical, home_or_dot, load_json, load_json_or_default};
-pub use constants::{default_true, MAX_FILE_SIZE, MAX_JSON_DEPTH, MAX_VALUE_LEN};
+pub use constants::{MAX_FILE_SIZE, MAX_JSON_DEPTH, MAX_VALUE_LEN, default_true};
 pub use drift::BitSetDrift;
 pub use error::IoError;
 #[cfg(feature = "sqlite")]
 pub use error::SqliteError;
 pub use error_context::{ErrorContext, HeapErrorContext};
 pub use format::{
-    escape_markdown_cell, format_csv, format_json, format_size, parse_size, render_markdown_table,
-    Column, Table,
+    Column, Table, escape_markdown_cell, format_csv, format_json, format_size, parse_size,
+    render_markdown_table,
 };
 pub use hash::{
-    blake3_hash, blake3_hex, content_hash_with_model, fnv1a64, hash_batch, hash_file, hex_encode,
-    sha256_digest, sha256_file, sha256_hex, sha256_str, uuid_v4, verify_sha256_file,
-    BatchHashResult, FileVerification, HashAlgorithm, HashState,
+    BatchHashResult, FileVerification, HashAlgorithm, HashState, blake3_hash, blake3_hex,
+    content_hash_with_model, fnv1a64, hash_batch, hash_file, hex_encode, sha256_digest,
+    sha256_file, sha256_hex, sha256_str, uuid_v4, verify_sha256_file,
 };
 pub use interner::CapabilityInterner;
 pub use io::{
@@ -94,8 +94,8 @@ pub use io::{
     resolve_path, strip_path_prefix, write_atomic,
 };
 pub use jsonrpc::{
-    method_not_found, serve_stdio, JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse,
-    METHOD_NOT_FOUND,
+    JsonRpcError, JsonRpcHandler, JsonRpcRequest, JsonRpcResponse, METHOD_NOT_FOUND,
+    method_not_found, serve_stdio,
 };
 pub use metrics::LatencyHistogram;
 pub use path::{
@@ -104,25 +104,25 @@ pub use path::{
 };
 pub use registry::{ConcurrentRegistry, KeyedRegistry};
 pub use retry::{
-    backoff_ms, capped_backoff_ms, capped_exp_backoff_ms, retry_async, retry_with_retryable,
-    PollResult, PollWithBackoff, Retryable,
+    PollResult, PollWithBackoff, Retryable, backoff_ms, capped_backoff_ms, capped_exp_backoff_ms,
+    retry_async, retry_with_retryable,
 };
 pub use runtime::{block_on, block_on_shared};
-pub use shell::{run_capture, run_command, run_shell_capture, shell_cmd, CommandOutput};
+pub use shell::{CommandOutput, run_capture, run_command, run_shell_capture, shell_cmd};
 pub use sort::{dedup_sorted, sorted_by_vec, sorted_vec};
 pub use string::{
-    ascii_alnum_tokens, collapse_whitespace, contains_any, contains_any_word, contains_ident_word,
-    contains_ignore_case, contains_word, detect_identifier_kind, extract_tag, filter_unsafe_chars,
-    find_subseq, first_comment_line, first_sentence, has_extension, is_path_token,
-    looks_like_identifier, lower_into, slugify, strip_boilerplate, strip_nl_prefix, trim_left,
-    trim_right, truncate_at_sentence, AnsiStripper, IdentifierKind, STOP_WORDS,
+    AnsiStripper, IdentifierKind, STOP_WORDS, ascii_alnum_tokens, collapse_whitespace,
+    contains_any, contains_any_word, contains_ident_word, contains_ignore_case, contains_word,
+    detect_identifier_kind, extract_tag, filter_unsafe_chars, find_subseq, first_comment_line,
+    first_sentence, has_extension, is_path_token, looks_like_identifier, lower_into, slugify,
+    strip_boilerplate, strip_nl_prefix, trim_left, trim_right, truncate_at_sentence,
 };
 pub use time::{now_ns, now_secs};
 #[cfg(feature = "fs")]
 pub use walk::{
-    collect_extensions, should_skip_dir, sniff_is_binary, walk_files, walk_files_filtered,
-    SkipReason, WalkEntry, WalkFilter, BINARY_CONTROL_CHAR_RATIO, BINARY_SNIFF_BYTES,
-    SOURCE_EXTENSIONS,
+    BINARY_CONTROL_CHAR_RATIO, BINARY_SNIFF_BYTES, SOURCE_EXTENSIONS, SkipReason, WalkEntry,
+    WalkFilter, collect_extensions, should_skip_dir, sniff_is_binary, walk_files,
+    walk_files_filtered,
 };
 pub use watchdog::{
     BudgetWatchdog, RepetitionWatchdog, WallClockWatchdog, WatchdogEvent, WatchdogEventType,

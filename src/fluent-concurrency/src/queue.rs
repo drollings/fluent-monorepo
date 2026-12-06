@@ -163,7 +163,6 @@ impl<T> Default for PriorityOrder<T> {
         Self::new()
     }
 }
-
 /// Storage adapter: the shared bounded shell orders through the single
 /// [`PriorityOrder`] implementation above, never a second ordering.
 struct PriorityAdapter<T> {
@@ -241,6 +240,11 @@ impl<T: Send + 'static> PriorityQueue<T> {
         self.inner.close();
     }
 
+    /// Atomically close and eject all buffered items under one lock hold.
+    pub(crate) fn close_and_drain(&self) -> Vec<T> {
+        self.inner.close_and_drain()
+    }
+
     /// Returns the number of items currently queued.
     pub fn len(&self) -> usize {
         self.inner.len()
@@ -251,7 +255,3 @@ impl<T: Send + 'static> PriorityQueue<T> {
         self.inner.is_empty()
     }
 }
-
-/// Pre-rename alias: `pool::PriorityQueue` is the canonical path now.
-#[deprecated(note = "use pool::PriorityQueue")]
-pub type BoundedPriorityQueue<T> = PriorityQueue<T>;

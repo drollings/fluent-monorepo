@@ -144,10 +144,14 @@ impl ModelRung<'_> {
     {
         // Tripped breaker short-circuits without sending; the walk
         // continues to the static fallback.
-        self.breaker.check()?;
+        let trial = self.breaker.acquire_trial()?;
+        // Trial ownership spans the send: a dropped (canceled) send
+        // releases via the guard without counting a failure, while every
+        // completed send resolves through exactly one `record_*` below
+        // (the guard's release is then a no-op).
         match factory(redacted).await {
             Ok(decision) => {
-                self.breaker.record_success();
+                trial.record_success();
                 // Degraded successes answer once but never populate the
                 // cache (mirrors `DecisionCache::get_or_decide`).
                 if self.cacheable && !decision.degraded {
@@ -156,15 +160,15 @@ impl ModelRung<'_> {
                 Ok(decision)
             }
             Err(DecisionError::Unavailable(detail)) => {
-                self.breaker.record_transport_failure();
+                trial.record_transport_failure();
                 Err(DecisionError::Unavailable(detail))
             }
             Err(DecisionError::Rejected(detail)) => {
-                self.breaker.record_permanent();
+                trial.record_permanent();
                 Err(DecisionError::Rejected(detail))
             }
             Err(DecisionError::Decode(detail)) => {
-                self.breaker.record_permanent();
+                trial.record_permanent();
                 Err(DecisionError::Decode(detail))
             }
         }

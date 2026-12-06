@@ -241,10 +241,10 @@ fn owner_payload(token: &str) -> String {
 /// conservative: the TTL path applies instead of the fast takeover.
 #[must_use]
 pub fn local_hostname() -> String {
-    if let Ok(name) = std::env::var("HOSTNAME") {
-        if !name.trim().is_empty() {
-            return name.trim().to_string();
-        }
+    if let Ok(name) = std::env::var("HOSTNAME")
+        && !name.trim().is_empty()
+    {
+        return name.trim().to_string();
     }
     if let Ok(contents) = std::fs::read_to_string("/etc/hostname") {
         let name = contents.trim().to_string();

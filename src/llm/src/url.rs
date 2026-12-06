@@ -158,19 +158,19 @@ pub fn extract_host_and_port(url: &str) -> (&str, Option<&str>) {
     };
     // Strip userinfo (`user:pass@host`): the host follows the last `@`.
     let rest = rest.rsplit('@').next().unwrap_or(rest);
-    if let Some(after) = rest.strip_prefix('[') {
-        if let Some(end) = after.find(']') {
-            let host = &after[..end];
-            let remainder = &after[end + 1..];
-            if let Some(port) = remainder.strip_prefix(':') {
-                let port_end = port.find('/').unwrap_or(port.len());
-                let port = &port[..port_end];
-                if !port.is_empty() {
-                    return (host, Some(port));
-                }
+    if let Some(after) = rest.strip_prefix('[')
+        && let Some(end) = after.find(']')
+    {
+        let host = &after[..end];
+        let remainder = &after[end + 1..];
+        if let Some(port) = remainder.strip_prefix(':') {
+            let port_end = port.find('/').unwrap_or(port.len());
+            let port = &port[..port_end];
+            if !port.is_empty() {
+                return (host, Some(port));
             }
-            return (host, None);
         }
+        return (host, None);
     }
     let end = rest.find([':', '/']).unwrap_or(rest.len());
     let host = &rest[..end];

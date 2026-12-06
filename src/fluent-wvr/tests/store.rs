@@ -4,6 +4,13 @@ use fluent_wvr::prelude::*;
 use fluent_wvr::store::*;
 use fluent_wvr::{FieldError, WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit};
 
+use std::sync::mpsc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+use std::time::Duration;
+
 #[test]
 fn store_roundtrips_typed_values_without_serde() {
     let store = OutputStore::default();
@@ -97,4 +104,150 @@ fn stored_arc_handle_reads_back_double_wrapped() {
         .expect("double-wrapped");
     let inner: Arc<Mutex<i32>> = (*both).clone();
     assert_eq!(*inner.lock().unwrap(), 7);
+}
+
+/// A last-reference payload whose destructor reenters the store through a
+/// clone: it records that it ran, reports what the key holds *now*, and
+/// writes its own note. Dropping the displaced value while the write lock
+/// is held deadlocks this reentry; dropping outside the lock lets the
+/// destructor observe the new store state.
+struct Reentrant {
+    store: OutputStore,
+    key: &'static str,
+    dropped: Arc<AtomicUsize>,
+    observed: mpsc::SyncSender<Option<Arc<i32>>>,
+}
+
+impl Drop for Reentrant {
+    fn drop(&mut self) {
+        self.dropped.fetch_add(1, Ordering::SeqCst);
+        // Bounded witness: the channel is buffered, so this send never
+        // blocks even if the test already gave up waiting.
+        let seen = self.store.get::<i32>(self.key);
+        let _ = self.observed.try_send(seen);
+        self.store.set("drop-note", 7_i32);
+    }
+}
+
+/// Run `op` on a worker and bound the wait: pre-fix the destructor's
+/// reentry deadlocks under the write lock, so an unbounded join would hang
+/// the suite instead of reporting the hazard.
+fn run_bounded(store: &OutputStore, op: impl FnOnce(OutputStore) + Send + 'static) {
+    let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
+    let worker_store = store.clone();
+    std::thread::spawn(move || {
+        op(worker_store);
+        let _ = done_tx.try_send(());
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("store op must complete: destructor reentry deadlocked under the write lock");
+}
+
+#[test]
+fn store_replace_drops_displaced_value_outside_lock() {
+    let store = OutputStore::default();
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let (tx, rx) = mpsc::sync_channel(1);
+    store.set(
+        "x",
+        Reentrant {
+            store: store.clone(),
+            key: "x",
+            dropped: Arc::clone(&dropped),
+            observed: tx,
+        },
+    );
+    run_bounded(&store, |s| s.set("x", 99_i32));
+    assert_eq!(dropped.load(Ordering::SeqCst), 1, "old value dropped once");
+    // The destructor ran after the replacement landed, through a clone.
+    let seen = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("destructor observation");
+    assert_eq!(
+        seen.as_deref(),
+        Some(&99),
+        "destructor observes the new store state"
+    );
+    assert_eq!(
+        store.get::<i32>("drop-note").as_deref(),
+        Some(&7),
+        "destructor's own write lands"
+    );
+}
+
+#[test]
+fn store_remove_drops_last_reference_outside_lock() {
+    let store = OutputStore::default();
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let (tx, rx) = mpsc::sync_channel(1);
+    store.set(
+        "x",
+        Reentrant {
+            store: store.clone(),
+            key: "x",
+            dropped: Arc::clone(&dropped),
+            observed: tx,
+        },
+    );
+    run_bounded(&store, |s| {
+        assert!(s.remove("x"));
+    });
+    assert_eq!(
+        dropped.load(Ordering::SeqCst),
+        1,
+        "removed value dropped once"
+    );
+    let seen = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("destructor observation");
+    assert!(
+        seen.is_none(),
+        "destructor observes the removal, got {seen:?}"
+    );
+    assert_eq!(
+        store.get::<i32>("drop-note").as_deref(),
+        Some(&7),
+        "destructor's own write lands"
+    );
+}
+
+#[test]
+fn store_clear_drops_values_outside_lock() {
+    let store = OutputStore::default();
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let (tx, rx) = mpsc::sync_channel(2);
+    for key in ["a", "b"] {
+        store.set(
+            key,
+            Reentrant {
+                store: store.clone(),
+                key,
+                dropped: Arc::clone(&dropped),
+                observed: tx.clone(),
+            },
+        );
+    }
+    run_bounded(&store, |s| s.clear());
+    assert_eq!(
+        dropped.load(Ordering::SeqCst),
+        2,
+        "both values dropped once"
+    );
+    for _ in 0..2 {
+        let seen = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("destructor observation");
+        assert!(
+            seen.is_none(),
+            "destructor observes the clear, got {seen:?}"
+        );
+    }
+    assert!(store.get::<i32>("a").is_none(), "clear removed the entries");
+    assert!(store.get::<i32>("b").is_none(), "clear removed the entries");
+    assert_eq!(
+        store.get::<i32>("drop-note").as_deref(),
+        Some(&7),
+        "destructor writes land after the clear"
+    );
 }

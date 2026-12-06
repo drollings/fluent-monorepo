@@ -6,10 +6,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use reqwest::Client;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::SpeedtestArgs;
-use super::{cli_err, load_config, router_base_url, TableFormat};
+use super::{TableFormat, cli_err, load_config, router_base_url};
 use crate::cli::gguf::resolve_model;
 use crate::cli::ps_table::{collect_ps_rows, render_ps_markdown, render_ps_table};
 use crate::cli::{CliContext, CliError, CliResult};
@@ -366,21 +366,20 @@ fn resolve_speedtest_model(config: Option<&RouterConfig>, arg: &str) -> String {
         return arg.to_string();
     }
     if let Some(cfg) = config {
-        if let Some(route) = cfg.routes_view().get(&cfg.default_route) {
-            if let Some(role) = cfg.roles.get(&route.role) {
-                let effective = role.effective_models();
-                if let Some(first) = effective.first() {
-                    if cfg.roles.contains_key(first) {
-                        if let Some(head) =
-                            crate::config::models_serving_role(&cfg.roles, &cfg.models, first)
-                                .into_iter()
-                                .next()
-                        {
-                            return head;
-                        }
-                    }
-                    return first.clone();
+        if let Some(route) = cfg.routes_view().get(&cfg.default_route)
+            && let Some(role) = cfg.roles.get(&route.role)
+        {
+            let effective = role.effective_models();
+            if let Some(first) = effective.first() {
+                if cfg.roles.contains_key(first)
+                    && let Some(head) =
+                        crate::config::models_serving_role(&cfg.roles, &cfg.models, first)
+                            .into_iter()
+                            .next()
+                {
+                    return head;
                 }
+                return first.clone();
             }
         }
         let mut keys: Vec<&String> = cfg.models.keys().collect();
@@ -429,39 +428,36 @@ fn print_speedtest_summary(
         "{:<12} {:>10} {:>10} {:>14}",
         "Phase", "Tokens", "Time (s)", "Speed (tok/s)"
     );
-    if run_test {
-        if let Some(b) = baseline {
-            let delta = |name: &str| {
-                final_metrics.get(name).copied().unwrap_or(0.0)
-                    - b.get(name).copied().unwrap_or(0.0)
-            };
-            let tok_prompt = delta("llamacpp:prompt_tokens_total");
-            let time_prompt = delta("llamacpp:prompt_seconds_total");
-            let tok_gen = delta("llamacpp:tokens_predicted_total");
-            let time_gen = delta("llamacpp:tokens_predicted_seconds_total");
-            let tok_total = tok_prompt + tok_gen;
-            println!(
-                "{:<12} {:>10.0} {:>10.2} {:>14.1}",
-                "Prompt",
-                tok_prompt,
-                time_prompt,
-                fmt_speed(tok_prompt, time_prompt)
-            );
-            println!(
-                "{:<12} {:>10.0} {:>10.2} {:>14.1}",
-                "Generation",
-                tok_gen,
-                time_gen,
-                fmt_speed(tok_gen, time_gen)
-            );
-            println!(
-                "{:<12} {:>10.0} {:>10.2} {:>14.1}",
-                "Total",
-                tok_total,
-                wall,
-                fmt_speed(tok_total, wall)
-            );
-        }
+    if run_test && let Some(b) = baseline {
+        let delta = |name: &str| {
+            final_metrics.get(name).copied().unwrap_or(0.0) - b.get(name).copied().unwrap_or(0.0)
+        };
+        let tok_prompt = delta("llamacpp:prompt_tokens_total");
+        let time_prompt = delta("llamacpp:prompt_seconds_total");
+        let tok_gen = delta("llamacpp:tokens_predicted_total");
+        let time_gen = delta("llamacpp:tokens_predicted_seconds_total");
+        let tok_total = tok_prompt + tok_gen;
+        println!(
+            "{:<12} {:>10.0} {:>10.2} {:>14.1}",
+            "Prompt",
+            tok_prompt,
+            time_prompt,
+            fmt_speed(tok_prompt, time_prompt)
+        );
+        println!(
+            "{:<12} {:>10.0} {:>10.2} {:>14.1}",
+            "Generation",
+            tok_gen,
+            time_gen,
+            fmt_speed(tok_gen, time_gen)
+        );
+        println!(
+            "{:<12} {:>10.0} {:>10.2} {:>14.1}",
+            "Total",
+            tok_total,
+            wall,
+            fmt_speed(tok_total, wall)
+        );
     }
     println!(
         "{:<12} {:>10} {:>10} {:>14.1}",

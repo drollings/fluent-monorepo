@@ -110,3 +110,56 @@ async fn sweep_reports_drop_rate_vs_capacity() {
         assert!(!Backpressure::FailFast.is_lossy());
     }
 }
+
+/// Threshold calibration: valid refill tunings complete without stalling
+/// while hostile ones fail at construction.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feed_credit_threshold_calibration_control_group() {
+    // Valid group: boundary tunings must validate and drain 2x limit.
+    for more_after in [1usize, 8] {
+        let worker = Arc::new(CreditedFeedWorker::new(
+            test_runtime(),
+            FeedConfig {
+                queue_capacity: 32,
+                credit_limit: 8,
+                credit_more_after: more_after,
+                poll_interval_ms: 5,
+                batch_size: 4,
+                max_concurrent: 2,
+            },
+            move |_: usize| async move {},
+        ));
+        let handle = worker.start();
+        for i in 0..16usize {
+            tokio::time::timeout(Duration::from_secs(5), worker.enqueue_with_credit(i))
+                .await
+                .expect("valid tuning never stalls")
+                .expect("enqueues");
+        }
+        worker.drain();
+        tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("drains")
+            .expect("join");
+    }
+    assert!(FeedConfig::default().validate().is_ok());
+    // Hostile group: refill beyond the limit deadlocks, so construction
+    // refuses it; zero bounds refuse for the same liveness reason.
+    for bad in [
+        FeedConfig {
+            credit_limit: 8,
+            credit_more_after: 9,
+            ..FeedConfig::default()
+        },
+        FeedConfig {
+            credit_limit: 0,
+            ..FeedConfig::default()
+        },
+        FeedConfig {
+            credit_more_after: 0,
+            ..FeedConfig::default()
+        },
+    ] {
+        assert!(bad.validate().is_err(), "hostile tuning fails closed");
+    }
+}

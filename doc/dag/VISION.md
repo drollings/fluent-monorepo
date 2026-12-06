@@ -28,7 +28,12 @@ under-determined.
   ask a human, or rank by cost — never a bare failure.
 - **Deterministic and safe.** Same input, same plan. A provider
   that loses narrowing for a capability stays excluded even if
-  another dependency path would rediscover it.
+  another dependency path would rediscover it. Rejection is
+  capability-specific: a target that is independently required — named
+  explicitly or the sole provider of another capability — still runs,
+  but only its non-losing bindings order it. It can never regain the
+  losing capability edge, which is what keeps losing edges from
+  reordering the plan or manufacturing a cycle.
 
 ## End-to-end capabilities
 

@@ -537,9 +537,15 @@ async fn hierarchical_tournament_carries_descriptions() {
         }
         Decision::from_distribution(label, dist, "stub".to_string(), 1, 0, false).expect("canned")
     };
-    let single =
-        Decision::from_distribution("O10", vec![("O10".to_string(), 1.0)], "stub".to_string(), 1, 0, false)
-            .expect("canned");
+    let single = Decision::from_distribution(
+        "O10",
+        vec![("O10".to_string(), 1.0)],
+        "stub".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("canned");
     let backend = Arc::new(ScriptedDecideBackend::new(vec![
         Ok(win("O3", &["O0", "O1"])),
         Ok(single),
@@ -571,8 +577,21 @@ async fn hierarchical_tournament_carries_descriptions() {
     }
     assert_eq!(seen[0].options.len(), 10);
     assert_eq!(seen[1].options.len(), 1);
-    // The final pairs bare winner labels, so no criteria ride along.
-    assert!(seen[2].options.iter().all(|o| o.description.is_empty()));
+    // The final carries winner criteria end to end: O3 won the first
+    // chunk with "desc 3", so it arrives described — never a bare label.
+    let final_labels: Vec<(&str, &str)> = seen[2]
+        .options
+        .iter()
+        .map(|o| (o.label.as_str(), o.description.as_str()))
+        .collect();
+    assert!(
+        final_labels.iter().all(|(_, d)| !d.is_empty()),
+        "final carries winner criteria: {final_labels:?}"
+    );
+    assert!(
+        final_labels.contains(&("O3", "desc 3")),
+        "winner keeps its chunk criteria: {final_labels:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -697,4 +716,466 @@ async fn one_call_helpers_cover_common_cases() {
     assert_eq!(ranked.len(), 2);
     assert_eq!(ranked[0].0, 0, "higher expected value ranks first");
     assert!(ranked[0].1 > ranked[1].1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mixed_valid_and_invalid_preserve_positions() {
+    use fluent_wvr::WvrFieldAccess;
+    let server = httpmock::MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method("POST").path("/v1/chat/completions");
+        then.status(200).json_body(choice_body("B", &["A", "B"]));
+    });
+    let client = LlmClient::new(&server.base_url(), "m");
+    let good0 = spec("good-0", "A,B");
+    let mut bad = spec("bad", "A,B");
+    bad.set_field("kind", "nonsense").expect("set kind");
+    let good2 = spec("good-2", "A,B");
+    let questions = [
+        Question {
+            spec: &good0,
+            state: "st",
+            question: "q0?",
+        },
+        Question {
+            spec: &bad,
+            state: "st",
+            question: "q1?",
+        },
+        Question {
+            spec: &good2,
+            state: "st",
+            question: "q2?",
+        },
+    ];
+    let mut out = decide_all(&client, &questions, 4, 16, None).await;
+    assert_eq!(out.len(), 3);
+    let last = out.pop().expect("three slots").expect("index 2 decides");
+    let middle = out.pop().expect("two slots").expect_err("index 1 rejected");
+    let first = out.pop().expect("one slot").expect("index 0 decides");
+    assert_eq!(first.label, "B");
+    assert_eq!(last.label, "B");
+    assert!(
+        matches!(middle, fluent_llm::decision::DecisionError::Rejected(_)),
+        "invalid spec is a per-index rejection, got {middle:?}"
+    );
+    mock.assert_hits(2);
+}
+
+/// Empty input sends nothing and returns empty: zero sends for empty.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn empty_input_sends_nothing() {
+    let server = httpmock::MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method("POST").path("/v1/chat/completions");
+        then.status(200).json_body(choice_body("B", &["A", "B"]));
+    });
+    let client = LlmClient::new(&server.base_url(), "m");
+    let out = decide_all(&client, &[], 2, 8, None).await;
+    assert!(out.is_empty());
+    mock.assert_hits(0);
+    let out = client.decide_batch_requests(Vec::new(), None).await;
+    assert!(out.is_empty());
+    mock.assert_hits(0);
+}
+
+/// Wholly invalid input sends nothing: every slot is a per-index
+/// `Rejected`, never a send.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wholly_invalid_input_sends_nothing() {
+    use fluent_wvr::WvrFieldAccess;
+    let server = httpmock::MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method("POST").path("/v1/chat/completions");
+        then.status(200).json_body(choice_body("B", &["A", "B"]));
+    });
+    let client = LlmClient::new(&server.base_url(), "m");
+    let mut bad0 = spec("bad-0", "A,B");
+    bad0.set_field("kind", "nonsense").expect("set kind");
+    let mut bad1 = spec("bad-1", "A,B");
+    bad1.set_field("kind", "nonsense").expect("set kind");
+    let questions = [
+        Question {
+            spec: &bad0,
+            state: "st",
+            question: "q0?",
+        },
+        Question {
+            spec: &bad1,
+            state: "st",
+            question: "q1?",
+        },
+    ];
+    let out = decide_all(&client, &questions, 2, 8, None).await;
+    assert_eq!(out.len(), 2);
+    for slot in &out {
+        assert!(
+            matches!(slot, Err(fluent_llm::decision::DecisionError::Rejected(_))),
+            "wholly invalid is per-index Rejected: {slot:?}"
+        );
+    }
+    mock.assert_hits(0);
+}
+
+/// The pool sends what was rendered: the owned request carries its model
+/// (and state/question) through scheduling instead of the pool's client
+/// being reconstructed around it. A pool bound to a different model must
+/// not silently send under the wrong attribution.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pool_client_mismatch_fails_closed_without_sending() {
+    let server = httpmock::MockServer::start();
+    let render_hits = server.mock(|when, then| {
+        when.method("POST")
+            .path("/v1/chat/completions")
+            .body_contains("render-model");
+        then.status(200).json_body(choice_body("B", &["A", "B"]));
+    });
+    let send_hits = server.mock(|when, then| {
+        when.method("POST")
+            .path("/v1/chat/completions")
+            .body_contains("send-model");
+        then.status(200).json_body(choice_body("B", &["A", "B"]));
+    });
+    let render_client = LlmClient::new(&server.base_url(), "render-model");
+    let send_client = LlmClient::new(&server.base_url(), "send-model");
+    let pool = DecidePool::new(fluent_concurrency::tokio_runtime(), &send_client, 2, 8);
+    let s = spec("q0", "A,B");
+    let questions = [Question {
+        spec: &s,
+        state: "st",
+        question: "q?",
+    }];
+    let out =
+        fluent_llm::decision::decide_all_with_pool(&render_client, &pool, &questions, None).await;
+    pool.shutdown().await;
+    assert_eq!(out.len(), 1);
+    assert!(
+        matches!(
+            out[0],
+            Err(fluent_llm::decision::DecisionError::Rejected(_))
+        ),
+        "mismatched pool/client must fail closed, got {:?}",
+        out[0]
+    );
+    assert_eq!(render_hits.hits(), 0, "mismatch must not send at all");
+    assert_eq!(send_hits.hits(), 0, "wrong-model send is the bug");
+}
+
+/// Hermetic workload cost lock: a 12-option tournament (10+2 chunks,
+/// then the final) plus a 2-rotation aggregate costs exactly 5 model
+/// calls on this fixed workload, and a rule-hit ladder costs zero.
+/// Per-round call counts are asserted, not just totals: chunk rounds
+/// fan out over `max(1)`-bounded pools with no hidden retries.
+/// Reported end to end (not per-fixture): tournament 3, aggregate 2,
+/// ladder-with-rule 0 — before/after deltas gate any promotion.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workload_model_call_budget_is_exact() {
+    use fluent_llm::decision::{
+        LadderInputs, ScriptedDecideBackend, Supervision, decide, decide_aggregated,
+        route_hierarchical,
+    };
+    use std::sync::Arc;
+    let win = |label: &str| {
+        Decision::from_distribution(
+            label,
+            vec![(label.to_string(), 0.9), ("other".to_string(), 0.1)],
+            "stub".to_string(),
+            1,
+            0,
+            false,
+        )
+        .expect("canned")
+    };
+    // Tournament script: chunk winners then final.
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(win("O3")),
+        Ok(win("O11")),
+        Ok(win("O11")),
+        // Aggregate rotations.
+        Ok(win("A")),
+        Ok(win("A")),
+    ]));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+    client.decider.decide_backend = Some(backend.clone());
+    let mut big = spec("big", "A,B");
+    big.options_csv = (0..12)
+        .map(|i| format!("O{i}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let winner = route_hierarchical(&client, &big, "st", "qq?", None)
+        .await
+        .expect("tournament");
+    assert_eq!(winner.label, "O11");
+    assert_eq!(
+        backend.prompts().len(),
+        3,
+        "tournament: two chunks plus final"
+    );
+    let rotated = spec("rot", "A,B");
+    let merged = decide_aggregated(&client, &rotated, "st", "qq?", 2, 7, None)
+        .await
+        .expect("aggregate");
+    assert_eq!(merged.label, "A");
+    assert_eq!(backend.prompts().len(), 5, "plus two rotation sends");
+    // Rule-hit ladder: zero model calls on top.
+    let before = backend.prompts().len();
+    let cache = fluent_llm::decision::DecisionCache::try_new(4).expect("cache");
+    let breaker = fluent_llm::decision::DecisionBreaker::new(3, 60_000).expect("breaker");
+    let out = decide(
+        LadderInputs {
+            rule: Some(win("RULE")),
+            cache: &cache,
+            key: "k".to_string(),
+            cacheable: true,
+            breaker: &breaker,
+            transport: &fluent_llm::decision::DecisionTransport::local_only(),
+            base_url: "http://127.0.0.1",
+            model_name: "m",
+            prompt: "hello".to_string(),
+            fallback: win("FALLBACK"),
+        },
+        Supervision::Unsupervised,
+        |_| async { Ok::<_, fluent_llm::decision::DecisionError>(win("MODEL")) },
+    )
+    .await
+    .expect("ladder");
+    assert_eq!(out.label, "RULE");
+    assert_eq!(
+        backend.prompts().len(),
+        before,
+        "rule hit constructs no model future"
+    );
+}
+
+/// A requested Choice rotation changes actual backend option order:
+/// the options vector rotates in the same permutation as the prompt
+/// text, so native transports observe the rotated ballot (position
+/// bias mitigation works there too). Score keeps declared order —
+/// the ordinal moment runs over distribution order, so a shuffled
+/// Score ballot would move the mean.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn choice_rotation_reorders_native_options_score_preserves() {
+    use fluent_llm::decision::ScriptedDecideBackend;
+    use std::sync::Arc;
+    // Sweep seeds for one that actually rotates a 3-option ballot.
+    let seed = (0..64u64)
+        .find(|seed| {
+            let probe = QuestionSpec::new()
+                .id("p".to_string())
+                .version(1)
+                .kind("choice".to_string())
+                .prompt_template("Pick.".to_string())
+                .options_csv("A,B,C".to_string())
+                .act_threshold(0.9)
+                .review_threshold(0.7)
+                .timeout_ms(1000)
+                .cacheable(false)
+                .rotation("rotate".to_string())
+                .seed(*seed)
+                .build();
+            let rendered = Question {
+                spec: &probe,
+                state: "st",
+                question: "qq?",
+            }
+            .render();
+            !rendered.contains("Options: A,B,C")
+        })
+        .expect("some seed rotates");
+    let mk = |kind: &str| {
+        QuestionSpec::new()
+            .id("q".to_string())
+            .version(1)
+            .kind(kind.to_string())
+            .prompt_template("Pick.".to_string())
+            .options_csv("A,B,C".to_string())
+            .act_threshold(0.9)
+            .review_threshold(0.7)
+            .timeout_ms(1000)
+            .cacheable(false)
+            .rotation("rotate".to_string())
+            .seed(seed)
+            .build()
+    };
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned("A", 0.9)));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+    client.decider.decide_backend = Some(backend.clone());
+    let choice_spec = mk("choice");
+    let choice_q = Question {
+        spec: &choice_spec,
+        state: "st",
+        question: "qq?",
+    };
+    decide_all(&client, &[choice_q], 1, 2, None).await;
+    let seen_choice: Vec<String> = backend.requests()[0]
+        .options
+        .iter()
+        .map(|o| o.label.clone())
+        .collect();
+    assert_ne!(
+        seen_choice,
+        vec!["A".to_string(), "B".to_string(), "C".to_string()],
+        "rotated Choice ballot reaches the backend rotated: {seen_choice:?}"
+    );
+    // Score keeps declared order on the same rotation.
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned("A", 0.9)));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+    client.decider.decide_backend = Some(backend.clone());
+    let mut score_spec = mk("choice");
+    score_spec.kind = "score".to_string();
+    let score_q = Question {
+        spec: &score_spec,
+        state: "st",
+        question: "qq?",
+    };
+    decide_all(&client, &[score_q], 1, 2, None).await;
+    let seen_score: Vec<String> = backend.requests()[0]
+        .options
+        .iter()
+        .map(|o| o.label.clone())
+        .collect();
+    assert_eq!(
+        seen_score,
+        vec!["A".to_string(), "B".to_string(), "C".to_string()],
+        "Score rung order is semantic, never shuffled: {seen_score:?}"
+    );
+}
+
+/// Rotated and unrotated specs with cross-shifted descriptions never
+/// cross-hit: the key binds the rotated pairing, not the raw columns.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rotated_vs_unrotated_descriptions_never_cross_hit() {
+    use fluent_llm::decision::{DecisionCache, Question, ScriptedDecideBackend, decide_all_cached};
+    use std::sync::Arc;
+    // Sweep a seed that actually rotates a 3-option ballot.
+    let seed = (0..64u64)
+        .find(|seed| {
+            let probe = QuestionSpec::new()
+                .id("p".to_string())
+                .version(1)
+                .kind("choice".to_string())
+                .prompt_template("Pick.".to_string())
+                .options_csv("A,B,C".to_string())
+                .act_threshold(0.9)
+                .review_threshold(0.7)
+                .timeout_ms(1000)
+                .cacheable(false)
+                .rotation("rotate".to_string())
+                .seed(*seed)
+                .build();
+            let rendered = Question {
+                spec: &probe,
+                state: "st",
+                question: "qq?",
+            }
+            .render();
+            !rendered.contains("Options: A,B,C")
+        })
+        .expect("some seed rotates");
+    let rotated_spec = QuestionSpec::new()
+        .id("q".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template("Pick.".to_string())
+        .options_csv("A,B,C".to_string())
+        .descriptions_csv("dA,dB,dC".to_string())
+        .act_threshold(0.9)
+        .review_threshold(0.7)
+        .timeout_ms(1000)
+        .cacheable(true)
+        .rotation("rotate".to_string())
+        .seed(seed)
+        .build();
+    // Learn the rotated layout from what the backend observes.
+    let probe_backend = Arc::new(ScriptedDecideBackend::canned(canned("A", 0.9)));
+    let mut probe_client = LlmClient::new("http://127.0.0.1:9", "stub");
+    probe_client.decider.decide_backend = Some(probe_backend.clone());
+    let probe_q = Question {
+        spec: &rotated_spec,
+        state: "st",
+        question: "qq?",
+    };
+    decide_all(&probe_client, &[probe_q], 1, 2, None).await;
+    let seen = &probe_backend.requests()[0];
+    let rotated_labels: Vec<String> = seen.options.iter().map(|o| o.label.clone()).collect();
+    let rotated_descs: Vec<String> = seen.options.iter().map(|o| o.description.clone()).collect();
+    assert_ne!(rotated_labels, vec!["A", "B", "C"], "seed rotates");
+    assert_eq!(rotated_descs.len(), 3);
+    // Unrotated spec declaring the rotated labels with the UNROTATED
+    // descriptions: same labels, shifted pairing — a different judgment.
+    let plain_spec = QuestionSpec::new()
+        .id("q".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template("Pick.".to_string())
+        .options_csv(rotated_labels.join(","))
+        .descriptions_csv("dA,dB,dC".to_string())
+        .act_threshold(0.9)
+        .review_threshold(0.7)
+        .timeout_ms(1000)
+        .cacheable(true)
+        .rotation("none".to_string())
+        .seed(seed)
+        .build();
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned("A", 0.9)));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+    client.decider.decide_backend = Some(backend.clone());
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let rq = Question {
+        spec: &rotated_spec,
+        state: "st",
+        question: "qq?",
+    };
+    let pq = Question {
+        spec: &plain_spec,
+        state: "st",
+        question: "qq?",
+    };
+    let first = decide_all_cached(&client, &[rq], &cache, None, 2, 4, None).await;
+    assert!(first[0].is_ok());
+    assert!(!first[0].as_ref().expect("ok").cached);
+    // Same labels, shifted descriptions: must miss, never cross-hit.
+    let second = decide_all_cached(&client, &[pq], &cache, None, 2, 4, None).await;
+    assert!(second[0].is_ok());
+    assert!(
+        !second[0].as_ref().expect("ok").cached,
+        "shifted pairing must miss"
+    );
+    assert_eq!(cache.len(), 2, "distinct pairings hold distinct slots");
+    // Repeats hit their own slots.
+    let third = decide_all_cached(&client, &[rq], &cache, None, 2, 4, None).await;
+    assert!(third[0].as_ref().expect("ok").cached);
+}
+
+/// Pool reuse fails closed on policy drift: redaction, remote gate,
+/// audit, think, and extras all participate in the binding identity.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pool_matches_client_rejects_policy_drift() {
+    use fluent_llm::decision::{DecidePool, DecisionTransport, anonymize_hook};
+    let client = LlmClient::new("http://127.0.0.1:9", "m");
+    let pool = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 2, 8);
+    assert!(pool.matches_client(&client));
+    // Redaction hook identity differs (distinct closures).
+    let mut redacted = LlmClient::new("http://127.0.0.1:9", "m");
+    redacted.decider.decision_transport =
+        DecisionTransport::local_only().with_redact(anonymize_hook());
+    assert!(!pool.matches_client(&redacted), "hook drift refuses");
+    // Remote opt-in differs.
+    let mut remote = LlmClient::new("http://127.0.0.1:9", "m");
+    remote.decider.decision_transport = DecisionTransport::local_only().with_allow_remote(true);
+    assert!(!pool.matches_client(&remote), "remote drift refuses");
+    // Audit sink differs.
+    let mut audited = LlmClient::new("http://127.0.0.1:9", "m");
+    audited.decider.decision_transport =
+        DecisionTransport::local_only().with_audit(std::sync::Arc::new(|_| {}));
+    assert!(!pool.matches_client(&audited), "audit drift refuses");
+    // Think flag differs.
+    let mut thinky = LlmClient::new("http://127.0.0.1:9", "m");
+    thinky.decider.config.think = Some(true);
+    assert!(!pool.matches_client(&thinky), "think drift refuses");
+    // Extra body params differ.
+    let mut extras = LlmClient::new("http://127.0.0.1:9", "m");
+    extras.decider.config.extra_body_params = Some(serde_json::json!({"temperature": 0.1}));
+    assert!(!pool.matches_client(&extras), "extras drift refuses");
+    pool.shutdown().await;
 }

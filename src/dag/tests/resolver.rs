@@ -911,3 +911,381 @@ fn execution_plan_targets_resolves_without_caller_boilerplate() {
     assert_eq!(resolved.len(), plan.len());
     assert!(resolved.iter().any(|t| &*t.name == "build"));
 }
+
+/// An essential healthy winner alongside a broken loser: the loser's
+/// missing prerequisite must not refuse the valid selection. Narrowing
+/// prefers the essential winner; the broken alternative stays out.
+#[test]
+fn test_narrow_one_broken_loser_does_not_refuse_healthy_winner() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "ship", TargetType::File, &["review"], &[], false),
+            (1, "good_reviewer", TargetType::File, &[], &["review"], true),
+            (
+                2,
+                "broken_reviewer",
+                TargetType::File,
+                &["missing_thing"],
+                &["review"],
+                false,
+            ),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(true);
+    let plan = resolver
+        .resolve(&["ship"])
+        .expect("healthy winner selected");
+    assert!(plan.target_names.contains(&"ship".to_string()));
+    assert!(plan.target_names.contains(&"good_reviewer".to_string()));
+    assert!(
+        !plan.target_names.contains(&"broken_reviewer".to_string()),
+        "broken loser stays out: {:?}",
+        plan.target_names
+    );
+}
+
+/// The same broken loser explicitly requested still fails: an explicit
+/// root must satisfy its own prerequisites (no silent fallback to the
+/// healthy winner).
+#[test]
+fn test_narrow_one_explicitly_requested_loser_still_fails() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "ship", TargetType::File, &["review"], &[], false),
+            (1, "good_reviewer", TargetType::File, &[], &["review"], true),
+            (
+                2,
+                "broken_reviewer",
+                TargetType::File,
+                &["missing_thing"],
+                &["review"],
+                false,
+            ),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(true);
+    let err = resolver.resolve(&["broken_reviewer"]).unwrap_err();
+    assert!(
+        matches!(err, ResolverError::MissingDependency(_)),
+        "explicit broken root fails closed, got {err:?}"
+    );
+}
+
+/// A genuine missing prerequisite on the chosen target is a typed error
+/// naming the requirement — not a discovery artifact.
+#[test]
+fn test_narrow_one_missing_prereq_on_winner_is_typed() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "ship", TargetType::File, &["review"], &[], false),
+            (
+                1,
+                "only_reviewer",
+                TargetType::File,
+                &["gone"],
+                &["review"],
+                false,
+            ),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(true);
+    let err = resolver.resolve(&["ship"]).unwrap_err();
+    match err {
+        ResolverError::MissingDependency(msg) => {
+            assert!(
+                msg.contains("only_reviewer"),
+                "error names the chosen target, got {msg:?}"
+            );
+        }
+        other => panic!("expected MissingDependency, got {other:?}"),
+    }
+}
+
+/// Re-entry without the losing edge: `stun_stoat` loses the `confuse`
+/// contest to `confuse_bee` but runs as the sole provider of
+/// `stun_grenade`. The selected `confuse` edge belongs to the winner only —
+/// reusing the losing edge would manufacture a cycle (`consumer → helper →
+/// stun_stoat → consumer`) and refuse the plan.
+#[test]
+fn test_narrow_one_reentry_without_losing_edge() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "winner", TargetType::File, &[], &["k"], true),
+            (1, "loser", TargetType::File, &["n"], &["k", "j"], false),
+            (2, "consumer", TargetType::File, &["k"], &["m"], false),
+            (3, "helper", TargetType::File, &["m"], &["n"], false),
+            (4, "downstream", TargetType::File, &["j"], &[], false),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(false);
+    let plan = resolver
+        .resolve(&["consumer", "downstream"])
+        .expect("no manufactured cycle");
+    // The loser runs (sole provider of `j`) but orders after its own
+    // prerequisites — it cannot regain the losing `k` edge, which would
+    // have forced it before `consumer` and closed the cycle.
+    assert_eq!(
+        plan.target_names,
+        vec![
+            "winner".to_string(),
+            "consumer".to_string(),
+            "helper".to_string(),
+            "loser".to_string(),
+            "downstream".to_string(),
+        ],
+        "selected edges order the plan: {:?}",
+        plan.target_names
+    );
+}
+
+/// A genuine selected cycle is still a typed cycle error.
+#[test]
+fn test_narrow_one_real_selected_cycle_errors() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "a", TargetType::File, &["q"], &["p"], false),
+            (1, "b", TargetType::File, &["p"], &["q"], false),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(false);
+    let err = resolver.resolve(&["a"]).unwrap_err();
+    assert!(
+        matches!(err, ResolverError::CircularDependency),
+        "selected cycle stays a cycle error, got {err:?}"
+    );
+}
+
+/// An implicit-name binding carries its edge: with no registered provider
+/// for `tool`, the same-named target serves it and orders before its
+/// consumer. The abstract seed forces the narrowing fixpoint (the
+/// uncontested fast path delegates to build-graph semantics).
+#[test]
+fn test_narrow_one_implicit_name_binding_orders_edge() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "consumer", TargetType::File, &["tool"], &[], false),
+            (1, "tool", TargetType::File, &[], &[], false),
+            (2, "goal", TargetType::Abstract, &[], &[], false),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(true);
+    let plan = resolver
+        .resolve(&["goal", "consumer"])
+        .expect("implicit binding");
+    assert!(plan.target_names.contains(&"tool".to_string()));
+    assert!(
+        plan.target_names.iter().position(|n| n == "tool").unwrap()
+            < plan
+                .target_names
+                .iter()
+                .position(|n| n == "consumer")
+                .unwrap(),
+        "tool orders before its consumer: {:?}",
+        plan.target_names
+    );
+}
+
+/// Permutation stability: seed order never changes the selected plan.
+#[test]
+fn test_narrow_one_seed_permutation_stable() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "winner", TargetType::File, &[], &["k"], true),
+            (1, "loser", TargetType::File, &["n"], &["k", "j"], false),
+            (2, "consumer", TargetType::File, &["k"], &["m"], false),
+            (3, "helper", TargetType::File, &["m"], &["n"], false),
+            (4, "downstream", TargetType::File, &["j"], &[], false),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(false);
+    let a = resolver
+        .resolve(&["consumer", "downstream"])
+        .expect("order one");
+    let b = resolver
+        .resolve(&["downstream", "consumer"])
+        .expect("order two");
+    assert_eq!(
+        a.target_names, b.target_names,
+        "seed permutation must not change the plan"
+    );
+    assert_eq!(a.order, b.order);
+}
+
+/// Deterministic errors: ambiguity and missing-provider reports are stable
+/// across repeated resolves (no HashMap-order leakage into messages).
+#[test]
+fn test_narrow_one_errors_deterministic_across_runs() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "consumer", TargetType::File, &["animal"], &[], false),
+            (
+                1,
+                "provider_a",
+                TargetType::Abstract,
+                &[],
+                &["animal"],
+                false,
+            ),
+            (
+                2,
+                "provider_b",
+                TargetType::Abstract,
+                &[],
+                &["animal"],
+                false,
+            ),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(false);
+    let first = format!("{:?}", resolver.resolve(&["consumer"]).unwrap_err());
+    for _ in 0..8 {
+        let again = format!("{:?}", resolver.resolve(&["consumer"]).unwrap_err());
+        assert_eq!(first, again, "error report must be deterministic");
+    }
+}
+
+/// Two consumers share a contested capability while the loser re-enters
+/// through an independent capability: every consumer binds the winner.
+#[test]
+fn test_narrow_one_multi_consumer_binds_winner_for_all() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "winner", TargetType::File, &[], &["cap_x"], true),
+            (
+                1,
+                "loser",
+                TargetType::File,
+                &["consumer_b"],
+                &["cap_x", "cap_other"],
+                false,
+            ),
+            (2, "consumer_a", TargetType::File, &["cap_x"], &[], false),
+            (3, "consumer_b", TargetType::File, &["cap_x"], &[], false),
+            (
+                4,
+                "seed_other",
+                TargetType::File,
+                &["cap_other"],
+                &[],
+                false,
+            ),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(false);
+    let plan = resolver
+        .resolve(&["consumer_a", "seed_other"])
+        .expect("multi-consumer resolves");
+    for n in ["winner", "consumer_a", "consumer_b", "loser", "seed_other"] {
+        assert!(
+            plan.target_names.contains(&n.to_string()),
+            "has {n}: {:?}",
+            plan.target_names
+        );
+    }
+    let pos = |n: &str| plan.target_names.iter().position(|x| x == n).unwrap();
+    assert!(pos("winner") < pos("consumer_a"));
+    assert!(pos("winner") < pos("consumer_b"));
+    assert!(pos("consumer_b") < pos("loser"));
+    assert!(pos("loser") < pos("seed_other"));
+}
+
+/// An already-satisfied consumer still binds the winner, not the loser.
+#[test]
+fn test_narrow_one_already_satisfied_consumer_binds_winner() {
+    let mut reg = TargetRegistry::new();
+    let caps = CapabilityInterner::new();
+    register_targets(
+        &mut reg,
+        &caps,
+        &[
+            (0, "winner", TargetType::File, &[], &["cap_x"], true),
+            (
+                1,
+                "loser",
+                TargetType::File,
+                &["consumer_b"],
+                &["cap_x", "cap_other"],
+                false,
+            ),
+            (2, "consumer_b", TargetType::File, &["cap_x"], &[], false),
+            (
+                3,
+                "seed_other",
+                TargetType::File,
+                &["cap_other"],
+                &[],
+                false,
+            ),
+        ],
+    );
+    let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(false);
+    let plan = resolver
+        .resolve(&["winner", "consumer_b", "seed_other"])
+        .expect("satisfied consumer resolves");
+    let pos = |n: &str| plan.target_names.iter().position(|x| x == n).unwrap();
+    assert!(pos("winner") < pos("consumer_b"));
+    assert!(pos("consumer_b") < pos("loser"));
+    assert!(pos("loser") < pos("seed_other"));
+}
+
+/// Implicit-name providers order identically in strict and lenient modes.
+#[test]
+fn test_narrow_one_implicit_name_parity_strict_lenient() {
+    for strict in [true, false] {
+        let mut reg = TargetRegistry::new();
+        let caps = CapabilityInterner::new();
+        register_targets(
+            &mut reg,
+            &caps,
+            &[
+                (0, "app", TargetType::File, &["helper"], &[], false),
+                (1, "helper", TargetType::File, &[], &[], false),
+            ],
+        );
+        let resolver = DependencyResolver::with_narrowing(&reg, &caps).with_strict(strict);
+        let plan = resolver.resolve(&["app"]).expect("implicit resolves");
+        assert!(plan.target_names.contains(&"helper".to_string()));
+        let pos = |n: &str| plan.target_names.iter().position(|x| x == n).unwrap();
+        assert!(
+            pos("helper") < pos("app"),
+            "strict={strict}: {:?}",
+            plan.target_names
+        );
+    }
+}

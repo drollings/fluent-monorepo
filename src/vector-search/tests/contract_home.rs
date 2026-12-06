@@ -362,9 +362,11 @@ fn guard_matchers_flag_fixtures_and_spare_allow_lists() {
 
     // Runtime-freedom matcher: flags executors/bridges, spares the macro.
     let bridge = "let v = tokio::task::block_in_place(|| h.block_on(f));";
-    assert!(CONTRACT_FORBIDDEN_RUNTIME
-        .iter()
-        .any(|tok| bridge.contains(tok)));
+    assert!(
+        CONTRACT_FORBIDDEN_RUNTIME
+            .iter()
+            .any(|tok| bridge.contains(tok))
+    );
     let decl = "#[async_trait::async_trait]";
     assert!(
         !CONTRACT_FORBIDDEN_RUNTIME

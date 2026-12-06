@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use fluent_wvr::ladder::first_accept_in_order;
 use fluent_concurrency::pool::Limiter;
 use fluent_llm::cache::ResponseCache;
+use fluent_wvr::ladder::first_accept_in_order;
 use http_body_util::BodyExt;
 
 use crate::dag_session::DependencySession;
@@ -14,11 +14,11 @@ use crate::dispatch::backend::RetryBackend;
 use crate::dispatch::escalation::{EscalationContext, Ladder};
 use crate::dispatch::frontier::DispatchError;
 use crate::pipeline::RoutingTarget;
+use crate::server::responses::HyperResponse;
+use crate::server::responses::ServerStats;
 use crate::server::responses::answer_text;
 use crate::server::responses::completion_to_response;
 use crate::server::responses::error_response;
-use crate::server::responses::HyperResponse;
-use crate::server::responses::ServerStats;
 use crate::streaming::StreamAnswer;
 use crate::testing::mock::MockDispatchContext;
 use fluent_llm::thinking::strip_thinking_blocks;
@@ -190,53 +190,50 @@ pub async fn handle_dispatch(
     };
     let target_streams = is_stream && rt.stream;
 
-    if !target_streams {
-        if let Some(cache_backend) = deps.cache.as_ref() {
-            // Boundary: the cache key is the serialized request body.
-            let request_json = serde_json::to_string(router_request).unwrap_or_default();
-            if let Some(cached) = cache_backend.get(&rt.model, &request_json) {
+    if !target_streams && let Some(cache_backend) = deps.cache.as_ref() {
+        // Boundary: the cache key is the serialized request body.
+        let request_json = serde_json::to_string(router_request).unwrap_or_default();
+        if let Some(cached) = cache_backend.get(&rt.model, &request_json) {
+            deps.stats
+                .cache_hits
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tracing::debug!(target: "router.dispatch", model = %rt.model, "cache hit");
+            let Ok(mut response) = serde_json::from_value::<RouterResponse>(cached.response_json)
+            else {
                 deps.stats
-                    .cache_hits
+                    .cache_misses
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                tracing::debug!(target: "router.dispatch", model = %rt.model, "cache hit");
-                let Ok(mut response) =
-                    serde_json::from_value::<RouterResponse>(cached.response_json)
-                else {
-                    deps.stats
-                        .cache_misses
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    return dispatch_real(
-                        rt,
-                        router_request,
-                        model_name,
-                        deps,
-                        target_streams,
-                        user_text,
-                    )
-                    .await;
-                };
-                if rt.filter_thinking {
-                    for choice in &mut response.choices {
-                        if let RouterMessageContent::Text(ref mut text) = choice.message.content {
-                            *text = strip_thinking_blocks(text);
-                        }
+                return dispatch_real(
+                    rt,
+                    router_request,
+                    model_name,
+                    deps,
+                    target_streams,
+                    user_text,
+                )
+                .await;
+            };
+            if rt.filter_thinking {
+                for choice in &mut response.choices {
+                    if let RouterMessageContent::Text(ref mut text) = choice.message.content {
+                        *text = strip_thinking_blocks(text);
                     }
                 }
-                return Ok(DispatchOutcome {
-                    response: completion_to_response(
-                        &response,
-                        model_name,
-                        false,
-                        Some(&response.model),
-                    ),
-                    answer_text: answer_text(&response),
-                    stream_answer: None,
-                });
             }
-            deps.stats
-                .cache_misses
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return Ok(DispatchOutcome {
+                response: completion_to_response(
+                    &response,
+                    model_name,
+                    false,
+                    Some(&response.model),
+                ),
+                answer_text: answer_text(&response),
+                stream_answer: None,
+            });
         }
+        deps.stats
+            .cache_misses
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     if let Some(mock) = mock_dispatch {
@@ -498,13 +495,11 @@ async fn dispatch_to_single_target(
     }
 
     // Cache only the primary (first) target's response
-    if is_primary {
-        if let Some(cache_backend) = deps.cache.as_ref() {
-            // Boundary: the cache key is the serialized request body.
-            let request_json = serde_json::to_string(router_request).unwrap_or_default();
-            if let Ok(response_json) = serde_json::to_value(&completion) {
-                cache_backend.set(&target.model, &request_json, response_json);
-            }
+    if is_primary && let Some(cache_backend) = deps.cache.as_ref() {
+        // Boundary: the cache key is the serialized request body.
+        let request_json = serde_json::to_string(router_request).unwrap_or_default();
+        if let Ok(response_json) = serde_json::to_value(&completion) {
+            cache_backend.set(&target.model, &request_json, response_json);
         }
     }
 
@@ -666,34 +661,32 @@ pub async fn dispatch_real(
                         // no free member. Ask the sidecar to allocate fresh KV
                         // for the group (weights already loaded), then retry
                         // this target once.
-                        if let DispatchError::InstanceGroupMiss { group } = &e {
-                            if let Some(mgr) = deps
+                        if let DispatchError::InstanceGroupMiss { group } = &e
+                            && let Some(mgr) = deps
                                 .instance_pool
                                 .as_ref()
                                 .and_then(|pool| pool.manager_for_url(&target.url))
+                            && mgr.ensure_group(group).await.is_ok()
+                        {
+                            crate::audit::emit(
+                                "instances",
+                                serde_json::json!({
+                                    "action": "allocate_on_miss",
+                                    "group": group,
+                                }),
+                            );
+                            if let Ok(outcome) = dispatch_to_single_target(
+                                target,
+                                router_request,
+                                stream,
+                                i == 0,
+                                i > 0,
+                                user_text,
+                                deps,
+                            )
+                            .await
                             {
-                                if mgr.ensure_group(group).await.is_ok() {
-                                    crate::audit::emit(
-                                        "instances",
-                                        serde_json::json!({
-                                            "action": "allocate_on_miss",
-                                            "group": group,
-                                        }),
-                                    );
-                                    if let Ok(outcome) = dispatch_to_single_target(
-                                        target,
-                                        router_request,
-                                        stream,
-                                        i == 0,
-                                        i > 0,
-                                        user_text,
-                                        deps,
-                                    )
-                                    .await
-                                    {
-                                        return Ok(Some(outcome));
-                                    }
-                                }
+                                return Ok(Some(outcome));
                             }
                         }
                         let attempt_latency_ms = attempt_start.elapsed().as_millis() as u64;

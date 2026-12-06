@@ -148,19 +148,31 @@ impl Executor {
 /// has all its dependencies in earlier waves. A validated snapshot always
 /// layers completely; an empty wave would mean a cycle, which validation
 /// forbids, so layering stops instead of looping.
+///
+/// Readiness is the shared [`DependencyGraph`] computation
+/// (`ready_nodes` over the satisfied set), not a second hand-rolled scan:
+/// the graph is built once from the snapshot order plus
+/// [`WasmWorkspace::dependencies_of`], and each wave takes the ready
+/// subset in snapshot order. Failure and promotion stay entirely with the
+/// caller — layering only groups, never decides.
 fn layers(workspace: &WasmWorkspace, order: &[ArcIntern<str>]) -> Vec<Vec<ArcIntern<str>>> {
+    use fluent_dag::dep_graph::DependencyGraph;
+    let mut graph: DependencyGraph<ArcIntern<str>> = DependencyGraph::new();
+    for name in order {
+        // Snapshot names are unique (validated); a duplicate would mean
+        // a stale snapshot, so skip rather than fail the whole layering.
+        let _ = graph.register(name, &workspace.dependencies_of(name), &[]);
+    }
     let mut satisfied: HashSet<ArcIntern<str>> = HashSet::new();
     let mut remaining: Vec<ArcIntern<str>> = order.to_vec();
     let mut waves = Vec::new();
     while !remaining.is_empty() {
+        let ready_set: HashSet<ArcIntern<str>> =
+            graph.ready_nodes(&satisfied).into_iter().collect();
         let mut ready = Vec::new();
         let mut rest = Vec::new();
         for name in remaining {
-            if workspace
-                .dependencies_of(&name)
-                .iter()
-                .all(|d| satisfied.contains(d))
-            {
+            if ready_set.contains(&name) {
                 ready.push(name);
             } else {
                 rest.push(name);
@@ -339,6 +351,46 @@ mod tests {
         let snap = ws.dispatch_snapshot().expect("snapshot");
         let report = executor().execute(&ws, &snap).await;
         assert!(report.outcomes.is_empty(), "expected empty");
+    }
+
+    fn wave_names(waves: &[Vec<ArcIntern<str>>]) -> Vec<Vec<String>> {
+        waves
+            .iter()
+            .map(|w| w.iter().map(ToString::to_string).collect())
+            .collect()
+    }
+
+    /// Readiness groups fork/join without a second scheduler: `left` and
+    /// `right` share a wave after `base`, `join` waits for both. The
+    /// shared `DependencyGraph::ready_nodes` computation drives the
+    /// grouping (snapshot order preserved); failure and promotion stay
+    /// with the caller. A dependency cycle stops instead of hanging.
+    #[test]
+    fn layers_groups_diamond_in_snapshot_order() {
+        let ws = workspace_with(&[
+            ("base", 0, &[]),
+            ("left", 0, &["base"]),
+            ("right", 0, &["base"]),
+            ("join", 0, &["left", "right"]),
+        ]);
+        let order: Vec<ArcIntern<str>> = ["base", "left", "right", "join"]
+            .iter()
+            .map(|s| ArcIntern::from(*s))
+            .collect();
+        let waves = wave_names(&layers(&ws, &order));
+        assert_eq!(
+            waves,
+            vec![
+                vec!["base".to_string()],
+                vec!["left".to_string(), "right".to_string()],
+                vec!["join".to_string()],
+            ],
+            "diamond waves: {waves:?}"
+        );
+        // Unconstructible cycles need no runtime guard here: `add_unit`
+        // and snapshot validation already refuse unknown deps and
+        // self-loops, so every constructed snapshot layers completely.
+        // The break-on-empty arm stays as unreachable defense-in-depth.
     }
 
     #[tokio::test]

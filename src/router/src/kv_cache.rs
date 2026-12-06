@@ -120,26 +120,26 @@ impl KvSnapshot {
     /// rejects. A known-vs-known difference rejects with the matching
     /// already-defined error.
     pub fn check_compatible(&self, current: &SnapshotIdentity) -> Result<(), KvCacheError> {
-        if let (Some(stored), Some(live)) = (&self.base_model_hash, &current.base_model_hash) {
-            if stored != live {
-                return Err(KvCacheError::ModelHashMismatch(format!(
-                    "snapshot weights hash {stored} != live {live}"
-                )));
-            }
+        if let (Some(stored), Some(live)) = (&self.base_model_hash, &current.base_model_hash)
+            && stored != live
+        {
+            return Err(KvCacheError::ModelHashMismatch(format!(
+                "snapshot weights hash {stored} != live {live}"
+            )));
         }
-        if let (Some(stored), Some(live)) = (&self.model_quant, &current.model_quant) {
-            if stored != live {
-                return Err(KvCacheError::QuantMismatch(format!(
-                    "snapshot quant {stored} != live {live}"
-                )));
-            }
+        if let (Some(stored), Some(live)) = (&self.model_quant, &current.model_quant)
+            && stored != live
+        {
+            return Err(KvCacheError::QuantMismatch(format!(
+                "snapshot quant {stored} != live {live}"
+            )));
         }
-        if let (Some(stored), Some(live)) = (&self.llama_cpp_version, &current.llama_cpp_version) {
-            if stored != live {
-                return Err(KvCacheError::VersionMismatch(format!(
-                    "snapshot fork version {stored} != live {live}"
-                )));
-            }
+        if let (Some(stored), Some(live)) = (&self.llama_cpp_version, &current.llama_cpp_version)
+            && stored != live
+        {
+            return Err(KvCacheError::VersionMismatch(format!(
+                "snapshot fork version {stored} != live {live}"
+            )));
         }
         Ok(())
     }

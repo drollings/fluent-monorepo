@@ -9,6 +9,107 @@ use crate::runtime::test::TestRuntime;
 use crate::scope::Scope;
 use fluent_wvr::WvrRuntime;
 
+/// A `WvrRuntime` that counts `sleep` calls: proves the graceful close races
+/// one pinned sleep instead of polling the clock with repeated naps.
+struct CountingRuntime {
+    inner: TestRuntime,
+    sleeps: std::sync::Mutex<Vec<Duration>>,
+}
+
+impl CountingRuntime {
+    fn new(handle: tokio::runtime::Handle) -> Self {
+        Self {
+            inner: TestRuntime::new(handle, 0x5eed),
+            sleeps: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn sleep_calls(&self) -> Vec<Duration> {
+        self.sleeps.lock().unwrap().clone()
+    }
+}
+
+impl WvrRuntime for CountingRuntime {
+    fn spawn(
+        &self,
+        future: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    ) -> tokio::task::JoinHandle<()> {
+        self.inner.spawn(future)
+    }
+
+    fn sleep(
+        &self,
+        duration: Duration,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        self.sleeps.lock().unwrap().push(duration);
+        self.inner.sleep(duration)
+    }
+
+    fn now(&self) -> std::time::Instant {
+        self.inner.now()
+    }
+}
+
+/// `close_graceful_on` fires its deadline on the injected clock: with a
+/// never-ending task, advancing virtual time past the timeout aborts and
+/// reports, and exactly one sleep (the whole timeout) was raced.
+#[tokio::test(start_paused = true)]
+async fn close_graceful_on_fires_deadline_on_injected_clock() {
+    use std::sync::Arc;
+    let runtime = Arc::new(CountingRuntime::new(tokio::runtime::Handle::current()));
+    let mut scope = Scope::new();
+    scope.spawn(async {
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+    });
+    {
+        let runtime = Arc::clone(&runtime) as Arc<dyn WvrRuntime>;
+        // Arm the close, let it register its sleep, then move virtual time
+        // past the deadline so the single pinned sleep fires.
+        let close = Box::pin(scope.close_graceful_on(Duration::from_millis(50), &runtime));
+        tokio::task::yield_now().await;
+        tokio::time::advance(Duration::from_millis(60)).await;
+        let report = close.await;
+        assert_eq!(report.cancelled, 1, "deadline aborts the parked task");
+        assert_eq!(report.completed, 0);
+    }
+    assert_eq!(
+        runtime.sleep_calls(),
+        vec![Duration::from_millis(50)],
+        "one pinned sleep for the whole grace window, never polled naps"
+    );
+}
+
+/// A grace deadline does not preempt a blocking body: the abort lands in
+/// the report promptly while the blocking thread still runs to completion.
+#[tokio::test]
+async fn close_graceful_does_not_preempt_blocking_body() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let finished = Arc::new(AtomicUsize::new(0));
+    let finished_job = Arc::clone(&finished);
+    let mut scope = Scope::new();
+    scope.spawn(async move {
+        tokio::task::spawn_blocking(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            finished_job.fetch_add(1, Ordering::SeqCst);
+        })
+        .await
+        .expect("blocking body runs");
+    });
+    // Give the task a chance to enter the blocking body.
+    tokio::task::yield_now().await;
+    let report = scope.close_graceful(Duration::from_millis(20)).await;
+    assert_eq!(report.cancelled, 1, "grace aborts instead of waiting");
+    // The abort is prompt and the body is unharmed: it still finishes.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while finished.load(Ordering::SeqCst) < 1 {
+        assert!(std::time::Instant::now() < deadline, "body must finish");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 /// `close` cancels parked tasks and drains them into the report: nothing
 /// runs to completion past the cancel.
 #[tokio::test]
@@ -75,7 +176,7 @@ fn async_mutex_users_match_the_documented_rule() {
         }
     }
     users.sort();
-    let mut expected: Vec<String> = expected.iter().map(|s| s.to_string()).collect();
+    let mut expected: Vec<String> = expected.iter().map(ToString::to_string).collect();
     expected.sort();
     assert_eq!(
         users, expected,

@@ -21,19 +21,19 @@ pub fn normalize_request(body: serde_json::Value) -> Result<RouterRequest, Norma
     let num_ctx = body.get("num_ctx").and_then(serde_json::Value::as_u64);
     // Validate instance/snapshot grammar via the canonical primitive before
     // preserving them into the typed request.
-    if let Some(v) = body.get("instance").and_then(|v| v.as_str()) {
-        if !fluent_types::instance_id::is_valid_instance_name(v) {
-            return Err(NormalizeError::Parse(format!(
-                "invalid instance name '{v}' (allowed: [A-Za-z0-9._-])"
-            )));
-        }
+    if let Some(v) = body.get("instance").and_then(|v| v.as_str())
+        && !fluent_types::instance_id::is_valid_instance_name(v)
+    {
+        return Err(NormalizeError::Parse(format!(
+            "invalid instance name '{v}' (allowed: [A-Za-z0-9._-])"
+        )));
     }
-    if let Some(v) = body.get("snapshot").and_then(|v| v.as_str()) {
-        if !fluent_types::instance_id::is_valid_instance_name(v) {
-            return Err(NormalizeError::Parse(format!(
-                "invalid snapshot name '{v}' (allowed: [A-Za-z0-9._-])"
-            )));
-        }
+    if let Some(v) = body.get("snapshot").and_then(|v| v.as_str())
+        && !fluent_types::instance_id::is_valid_instance_name(v)
+    {
+        return Err(NormalizeError::Parse(format!(
+            "invalid snapshot name '{v}' (allowed: [A-Za-z0-9._-])"
+        )));
     }
     let routing: Vec<(String, serde_json::Value)> = ["instance", "snapshot", "id_slot"]
         .iter()
@@ -77,7 +77,7 @@ pub fn messages_to_json(request: &RouterRequest) -> Result<Vec<serde_json::Value
 
 // Keep the shared error-free helpers importable through this module for the
 // small set of callers that reach into `normalize` for the wire helpers.
-pub use fluent_llm::openai::{parse_openai_stream_delta, OpenAiDelta};
+pub use fluent_llm::openai::{OpenAiDelta, parse_openai_stream_delta};
 
 #[cfg(test)]
 #[path = "../tests/normalize.rs"]

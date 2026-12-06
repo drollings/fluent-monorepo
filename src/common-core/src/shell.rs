@@ -93,16 +93,16 @@ pub fn add_unique_path(list: &mut Vec<String>, path: &str, project_root: Option<
     if list.iter().any(|p| p == path) {
         return false;
     }
-    if let Some(root) = project_root {
-        if !root.is_empty() {
-            let full_path = if root.ends_with('/') {
-                format!("{root}{path}")
-            } else {
-                format!("{root}/{path}")
-            };
-            if !std::path::Path::new(&full_path).exists() {
-                return false;
-            }
+    if let Some(root) = project_root
+        && !root.is_empty()
+    {
+        let full_path = if root.ends_with('/') {
+            format!("{root}{path}")
+        } else {
+            format!("{root}/{path}")
+        };
+        if !std::path::Path::new(&full_path).exists() {
+            return false;
         }
     }
     list.push(path.to_string());

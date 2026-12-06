@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::transforms::{
-    insert_string_map, rewrite_text_messages, TransformError, TransformStrategy,
+    TransformError, TransformStrategy, insert_string_map, rewrite_text_messages,
 };
 use fluent_types::openai_wire::RouterRequest;
 

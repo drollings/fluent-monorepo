@@ -134,10 +134,10 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
         drop(file);
         // Durability best-effort: a failed directory sync must not fail the
         // write — atomicity (all-or-nothing via rename) already holds.
-        if let Some(dir) = parent {
-            if let Ok(dir_fd) = fs::File::open(dir) {
-                let _ = dir_fd.sync_all();
-            }
+        if let Some(dir) = parent
+            && let Ok(dir_fd) = fs::File::open(dir)
+        {
+            let _ = dir_fd.sync_all();
         }
         fs::rename(&tmp, path)
     })();

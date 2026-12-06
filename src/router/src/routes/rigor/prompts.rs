@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use common_core::sync::lock;
-use fluent_llm::{parse_json_response, ChatMessage};
+use fluent_llm::{ChatMessage, parse_json_response};
 use fluent_types::{NodeId, StepStatus};
 use serde::Deserialize;
 

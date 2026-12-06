@@ -20,7 +20,7 @@ use crate::doc::Doc;
 use crate::hash::hash_utf8;
 use crate::strings::StringStore;
 use fluent_concept::ConceptStore;
-use fluent_types::{lemma_id_for_str, ConceptMetadata, InterlinguaId};
+use fluent_types::{ConceptMetadata, InterlinguaId, lemma_id_for_str};
 
 /// Recorded when a second canonical claims an already-taken id (first-wins).
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -324,10 +324,10 @@ impl PollWithBackoff {
         let mut failures = 0u32;
         loop {
             failures += 1;
-            if let Some(max) = self.max_failures {
-                if failures > max {
-                    return PollResult::Exhausted { failures };
-                }
+            if let Some(max) = self.max_failures
+                && failures > max
+            {
+                return PollResult::Exhausted { failures };
             }
             let delay = capped_backoff_ms(self.base.as_millis() as u64, failures, self.cap);
             tokio::time::sleep(Duration::from_millis(delay)).await;

@@ -3,7 +3,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{parse_macro_input, Data, DataStruct, DeriveInput, Fields, Lit, Path};
+use syn::{Data, DataStruct, DeriveInput, Fields, Lit, Path, parse_macro_input};
 
 #[derive(Debug)]
 struct FieldMeta {
@@ -431,10 +431,10 @@ fn quote_type_string(ty_str: &str) -> TokenStream2 {
 fn strip_option_wrapper(ty_str: &str) -> String {
     let compact: String = ty_str.chars().filter(|c| !c.is_whitespace()).collect();
     for prefix in ["Option<", "std::option::Option<"] {
-        if let Some(rest) = compact.strip_prefix(prefix) {
-            if let Some(inner) = rest.strip_suffix('>') {
-                return inner.to_owned();
-            }
+        if let Some(rest) = compact.strip_prefix(prefix)
+            && let Some(inner) = rest.strip_suffix('>')
+        {
+            return inner.to_owned();
         }
     }
     compact
@@ -494,13 +494,13 @@ fn list_shape(ty: &syn::Type, meta: &FieldMeta) -> Result<Option<ListShape>, syn
                     ));
                 }
             };
-            if let Some(declared) = meta.items {
-                if declared != len {
-                    return Err(syn::Error::new_spanned(
-                        ty,
-                        format!("`items = {declared}` disagrees with `[T; {len}]`"),
-                    ));
-                }
+            if let Some(declared) = meta.items
+                && declared != len
+            {
+                return Err(syn::Error::new_spanned(
+                    ty,
+                    format!("`items = {declared}` disagrees with `[T; {len}]`"),
+                ));
             }
             Ok(Some(ListShape {
                 elem: (*array.elem).clone(),

@@ -26,9 +26,9 @@ pub mod decisions;
 pub mod engine;
 pub mod verdict;
 
-pub use decisions::{final_decision, TreeEvaluation, TreeHandoff, TreeOutcome};
-pub use engine::{cost, ClassificationEngine};
-pub use verdict::{parse_tree_verdict, TreeClassifierVerdict};
+pub use decisions::{TreeEvaluation, TreeHandoff, TreeOutcome, final_decision};
+pub use engine::{ClassificationEngine, cost};
+pub use verdict::{TreeClassifierVerdict, parse_tree_verdict};
 #[cfg(test)]
 #[path = "../../../tests/stages_tree_mod.rs"]
 mod tests;

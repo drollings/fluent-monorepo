@@ -16,6 +16,67 @@ use crate::protocol::{ChatMessage, LlmConfig, LlmError};
 
 use crate::client::transport::{merge_extra_params, post_chat_json_async};
 
+/// Backend-specific input limits at the chat wire boundary: the
+/// single-token distribution carries at most `MAX_DECISION_OPTIONS`
+/// top logprobs, so a larger ballot cannot discriminate and a wholly
+/// empty ballot names nothing. Native backends declare their own cap
+/// via `DecideBackend::max_options`; the chat adapter enforces its own
+/// here, never a universal cap on a capable backend.
+fn validate_chat_request(
+    request: &crate::decision::DecideRequest,
+) -> Result<(), crate::decision::DecisionError> {
+    use crate::decision::{DecisionError, DecisionKind, MAX_DECISION_OPTIONS};
+    let n = request.options.len();
+    match request.kind {
+        DecisionKind::Choice => {
+            if n == 0 {
+                return Err(DecisionError::Rejected(
+                    "choice needs at least one option".to_string(),
+                ));
+            }
+            if n > MAX_DECISION_OPTIONS {
+                return Err(DecisionError::Rejected(format!(
+                    "choice ballot holds {n} options, max {MAX_DECISION_OPTIONS}: route hierarchically"
+                )));
+            }
+        }
+        DecisionKind::Score => {
+            if n < 2 {
+                return Err(DecisionError::Rejected(
+                    "score needs at least two rungs".to_string(),
+                ));
+            }
+            if n > MAX_DECISION_OPTIONS {
+                return Err(DecisionError::Rejected(format!(
+                    "score ballot holds {n} rungs, max {MAX_DECISION_OPTIONS}: route hierarchically"
+                )));
+            }
+        }
+        DecisionKind::Noul => {
+            // The chat decoder answers fixed Yes/No; an empty ballot is
+            // the legacy probe shape, an explicit Yes/No ballot is the
+            // spec shape — anything else names labels the decoder never
+            // emits.
+            if n != 0
+                && !(n == 2
+                    && request
+                        .options
+                        .iter()
+                        .any(|o| o.label.eq_ignore_ascii_case("yes"))
+                    && request
+                        .options
+                        .iter()
+                        .any(|o| o.label.eq_ignore_ascii_case("no")))
+            {
+                return Err(DecisionError::Rejected(
+                    "noul options must be empty or exactly Yes,No".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Bounded-judgment seam: redaction transport plus optional decide backend.
 ///
 /// `api_base`/`model`/`config` mirror the chat half's resolved values;
@@ -57,6 +118,46 @@ fn decision_extras() -> serde_json::Value {
     })
 }
 
+fn check_backend_max_options(
+    backend: &dyn crate::decision::DecideBackend,
+    request: &crate::decision::DecideRequest,
+) -> Result<(), crate::decision::DecisionError> {
+    if let Some(max) = backend.max_options()
+        && request.options.len() > max
+    {
+        return Err(crate::decision::DecisionError::Rejected(format!(
+            "ballot holds {} options, backend max {max}",
+            request.options.len()
+        )));
+    }
+    Ok(())
+}
+
+/// Scatter a backend batch back to request positions. A length mismatch is
+/// a contract violation, never an index: fail every sent request closed so
+/// a short or padded batch cannot panic or poison a caller-owned cache.
+fn scatter_batch(
+    batch: Vec<Result<crate::decision::Decision, crate::decision::DecisionError>>,
+    valid_indices: &[usize],
+    outcomes: &mut [Option<Result<crate::decision::Decision, crate::decision::DecisionError>>],
+) {
+    use crate::decision::DecisionError;
+    if batch.len() != valid_indices.len() {
+        let error = DecisionError::Decode(format!(
+            "decision backend returned {} outcomes for {} requests",
+            batch.len(),
+            valid_indices.len()
+        ));
+        for &index in valid_indices {
+            outcomes[index] = Some(Err(error.clone()));
+        }
+        return;
+    }
+    for (position, outcome) in batch.into_iter().enumerate() {
+        outcomes[valid_indices[position]] = Some(outcome);
+    }
+}
+
 impl Decider {
     /// Native-async bounded judgment over a rendered `Question`.
     ///
@@ -83,36 +184,13 @@ impl Decider {
         &self,
         question: &crate::decision::Question<'_>,
     ) -> Result<crate::decision::Decision, crate::decision::DecisionError> {
-        use crate::decision::{DecideRequest, DecisionError, DecisionOption};
-        let spec = question.spec;
-        spec.validate()
-            .map_err(|e| DecisionError::Rejected(e.to_string()))?;
-        let labels = spec.options();
-        let descriptions = spec.descriptions();
-        debug_assert!(
-            descriptions.is_empty() || descriptions.len() == labels.len(),
-            "validated specs pair every option with a description"
-        );
-        self.decide_request(DecideRequest {
-            prompt: question.render(),
-            state: question.state.to_string(),
-            question: question.question.to_string(),
-            options: labels
-                .into_iter()
-                .enumerate()
-                .map(|(i, label)| DecisionOption {
-                    description: descriptions.get(i).cloned().unwrap_or_default(),
-                    label,
-                })
-                .collect(),
-            kind: spec
-                .kind_enum()
-                .map_err(|e| DecisionError::Rejected(e.to_string()))?,
-            version: spec.version,
-            timeout: std::time::Duration::from_millis(spec.timeout_ms),
-            model: self.model.clone(),
-        })
-        .await
+        let request = crate::decision::bulk::build_request_from_spec(
+            &self.model,
+            question.spec,
+            question.state,
+            question.question,
+        )?;
+        self.decide_request(request).await
     }
 
     /// Owned-parts decide seam: prompt in, decision out. Routes through
@@ -169,6 +247,7 @@ impl Decider {
             prompt,
             state: String::new(),
             question: String::new(),
+            question_id: String::new(),
             options: candidates
                 .into_iter()
                 .enumerate()
@@ -198,6 +277,7 @@ impl Decider {
     ///     prompt: "hi".to_string(),
     ///     state: "st".to_string(),
     ///     question: "hi".to_string(),
+    ///     question_id: "intent".to_string(),
     ///     options: Vec::new(),
     ///     kind: DecisionKind::Choice,
     ///     version: 1,
@@ -211,16 +291,45 @@ impl Decider {
     ) -> Result<crate::decision::Decision, crate::decision::DecisionError> {
         use crate::decision::{DecisionError, DecisionKind};
         let mut request = request;
+        // Ballot labels are identity, so the configured hook must leave
+        // them unchanged; otherwise the send would either leak the label
+        // or silently discriminate a different ballot. Fail closed first.
+        self.decision_transport
+            .validate_ballot_stability(&request)?;
+        let question_id = request.question_id.clone();
+        // Backend path owns its endpoint policy: redact here (defense in
+        // depth, stable labels preserved), then delegate. The sender's
+        // gate and audit live at its own POST — never a Decider pre-check
+        // against a different URL, and never a fictitious URL as a grant
+        // for in-process trusted backends. Backend-specific input limits
+        // apply at this wire boundary before any send.
+        if let Some(backend) = &self.decide_backend {
+            check_backend_max_options(backend.as_ref(), &request)?;
+            self.decision_transport.redact_request(&mut request);
+            let mut decision = backend.decide(request).await?;
+            decision.question_id = question_id;
+            return Ok(decision);
+        }
+        // Chat path: the Decider is the sender, so its endpoint policy
+        // applies once here, before network I/O. The owned request's
+        // model rides through (pool scheduling never reconstructs it);
+        // an empty model falls back to the client's configured model.
+        let model = if request.model.is_empty() {
+            self.model.clone()
+        } else {
+            request.model.clone()
+        };
+        validate_chat_request(&request)?;
         let prepared = self.decision_transport.prepare(
             &self.api_base,
-            &self.model,
+            &model,
             std::mem::take(&mut request.prompt),
         )?;
-        if let Some(backend) = &self.decide_backend {
-            request.prompt = prepared.text;
-            self.decision_transport.redact_request(&mut request);
-            return backend.decide(request).await;
-        }
+        // Capture audit facts before `prepared.text` moves into the message.
+        let audit_model = model.clone();
+        let audit_host = crate::url::extract_host(&self.api_base).to_string();
+        let audit_bytes = prepared.text.len();
+        let audit_each_retry = prepared.audited;
         let messages = vec![ChatMessage {
             role: "user".into(),
             content: prepared.text,
@@ -232,7 +341,7 @@ impl Decider {
             Some(&decision_extras()),
         );
         let body = crate::openai::build_openai_chat_body(
-            &self.model,
+            &model,
             &messages_json,
             merged.as_ref(),
             false,
@@ -244,11 +353,26 @@ impl Decider {
         let kind = request.kind;
         let candidates: Vec<String> = request.options.into_iter().map(|o| o.label).collect();
         let start = std::time::Instant::now();
+        // One audit per attempted send, including retries: the gate above
+        // audited the first attempt; retries audit here with fresh IDs.
+        // Loopback never audits (prepared.audited is false).
+        let audit_transport = self.decision_transport.clone();
+        let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let value = common_core::retry::retry_async(3, 100, 50, LlmError::is_retryable, || {
             let url = &url;
             let body = &body;
-            let model = &self.model;
-            async move { post_chat_json_async(url, body, timeout, model).await }
+            let model = &model;
+            let attempts = std::sync::Arc::clone(&attempts);
+            let audit_transport = &audit_transport;
+            let audit_model = &audit_model;
+            let audit_host = &audit_host;
+            async move {
+                let n = attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                if n > 1 && audit_each_retry {
+                    audit_transport.audit_send(audit_model, audit_host.clone(), audit_bytes);
+                }
+                post_chat_json_async(url, body, timeout, model).await
+            }
         })
         .await
         .map_err(DecisionError::from)?;
@@ -256,14 +380,15 @@ impl Decider {
         let option_refs: Vec<&str> = candidates.iter().map(String::as_str).collect();
         let mut decision = match kind {
             DecisionKind::Choice => {
-                crate::decision::decode_choice(&value, &option_refs, &self.model, version)?
+                crate::decision::decode_choice(&value, &option_refs, &model, version)?
             }
             DecisionKind::Score => {
-                crate::decision::decode_score(&value, &option_refs, &self.model, version)?
+                crate::decision::decode_score(&value, &option_refs, &model, version)?
             }
-            DecisionKind::Noul => crate::decision::decode_noul(&value, &self.model, version)?,
+            DecisionKind::Noul => crate::decision::decode_noul(&value, &model, version)?,
         };
         decision.latency_ms = latency_ms;
+        decision.question_id = question_id;
         Ok(decision)
     }
 
@@ -315,27 +440,60 @@ impl Decider {
             }
             return outcomes;
         };
-        // Defense in depth: scrub every request through the redaction hook
-        // before the backend sees it. Gating and audit stay at the backend's
-        // own POST (one audit per send); loopback without a hook is identical.
-        let scrubbed: Vec<crate::decision::DecideRequest> = requests
-            .into_iter()
-            .map(|mut request| {
-                self.decision_transport.redact_request(&mut request);
-                request
-            })
-            .collect();
-        match abort {
-            None => backend.decide_batch(scrubbed).await,
-            Some(signal) => {
-                tokio::select! {
-                    outcomes = backend.decide_batch(scrubbed) => outcomes,
-                    () = signal.cancelled() => {
-                        vec![Err(DecisionError::Unavailable("bulk submit canceled".to_string()))]
+        let request_ids: Vec<String> = requests.iter().map(|r| r.question_id.clone()).collect();
+        let mut outcomes: Vec<Option<Result<crate::decision::Decision, DecisionError>>> =
+            (0..requests.len()).map(|_| None).collect();
+        let mut valid_indices: Vec<usize> = Vec::new();
+        let mut scrubbed: Vec<crate::decision::DecideRequest> = Vec::new();
+        for (index, mut request) in requests.into_iter().enumerate() {
+            if let Err(error) = self.decision_transport.validate_ballot_stability(&request) {
+                outcomes[index] = Some(Err(error));
+                continue;
+            }
+            if let Err(error) = check_backend_max_options(backend.as_ref(), &request) {
+                outcomes[index] = Some(Err(error));
+                continue;
+            }
+            self.decision_transport.redact_request(&mut request);
+            valid_indices.push(index);
+            scrubbed.push(request);
+        }
+        if !scrubbed.is_empty() {
+            let batch = match abort {
+                None => backend.decide_batch(scrubbed).await,
+                Some(signal) => {
+                    let want = scrubbed.len();
+                    tokio::select! {
+                        outcomes = backend.decide_batch(scrubbed) => outcomes,
+                        () = signal.cancelled() => {
+                            (0..want)
+                                .map(|_| {
+                                    Err(DecisionError::Unavailable(
+                                        "bulk submit canceled".to_string(),
+                                    ))
+                                })
+                                .collect()
+                        }
                     }
                 }
+            };
+            scatter_batch(batch, &valid_indices, &mut outcomes);
+        }
+        for (index, slot) in outcomes.iter_mut().enumerate() {
+            if let Some(Ok(decision)) = slot.as_mut() {
+                decision.question_id.clone_from(&request_ids[index]);
             }
         }
+        outcomes
+            .into_iter()
+            .map(|slot| {
+                slot.unwrap_or_else(|| {
+                    Err(DecisionError::Decode(
+                        "missing decision slot after backend batch".to_string(),
+                    ))
+                })
+            })
+            .collect()
     }
 
     /// Capability probe: one 1token call reporting whether this endpoint

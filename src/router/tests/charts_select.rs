@@ -2,7 +2,7 @@
 // thresholds — deliberate strict comparisons for exact-delta checks.
 #![allow(clippy::float_cmp)]
 use super::*;
-use crate::charts::store::{chart_from_str, ChartStore};
+use crate::charts::store::{ChartStore, chart_from_str};
 use crate::test_stubs::{HashEmbedder, StubChatBackend};
 use std::path::Path;
 use tempfile::TempDir;

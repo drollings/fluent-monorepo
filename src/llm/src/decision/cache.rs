@@ -21,24 +21,29 @@ use crate::decision::{Decision, DecisionError};
 /// (`CacheKeyInput`) and the admission policy (degraded never stored, via
 /// the shared [`CacheAdmission::AdmitNonDegraded`]).
 /// Composite cache-key input: every identity axis in one struct so the key
-/// can grow (fingerprint today) without another signature break. `key()`
-/// frames each part with its length; an absent fingerprint contributes
-/// nothing, so legacy callers hash exactly as before.
+/// can grow without another signature break. `key()` frames each part with
+/// its length; presence/count framing distinguishes an absent section from
+/// an empty one. `DecisionCache` is in-process only, so a key-format change
+/// invalidates entries without migration.
 ///
 /// ```rust
-/// use fluent_llm::decision::CacheKeyInput;
+/// use fluent_llm::decision::{CacheKeyInput, DecisionKind};
 ///
 /// let input = CacheKeyInput {
 ///     state: "s".to_string(),
 ///     question: "q?".to_string(),
+///     prompt: "s q?".to_string(),
 ///     question_id: "id".to_string(),
 ///     version: 1,
 ///     model: "m".to_string(),
 ///     endpoint: "http://a".to_string(),
 ///     extras: serde_json::json!({}),
 ///     think: None,
+///     redaction_policy: 0,
 ///     fingerprint: None,
 ///     descriptions: Vec::new(),
+///     kind: DecisionKind::Choice,
+///     options: vec!["A".to_string(), "B".to_string()],
 /// };
 /// assert_eq!(input.key().len(), 64);
 /// ```
@@ -46,31 +51,36 @@ use crate::decision::{Decision, DecisionError};
 pub struct CacheKeyInput {
     pub state: String,
     pub question: String,
+    /// Rendered prompt (for cache use: after the transport's redaction).
+    /// Binds the template and the exact model-facing text.
+    pub prompt: String,
     pub question_id: String,
     pub version: u64,
     pub model: String,
     pub endpoint: String,
     pub extras: serde_json::Value,
     pub think: Option<bool>,
+    /// Text-changing policy identity (`0` = no redaction hook). Two
+    /// transports with different hooks never share wire evidence.
+    pub redaction_policy: u64,
     /// Canary fingerprint of the weights actually probed (`None` = unscoped).
     pub fingerprint: Option<String>,
-    /// Per-option descriptions in declared order (`[]` = labels only).
+    /// Per-option descriptions in effective order (`[]` = labels only).
     pub descriptions: Vec<String>,
+    /// Ballot shape: choice/score/noul judgments on the same options
+    /// are different effective judgments and never share a slot.
+    pub kind: crate::decision::DecisionKind,
+    /// Canonical option labels in declared order. Two ballots with the
+    /// same id/version but different options never collide.
+    pub options: Vec<String>,
 }
 
 impl CacheKeyInput {
     /// Hash the framed identity tuple through the shared
-    /// [`frame_parts`](crate::cache::frame_parts) vocabulary: each
-    /// variable-length part is length-prefixed (u64LE) in field order, so
-    /// `"ab"+"c"` and `"a"+"bc"` never collide; an absent fingerprint
-    /// contributes nothing, keeping legacy keys byte-identical. The fixed
-    /// tail (`version`, length-prefixed `model`, `think` flag) appends
-    /// exactly as before — only the framing loop moved into the shared
-    /// helper.
-    ///
-    /// Descriptions ride in the framed parts when present (one part per
-    /// entry, in declared order, after the fingerprint) and contribute
-    /// nothing when absent, so labels-only callers hash exactly as before.
+    /// [`frame_parts`](crate::cache::frame_parts) vocabulary. Presence,
+    /// counts, and a kind tag domain-separate the sections, so a
+    /// fingerprint never aliases a description and equal options under
+    /// different kinds never share a slot.
     ///
     /// The digest stays `blake3` (not the response cache's `sha256`):
     /// decision keys hash a framed composite identity tuple, response keys
@@ -84,20 +94,37 @@ impl CacheKeyInput {
             Some(true) => "t",
             Some(false) => "f",
         };
-        let mut parts: Vec<&[u8]> = vec![
+        let mut bytes = crate::cache::frame_parts(&[
             self.state.as_bytes(),
             self.question.as_bytes(),
+            self.prompt.as_bytes(),
             self.question_id.as_bytes(),
             extras_json.as_bytes(),
             self.endpoint.as_bytes(),
-        ];
-        if let Some(fingerprint) = &self.fingerprint {
-            parts.push(fingerprint.as_bytes());
+        ]);
+        match &self.fingerprint {
+            None => bytes.push(0u8),
+            Some(fingerprint) => {
+                bytes.push(1u8);
+                bytes.extend_from_slice(&crate::cache::frame_parts(&[fingerprint.as_bytes()]));
+            }
         }
-        for description in &self.descriptions {
-            parts.push(description.as_bytes());
+        bytes.extend_from_slice(&self.redaction_policy.to_le_bytes());
+        bytes.extend_from_slice(&(self.descriptions.len() as u64).to_le_bytes());
+        {
+            let slices: Vec<&[u8]> = self.descriptions.iter().map(String::as_bytes).collect();
+            bytes.extend_from_slice(&crate::cache::frame_parts(&slices));
         }
-        let mut bytes = crate::cache::frame_parts(&parts);
+        bytes.push(match self.kind {
+            crate::decision::DecisionKind::Choice => 0u8,
+            crate::decision::DecisionKind::Score => 1u8,
+            crate::decision::DecisionKind::Noul => 2u8,
+        });
+        bytes.extend_from_slice(&(self.options.len() as u64).to_le_bytes());
+        {
+            let slices: Vec<&[u8]> = self.options.iter().map(String::as_bytes).collect();
+            bytes.extend_from_slice(&crate::cache::frame_parts(&slices));
+        }
         bytes.extend_from_slice(&self.version.to_le_bytes());
         bytes.extend_from_slice(&(self.model.len() as u64).to_le_bytes());
         bytes.extend_from_slice(self.model.as_bytes());
@@ -162,12 +189,12 @@ impl DecisionCache {
     where
         Fut: Future<Output = Result<Decision, DecisionError>> + Send,
     {
-        if let Some(hit) = self.inner.get(&key) {
-            if CacheAdmission::AdmitNonDegraded.admits(hit.degraded) {
-                let mut decision = hit;
-                decision.cached = true;
-                return Ok(decision);
-            }
+        if let Some(hit) = self.inner.get(&key)
+            && CacheAdmission::AdmitNonDegraded.admits(hit.degraded)
+        {
+            let mut decision = hit;
+            decision.cached = true;
+            return Ok(decision);
         }
         let mut outcome = self
             .inner
@@ -198,7 +225,12 @@ impl DecisionCache {
     }
 
     /// Insert `decision` under `key`, replacing any existing entry.
+    /// Degraded evidence is refused: an uncalibrated prior is usable
+    /// once, never stored — including through this direct path.
     pub fn insert(&self, key: String, decision: Decision) {
+        if decision.degraded {
+            return;
+        }
         self.inner.insert(key, decision);
     }
 

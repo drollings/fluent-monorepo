@@ -3,12 +3,13 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common_core::capacity::nonzero_capacity;
 use fluent_wvr::WvrRuntime;
 use tokio::task::JoinHandle;
 
-use super::common::{run_wrapped, spawn_priority_workers, WrappedJob};
+use super::common::{WrappedJob, run_wrapped, spawn_priority_workers};
 use super::result::ResultPoolError;
 use super::traits::PriorityRequestPool;
 
@@ -43,13 +44,32 @@ where
     /// Creates a new priority result pool with `cap` workers and a queue of
     /// `cap * 4` slots (the documented default; bounded growth).
     /// The handler receives a job and returns `Result<R, E>`.
+    ///
+    /// Panics on zero `cap`: no workers would drain submits, hanging them.
+    /// Prefer [`try_new`](Self::try_new) when the bound comes from
+    /// configuration or arithmetic rather than a literal.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(runtime: Arc<dyn WvrRuntime>, cap: usize, handler: F) -> Self
     where
         F: Fn(T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<R, E>> + Send,
     {
-        Self::with_queue_capacity(
+        Self::try_new(runtime, cap, handler).unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`new`](Self::new): zero `cap` is a typed
+    /// [`CapacityError`](super::traits::CapacityError), never a hung submitter.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn try_new<F, Fut>(
+        runtime: Arc<dyn WvrRuntime>,
+        cap: usize,
+        handler: F,
+    ) -> Result<Self, super::traits::CapacityError>
+    where
+        F: Fn(T) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, E>> + Send,
+    {
+        Self::try_with_queue_capacity(
             runtime,
             cap,
             cap.saturating_mul(DEFAULT_PRIORITY_QUEUE_MULTIPLIER),
@@ -66,6 +86,8 @@ where
     ///
     /// Panics on zero `cap` or zero `queue_capacity`: no workers would
     /// drain submits, and no slots would hold them, hanging submitters.
+    /// Prefer [`try_with_queue_capacity`](Self::try_with_queue_capacity)
+    /// when either bound comes from configuration or arithmetic.
     #[allow(clippy::needless_pass_by_value)]
     pub fn with_queue_capacity<F, Fut>(
         runtime: Arc<dyn WvrRuntime>,
@@ -77,29 +99,68 @@ where
         F: Fn(T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<R, E>> + Send,
     {
-        let cap = nonzero_capacity(cap, "priority result pool worker")
+        Self::try_with_queue_capacity(runtime, cap, queue_capacity, handler)
             .unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`with_queue_capacity`](Self::with_queue_capacity):
+    /// zero `cap` or zero `queue_capacity` is a typed
+    /// [`CapacityError`](super::traits::CapacityError), never a hung submitter.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn try_with_queue_capacity<F, Fut>(
+        runtime: Arc<dyn WvrRuntime>,
+        cap: usize,
+        queue_capacity: usize,
+        handler: F,
+    ) -> Result<Self, super::traits::CapacityError>
+    where
+        F: Fn(T) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, E>> + Send,
+    {
+        let cap = nonzero_capacity(cap, "priority result pool worker")
+            .map_err(|_| super::traits::CapacityError {
+                what: "priority result pool worker",
+                got: cap,
+            })?
             .get();
-        let queue: Arc<super::PriorityQueue<WrappedJob<T, R, E>>> = Arc::new(
-            super::PriorityQueue::new(queue_capacity).unwrap_or_else(|refused| panic!("{refused}")),
-        );
+        let queue: Arc<super::PriorityQueue<WrappedJob<T, R, E>>> =
+            Arc::new(super::PriorityQueue::new(queue_capacity)?);
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let handler = Arc::new(handler);
-        let workers = spawn_priority_workers(runtime, cap, &queue, &shutdown_rx, {
-            let handler = Arc::clone(&handler);
-            move |wrapped: WrappedJob<T, R, E>| {
+        let live = Arc::new(AtomicUsize::new(cap));
+        let workers = spawn_priority_workers(
+            runtime,
+            cap,
+            &queue,
+            &shutdown_rx,
+            {
                 let handler = Arc::clone(&handler);
-                async move {
-                    run_wrapped(wrapped, handler).await;
+                move |wrapped: WrappedJob<T, R, E>| {
+                    let handler = Arc::clone(&handler);
+                    async move {
+                        super::common::run_panic_guarded("PriorityResultPool", || {
+                            run_wrapped(wrapped, handler)
+                        })
+                        .await
+                    }
                 }
-            }
-        });
+            },
+            {
+                let queue = Arc::clone(&queue);
+                let live = Arc::clone(&live);
+                move || {
+                    if live.fetch_sub(1, Ordering::AcqRel) == 1 {
+                        let _ = queue.close_and_drain();
+                    }
+                }
+            },
+        );
 
-        Self {
+        Ok(Self {
             queue,
             shutdown_tx,
             workers,
-        }
+        })
     }
 
     /// Submits a job with the given priority and awaits the handler's result.
@@ -151,20 +212,36 @@ where
         backpressure: bool,
         abort: Option<crate::stream::StreamAbort>,
     ) -> Result<R, ResultPoolError<E>> {
+        // Abort at admission: a fired signal resolves `Canceled` without
+        // enqueueing and without constructing the handler.
+        if abort
+            .as_ref()
+            .is_some_and(crate::stream::StreamAbort::is_cancelled)
+        {
+            return Err(ResultPoolError::Canceled);
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         let wrapped = WrappedJob {
             job,
             result_tx: tx,
-            abort,
+            abort: abort.clone(),
         };
         if backpressure {
-            self.queue.push_wait(wrapped, priority).await?;
+            if let Some(signal) = abort.as_ref() {
+                // Admission itself is abort-aware (see `ResultPool`).
+                let cancelled = signal.cancelled();
+                tokio::pin!(cancelled);
+                tokio::select! {
+                    r = self.queue.push_wait(wrapped, priority) => r?,
+                    () = &mut cancelled => return Err(ResultPoolError::Canceled),
+                }
+            } else {
+                self.queue.push_wait(wrapped, priority).await?;
+            }
         } else {
             self.queue.push(wrapped, priority)?;
         }
-        rx.await
-            .map_err(|_| ResultPoolError::Canceled)?
-            .map_err(ResultPoolError::Inner)
+        super::common::await_result_with_abort(rx, abort).await
     }
 
     /// Shuts down the pool: closes the queue (waking any blocked
@@ -172,13 +249,30 @@ where
     /// parked jobs), signals every worker through the sticky watch,
     /// then awaits their completion. The watch sender keeps the receivers
     /// alive; workers that outlive an explicit `shutdown` also exit when the
-    /// pool (and thus the sender) is dropped.
-    pub async fn shutdown(self) {
+    /// pool (and thus the sender) is dropped. Leftovers no worker remained
+    /// to pick up are ejected as `Canceled`.
+    pub async fn shutdown(mut self) {
         self.queue.close();
         let _ = self.shutdown_tx.send(true);
-        for w in self.workers {
+        for w in std::mem::take(&mut self.workers) {
             let _ = w.await;
         }
+        let _ = self.queue.close_and_drain();
+    }
+}
+
+impl<T, R, E> Drop for PriorityResultPool<T, R, E>
+where
+    T: Send + 'static,
+    R: Send + 'static,
+    E: Send + 'static,
+{
+    fn drop(&mut self) {
+        self.queue.close();
+        for w in &self.workers {
+            w.abort();
+        }
+        let _ = self.queue.close_and_drain();
     }
 }
 

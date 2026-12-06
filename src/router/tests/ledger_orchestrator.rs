@@ -20,8 +20,8 @@ fn temp_store() -> Arc<ContentNodeStore> {
 /// `StubServer` fork handle) so the coordinator's snapshot/restore round-trip
 /// is real.
 fn fork_kv() -> SnapshotStore {
-    use crate::instances::stub::StubServer;
     use crate::instances::InstanceClient;
+    use crate::instances::stub::StubServer;
 
     let handler: StubHandler = Arc::new(|method, path, _body| {
         if method == "POST" && path.ends_with("/snapshot") {

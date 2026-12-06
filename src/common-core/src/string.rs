@@ -265,25 +265,25 @@ pub fn strip_html(s: &str) -> String {
 
             // Check for closing tags first — in_script/in_style flags block the
             // normal tag handler, so we must detect </script>/</style> here.
-            if in_script && name_empty {
-                if let Some(past_slash) = tag_start.strip_prefix('/') {
-                    if run_eq_word(past_slash, "script") {
-                        in_script = false;
-                        i += 1;
-                        skip_to_tag_end(&mut i);
-                        continue;
-                    }
-                }
+            if in_script
+                && name_empty
+                && let Some(past_slash) = tag_start.strip_prefix('/')
+                && run_eq_word(past_slash, "script")
+            {
+                in_script = false;
+                i += 1;
+                skip_to_tag_end(&mut i);
+                continue;
             }
-            if in_style && name_empty {
-                if let Some(past_slash) = tag_start.strip_prefix('/') {
-                    if run_eq_word(past_slash, "style") {
-                        in_style = false;
-                        i += 1;
-                        skip_to_tag_end(&mut i);
-                        continue;
-                    }
-                }
+            if in_style
+                && name_empty
+                && let Some(past_slash) = tag_start.strip_prefix('/')
+                && run_eq_word(past_slash, "style")
+            {
+                in_style = false;
+                i += 1;
+                skip_to_tag_end(&mut i);
+                continue;
             }
 
             if run_starts_word(tag_start, "script") {
@@ -297,12 +297,11 @@ pub fn strip_html(s: &str) -> String {
                 continue;
             }
             // Check for block-level break tags and replace with newline.
-            if name_empty {
-                if let Some(past_slash) = tag_start.strip_prefix('/') {
-                    if matches_block_close(past_slash) {
-                        emit_collapsed(&mut out, &mut prev_space, '\n');
-                    }
-                }
+            if name_empty
+                && let Some(past_slash) = tag_start.strip_prefix('/')
+                && matches_block_close(past_slash)
+            {
+                emit_collapsed(&mut out, &mut prev_space, '\n');
             } else if matches_block_open(tag_start) {
                 emit_collapsed(&mut out, &mut prev_space, '\n');
             }
@@ -517,10 +516,10 @@ fn skip_csi_params(chars: &mut Chars<'_>) {
 fn skip_csi_final(chars: &mut Chars<'_>) {
     // Skip the final byte (0x40-0x7E) if present
     let mut peek = chars.clone();
-    if let Some(f) = peek.next() {
-        if ('\u{0040}'..='\u{007E}').contains(&f) {
-            chars.next();
-        }
+    if let Some(f) = peek.next()
+        && ('\u{0040}'..='\u{007E}').contains(&f)
+    {
+        chars.next();
     }
 }
 
@@ -725,10 +724,10 @@ pub fn truncate_at_sentence(text: &str, max_chars: usize) -> String {
         return text.to_string();
     }
     let truncated = &text[..cut_byte];
-    if let Some((period_byte, period_chars)) = last_period {
-        if period_chars > max_chars / 2 {
-            return text[..=period_byte].to_string();
-        }
+    if let Some((period_byte, period_chars)) = last_period
+        && period_chars > max_chars / 2
+    {
+        return text[..=period_byte].to_string();
     }
     truncated.to_string()
 }
@@ -1195,11 +1194,7 @@ pub fn fts_match_tokens(query: &str) -> Vec<String> {
         .filter(|token| !STOP_WORDS.contains(token.as_str()))
         .cloned()
         .collect();
-    if kept.is_empty() {
-        tokens
-    } else {
-        kept
-    }
+    if kept.is_empty() { tokens } else { kept }
 }
 
 /// Quote one FTS5 match token: wrap in double quotes, doubling embedded

@@ -10,11 +10,12 @@
 //! here.
 
 use std::future::Future;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 
-use tokio::sync::mpsc;
 use tokio::sync::Mutex;
 use tokio::sync::Notify;
+use tokio::sync::mpsc;
 
 /// Configuration for a credit flow pair.
 #[derive(Debug, Clone)]
@@ -23,12 +24,29 @@ pub struct CreditSpec {
     pub more_after: usize,
 }
 
+impl CreditSpec {
+    /// A zero refill can never release a parked sender (every bump would be
+    /// zero), so it is a dead flow rather than a valid tuning.
+    pub fn validate(&self) -> Result<(), crate::pool::CapacityError> {
+        if self.more_after == 0 {
+            return Err(crate::pool::CapacityError {
+                what: "credit refill",
+                got: 0,
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Sends work items, consuming one credit per send.
 /// Blocks when credit is exhausted until the receiver sends a bump.
 pub struct CreditSender {
     credit: AtomicIsize,
     bump_rx: Mutex<mpsc::UnboundedReceiver<usize>>,
     blocked: AtomicBool,
+    /// Set by the receiver's drop (and by channel disconnect as a fallback):
+    /// a closed flow issues no permit even when unconsumed credit remains.
+    closed: Arc<AtomicBool>,
     /// Tripped on every credit increase. Parked waiters select on this
     /// alongside the bump message: credit can be available with no message
     /// pending and none coming (leftover from another waiter's bump with
@@ -38,7 +56,123 @@ pub struct CreditSender {
     credit_wake: Notify,
 }
 
+/// Receiver dropped: no further bumps will ever arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreditClosed;
+
+/// Credit token: refunds on drop unless committed.
+pub struct CreditPermit<'a> {
+    sender: &'a CreditSender,
+    committed: bool,
+}
+
+impl CreditPermit<'_> {
+    /// Keep the acquired credit instead of refunding it on drop.
+    pub fn commit(mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for CreditPermit<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.sender.credit.fetch_add(1, Ordering::AcqRel);
+            self.sender.credit_wake.notify_waiters();
+        }
+    }
+}
+
 impl CreditSender {
+    /// Non-blocking acquire: a permit iff credit is available now.
+    pub fn try_acquire(&self) -> Option<CreditPermit<'_>> {
+        self.reclaim();
+        if self.closed.load(Ordering::Acquire) {
+            return None;
+        }
+        loop {
+            let current = self.credit.load(Ordering::Acquire);
+            if current <= 0 {
+                return None;
+            }
+            if self.closed.load(Ordering::Acquire) {
+                return None;
+            }
+            if self
+                .credit
+                .compare_exchange_weak(current, current - 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some(CreditPermit {
+                    sender: self,
+                    committed: false,
+                });
+            }
+        }
+    }
+
+    /// Blocking acquire that fails closed when the receiver is gone,
+    /// including when unconsumed credit remains.
+    pub async fn acquire_checked(&self) -> Result<CreditPermit<'_>, CreditClosed> {
+        self.reclaim();
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CreditClosed);
+        }
+        loop {
+            if self.closed.load(Ordering::Acquire) {
+                return Err(CreditClosed);
+            }
+            let current = self.credit.load(Ordering::Acquire);
+            if current > 0 {
+                if self
+                    .credit
+                    .compare_exchange_weak(
+                        current,
+                        current - 1,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    )
+                    .is_ok()
+                {
+                    return Ok(CreditPermit {
+                        sender: self,
+                        committed: false,
+                    });
+                }
+                continue;
+            }
+            self.blocked.store(true, Ordering::Release);
+            let woken = self.credit_wake.notified();
+            tokio::pin!(woken);
+            woken.as_mut().enable();
+            if self.credit.load(Ordering::Acquire) > 0 {
+                self.blocked.store(false, Ordering::Release);
+                continue;
+            }
+            if self.closed.load(Ordering::Acquire) {
+                self.blocked.store(false, Ordering::Release);
+                return Err(CreditClosed);
+            }
+            let mut rx = self.bump_rx.lock().await;
+            tokio::select! {
+                res = rx.recv() => {
+                    if let Some(amount) = res {
+                        self.credit.fetch_add(amount as isize, Ordering::AcqRel);
+                        self.credit_wake.notify_waiters();
+                        self.blocked.store(false, Ordering::Release);
+                    } else {
+                        self.closed.store(true, Ordering::Release);
+                        self.blocked.store(false, Ordering::Release);
+                        self.credit_wake.notify_waiters();
+                        return Err(CreditClosed);
+                    }
+                }
+                () = &mut woken => {
+                    self.blocked.store(false, Ordering::Release);
+                }
+            }
+        }
+    }
+
     /// Non-blocking send: runs `op` once iff credit is available now,
     /// else returns `None` without parking. Pairs with [`send`](Self::send).
     pub async fn try_send<F, Fut, T>(&self, op: F) -> Option<T>
@@ -46,71 +180,63 @@ impl CreditSender {
         F: FnOnce() -> Fut,
         Fut: Future<Output = T>,
     {
-        let current = self.credit.load(Ordering::Acquire);
-        if current <= 0 {
-            return None;
-        }
-        if self
-            .credit
-            .compare_exchange(current, current - 1, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return None;
-        }
-        Some(op().await)
+        let permit = self.try_acquire()?;
+        let out = op().await;
+        permit.commit();
+        Some(out)
     }
 
+    /// Fold returned credit sitting in the bump channel into the ledger.
+    /// Non-blocking: a parked `send` owns the mutex while waiting and
+    /// processes bumps through its own select, so skipping is safe — the
+    /// parked waiter still observes every bump.
+    pub(crate) fn reclaim(&self) {
+        if let Ok(mut rx) = self.bump_rx.try_lock() {
+            let mut reclaimed = 0usize;
+            loop {
+                match rx.try_recv() {
+                    Ok(n) => reclaimed += n,
+                    Err(mpsc::error::TryRecvError::Empty) => break,
+                    Err(mpsc::error::TryRecvError::Disconnected) => {
+                        self.closed.store(true, Ordering::Release);
+                        self.credit_wake.notify_waiters();
+                        break;
+                    }
+                }
+            }
+            if reclaimed > 0 {
+                self.credit.fetch_add(reclaimed as isize, Ordering::AcqRel);
+                self.credit_wake.notify_waiters();
+            }
+        }
+    }
+
+    /// Fallible send: a closed flow returns `CreditClosed` without running
+    /// `op`, so no side effect can land after the consumer is gone.
+    pub async fn send_checked<F, Fut, T>(&self, op: F) -> Result<T, CreditClosed>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = T>,
+    {
+        let permit = self.acquire_checked().await?;
+        let out = op().await;
+        permit.commit();
+        Ok(out)
+    }
+
+    /// Legacy infallible send. Panics on a closed flow; prefer
+    /// [`send_checked`](Self::send_checked) where closure is data-dependent.
+    ///
+    /// # Panics
+    /// When the receiver has been dropped before credit was acquired.
     pub async fn send<F, Fut, T>(&self, op: F) -> T
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = T>,
     {
-        loop {
-            // Acquire to observe the Release from receiver's fetch_add bump
-            let current = self.credit.load(Ordering::Acquire);
-            if current > 0 {
-                // AcqRel on success pairs with Acquire load; Acquire on failure observes concurrent bump
-                if self
-                    .credit
-                    .compare_exchange(current, current - 1, Ordering::AcqRel, Ordering::Acquire)
-                    .is_ok()
-                {
-                    return op().await;
-                }
-            } else {
-                // Release pairs with Acquire in is_blocked/current_credit observers
-                self.blocked.store(true, Ordering::Release);
-                // Register for credit-change wakeups BEFORE re-checking:
-                // a bump processed between the loop's load and this
-                // registration must not strand this task (registration
-                // first, check second, park last).
-                let woken = self.credit_wake.notified();
-                tokio::pin!(woken);
-                woken.as_mut().enable();
-                if self.credit.load(Ordering::Acquire) > 0 {
-                    self.blocked.store(false, Ordering::Release);
-                    continue;
-                }
-                // Park until a bump message arrives or credit otherwise
-                // appears. `rx` drops at scope end on every path (the
-                // mutex is not reentrant — the next loop iteration
-                // re-locks).
-                let mut rx = self.bump_rx.lock().await;
-                tokio::select! {
-                    res = rx.recv() => {
-                        if let Some(amount) = res {
-                            // AcqRel: Release pairs with Acquire load above; Acquire would miss the bump
-                            self.credit.fetch_add(amount as isize, Ordering::AcqRel);
-                            self.credit_wake.notify_waiters();
-                            self.blocked.store(false, Ordering::Release);
-                        }
-                    }
-                    () = &mut woken => {
-                        self.blocked.store(false, Ordering::Release);
-                    }
-                }
-            }
-        }
+        self.send_checked(op)
+            .await
+            .unwrap_or_else(|_| panic!("credit flow closed"))
     }
 
     /// Returns whether the sender is currently blocked waiting for credit.
@@ -129,36 +255,76 @@ pub struct CreditReceiver {
     spec: CreditSpec,
     counter: AtomicUsize,
     bump_tx: mpsc::UnboundedSender<usize>,
+    closed: Arc<AtomicBool>,
+}
+
+impl Drop for CreditReceiver {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Release);
+    }
 }
 
 impl CreditReceiver {
     pub fn recv(&self) {
-        // Relaxed for pure counter; bump threshold is local, no happens-before needed besides bump send
-        let prev = self.counter.fetch_add(1, Ordering::Relaxed);
-        if prev + 1 >= self.spec.more_after {
-            self.counter.store(0, Ordering::Relaxed);
-            let _ = self.bump_tx.send(self.spec.more_after);
+        // One ledger: each completion contributes exactly one unit to a
+        // counter that resets atomically at the threshold, so concurrent
+        // returns emit exactly one bump per `more_after` completions — no
+        // inflation from racing refills, no loss from torn resets.
+        loop {
+            let current = self.counter.load(Ordering::Relaxed);
+            let reset = current + 1 >= self.spec.more_after;
+            if self
+                .counter
+                .compare_exchange_weak(
+                    current,
+                    if reset { 0 } else { current + 1 },
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                )
+                .is_ok()
+            {
+                if reset {
+                    let _ = self.bump_tx.send(self.spec.more_after);
+                }
+                return;
+            }
         }
     }
 }
 
 /// Creates a new credit flow pair from a `CreditSpec`.
 /// Returns `(sender, receiver)`.
+///
+/// # Panics
+/// On a zero `more_after` (a flow that can never refill). Prefer
+/// [`try_new`] when the spec comes from configuration.
 pub fn new(spec: CreditSpec) -> (CreditSender, CreditReceiver) {
+    try_new(spec).unwrap_or_else(|refused| panic!("{refused}"))
+}
+
+/// Fallible flow construction: a zero refill is a typed capacity refusal,
+/// never a sender that parks forever.
+pub fn try_new(
+    spec: CreditSpec,
+) -> Result<(CreditSender, CreditReceiver), crate::pool::CapacityError> {
+    spec.validate()?;
+    let closed = Arc::new(AtomicBool::new(false));
     let (bump_tx, bump_rx) = mpsc::unbounded_channel();
-    (
+    Ok((
         CreditSender {
             credit: AtomicIsize::new(spec.initial as isize),
             bump_rx: Mutex::new(bump_rx),
             blocked: AtomicBool::new(false),
+            closed: Arc::clone(&closed),
             credit_wake: Notify::new(),
         },
         CreditReceiver {
             spec,
             counter: AtomicUsize::new(0),
             bump_tx,
+            closed,
         },
-    )
+    ))
 }
 
 /// One backpressure vocabulary for every bounded channel in this crate.

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use fluent_dag::hierarchy::HierarchyIndex;
-use fluent_types::{yago_class_id_for_iri, InterlinguaId};
+use fluent_types::{InterlinguaId, yago_class_id_for_iri};
 
 use crate::concept_store::ConceptStoreError;
 use crate::normalize::iri_to_curie;

@@ -1104,15 +1104,15 @@ pub fn resolve_inference_point(
     qualifier: Option<&str>,
 ) -> Option<String> {
     let (base, embedded) = split_model_key(role_or_key);
-    if let Some(point) = embedded {
-        if point != "latest" {
-            return Some(point.to_string());
-        }
+    if let Some(point) = embedded
+        && point != "latest"
+    {
+        return Some(point.to_string());
     }
-    if let Some(point) = qualifier {
-        if point != "latest" {
-            return Some(point.to_string());
-        }
+    if let Some(point) = qualifier
+        && point != "latest"
+    {
+        return Some(point.to_string());
     }
     let _ = roles;
     models.get(base).and_then(default_inference_point)
@@ -1171,13 +1171,13 @@ pub fn role_head_key(
     require_entry: bool,
 ) -> Option<String> {
     let (base, qualifier) = split_model_key(role_or_key);
-    if let Some(point) = qualifier {
-        if point != "latest" {
-            if require_entry {
-                models.get(base)?;
-            }
-            return Some(role_or_key.to_string());
+    if let Some(point) = qualifier
+        && point != "latest"
+    {
+        if require_entry {
+            models.get(base)?;
         }
+        return Some(role_or_key.to_string());
     }
     if roles.contains_key(base) {
         let mut serving = models_serving_role(roles, models, base);

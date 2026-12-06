@@ -169,7 +169,7 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
 Facade `decision/mod.rs` re-exports all submodules.
 
 - `decision/types.rs` — Pure policy core. `DecisionKind (Choice/Score/Noul)` + `parse -> Result<_, UnknownDecisionKind>`;
-  `Decision (label/distribution/confidence/margin/certainty/degraded)` +
+  `Decision (label/distribution/confidence/margin/certainty/degraded/question_id)` +
   `from_distribution` (top-1/top-2 math) + `normalized_inverse_entropy`
   (JEV dual readout: `confidence` for decider clients, `certainty` for
   reflex clients); `DecisionError
@@ -178,18 +178,24 @@ Facade `decision/mod.rs` re-exports all submodules.
   `Verdict (Act/Review/Escalate)`; `decide_verdict/decide_score_verdict/
   decide_noul_verdict/noul_p_yes/score_moment/ScoreMoment` (degraded caps
   `Act→Review`).
-- `decision/backend.rs` — `DecisionOption`; `DecideRequest` (owned `'static`, `timeout: Duration`);
+- `decision/backend.rs` — `DecisionOption`; `DecideRequest` (owned `'static`,
+  `timeout: Duration`, `question_id` decision-point identity);
   `BatchFuture`; `DecideBackend` trait (`decide/decide_batch`, default batch
   is sequential fan-out — override for speed); `ScriptedDecideBackend`
-  (hermetic double, errors on exhaustion).
+  (hermetic double, errors on exhaustion). A batch whose output length does
+  not match the request count fails every sent request closed, never panics.
 - `decision/transport.rs` — Safety rails. `RedactHook/AuditSink` (`Arc<dyn
   Fn>`); `anonymize_hook`; `DecisionProbe (logprobs/top_entries/
   reasoning_hijack)` + `read/degrades_to_text`; `DecisionAudit/
   PreparedPrompt` (redacted prompt text + audit flag); `DecisionTransport` (`local_only/
-  with_allow_remote/with_redact/with_audit/redact_text/prepare`,
-  localhost-only by default). Own `endpoint_host/is_exact_loopback` forked
-  from `crate::url` (SSRF-range note in comments).
-- `decision/cache.rs` — `CacheKeyInput` + `key` (framed `blake3_hex`);
+  with_allow_remote/with_redact/with_audit/redact_text/prepare/policy_id/
+  validate_ballot_stability`, localhost-only by default; labels must be
+  invariant under the configured hook or the request is refused). Own
+  `endpoint_host/is_exact_loopback` forked from `crate::url` (SSRF-range note
+  in comments).
+- `decision/cache.rs` — `CacheKeyInput` + `key` (framed `blake3_hex`; binds
+  wire state/question/prompt, options/descriptions/kind, endpoint/model,
+  extras, think, redaction policy, and caller fingerprint);
   `DecisionCache
   (get_or_decide/get/insert/len/is_empty/capacity)` over
   `fluent_concurrency::cache::AsyncLoadCache` (singleflight election owned
@@ -233,11 +239,17 @@ Facade `decision/mod.rs` re-exports all submodules.
   injectable `Arc<dyn WvrRuntime>` clock — `TestRuntime` virtual time for
   deterministic cooldown tests).
 - `decision/registry.rs` — Calibration persistence. `CaseOrigin
-  (Human/HumanReviewed/Synthetic)`; `authorize` (+ advisory/pinned variants); `CaseProvenance/CorpusProvenance/Corpus`;
-  `GateReport`; `RegistryEntry (calibrate/calibrate_with)`;
-  `CalibrationRegistry (empty/upsert/lookup/load/save/load_corpus)`;
-  `GateParams`; `gate_for_point_with`; `CalibrationStatus
-  (Calibrated/Advisory/ShadowOnly)`; `authorize` (human-provenance gate). Composes
+  (Human/HumanReviewed/Synthetic)`; `authorize` (+ advisory/pinned/unpinned
+  variants); `CaseProvenance/CorpusProvenance/Corpus`;
+  `GateReport`; `RegistryEntry (calibrate/calibrate_with/validate_record/
+  authorizable)`; `CalibrationRegistry (empty/upsert/try_upsert/lookup/
+  load/save/load_corpus)`; `GateParams`; `gate_for_point_with`;
+  `CalibrationStatus (Calibrated/Advisory/ShadowOnly)`; `authorize`
+  (human-provenance gate). Authorization re-checks each entry's invariants
+  (passed gate, finite threshold, `act >= gate.threshold`, measured support)
+  so public fields and JSON cannot ship a looser bar. `CalibratedGate`
+  binds the decision point and rubric version and treats a dataset-pinned
+  entry as out of band unless `.with_dataset` supplies the pin. Composes
   `common_core::calibration::calibrate_threshold` and `io::write_atomic`;
   `calibrate_with` records `passed` via default gate even with custom
   `GateParams`.

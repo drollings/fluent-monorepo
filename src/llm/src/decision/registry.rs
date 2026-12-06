@@ -89,6 +89,12 @@ pub fn gate_for_point_with(
     threshold: f64,
     params: &GateParams,
 ) -> bool {
+    // Empty or insufficient evidence fails closed here: no positives can
+    // pass against the never-act baseline, and the generic
+    // empty-denominator math underneath stays untouched.
+    if cases.is_empty() {
+        return false;
+    }
     let report = common_core::calibration::calibrate_threshold(
         cases,
         |c| c.score,
@@ -167,6 +173,56 @@ pub struct RegistryEntry {
 }
 
 impl RegistryEntry {
+    /// Structural record checks, independent of whether the gate passed.
+    /// Public fields and JSON deserialization bypass `calibrate_with`, so
+    /// every read path re-checks the invariants it assumes.
+    pub fn validate_record(&self) -> Result<(), String> {
+        if self.point.trim().is_empty() {
+            return Err("entry point is empty".to_string());
+        }
+        if self.model_fingerprint.trim().is_empty() {
+            return Err("entry model fingerprint is empty".to_string());
+        }
+        if !self.gate.threshold.is_finite() || !(0.0..=1.0).contains(&self.gate.threshold) {
+            return Err(format!(
+                "calibrated threshold {} is outside [0,1]",
+                self.gate.threshold
+            ));
+        }
+        for (name, value) in [
+            ("precision", self.gate.precision),
+            ("recall", self.gate.recall),
+            ("fpr", self.gate.fpr),
+        ] {
+            if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+                return Err(format!("gate {name} {value} is outside [0,1]"));
+            }
+        }
+        self.thresholds
+            .validate()
+            .map_err(|error| format!("shipped thresholds invalid: {error}"))?;
+        if self.thresholds.act < self.gate.threshold {
+            return Err(format!(
+                "shipped act threshold ({}) cannot be looser than calibrated threshold ({})",
+                self.thresholds.act, self.gate.threshold
+            ));
+        }
+        Ok(())
+    }
+
+    /// A record may authorize task-value use only when it is structurally
+    /// valid, its gate passed, and it has measured support.
+    pub fn authorizable(&self) -> Result<(), String> {
+        self.validate_record()?;
+        if !self.gate.passed {
+            return Err("gate did not pass".to_string());
+        }
+        if self.gate.support == 0 {
+            return Err("passing entry has no support".to_string());
+        }
+        Ok(())
+    }
+
     /// Calibrate one threshold over `corpus` with default floors. The entry
     /// records the measurement truthfully — `gate.passed` may be false, in
     /// which case `authorize` still fails closed.
@@ -208,10 +264,7 @@ impl RegistryEntry {
             act: threshold,
             review: threshold,
         });
-        thresholds
-            .validate()
-            .map_err(|detail| format!("shipped thresholds invalid: {detail}"))?;
-        Ok(Self {
+        let entry = Self {
             point: point.to_string(),
             model_fingerprint: model_fingerprint.to_string(),
             question_version,
@@ -228,7 +281,9 @@ impl RegistryEntry {
             },
             provenance: corpus.provenance.clone(),
             dataset: corpus.provenance.dataset.clone(),
-        })
+        };
+        entry.validate_record()?;
+        Ok(entry)
     }
 }
 
@@ -293,15 +348,21 @@ impl CalibrationRegistry {
     /// assert!(registry.lookup_unpinned("intent", "fp", 1).is_none());
     /// ```
     pub fn upsert(&mut self, entry: RegistryEntry) {
-        if let Some(slot) = self.entries.iter_mut().find(|e| {
-            e.point == entry.point
+        self.try_upsert(entry)
+            .unwrap_or_else(|error| panic!("invalid registry entry: {error}"));
+    }
+
+    /// Fallible `upsert`: rejects structurally invalid records and keeps one
+    /// entry per `(point, fingerprint, version)` key (the latest wins).
+    pub fn try_upsert(&mut self, entry: RegistryEntry) -> Result<(), String> {
+        entry.validate_record()?;
+        self.entries.retain(|e| {
+            !(e.point == entry.point
                 && e.model_fingerprint == entry.model_fingerprint
-                && e.question_version == entry.question_version
-        }) {
-            *slot = entry;
-        } else {
-            self.entries.push(entry);
-        }
+                && e.question_version == entry.question_version)
+        });
+        self.entries.push(entry);
+        Ok(())
     }
 
     /// Shared triple-key match: passing entry on all three keys,
@@ -317,7 +378,7 @@ impl CalibrationRegistry {
             e.point == point
                 && e.model_fingerprint == model_fingerprint
                 && e.question_version == question_version
-                && e.gate.passed
+                && e.authorizable().is_ok()
         })
     }
 
@@ -335,7 +396,7 @@ impl CalibrationRegistry {
             e.point == point
                 && e.model_fingerprint == model_fingerprint
                 && e.question_version == question_version
-                && e.gate.passed
+                && e.authorizable().is_ok()
                 && e.dataset.is_empty()
         })
     }
@@ -354,25 +415,40 @@ impl CalibrationRegistry {
             e.point == point
                 && e.model_fingerprint == model_fingerprint
                 && e.question_version == question_version
-                && e.gate.passed
+                && e.authorizable().is_ok()
                 && e.dataset == dataset
         })
     }
 
-    /// Load a registry from JSON.
+    /// Load a registry from JSON, validating every record through the same
+    /// structural checks `upsert` enforces. Non-passing measurements are
+    /// retained (they are shadow evidence); only invalid records are refused.
     pub fn load(path: &std::path::Path) -> Result<Self, String> {
         let raw = std::fs::read_to_string(path)
             .map_err(|e| format!("registry read {}: {e}", path.display()))?;
-        serde_json::from_str(&raw).map_err(|e| format!("registry parse: {e}"))
+        let parsed: Self =
+            serde_json::from_str(&raw).map_err(|e| format!("registry parse: {e}"))?;
+        let mut registry = Self::empty();
+        for (index, entry) in parsed.entries.into_iter().enumerate() {
+            registry
+                .try_upsert(entry)
+                .map_err(|error| format!("registry entry {index}: {error}"))?;
+        }
+        Ok(registry)
     }
 
     /// Persist atomically (parent created as needed).
     pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("registry mkdir {}: {e}", parent.display()))?;
-            }
+        for (index, entry) in self.entries.iter().enumerate() {
+            entry
+                .validate_record()
+                .map_err(|error| format!("registry entry {index}: {error}"))?;
+        }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("registry mkdir {}: {e}", parent.display()))?;
         }
         let raw =
             serde_json::to_string_pretty(self).map_err(|e| format!("registry encode: {e}"))?;
@@ -391,6 +467,10 @@ impl CalibrationRegistry {
 /// Authorize a decision point: passing entry on all three keys yields its
 /// thresholds, anything else is shadow-only with the reason named.
 ///
+/// An empty model fingerprint never establishes identity: a model echo
+/// carries no trust, so it fails closed like a missing entry. Canaries
+/// diagnose drift; they do not grant identity.
+///
 /// ```rust
 /// use fluent_llm::decision::{authorize, CalibrationRegistry};
 ///
@@ -404,11 +484,51 @@ pub fn authorize(
     model_fingerprint: &str,
     question_version: u64,
 ) -> CalibrationStatus {
+    if point.trim().is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty decision point establishes no identity".to_string(),
+        };
+    }
+    if model_fingerprint.is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty model fingerprint establishes no identity".to_string(),
+        };
+    }
     match registry.find_passing(point, model_fingerprint, question_version) {
         Some(entry) => CalibrationStatus::Calibrated(entry.thresholds),
         None => CalibrationStatus::ShadowOnly {
             reason: format!(
                 "no passing calibration for ({point}, {model_fingerprint}, v{question_version})"
+            ),
+        },
+    }
+}
+
+/// Strict unpinned authorization: only an entry with no dataset pin can
+/// authorize. Dataset-pinned entries are out of band here, so a caller
+/// that omits the applicable pin reverts the point to measuring.
+#[must_use]
+pub fn authorize_unpinned(
+    registry: &CalibrationRegistry,
+    point: &str,
+    model_fingerprint: &str,
+    question_version: u64,
+) -> CalibrationStatus {
+    if point.trim().is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty decision point establishes no identity".to_string(),
+        };
+    }
+    if model_fingerprint.is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty model fingerprint establishes no identity".to_string(),
+        };
+    }
+    match registry.lookup_unpinned(point, model_fingerprint, question_version) {
+        Some(entry) => CalibrationStatus::Calibrated(entry.thresholds),
+        None => CalibrationStatus::ShadowOnly {
+            reason: format!(
+                "no unpinned passing calibration for ({point}, {model_fingerprint}, v{question_version})"
             ),
         },
     }
@@ -450,11 +570,18 @@ pub struct CalibratedGate {
     /// Decision point this gate authorizes (registry key part).
     pub point: String,
     /// Model fingerprint this gate authorizes (registry key part).
+    /// Must be the actual trusted fingerprint, never a model echo:
+    /// empty fingerprints fail closed.
     pub model_fingerprint: String,
-    /// Question version this gate authorizes (registry key part).
+    /// Question version this gate authorizes (registry key part:
+    /// rubric/version binding).
     pub question_version: u64,
     /// Owned registry snapshot read at authorization time.
     pub registry: CalibrationRegistry,
+    /// Applicable dataset pin (`None` = unpinned legacy lookup).
+    /// When set, authorization requires the passing entry to record
+    /// this exact dataset hash.
+    pub dataset: Option<String>,
 }
 
 impl CalibratedGate {
@@ -471,21 +598,51 @@ impl CalibratedGate {
             model_fingerprint,
             question_version,
             registry,
+            dataset: None,
         }
     }
 
+    /// Bind an applicable dataset pin: authorization additionally
+    /// requires the passing entry to record this dataset hash.
+    #[must_use]
+    pub fn with_dataset(mut self, dataset: impl Into<String>) -> Self {
+        self.dataset = Some(dataset.into());
+        self
+    }
+
     /// Authorize one decision for task-value use: the registry must hold a
-    /// passing entry on all three keys, and the decision must earn `Act`
-    /// at that entry's thresholds. Anything else fails closed to false —
-    /// uncalibrated, advisory-only, and degraded decisions never authorize.
+    /// passing entry on all bound keys (including the dataset pin when
+    /// set), the decision's `question_id` must equal the bound point, and
+    /// the decision must earn `Act` at that entry's shipped thresholds.
+    /// Anything else fails closed to false — uncalibrated, advisory-only,
+    /// identity-mismatched, and degraded decisions never authorize.
+    ///
+    /// A `dataset: None` gate is strict unpinned: an entry carrying a
+    /// dataset pin is out of band until `.with_dataset` supplies it.
     #[must_use]
     pub fn authorizes(&self, decision: &Decision) -> bool {
-        let CalibrationStatus::Calibrated(thresholds) = authorize(
-            &self.registry,
-            &self.point,
-            &self.model_fingerprint,
-            self.question_version,
-        ) else {
+        if self.point.trim().is_empty()
+            || decision.question_id != self.point
+            || decision.question_version != self.question_version
+        {
+            return false;
+        }
+        let status = match &self.dataset {
+            Some(dataset) => authorize_pinned(
+                &self.registry,
+                &self.point,
+                &self.model_fingerprint,
+                self.question_version,
+                dataset,
+            ),
+            None => authorize_unpinned(
+                &self.registry,
+                &self.point,
+                &self.model_fingerprint,
+                self.question_version,
+            ),
+        };
+        let CalibrationStatus::Calibrated(thresholds) = status else {
             return false;
         };
         decide_verdict(decision, &thresholds) == Verdict::Act
@@ -494,7 +651,8 @@ impl CalibratedGate {
 
 /// Advisory authorization: a passing entry on all three keys yields
 /// ordering-and-priority-only authority, never side-effect authority.
-/// Same evidence bar as `authorize`; narrower grant.
+/// Same evidence bar as `authorize`; narrower grant. Empty fingerprints
+/// fail closed like a missing entry.
 #[must_use]
 pub fn authorize_advisory(
     registry: &CalibrationRegistry,
@@ -502,6 +660,16 @@ pub fn authorize_advisory(
     model_fingerprint: &str,
     question_version: u64,
 ) -> CalibrationStatus {
+    if point.trim().is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty decision point establishes no identity".to_string(),
+        };
+    }
+    if model_fingerprint.is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty model fingerprint establishes no identity".to_string(),
+        };
+    }
     match registry.find_passing(point, model_fingerprint, question_version) {
         Some(entry) => CalibrationStatus::Advisory(entry.thresholds),
         None => CalibrationStatus::ShadowOnly {
@@ -515,7 +683,8 @@ pub fn authorize_advisory(
 /// Dataset-pinned authorization: the passing entry must additionally
 /// record the expected dataset hash. Rotating the dataset (or asking
 /// with an unpinned expectation against a pinned entry) reverts the
-/// point to measuring until recalibrated.
+/// point to measuring until recalibrated. Empty fingerprints fail
+/// closed.
 #[must_use]
 pub fn authorize_pinned(
     registry: &CalibrationRegistry,
@@ -524,6 +693,16 @@ pub fn authorize_pinned(
     question_version: u64,
     dataset: &str,
 ) -> CalibrationStatus {
+    if point.trim().is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty decision point establishes no identity".to_string(),
+        };
+    }
+    if model_fingerprint.is_empty() {
+        return CalibrationStatus::ShadowOnly {
+            reason: "empty model fingerprint establishes no identity".to_string(),
+        };
+    }
     match registry.lookup_pinned(point, model_fingerprint, question_version, dataset) {
         Some(entry) => CalibrationStatus::Calibrated(entry.thresholds),
         None => CalibrationStatus::ShadowOnly {

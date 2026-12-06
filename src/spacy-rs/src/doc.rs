@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use crate::attrs::Attribute;
 use crate::error::SpacyError;
-use crate::labels::{EntIoB, Upos, DIRECT_OBJECT_DEPS, INDIRECT_OBJECT_DEPS, SUBJECT_DEPS};
+use crate::labels::{DIRECT_OBJECT_DEPS, EntIoB, INDIRECT_OBJECT_DEPS, SUBJECT_DEPS, Upos};
 use crate::lexeme::Lexeme;
 use crate::vocab::Vocab;
 use fluent_types::InterlinguaId;

@@ -16,7 +16,7 @@ use internment::ArcIntern;
 
 use crate::traits::{FieldError, WvrDescribable, WvrFieldAccess};
 use crate::work::{WorkContext, WorkError, WorkOutput};
-use crate::{impl_wvr_component, WvrWorkUnit};
+use crate::{WvrWorkUnit, impl_wvr_component};
 
 /// Executable body of a dynamically assembled component.
 ///

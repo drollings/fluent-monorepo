@@ -24,26 +24,26 @@ mod boot;
 use clap::{Args, Parser, Subcommand};
 use fluent_concept::ConceptStore;
 use fluent_llm::client::ChatBackend;
-use fluent_llm::protocol::ChatMessage;
-use vector_search::embed::EmbeddingProvider;
 use fluent_llm::create_embedding_provider;
+use fluent_llm::protocol::ChatMessage;
 use fluent_router::charts::store::ChartStore;
 use fluent_router::cli::commands::TableFormat;
-use fluent_router::cli::{commands, CliContext};
+use fluent_router::cli::{CliContext, commands};
 use fluent_router::concept_store_sqlite::SqliteConceptStore;
 use fluent_router::config::builder::NlpDeps;
-use fluent_router::config::{validate_no_self_routing, RouterConfig};
+use fluent_router::config::{RouterConfig, validate_no_self_routing};
 use fluent_router::ledger::correction_index::SqliteCorrectionIndex;
 use fluent_router::logging::init_router_logging;
 use fluent_router::node_store::ContentNodeStore;
 use fluent_router::routes::plan::PlanRoute;
 use fluent_router::routes::rigor::RigorRoute;
+use fluent_router::server::RouterServer;
 use fluent_router::server::entity_link::{EntityLinkScorer, EntityLinkWorker};
 use fluent_router::server::review::{ReviewFetch, ReviewWorker};
-use fluent_router::server::RouterServer;
 use fluent_router::testing::{
-    load_transcript_file, transcript_provider_from_entries, MockDispatchContext,
+    MockDispatchContext, load_transcript_file, transcript_provider_from_entries,
 };
+use vector_search::embed::EmbeddingProvider;
 use vector_search::hnsw::HnswIndexHandle;
 
 #[derive(Parser)]
@@ -407,10 +407,9 @@ fn resolve_config_path_from(
         h.join(".config")
             .join("coral-router")
             .join("coral-router.json")
-    }) {
-        if config.is_file() {
-            return config.to_string_lossy().into_owned();
-        }
+    }) && config.is_file()
+    {
+        return config.to_string_lossy().into_owned();
     }
     explicit.to_string()
 }
@@ -429,17 +428,16 @@ fn resolve_classifier_model_name(config: &RouterConfig) -> String {
             return m.clone();
         }
     }
-    if let Some(tree) = config.classification.as_ref() {
-        if let Some(m) = tree.root_classifier_model() {
-            return m.to_string();
-        }
+    if let Some(tree) = config.classification.as_ref()
+        && let Some(m) = tree.root_classifier_model()
+    {
+        return m.to_string();
     }
-    if let Some(route) = config.routes_view().get(&config.default_route) {
-        if let Some(key) =
+    if let Some(route) = config.routes_view().get(&config.default_route)
+        && let Some(key) =
             fluent_router::config::role_head_key(&config.models, &config.roles, &route.role, false)
-        {
-            return key;
-        }
+    {
+        return key;
     }
     let mut keys: Vec<&String> = config.models.keys().collect();
     keys.sort_unstable();
@@ -626,16 +624,16 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
                 std::process::exit(1);
             }
             for key in supervisor.model_keys() {
-                if let Some(server) = supervisor.server_for(&key) {
-                    if let Some(entry) = config.models.get_mut(&key) {
-                        entry.endpoint = format!("{}/v1/chat/completions", server.base_url());
-                        tracing::info!(
-                            target: "coral-router",
-                            model = %key,
-                            endpoint = %entry.endpoint,
-                            "model endpoint rewritten to managed llama-server",
-                        );
-                    }
+                if let Some(server) = supervisor.server_for(&key)
+                    && let Some(entry) = config.models.get_mut(&key)
+                {
+                    entry.endpoint = format!("{}/v1/chat/completions", server.base_url());
+                    tracing::info!(
+                        target: "coral-router",
+                        model = %key,
+                        endpoint = %entry.endpoint,
+                        "model endpoint rewritten to managed llama-server",
+                    );
                 }
             }
             // Persist the fleet map ({model: {port, pid}}) so the next boot's
@@ -961,39 +959,39 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
     // the process lifetime.
     let mut tier_worker_handle: Option<tokio::task::JoinHandle<()>> = None;
     let mut tier_worker: Option<Arc<fluent_router::ledger::tiering::LedgerTierWorker>> = None;
-    if let (Some(ledger_arc), Some(ledger_cfg)) = (&ledger, &config.ledger) {
-        if ledger_cfg.background_tiering {
-            match config.ledger_tier_backend(ledger_cfg.tier_model.as_deref()) {
-                Some(backend) => {
-                    let tier_cfg = config
-                        .ledger_tier_config()
-                        .expect("ledger section present -> tier config");
-                    let store = Arc::clone(ledger_arc);
-                    let worker = fluent_router::ledger::tiering::LedgerTierWorker::new(
-                        Arc::clone(&store),
-                        backend,
-                        vec![4, 5],
-                        tier_cfg,
-                        fluent_concurrency::tokio_runtime(),
-                    );
-                    store.set_tier_events(worker.sender());
-                    let handle = worker.start();
-                    tracing::info!(
-                        target: "coral-router",
-                        lod4_max_chars = ledger_cfg.lod4_max_chars,
-                        lod5_max_chars = ledger_cfg.lod5_max_chars,
-                        "background ledger tiering enabled",
-                    );
-                    tier_worker_handle = Some(handle);
-                    tier_worker = Some(Arc::clone(&worker));
-                }
-                None => {
-                    tracing::warn!(
-                        target: "coral-router",
-                        tier_model = ?ledger_cfg.tier_model,
-                        "ledger.background_tiering set but no tier backend derivable - tiering skipped",
-                    );
-                }
+    if let (Some(ledger_arc), Some(ledger_cfg)) = (&ledger, &config.ledger)
+        && ledger_cfg.background_tiering
+    {
+        match config.ledger_tier_backend(ledger_cfg.tier_model.as_deref()) {
+            Some(backend) => {
+                let tier_cfg = config
+                    .ledger_tier_config()
+                    .expect("ledger section present -> tier config");
+                let store = Arc::clone(ledger_arc);
+                let worker = fluent_router::ledger::tiering::LedgerTierWorker::new(
+                    Arc::clone(&store),
+                    backend,
+                    vec![4, 5],
+                    tier_cfg,
+                    fluent_concurrency::tokio_runtime(),
+                );
+                store.set_tier_events(worker.sender());
+                let handle = worker.start();
+                tracing::info!(
+                    target: "coral-router",
+                    lod4_max_chars = ledger_cfg.lod4_max_chars,
+                    lod5_max_chars = ledger_cfg.lod5_max_chars,
+                    "background ledger tiering enabled",
+                );
+                tier_worker_handle = Some(handle);
+                tier_worker = Some(Arc::clone(&worker));
+            }
+            None => {
+                tracing::warn!(
+                    target: "coral-router",
+                    tier_model = ?ledger_cfg.tier_model,
+                    "ledger.background_tiering set but no tier backend derivable - tiering skipped",
+                );
             }
         }
     }
@@ -1008,33 +1006,32 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
         None;
     if let (Some(ledger_arc), Some(ledger_cfg), Some(sessions_arc)) =
         (&ledger, &config.ledger, &sessions)
+        && ledger_cfg.orchestrator.enabled
     {
-        if ledger_cfg.orchestrator.enabled {
-            let backend = config.ledger_tier_backend(ledger_cfg.tier_model.as_deref());
-            if let (Some(tier_worker), Some(backend)) = (&tier_worker, backend) {
-                let kv = sessions_arc.kv_cache().clone();
-                if let Some(coord) = config.build_ledger_coordinator(
-                    Arc::clone(ledger_arc),
-                    Arc::clone(sessions_arc),
-                    kv,
-                    Arc::clone(tier_worker),
-                    backend,
-                ) {
-                    tracing::info!(
-                        target: "coral-router",
-                        kv_policy = ?ledger_cfg.orchestrator.kv_policy,
-                        prompt_budget_chars = ledger_cfg.orchestrator.prompt_budget_chars,
-                        role = %ledger_cfg.orchestrator.role,
-                        "ledger-agent coordinator enabled",
-                    );
-                    coordinator = Some(Arc::new(coord));
-                }
-            } else {
-                tracing::warn!(
+        let backend = config.ledger_tier_backend(ledger_cfg.tier_model.as_deref());
+        if let (Some(tier_worker), Some(backend)) = (&tier_worker, backend) {
+            let kv = sessions_arc.kv_cache().clone();
+            if let Some(coord) = config.build_ledger_coordinator(
+                Arc::clone(ledger_arc),
+                Arc::clone(sessions_arc),
+                kv,
+                Arc::clone(tier_worker),
+                backend,
+            ) {
+                tracing::info!(
                     target: "coral-router",
-                    "ledger.orchestrator.enabled set but no ledger/tier backend derivable - coordinator skipped",
+                    kv_policy = ?ledger_cfg.orchestrator.kv_policy,
+                    prompt_budget_chars = ledger_cfg.orchestrator.prompt_budget_chars,
+                    role = %ledger_cfg.orchestrator.role,
+                    "ledger-agent coordinator enabled",
                 );
+                coordinator = Some(Arc::new(coord));
             }
+        } else {
+            tracing::warn!(
+                target: "coral-router",
+                "ledger.orchestrator.enabled set but no ledger/tier backend derivable - coordinator skipped",
+            );
         }
     }
 
@@ -1047,39 +1044,37 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
     let mut workflow_recorder: Option<
         Arc<fluent_router::ledger::workflow_replay::WorkflowRecorder>,
     > = None;
-    if let Some(ledger_cfg) = &config.ledger {
-        if ledger_cfg.replay.enabled {
-            let embedder = ledger_cfg
-                .replay
-                .embedding_model
-                .as_deref()
-                .and_then(|key| openai_embedding_provider(&config, key));
-            match embedder {
-                Some(embedder) => {
-                    let store: Arc<dyn fluent_router::ledger::workflow_store::WorkflowStore> =
-                        Arc::new(
-                            fluent_router::ledger::workflow_store::InMemoryWorkflowStore::new(),
-                        );
-                    workflow_recorder = Some(Arc::new(
-                        fluent_router::ledger::workflow_replay::WorkflowRecorder::new(
-                            store,
-                            Some(embedder),
-                            ledger_cfg.replay.clone(),
-                        ),
-                    ));
-                    tracing::info!(
-                        target: "coral-router",
-                        embedding_model = ?ledger_cfg.replay.embedding_model,
-                        "workflow-learning recorder enabled",
-                    );
-                }
-                None => {
-                    tracing::warn!(
-                        target: "coral-router",
-                        "ledger.replay.enabled but no embedding model resolves — \
-                         workflow learning loop stays inert",
-                    );
-                }
+    if let Some(ledger_cfg) = &config.ledger
+        && ledger_cfg.replay.enabled
+    {
+        let embedder = ledger_cfg
+            .replay
+            .embedding_model
+            .as_deref()
+            .and_then(|key| openai_embedding_provider(&config, key));
+        match embedder {
+            Some(embedder) => {
+                let store: Arc<dyn fluent_router::ledger::workflow_store::WorkflowStore> =
+                    Arc::new(fluent_router::ledger::workflow_store::InMemoryWorkflowStore::new());
+                workflow_recorder = Some(Arc::new(
+                    fluent_router::ledger::workflow_replay::WorkflowRecorder::new(
+                        store,
+                        Some(embedder),
+                        ledger_cfg.replay.clone(),
+                    ),
+                ));
+                tracing::info!(
+                    target: "coral-router",
+                    embedding_model = ?ledger_cfg.replay.embedding_model,
+                    "workflow-learning recorder enabled",
+                );
+            }
+            None => {
+                tracing::warn!(
+                    target: "coral-router",
+                    "ledger.replay.enabled but no embedding model resolves — \
+                     workflow learning loop stays inert",
+                );
             }
         }
     }
@@ -1215,102 +1210,102 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
     // candidates to `overlay_candidates` — never a doc-id write. Requires a
     // ledger (the candidate plane) and the YaGO concept store.
     let mut entity_link_worker: Option<Arc<EntityLinkWorker>> = None;
-    if let Some(overlay_cfg) = &config.overlay {
-        if overlay_cfg.entity_link_enabled {
-            let Some(ledger_arc) = ledger.as_ref() else {
-                tracing::warn!(
-                    target: "coral-router",
-                    "entity-link overlay enabled but no ledger — skipping",
-                );
-                return Err("overlay.entity_link_enabled requires a ledger".into());
-            };
-            // Reuse the M1.1 early-built shared store (overlay enabled ⇒
-            // `needs_concept_store` ⇒ built before the pipeline build); fall
-            // back to a lazy build only if absent (defensive).
-            let concepts: Arc<dyn ConceptStore> = match concept_store.clone() {
-                Some(cs) => cs as Arc<dyn ConceptStore>,
-                None => Arc::new(SqliteConceptStore::new(
-                    ledger_arc
-                        .shared_sqlite()
-                        .expect("ledger must have shared sqlite for overlay"),
-                )),
-            };
-            // The YaGO `Entity` reference class gates which candidates are
-            // genuine entities (`is_subclass_of`), resolved through the store.
-            let entity_root = concepts
-                .resolve_yago_iri(fluent_router::overlay::canonical::ENTITY_ROOT_IRI)
-                .unwrap_or_else(|_| {
-                    fluent_types::InterlinguaId::from_stored_u64(0x0100_0000_0000_0000)
-                });
-            // ColBERT entity-link scorer (the `colbert` role): baked over the
-            // concept store's labels at boot. Fail-open — the colbert role
-            // unconfigured/unregistered → empty scorer, and the worker yields
-            // no candidates (identical to a pre-colbert stub).
-            let colbert_key = fluent_llm::onnx_config::OnnxRole::Colbert.registry_key();
-            let scorer_model = onnx_registry
-                .as_ref()
-                .and_then(|r| r.config(colbert_key).map(|_| colbert_key));
-            let scorer_wired = scorer_model.is_some();
-            let scorer: EntityLinkScorer = match (onnx_registry.as_ref(), scorer_model) {
-                (Some(registry), Some(model_key)) => {
-                    match fluent_router::ort::colbert_entity_scorer(
-                        registry,
-                        model_key,
-                        &concepts,
-                        overlay_cfg.entity_link_threshold,
-                    ) {
-                        Ok(scorer) => {
-                            tracing::info!(
-                                target: "coral-router",
-                                model = %model_key,
-                                "entity-link scorer backed by ColBERT",
-                            );
-                            scorer
-                        }
-                        Err(e) => {
-                            tracing::warn!(
-                                target: "coral-router",
-                                model = %model_key,
-                                error = %e,
-                                "entity-link ColBERT scorer failed to bake — empty scorer \
-                                 (fail-open)",
-                            );
-                            Arc::new(|_text| Vec::new())
-                        }
+    if let Some(overlay_cfg) = &config.overlay
+        && overlay_cfg.entity_link_enabled
+    {
+        let Some(ledger_arc) = ledger.as_ref() else {
+            tracing::warn!(
+                target: "coral-router",
+                "entity-link overlay enabled but no ledger — skipping",
+            );
+            return Err("overlay.entity_link_enabled requires a ledger".into());
+        };
+        // Reuse the M1.1 early-built shared store (overlay enabled ⇒
+        // `needs_concept_store` ⇒ built before the pipeline build); fall
+        // back to a lazy build only if absent (defensive).
+        let concepts: Arc<dyn ConceptStore> = match concept_store.clone() {
+            Some(cs) => cs as Arc<dyn ConceptStore>,
+            None => Arc::new(SqliteConceptStore::new(
+                ledger_arc
+                    .shared_sqlite()
+                    .expect("ledger must have shared sqlite for overlay"),
+            )),
+        };
+        // The YaGO `Entity` reference class gates which candidates are
+        // genuine entities (`is_subclass_of`), resolved through the store.
+        let entity_root = concepts
+            .resolve_yago_iri(fluent_router::overlay::canonical::ENTITY_ROOT_IRI)
+            .unwrap_or_else(|_| {
+                fluent_types::InterlinguaId::from_stored_u64(0x0100_0000_0000_0000)
+            });
+        // ColBERT entity-link scorer (the `colbert` role): baked over the
+        // concept store's labels at boot. Fail-open — the colbert role
+        // unconfigured/unregistered → empty scorer, and the worker yields
+        // no candidates (identical to a pre-colbert stub).
+        let colbert_key = fluent_llm::onnx_config::OnnxRole::Colbert.registry_key();
+        let scorer_model = onnx_registry
+            .as_ref()
+            .and_then(|r| r.config(colbert_key).map(|_| colbert_key));
+        let scorer_wired = scorer_model.is_some();
+        let scorer: EntityLinkScorer = match (onnx_registry.as_ref(), scorer_model) {
+            (Some(registry), Some(model_key)) => {
+                match fluent_router::ort::colbert_entity_scorer(
+                    registry,
+                    model_key,
+                    &concepts,
+                    overlay_cfg.entity_link_threshold,
+                ) {
+                    Ok(scorer) => {
+                        tracing::info!(
+                            target: "coral-router",
+                            model = %model_key,
+                            "entity-link scorer backed by ColBERT",
+                        );
+                        scorer
+                    }
+                    Err(e) => {
+                        tracing::warn!(
+                            target: "coral-router",
+                            model = %model_key,
+                            error = %e,
+                            "entity-link ColBERT scorer failed to bake — empty scorer \
+                             (fail-open)",
+                        );
+                        Arc::new(|_text| Vec::new())
                     }
                 }
-                (_, _) => {
-                    tracing::warn!(
-                        target: "coral-router",
-                        "entity-link overlay enabled but no registered ColBERT (LateInteraction) \
-                         model — empty scorer (fail-open)",
-                    );
-                    Arc::new(|_text| Vec::new())
-                }
-            };
-            let candidates = fluent_router::ledger::overlay::OverlayCandidateStore::new(
-                ledger_arc.shared_sqlite().expect("shared sqlite"),
-            );
-            let worker = Arc::new(EntityLinkWorker::new(
-                &candidates,
-                &concepts,
-                &scorer,
-                overlay_cfg.entity_link_threshold,
-                entity_root,
-                overlay_cfg.queue_capacity,
-                overlay_cfg.credit_limit,
-                fluent_concurrency::tokio_runtime(),
-            ));
-            entity_link_worker = Some(worker);
-            tracing::info!(
-                target: "coral-router",
-                threshold = overlay_cfg.entity_link_threshold,
-                queue_capacity = overlay_cfg.queue_capacity,
-                credit_limit = overlay_cfg.credit_limit,
-                scorer_wired = scorer_wired,
-                "entity-link overlay worker enabled",
-            );
-        }
+            }
+            (_, _) => {
+                tracing::warn!(
+                    target: "coral-router",
+                    "entity-link overlay enabled but no registered ColBERT (LateInteraction) \
+                     model — empty scorer (fail-open)",
+                );
+                Arc::new(|_text| Vec::new())
+            }
+        };
+        let candidates = fluent_router::ledger::overlay::OverlayCandidateStore::new(
+            ledger_arc.shared_sqlite().expect("shared sqlite"),
+        );
+        let worker = Arc::new(EntityLinkWorker::new(
+            &candidates,
+            &concepts,
+            &scorer,
+            overlay_cfg.entity_link_threshold,
+            entity_root,
+            overlay_cfg.queue_capacity,
+            overlay_cfg.credit_limit,
+            fluent_concurrency::tokio_runtime(),
+        ));
+        entity_link_worker = Some(worker);
+        tracing::info!(
+            target: "coral-router",
+            threshold = overlay_cfg.entity_link_threshold,
+            queue_capacity = overlay_cfg.queue_capacity,
+            credit_limit = overlay_cfg.credit_limit,
+            scorer_wired = scorer_wired,
+            "entity-link overlay worker enabled",
+        );
     }
 
     // ArcReady annotation-overlay worker (OVERLAYS §8): opt-in
@@ -1323,82 +1318,79 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
     // in-flight derivations complete before the router exits.
     let mut overlay_worker: Option<Arc<fluent_router::ledger::overlay_worker::OverlayWorker>> =
         None;
-    if let Some(overlay_cfg) = &config.overlay {
-        if let Some(arc_cfg) = overlay_cfg.arc_ready.as_ref() {
-            if arc_cfg.enabled {
-                let Some(ledger_arc) = ledger.as_ref() else {
-                    tracing::warn!(
-                        target: "coral-router",
-                        "overlay.arc_ready.enabled but no ledger — skipping",
-                    );
-                    return Err("overlay.arc_ready.enabled requires a ledger".into());
-                };
-                let store = Arc::clone(ledger_arc);
+    if let Some(overlay_cfg) = &config.overlay
+        && let Some(arc_cfg) = overlay_cfg.arc_ready.as_ref()
+        && arc_cfg.enabled
+    {
+        let Some(ledger_arc) = ledger.as_ref() else {
+            tracing::warn!(
+                target: "coral-router",
+                "overlay.arc_ready.enabled but no ledger — skipping",
+            );
+            return Err("overlay.arc_ready.enabled requires a ledger".into());
+        };
+        let store = Arc::clone(ledger_arc);
 
-                // Spacy overlay seam: the standalone NLP pipeline (threads the
-                // same resolver as the request-time pipelines). `nlp: false` →
-                // not wired (fail-open).
-                if arc_cfg.nlp {
-                    match config.overlay_nlp_pipeline(&nlp_deps) {
-                        Some(pipeline) => store.set_overlay_pipeline(pipeline),
-                        None => tracing::warn!(
-                            target: "coral-router",
-                            "overlay.arc_ready.nlp set but the spacy pipeline failed to build \
-                             — spacy overlay skipped (fail-open)",
-                        ),
-                    }
-                }
-
-                // LLM enrichment overlay seam: the named model's `ChatBackend`.
-                if let Some(model_key) = arc_cfg.llm_model.as_deref() {
-                    match config.local_backend(model_key) {
-                        Some(backend) => store.set_overlay_llm(backend),
-                        None => tracing::warn!(
-                            target: "coral-router",
-                            llm_model = %model_key,
-                            "overlay.arc_ready.llm_model unresolved — LLM overlay skipped \
-                             (fail-open)",
-                        ),
-                    }
-                }
-
-                // Embedding overlay seam: the named model's `EmbeddingProvider`.
-                if let Some(model_key) = arc_cfg.embedding_model.as_deref() {
-                    match overlay_embedding_provider(&config, model_key) {
-                        Some(embedder) => store.set_overlay_embedder(embedder),
-                        None => tracing::warn!(
-                            target: "coral-router",
-                            embedding_model = %model_key,
-                            "overlay.arc_ready.embedding_model unresolved — embedding overlay \
-                             skipped (fail-open)",
-                        ),
-                    }
-                }
-
-                let worker_cfg =
-                    fluent_router::ledger::overlay_worker::OverlayWorkerConfig::from_arc_ready(
-                        arc_cfg,
-                    );
-                let worker = fluent_router::ledger::overlay_worker::OverlayWorker::new(
-                    Arc::clone(&store),
-                    worker_cfg,
-                    fluent_concurrency::tokio_runtime(),
-                );
-                store.set_overlay_events(worker.sender());
-                worker.start();
-                tracing::info!(
+        // Spacy overlay seam: the standalone NLP pipeline (threads the
+        // same resolver as the request-time pipelines). `nlp: false` →
+        // not wired (fail-open).
+        if arc_cfg.nlp {
+            match config.overlay_nlp_pipeline(&nlp_deps) {
+                Some(pipeline) => store.set_overlay_pipeline(pipeline),
+                None => tracing::warn!(
                     target: "coral-router",
-                    nlp = arc_cfg.nlp,
-                    llm_model = ?arc_cfg.llm_model,
-                    embedding_model = ?arc_cfg.embedding_model,
-                    queue_capacity = arc_cfg.queue_capacity,
-                    max_concurrent = arc_cfg.max_concurrent,
-                    backfill = arc_cfg.backfill,
-                    "arc_ready overlay worker enabled",
-                );
-                overlay_worker = Some(worker);
+                    "overlay.arc_ready.nlp set but the spacy pipeline failed to build \
+                     — spacy overlay skipped (fail-open)",
+                ),
             }
         }
+
+        // LLM enrichment overlay seam: the named model's `ChatBackend`.
+        if let Some(model_key) = arc_cfg.llm_model.as_deref() {
+            match config.local_backend(model_key) {
+                Some(backend) => store.set_overlay_llm(backend),
+                None => tracing::warn!(
+                    target: "coral-router",
+                    llm_model = %model_key,
+                    "overlay.arc_ready.llm_model unresolved — LLM overlay skipped \
+                     (fail-open)",
+                ),
+            }
+        }
+
+        // Embedding overlay seam: the named model's `EmbeddingProvider`.
+        if let Some(model_key) = arc_cfg.embedding_model.as_deref() {
+            match overlay_embedding_provider(&config, model_key) {
+                Some(embedder) => store.set_overlay_embedder(embedder),
+                None => tracing::warn!(
+                    target: "coral-router",
+                    embedding_model = %model_key,
+                    "overlay.arc_ready.embedding_model unresolved — embedding overlay \
+                     skipped (fail-open)",
+                ),
+            }
+        }
+
+        let worker_cfg =
+            fluent_router::ledger::overlay_worker::OverlayWorkerConfig::from_arc_ready(arc_cfg);
+        let worker = fluent_router::ledger::overlay_worker::OverlayWorker::new(
+            Arc::clone(&store),
+            worker_cfg,
+            fluent_concurrency::tokio_runtime(),
+        );
+        store.set_overlay_events(worker.sender());
+        worker.start();
+        tracing::info!(
+            target: "coral-router",
+            nlp = arc_cfg.nlp,
+            llm_model = ?arc_cfg.llm_model,
+            embedding_model = ?arc_cfg.embedding_model,
+            queue_capacity = arc_cfg.queue_capacity,
+            max_concurrent = arc_cfg.max_concurrent,
+            backfill = arc_cfg.backfill,
+            "arc_ready overlay worker enabled",
+        );
+        overlay_worker = Some(worker);
     }
 
     // Wave-batched frame-resolution worker: opt-in (`frame_resolution`
@@ -1588,7 +1580,7 @@ async fn run_start(config_path: &str, args: StartArgs) -> Result<(), Box<dyn std
 async fn shutdown_signal() {
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{signal, SignalKind};
+        use tokio::signal::unix::{SignalKind, signal};
         let mut terminate = signal(SignalKind::terminate()).expect("install SIGTERM handler");
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}

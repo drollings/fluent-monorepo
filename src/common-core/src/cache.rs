@@ -6,8 +6,8 @@
 
 use lru::LruCache;
 use std::borrow::Borrow;
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::hash::Hash;
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -68,6 +68,19 @@ where
 {
     fn drop(&mut self) {
         if let Some(key) = self.key.take() {
+            // Publish a terminal state under the slot lock before touching
+            // the map: a waiter either observes the terminal state or is
+            // already parked (its `wait` released the lock atomically), so
+            // no wakeup can land in the gap between election and arming.
+            // A value the loader published (Ready) is never overwritten.
+            // Lock order is slot-then-map, matching the waiter's
+            // slot-held map probe, so no inversion is introduced.
+            {
+                let mut state = lock(&self.slot.state);
+                if matches!(*state, SlotState::Pending) {
+                    *state = SlotState::Failed;
+                }
+            }
             lock(self.inflight).remove(&key);
             self.slot.ready.notify_all();
         }

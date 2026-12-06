@@ -252,7 +252,7 @@ mod ort_encoder {
 }
 
 #[cfg(feature = "onnx")]
-pub use ort_encoder::{build_encoder, build_encoder_from_registry, OrtEncoder};
+pub use ort_encoder::{OrtEncoder, build_encoder, build_encoder_from_registry};
 /// Factory + registry-selection behavior (M1.3), hermetic — no real session.
 #[cfg(all(test, feature = "onnx"))]
 mod factory_tests {

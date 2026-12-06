@@ -7,11 +7,11 @@ use serde_json::Value;
 use fluent_llm::runtime::{EvictionPolicy, LlmRuntimeError, LlmWeights};
 
 use crate::config::RouterConfig;
+use crate::instances::InstancePool;
 use crate::instances::client::{InstanceError, InstanceTotals};
 use crate::instances::instance_aliases;
 use crate::instances::traits::common::row_to_info;
 use crate::instances::traits::weights::llama_weights_for_pool;
-use crate::instances::InstancePool;
 use crate::supervisor::LlamaServerSupervisor;
 
 /// The unified weights facade the server builds from the llama `InstancePool`
@@ -94,10 +94,10 @@ impl LlmFleet {
             if w.eviction_policy() != EvictionPolicy::LruLargest {
                 continue; // llama rows already came through `pool.aggregate`
             }
-            if let Some(filter) = model {
-                if filter != w.model_key() {
-                    continue;
-                }
+            if let Some(filter) = model
+                && filter != w.model_key()
+            {
+                continue;
             }
             let rows = w.residency_rows().await;
             if rows.is_empty() {

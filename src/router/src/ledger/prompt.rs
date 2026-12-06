@@ -7,7 +7,7 @@
 
 pub use fluent_knowledge::assembler::{AssembledPrompt, LedgerPromptAssembler};
 pub use fluent_knowledge::lod_policy::{
-    parse_tiers, LodSpec, PromptBudget, RelevanceSignal, WorkerContext,
+    LodSpec, PromptBudget, RelevanceSignal, WorkerContext, parse_tiers,
 };
 pub use fluent_knowledge::selector::{CosineRankSelector, FidelitySelector, UniformSelector};
 

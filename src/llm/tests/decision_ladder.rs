@@ -186,6 +186,45 @@ fn cache_hit_short_circuits_model() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
+/// A canceled half-open trial releases without counting a failure: the
+/// next admission is again exactly one trial, never a wedged breaker
+/// and never a penalty. The send future is dropped mid-flight (timeout);
+/// the guard's drop clears the trial while the count stands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canceled_half_open_trial_recovers_without_penalty() {
+    use fluent_llm::decision::ModelRung;
+    let breaker = DecisionBreaker::new(1, 0).expect("breaker");
+    breaker.record_transport_failure();
+    let cache = cache();
+    let rung = ModelRung {
+        cache: &cache,
+        key: "k",
+        cacheable: true,
+        breaker: &breaker,
+    };
+    // Half-open trial hangs; cancel it via timeout (drops the send).
+    let hanging = rung.send(
+        |_| async { std::future::pending::<Result<Decision, DecisionError>>().await },
+        "prompt".to_string(),
+    );
+    let canceled = tokio::time::timeout(std::time::Duration::from_millis(50), hanging).await;
+    assert!(canceled.is_err(), "send must time out (canceled)");
+    // Released, not wedged: a new trial admits immediately.
+    assert!(!breaker.is_open(), "canceled trial must release");
+    // No penalty: the count still justifies probation (exclusive trial),
+    // but the next send succeeds and resets.
+    let out = rung
+        .send(
+            |_| async { Ok::<_, DecisionError>(canned("MODEL")) },
+            "prompt".to_string(),
+        )
+        .await
+        .expect("recovered trial sends");
+    assert_eq!(out.label, "MODEL");
+    // Success reset the count: concurrent admissions no longer exclusive.
+    assert!(!breaker.is_open());
+}
+
 #[test]
 fn model_unavailable_falls_to_static_fallback() {
     let out = fluent_llm::block_on(decide(
@@ -263,6 +302,122 @@ fn terminal_reject_stops_walk_while_transient_continues() {
     ))
     .expect_err("terminal");
     assert!(matches!(err, DecisionError::Rejected(_)));
+}
+
+/// Outcome table, both modes: `Unavailable` (and a tripped breaker)
+/// falls through to the static fallback; `Rejected`/`Decode` are
+/// terminal; a degraded model win answers but never populates the
+/// cache. Differences between modes are recorded here before any
+/// consolidation.
+#[test]
+fn outcome_table_parity_across_supervisions() {
+    for supervision in [Supervision::Unsupervised, Supervision::Supervised] {
+        // Unavailable → fallback.
+        let out = fluent_llm::block_on(decide(
+            LadderInputs {
+                rule: None,
+                cache: &cache(),
+                key: "k".to_string(),
+                cacheable: true,
+                breaker: &breaker(),
+                transport: &DecisionTransport::local_only(),
+                base_url: "http://127.0.0.1",
+                model_name: "m",
+                prompt: String::new(),
+                fallback: canned("FALLBACK"),
+            },
+            supervision,
+            |_| async { Err::<Decision, _>(DecisionError::Unavailable("down".to_string())) },
+        ))
+        .expect("fallback wins");
+        assert_eq!(
+            out.label, "FALLBACK",
+            "unavailable falls through ({supervision:?})"
+        );
+
+        // Rejected → terminal.
+        let err = fluent_llm::block_on(decide(
+            LadderInputs {
+                rule: None,
+                cache: &cache(),
+                key: "k".to_string(),
+                cacheable: true,
+                breaker: &breaker(),
+                transport: &DecisionTransport::local_only(),
+                base_url: "http://127.0.0.1",
+                model_name: "m",
+                prompt: String::new(),
+                fallback: canned("FALLBACK"),
+            },
+            supervision,
+            |_| async { Err::<Decision, _>(DecisionError::Rejected("bad".to_string())) },
+        ))
+        .expect_err("rejected is terminal");
+        assert!(matches!(err, DecisionError::Rejected(_)), "{supervision:?}");
+
+        // Decode: recorded difference — unsupervised falls through to
+        // the static fallback (stop predicate is `Rejected`-only) while
+        // supervised is terminal. Kept as compatibility projection
+        // until caller-approved behavior and tests agree (M07.3).
+        let outcome = fluent_llm::block_on(decide(
+            LadderInputs {
+                rule: None,
+                cache: &cache(),
+                key: "k".to_string(),
+                cacheable: true,
+                breaker: &breaker(),
+                transport: &DecisionTransport::local_only(),
+                base_url: "http://127.0.0.1",
+                model_name: "m",
+                prompt: String::new(),
+                fallback: canned("FALLBACK"),
+            },
+            supervision,
+            |_| async { Err::<Decision, _>(DecisionError::Decode("garbage".to_string())) },
+        ));
+        match supervision {
+            Supervision::Unsupervised => {
+                let out = outcome.expect("unsupervised decode falls through");
+                assert_eq!(out.label, "FALLBACK", "{supervision:?}");
+            }
+            Supervision::Supervised => {
+                let err = outcome.expect_err("supervised decode is terminal");
+                assert!(matches!(err, DecisionError::Decode(_)), "{supervision:?}");
+            }
+        }
+
+        // Degraded win answers but never populates the cache.
+        let degraded_cache = cache();
+        let mut degraded = canned("MODEL");
+        degraded.degraded = true;
+        let out = fluent_llm::block_on(decide(
+            LadderInputs {
+                rule: None,
+                cache: &degraded_cache,
+                key: "k".to_string(),
+                cacheable: true,
+                breaker: &breaker(),
+                transport: &DecisionTransport::local_only(),
+                base_url: "http://127.0.0.1",
+                model_name: "m",
+                prompt: String::new(),
+                fallback: canned("FALLBACK"),
+            },
+            supervision,
+            |_| {
+                let degraded = degraded.clone();
+                async move { Ok::<_, DecisionError>(degraded) }
+            },
+        ))
+        .expect("degraded answers");
+        assert_eq!(out.label, "MODEL", "{supervision:?}");
+        assert!(out.degraded, "{supervision:?}");
+        assert_eq!(
+            degraded_cache.len(),
+            0,
+            "degraded never populates ({supervision:?})"
+        );
+    }
 }
 
 #[test]
@@ -448,4 +603,242 @@ fn supervised_plan_alias_matches_canonical() {
     let canonical = fluent_llm::decision::ladder_plan();
     assert_eq!(alias.order, canonical.order);
     assert_eq!(alias.target_names, canonical.target_names);
+}
+
+/// M11 replacement proof: every legacy ladder delegate resolves
+/// identically to the canonical `decide` entry on the same inputs, so a
+/// future removal (with approval + release boundary) is behavior-safe.
+/// Until then the shims stay as thin forwarders.
+#[test]
+fn legacy_ladder_delegates_match_canonical_outcomes() {
+    #[allow(deprecated)]
+    use fluent_llm::decision::{
+        decide_with_ladder, decide_with_ladder_dag, decide_with_ladder_sanitized,
+        decide_with_supervised_ladder,
+    };
+    #[allow(deprecated)]
+    {
+        // Rule win, Unavailable fallthrough, and terminal Rejected agree
+        // between the unsanitized shim and canonical unsupervised decide
+        // (empty prompt over loopback sanitizes byte-identically).
+        let run_pair = |rule: Option<Decision>| {
+            let legacy = fluent_llm::block_on(decide_with_ladder(
+                rule.clone(),
+                &cache(),
+                "k".to_string(),
+                true,
+                &breaker(),
+                || async { Ok::<_, DecisionError>(canned("MODEL")) },
+                canned("FALLBACK"),
+            ));
+            let canonical = fluent_llm::block_on(decide(
+                LadderInputs {
+                    rule,
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &DecisionTransport::local_only(),
+                    base_url: "http://127.0.0.1",
+                    model_name: "",
+                    prompt: String::new(),
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Unsupervised,
+                |_| async { Ok::<_, DecisionError>(canned("MODEL")) },
+            ));
+            match (legacy, canonical) {
+                (Ok(a), Ok(b)) => assert_eq!(a.label, b.label),
+                (Err(a), Err(b)) => {
+                    assert_eq!(std::mem::discriminant(&a), std::mem::discriminant(&b));
+                }
+                (a, b) => panic!("shim/canonical diverged: {a:?} vs {b:?}"),
+            }
+        };
+        run_pair(Some(canned("RULE")));
+        run_pair(None);
+
+        // Sanitized shims agree with canonical supervised decide,
+        // including a terminal remote refusal.
+        for (transport, base_url, prompt) in [
+            (
+                DecisionTransport::local_only(),
+                "http://127.0.0.1",
+                "hello".to_string(),
+            ),
+            (
+                DecisionTransport::local_only(),
+                "https://llm.example.invalid",
+                "hello".to_string(),
+            ),
+        ] {
+            let legacy = fluent_llm::block_on(decide_with_ladder_sanitized(
+                Some(canned("RULE")),
+                &cache(),
+                "k".to_string(),
+                true,
+                &breaker(),
+                &transport,
+                base_url,
+                "m",
+                prompt.clone(),
+                |redacted| async move {
+                    assert_eq!(redacted, "hello");
+                    Ok::<_, DecisionError>(canned("MODEL"))
+                },
+                canned("FALLBACK"),
+            ));
+            let canonical = fluent_llm::block_on(decide(
+                LadderInputs {
+                    rule: Some(canned("RULE")),
+                    cache: &cache(),
+                    key: "k".to_string(),
+                    cacheable: true,
+                    breaker: &breaker(),
+                    transport: &transport,
+                    base_url,
+                    model_name: "m",
+                    prompt,
+                    fallback: canned("FALLBACK"),
+                },
+                Supervision::Supervised,
+                |redacted| async move {
+                    assert_eq!(redacted, "hello");
+                    Ok::<_, DecisionError>(canned("MODEL"))
+                },
+            ));
+            match (legacy, canonical) {
+                (Ok(a), Ok(b)) => assert_eq!(a.label, b.label),
+                (Err(a), Err(b)) => {
+                    assert_eq!(std::mem::discriminant(&a), std::mem::discriminant(&b));
+                }
+                (a, b) => panic!("sanitized shim/canonical diverged: {a:?} vs {b:?}"),
+            }
+        }
+
+        // DAG and supervised shims delegate to the same canonical core.
+        let via_dag = fluent_llm::block_on(decide_with_ladder_dag(
+            Some(canned("RULE")),
+            &cache(),
+            "k".to_string(),
+            true,
+            &breaker(),
+            &DecisionTransport::local_only(),
+            "http://127.0.0.1",
+            "m",
+            "hello".to_string(),
+            |_| async { Ok::<_, DecisionError>(canned("MODEL")) },
+            canned("FALLBACK"),
+        ));
+        assert_eq!(via_dag.expect("dag shim").label, "RULE");
+        let via_supervised = fluent_llm::block_on(decide_with_supervised_ladder(
+            Some(canned("RULE")),
+            &cache(),
+            "k".to_string(),
+            true,
+            &breaker(),
+            &DecisionTransport::local_only(),
+            "http://127.0.0.1",
+            "m",
+            "hello".to_string(),
+            |_| async { Ok::<_, DecisionError>(canned("MODEL")) },
+            canned("FALLBACK"),
+        ));
+        assert_eq!(via_supervised.expect("supervised shim").label, "RULE");
+    }
+}
+/// A cancelled pre-trip send never clears a live half-open trial: the
+/// pre-trip guard owns no token, so only the trial owner's cancel
+/// releases the lock — and then exactly one new trial admits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pretrip_cancel_keeps_half_open_trial_exclusive() {
+    use fluent_llm::decision::ModelRung;
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+    fn noop_waker() -> Waker {
+        fn clone(_: *const ()) -> RawWaker {
+            RawWaker::new(std::ptr::null(), &VTABLE)
+        }
+        fn noop(_: *const ()) {}
+        static VTABLE: RawWakerVTable = RawWakerVTable::new(clone, noop, noop, noop);
+        unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), &VTABLE)) }
+    }
+    fn poll_once<F: Future>(fut: Pin<&mut F>) -> Poll<F::Output> {
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        fut.poll(&mut cx)
+    }
+    let breaker = DecisionBreaker::new(2, 0).expect("breaker");
+    let cache = cache();
+    let rung = ModelRung {
+        cache: &cache,
+        key: "k",
+        cacheable: false,
+        breaker: &breaker,
+    };
+    // Pre-trip send: admitted while closed (tokenless), hangs in flight.
+    let entered0 = std::sync::Arc::new(AtomicBool::new(false));
+    let entered0_factory = std::sync::Arc::clone(&entered0);
+    let mut pretrip = Box::pin(rung.send(
+        move |_| {
+            let entered0_factory = std::sync::Arc::clone(&entered0_factory);
+            async move {
+                entered0_factory.store(true, Ordering::SeqCst);
+                std::future::pending::<Result<Decision, DecisionError>>().await
+            }
+        },
+        "prompt".to_string(),
+    ));
+    for _ in 0..1000 {
+        assert!(poll_once(pretrip.as_mut()).is_pending());
+        if entered0.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert!(entered0.load(Ordering::SeqCst), "pre-trip send acquires");
+    // Trip while the pre-trip send is parked.
+    breaker.record_transport_failure();
+    breaker.record_transport_failure();
+    // Half-open trial: hangs too, holding the single-probe lock.
+    let entered1 = std::sync::Arc::new(AtomicBool::new(false));
+    let entered1_factory = std::sync::Arc::clone(&entered1);
+    let mut trial = Box::pin(rung.send(
+        move |_| {
+            let entered1_factory = std::sync::Arc::clone(&entered1_factory);
+            async move {
+                entered1_factory.store(true, Ordering::SeqCst);
+                std::future::pending::<Result<Decision, DecisionError>>().await
+            }
+        },
+        "prompt".to_string(),
+    ));
+    for _ in 0..1000 {
+        assert!(poll_once(trial.as_mut()).is_pending());
+        if entered1.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert!(entered1.load(Ordering::SeqCst), "half-open trial acquires");
+    assert!(breaker.is_open(), "trial in flight reads open");
+    // Cancel the pre-trip send: the live trial must stay exclusive.
+    drop(pretrip);
+    assert!(
+        breaker.is_open(),
+        "pre-trip cancel must not release the trial"
+    );
+    assert!(
+        breaker.check().is_err(),
+        "no concurrent probe while trial lives"
+    );
+    // Cancel the actual trial: exactly one new trial admits.
+    drop(trial);
+    assert!(
+        breaker.check().is_ok(),
+        "released trial admits one successor"
+    );
+    assert!(breaker.check().is_err(), "successor trial is exclusive");
 }

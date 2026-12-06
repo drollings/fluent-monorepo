@@ -330,11 +330,7 @@ pub fn word_shape(text: &str) -> String {
     let mut seq = 0usize;
     for c in text.chars() {
         let shape_char = if c.is_alphabetic() {
-            if c.is_uppercase() {
-                'X'
-            } else {
-                'x'
-            }
+            if c.is_uppercase() { 'X' } else { 'x' }
         } else if c.is_numeric() {
             'd'
         } else {

@@ -33,11 +33,11 @@ fn strip_tag_pairs(text: &str, pairs: &[(&[u8], &[u8])]) -> String {
         let mut matched_pair: Option<(&[u8], &[u8])> = None;
 
         for &(start_mark, end_mark) in pairs {
-            if let Some(start) = find_subseq(bytes, pos, start_mark) {
-                if earliest.is_none_or(|e| start < e) {
-                    earliest = Some(start);
-                    matched_pair = Some((start_mark, end_mark));
-                }
+            if let Some(start) = find_subseq(bytes, pos, start_mark)
+                && earliest.is_none_or(|e| start < e)
+            {
+                earliest = Some(start);
+                matched_pair = Some((start_mark, end_mark));
             }
         }
 
@@ -160,10 +160,10 @@ impl StreamingThinkFilter {
                 // Check for any closing tag in remaining.
                 let mut earliest_close: Option<(usize, &str)> = None;
                 for ct in CLOSE_TAGS {
-                    if let Some(pos) = remaining.find(ct) {
-                        if earliest_close.is_none_or(|(e, _)| pos < e) {
-                            earliest_close = Some((pos, ct));
-                        }
+                    if let Some(pos) = remaining.find(ct)
+                        && earliest_close.is_none_or(|(e, _)| pos < e)
+                    {
+                        earliest_close = Some((pos, ct));
                     }
                 }
 
@@ -185,10 +185,10 @@ impl StreamingThinkFilter {
             // Not inside a think block — scan for opening tags.
             let mut earliest_open: Option<(usize, &str)> = None;
             for ot in OPEN_TAGS {
-                if let Some(pos) = remaining.find(ot) {
-                    if earliest_open.is_none_or(|(e, _)| pos < e) {
-                        earliest_open = Some((pos, ot));
-                    }
+                if let Some(pos) = remaining.find(ot)
+                    && earliest_open.is_none_or(|(e, _)| pos < e)
+                {
+                    earliest_open = Some((pos, ot));
                 }
             }
 

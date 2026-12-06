@@ -12,6 +12,13 @@
 //! result pools allocate one `oneshot` per submit (`submit_all`
 //! pre-sizes its output vec exactly). Queues never hold a lock across
 //! `.await`; pool sizing (cap/queue_capacity) is caller-owned tuning.
+//!
+//! Construction contract: every bounded constructor has a fallible
+//! `try_new` (and `try_with_queue_capacity` where a queue bound is
+//! explicit) returning `Err(CapacityError)` on zero; `new` is the
+//! infallible convenience for literal non-zero capacities and panics
+//! with the same reason. Pick `try_*` whenever a bound comes from
+//! configuration or arithmetic.
 
 mod common;
 pub mod limiter;
@@ -24,10 +31,10 @@ pub mod worker;
 pub use self::limiter::Limiter;
 pub use self::priority::PriorityResultPool;
 pub use self::queue::Queue;
-pub use crate::queue::PriorityQueue;
-pub use self::result::{map_pool_error, ResultPool, ResultPoolError};
+pub use self::result::{ResultPool, ResultPoolError, map_pool_error};
 pub use self::traits::{CapacityError, PoolError, PriorityRequestPool, RequestPool, SinkPool};
 pub use self::worker::WorkerPool;
+pub use crate::queue::PriorityQueue;
 
 #[cfg(test)]
 #[path = "../tests/pool.rs"]

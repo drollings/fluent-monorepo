@@ -16,8 +16,8 @@
 //! context); the injected `ChatBackend` transport is synchronous, so no session
 //! guard is held across an LLM call.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use fluent_concurrency::affinity::{AffinityScheduler, ScheduledTask};
@@ -30,7 +30,7 @@ use crate::dag_session::{DagError, KvSnapshotPolicy, SessionRegistry, SessionSte
 use crate::kv_cache::SnapshotStore;
 use crate::ledger::prompt::{LedgerPromptAssembler, PromptBudget, WorkerContext};
 use crate::ledger::tiering::LedgerTierWorker;
-use crate::node_store::{new_node, ContentNodeStore};
+use crate::node_store::{ContentNodeStore, new_node};
 use fluent_knowledge::views::{Lod, ParallelLedger};
 
 /// Re-export the prompt `LodSpec` under its canonical name for the config.
@@ -565,10 +565,11 @@ use crate::ledger::prompt::AssembledPrompt;
 /// Serialize a per-node fidelity plan as a JSON array of `[node_id, lod]`
 /// pairs (Workflow-learning replay signal).
 fn node_plan_json(plan: &[(NodeId, Lod)]) -> serde_json::Value {
-    serde_json::json!(plan
-        .iter()
-        .map(|(id, lod)| serde_json::json!([id.as_int(), lod.as_u8()]))
-        .collect::<Vec<_>>())
+    serde_json::json!(
+        plan.iter()
+            .map(|(id, lod)| serde_json::json!([id.as_int(), lod.as_u8()]))
+            .collect::<Vec<_>>()
+    )
 }
 #[cfg(test)]
 #[path = "../../tests/ledger_orchestrator.rs"]

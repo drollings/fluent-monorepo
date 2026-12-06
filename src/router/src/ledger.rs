@@ -55,7 +55,7 @@ pub mod workflow_store;
 mod overlay_acceptance;
 
 use fluent_db::error::DbError;
-use fluent_db::migrate::{ensure_column, Migration};
+use fluent_db::migrate::{Migration, ensure_column};
 use fluent_types::{ContentNode, NodeId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

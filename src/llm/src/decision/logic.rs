@@ -697,7 +697,7 @@ pub(crate) async fn decide_all_batched(
         }
         return out;
     }
-    let cap = asked.len().min(MAX_LOGIC_BATCH).max(1);
+    let cap = asked.len().clamp(1, MAX_LOGIC_BATCH);
     let pool = DecidePool::new(
         fluent_concurrency::tokio_runtime(),
         client,

@@ -17,7 +17,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::gguf::{is_embedding_model, read_gguf_metadata, scan_gguf_models, GgufEntry};
+use super::gguf::{GgufEntry, is_embedding_model, read_gguf_metadata, scan_gguf_models};
 
 /// Map from Ollama/`params.json` keys to llama-server CLI flag names.
 /// Only scalar-valued keys are written; list values (e.g. `stop`) are skipped
@@ -151,12 +151,12 @@ pub fn render_llama_preset(gguf_dir: &Path, path_prefix: Option<&str>) -> String
 
         // params.json values (temp, top_k, num_ctx, ...).
         let mut params_map: Vec<(String, String)> = Vec::new();
-        if let Ok(text) = std::fs::read_to_string(model_dir.join("params.json")) {
-            if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text) {
-                for (k, v) in map {
-                    if matches!(v, Value::String(_) | Value::Number(_) | Value::Bool(_)) {
-                        params_map.push((map_param_key(&k).to_string(), scalar_string(&v)));
-                    }
+        if let Ok(text) = std::fs::read_to_string(model_dir.join("params.json"))
+            && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&text)
+        {
+            for (k, v) in map {
+                if matches!(v, Value::String(_) | Value::Number(_) | Value::Bool(_)) {
+                    params_map.push((map_param_key(&k).to_string(), scalar_string(&v)));
                 }
             }
         }

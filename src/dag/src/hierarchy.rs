@@ -123,15 +123,15 @@ impl<K: Eq + Hash + Clone> HierarchyIndex<K> {
     pub fn add_edge(&mut self, child: &K, parent: &K) {
         self.add_node(child.clone());
         self.add_node(parent.clone());
-        if let Some(direct_parents) = self.parents.get_mut(child) {
-            if !direct_parents.contains(parent) {
-                direct_parents.push(parent.clone());
-            }
+        if let Some(direct_parents) = self.parents.get_mut(child)
+            && !direct_parents.contains(parent)
+        {
+            direct_parents.push(parent.clone());
         }
-        if let Some(direct_children) = self.children.get_mut(parent) {
-            if !direct_children.contains(child) {
-                direct_children.push(child.clone());
-            }
+        if let Some(direct_children) = self.children.get_mut(parent)
+            && !direct_children.contains(child)
+        {
+            direct_children.push(child.clone());
         }
         lock_write(&self.ancestor_memo).clear();
         lock_write(&self.descendant_memo).clear();

@@ -1,0 +1,3 @@
+# Bare `rustfmt` defaults to edition 2015 and cannot parse this
+# workspace's edition-2024 syntax; `cargo fmt` already passes it explicitly.
+edition = "2024"

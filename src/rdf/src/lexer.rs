@@ -317,10 +317,10 @@ impl<'a> Lexer<'a> {
 
     fn lex_numeric_literal(&mut self, start_line: u32, start_col: u32) -> Token<'a> {
         let start = self.pos;
-        if let Some(c) = self.peek() {
-            if c == b'+' || c == b'-' {
-                self.advance();
-            }
+        if let Some(c) = self.peek()
+            && (c == b'+' || c == b'-')
+        {
+            self.advance();
         }
         while let Some(c) = self.peek() {
             if c.is_ascii_digit() {
@@ -329,35 +329,34 @@ impl<'a> Lexer<'a> {
                 break;
             }
         }
-        if let Some(c) = self.peek() {
-            if c == b'.'
-                && self.pos + 1 < self.src.len()
-                && self.src.as_bytes()[self.pos + 1].is_ascii_digit()
-            {
-                self.advance();
-                while let Some(c) = self.peek() {
-                    if c.is_ascii_digit() {
-                        self.advance();
-                    } else {
-                        break;
-                    }
+        if let Some(c) = self.peek()
+            && c == b'.'
+            && self.pos + 1 < self.src.len()
+            && self.src.as_bytes()[self.pos + 1].is_ascii_digit()
+        {
+            self.advance();
+            while let Some(c) = self.peek() {
+                if c.is_ascii_digit() {
+                    self.advance();
+                } else {
+                    break;
                 }
             }
         }
-        if let Some(c) = self.peek() {
-            if c == b'e' || c == b'E' {
+        if let Some(c) = self.peek()
+            && (c == b'e' || c == b'E')
+        {
+            self.advance();
+            if let Some(c) = self.peek()
+                && (c == b'+' || c == b'-')
+            {
                 self.advance();
-                if let Some(c) = self.peek() {
-                    if c == b'+' || c == b'-' {
-                        self.advance();
-                    }
-                }
-                while let Some(c) = self.peek() {
-                    if c.is_ascii_digit() {
-                        self.advance();
-                    } else {
-                        break;
-                    }
+            }
+            while let Some(c) = self.peek() {
+                if c.is_ascii_digit() {
+                    self.advance();
+                } else {
+                    break;
                 }
             }
         }

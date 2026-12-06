@@ -13,7 +13,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-pub use common_core::score::{normalize_score, RouteBands, ScoredRoute};
+pub use common_core::score::{RouteBands, ScoredRoute, normalize_score};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(transparent)]

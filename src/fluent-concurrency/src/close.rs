@@ -7,10 +7,10 @@
 //! cancellation is `stream::StreamAbort`, never this type.
 
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
     Mutex,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
-use tokio::sync::{futures::Notified, Notify};
+use tokio::sync::{Notify, futures::Notified};
 
 use common_core::sync::lock;
 

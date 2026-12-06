@@ -413,3 +413,79 @@ async fn test_client_ctors_agree_on_base_and_model() {
     assert_eq!(d.chat.config.think, Some(true));
     assert_eq!(c.chat.config.think, Some(true));
 }
+
+struct SlowStub {
+    delay: std::time::Duration,
+    current: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    peak: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl crate::client::ChatBackend for SlowStub {
+    fn chat_complete(&self, _messages: &[ChatMessage]) -> Result<String, LlmError> {
+        let cur = self
+            .current
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        self.peak
+            .fetch_max(cur, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(self.delay);
+        self.current
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        Ok("slow-ok".to_string())
+    }
+}
+
+/// A timed-out permit-aware call keeps capacity until the thread exits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn permit_aware_slow_stub_holds_capacity_across_timeout() {
+    use std::sync::Arc;
+    let current = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let peak = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let stub = Arc::new(SlowStub {
+        delay: std::time::Duration::from_millis(150),
+        current: Arc::clone(&current),
+        peak: Arc::clone(&peak),
+    });
+    let limiter = fluent_concurrency::pool::Limiter::new(1);
+    let permit = limiter.acquire_owned().await;
+    let msgs = one_message();
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(20),
+        stub.chat_complete_async_with_permit(msgs, permit),
+    )
+    .await;
+    // Capacity is still held by the detached thread: a second acquire waits.
+    let waited = tokio::time::timeout(
+        std::time::Duration::from_millis(20),
+        limiter.acquire_owned(),
+    )
+    .await;
+    assert!(
+        waited.is_err(),
+        "permit stays held until the blocking thread exits"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(peak.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// Native transport completes without occupying a blocking thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_transport_executes_natively() {
+    let server = httpmock::MockServer::start();
+    server.mock(|when, then| {
+        when.method("POST").path("/v1/chat/completions");
+        then.status(200).json_body(chat_body());
+    });
+    let transport = crate::chat_transport::ChatTransport::new(&server.base_url(), "m");
+    let out = transport
+        .chat_complete_async(&one_message())
+        .await
+        .expect("native async completes");
+    assert_eq!(out, "hello world");
+    let arc = std::sync::Arc::new(transport);
+    let out = arc
+        .chat_complete_async_arc(one_message())
+        .await
+        .expect("arc entry delegates natively");
+    assert_eq!(out, "hello world");
+}

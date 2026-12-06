@@ -67,11 +67,7 @@ pub fn argmax(row: &[f32]) -> usize {
     row.iter()
         .enumerate()
         .fold((0usize, f32::NEG_INFINITY), |(bi, bs), (i, &v)| {
-            if v > bs {
-                (i, v)
-            } else {
-                (bi, bs)
-            }
+            if v > bs { (i, v) } else { (bi, bs) }
         })
         .0
 }
@@ -202,7 +198,7 @@ pub mod ort_annotate {
     use std::sync::{Arc, Mutex};
 
     use crate::align::SpacyTokenAligner;
-    use crate::annotate::{aggregate_to_spacy, TokenAnnotation};
+    use crate::annotate::{TokenAnnotation, aggregate_to_spacy};
     use crate::config::{AnnotationHeads, AnnotationLabels, OnnxConfig, OnnxTask};
     use crate::error::OrtError;
     use crate::session::{OrtSessionRegistry, SessionHandle};
@@ -353,7 +349,7 @@ pub mod ort_annotate {
 }
 
 #[cfg(feature = "onnx")]
-pub use ort_annotate::{build_annotation_worker_from_registry, OrtAnnotationWorker};
+pub use ort_annotate::{OrtAnnotationWorker, build_annotation_worker_from_registry};
 
 #[cfg(test)]
 #[path = "../tests/annotate.rs"]

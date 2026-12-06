@@ -134,6 +134,13 @@ impl Scope {
         }
     }
 
+    /// Spawn a side-effect task inheriting the current capability set.
+    ///
+    /// `Output = ()` is intentional: `Scope` owns task lifetimes and reports
+    /// completion counts, not values. For a single result use
+    /// [`spawn_with_output`](Self::spawn_with_output); for N jobs with N
+    /// results use a `ResultPool`; for ordered fallback use
+    /// `first_accept_in_order`.
     pub fn spawn<F>(&mut self, future: F) -> AbortHandle
     where
         F: Future<Output = ()> + Send + 'static,
@@ -142,6 +149,26 @@ impl Scope {
         self.tasks.spawn(async move {
             CURRENT_CAPS.scope(caps, future).await;
         })
+    }
+
+    /// Spawn a task that produces one value, keeping `Scope` ownership.
+    ///
+    /// The value travels over a `oneshot`: `Ok(v)` when the task completes,
+    /// `Err(RecvError)` when the scope aborts it before completion (same
+    /// `cancelled` bucket `close` reports). The scope still counts the task
+    /// in its drain report; the channel carries the value.
+    pub fn spawn_with_output<F, T>(&mut self, future: F) -> tokio::sync::oneshot::Receiver<T>
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let caps = CURRENT_CAPS.try_with(Clone::clone).unwrap_or_default();
+        self.tasks.spawn(async move {
+            let out = CURRENT_CAPS.scope(caps, future).await;
+            let _ = tx.send(out);
+        });
+        rx
     }
 
     /// Cancel-and-drain: aborts all tasks, then drains their handles into
@@ -202,6 +229,8 @@ impl Scope {
     /// Gracefully shuts down: waits up to `timeout` for tasks to complete,
     /// then aborts any remaining tasks. Returns the same drain report as
     /// `close`, covering both the graceful window and the abort sweep.
+    /// A grace deadline never preempts a blocking body: abort is
+    /// cooperative, so a thread blocked outside an await point runs on.
     pub async fn close_graceful(&mut self, timeout: Duration) -> ScopeCloseReport {
         self.closed = true;
         let mut report = ScopeCloseReport::default();
@@ -227,10 +256,11 @@ impl Scope {
         report
     }
 
-    /// Runtime-paced graceful shutdown: the same drain as `close_graceful`
-    /// but paced through the injected `WvrRuntime` sleep instead of the ambient
-    /// Tokio clock, so `TestRuntime` virtual time applies. New code prefers
-    /// this; `close_graceful` stays for call sites without a runtime handle.
+    /// Runtime-paced graceful shutdown: the drain races task progress
+    /// against one pinned `WvrRuntime::sleep` for the whole timeout — never
+    /// wall-clock polling. New code prefers this; `close_graceful` stays for
+    /// call sites without a runtime handle. Abort-and-join after the
+    /// deadline, same as `close`.
     pub async fn close_graceful_on(
         &mut self,
         timeout: Duration,
@@ -238,29 +268,31 @@ impl Scope {
     ) -> ScopeCloseReport {
         self.closed = true;
         let mut report = ScopeCloseReport::default();
-        // Deadline via the runtime clock; the wait itself races task progress
-        // against `runtime.sleep`, never ambient `timeout_at`.
-        let start = runtime.now();
+        if self.tasks.is_empty() {
+            return report;
+        }
+        let deadline = runtime.sleep(timeout);
+        // Pin the single sleep outside the loop: one timer for the whole
+        // grace window, fired by the injected clock (virtual time applies).
+        tokio::pin!(deadline);
         loop {
-            if self.tasks.is_empty() {
-                break;
-            }
-            let elapsed = start.elapsed();
-            if elapsed >= timeout {
-                self.tasks.abort_all();
-                while let Some(result) = self.tasks.join_next().await {
-                    record_outcome(result, &mut report);
-                }
-                break;
-            }
-            let remaining = timeout.checked_sub(elapsed).unwrap_or(Duration::ZERO);
-            let mut nap = runtime.sleep(remaining.min(Duration::from_millis(10)));
             tokio::select! {
                 result = self.tasks.join_next() => match result {
-                    Some(value) => record_outcome(value, &mut report),
+                    Some(value) => {
+                        record_outcome(value, &mut report);
+                        if self.tasks.is_empty() {
+                            break;
+                        }
+                    }
                     None => break,
                 },
-                () = &mut nap => {}
+                () = &mut deadline => {
+                    self.tasks.abort_all();
+                    while let Some(result) = self.tasks.join_next().await {
+                        record_outcome(result, &mut report);
+                    }
+                    break;
+                }
             }
         }
         report

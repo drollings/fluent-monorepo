@@ -155,15 +155,15 @@ async fn download_artifact_inner(
     url: &str,
     lock: &mut crate::artifact_lock::ArtifactCacheLock,
 ) -> Result<(), ArtifactDownloadError> {
-    if let Some(parent) = destination.parent() {
-        if let Err(error) = std::fs::create_dir_all(parent) {
-            return Err(filesystem_error(
-                format!("Unable to prepare local artifact '{}'", artifact.path),
-                source,
-                Some(&artifact.path),
-                error,
-            ));
-        }
+    if let Some(parent) = destination.parent()
+        && let Err(error) = std::fs::create_dir_all(parent)
+    {
+        return Err(filesystem_error(
+            format!("Unable to prepare local artifact '{}'", artifact.path),
+            source,
+            Some(&artifact.path),
+            error,
+        ));
     }
     let original = inspect_file_identity(destination).map_err(|error| {
         filesystem_error(

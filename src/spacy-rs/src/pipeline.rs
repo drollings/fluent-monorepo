@@ -40,11 +40,11 @@ use std::sync::{Arc, Mutex};
 
 use bon::Builder;
 use fluent_concurrency::batch::{SupervisedBatch, SupervisedBatchEvent};
-use fluent_wvr::ladder::{first_accept_in_order, first_accept_in_order_sync};
 use fluent_concurrency::pool::ResultPool;
 use fluent_dag::dep_graph::DependencyGraph;
-use fluent_wvr::prelude::*;
 use fluent_wvr::WvrRuntime;
+use fluent_wvr::ladder::{first_accept_in_order, first_accept_in_order_sync};
+use fluent_wvr::prelude::*;
 use internment::ArcIntern;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -57,7 +57,7 @@ use crate::interlingua::InterlinguaResolver;
 use crate::lang;
 use crate::lemmatizer::Lemmatizer;
 use crate::llm::{
-    apply_with, attach, AnnotationRecord, AnnotationResult, AnnotationSet, AnnotationSource,
+    AnnotationRecord, AnnotationResult, AnnotationSet, AnnotationSource, apply_with, attach,
 };
 use crate::routing::{InterlinguaSignal, RoutingSignal};
 use crate::sentencizer::Sentencizer;
@@ -1604,17 +1604,17 @@ fn refine_llm_scoped_with_cache(
     // M6.1 read-through: a cached correction replays without a model call.
     if let Some(cache) = span_cache {
         let key = crate::cache::span_key(doc, focus);
-        if let Some(cached) = cache.get(key) {
-            if let Some(hit) = crate::review::apply_scoped(
+        if let Some(cached) = cache.get(key)
+            && let Some(hit) = crate::review::apply_scoped(
                 doc,
                 base,
                 focus,
                 &cached,
                 validator,
                 AnnotationSource::Llm,
-            ) {
-                return Some(hit);
-            }
+            )
+        {
+            return Some(hit);
         }
     }
     let tokens: Vec<String> = (0..doc.len()).map(|i| doc.token_text(i)).collect();
@@ -1688,17 +1688,17 @@ impl AnnotationRefiner for EncoderResidualRung {
             // M6.1 read-through for encoder residual as well.
             if let Some(cache) = &self.span_cache {
                 let key = crate::cache::span_key(doc, focus);
-                if let Some(cached) = cache.get(key) {
-                    if let Some(hit) = crate::review::apply_scoped(
+                if let Some(cached) = cache.get(key)
+                    && let Some(hit) = crate::review::apply_scoped(
                         doc,
                         base,
                         focus,
                         &cached,
                         &self.validator,
                         AnnotationSource::Encoder,
-                    ) {
-                        return Ok(Some(hit));
-                    }
+                    )
+                {
+                    return Ok(Some(hit));
                 }
             }
             let Ok(corrections) = (self.fetch)(doc, focus) else {
@@ -2980,11 +2980,11 @@ fn run_sync_refiner(
                         validator,
                         AnnotationSource::Encoder,
                     );
-                    if let Some(cache) = span_cache {
-                        if result.is_some() {
-                            let key = crate::cache::span_key(doc, focus);
-                            cache.put(key, corrections.clone());
-                        }
+                    if let Some(cache) = span_cache
+                        && result.is_some()
+                    {
+                        let key = crate::cache::span_key(doc, focus);
+                        cache.put(key, corrections.clone());
                     }
                     result
                 })

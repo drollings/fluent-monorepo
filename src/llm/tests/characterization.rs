@@ -61,7 +61,17 @@ async fn cached_pooled_matches_ephemeral() {
         then.status(200).json_body(choice_body("B", &["A", "B"]));
     });
     let client = LlmClient::new(&server.base_url(), "m");
-    let question_spec = spec("q", "A,B");
+    let question_spec = QuestionSpec::new()
+        .id("q".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template("Pick.".to_string())
+        .options_csv("A,B".to_string())
+        .act_threshold(0.9)
+        .review_threshold(0.7)
+        .timeout_ms(5000)
+        .cacheable(true)
+        .build();
     let questions = [
         Question {
             spec: &question_spec,
@@ -76,7 +86,7 @@ async fn cached_pooled_matches_ephemeral() {
     ];
     let cache = DecisionCache::try_new(16).expect("capacity");
     let ephemeral = decide_all_cached(&client, &questions, &cache, None, 2, 4, None).await;
-    assert!(ephemeral.iter().all(|o| o.is_ok()));
+    assert!(ephemeral.iter().all(Result::is_ok));
     assert!(
         ephemeral
             .iter()
@@ -377,14 +387,18 @@ async fn empty_descriptions_match_legacy_path() {
         CacheKeyInput {
             state: "s".to_string(),
             question: "q?".to_string(),
+            prompt: "p".to_string(),
             question_id: "q".to_string(),
             version: 1,
             model: "m".to_string(),
             endpoint: "http://a".to_string(),
             extras: serde_json::json!({}),
             think: None,
+            redaction_policy: 0,
             fingerprint: None,
             descriptions,
+            kind: crate::decision::DecisionKind::Choice,
+            options: vec!["A".to_string(), "B".to_string()],
         }
         .key()
     };
@@ -396,10 +410,12 @@ async fn empty_descriptions_match_legacy_path() {
     );
 }
 
-/// Descriptions pair with labels by declared position, even while the
-/// prompt ballot rotates: the options vector order is the stable declared
-/// order that score semantics depend on, so pairing by index is lockstep
-/// by construction and rotation only reorders prompt text.
+/// Descriptions pair with their own labels under rotation: the Choice
+/// options vector rotates in the same permutation as the prompt text
+/// (position-bias mitigation reaches native transports), so each label
+/// keeps its own description while the order follows the rotation.
+/// Score keeps declared order (ordinal moment stability) — see the
+/// native rotation pin in `decision_bulk`.
 #[tokio::test]
 async fn descriptions_pair_with_labels_in_declared_order() {
     let (client, probe) = client_with(canned_choice("A"));
@@ -448,14 +464,24 @@ async fn descriptions_pair_with_labels_in_declared_order() {
         .iter()
         .map(|option| (option.label.clone(), option.description.clone()))
         .collect();
+    // Label-locked pairing under rotation: every label keeps its own
+    // description, in rotated order (rotation is active per the pin
+    // above, so the order differs from declared).
+    assert_ne!(
+        pairs.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>(),
+        vec!["A".to_string(), "B".to_string(), "C".to_string()],
+        "rotation reorders the options vector: {pairs:?}"
+    );
+    let mut by_label = pairs;
+    by_label.sort();
     assert_eq!(
-        pairs,
+        by_label,
         vec![
             ("A".to_string(), "first".to_string()),
             ("B".to_string(), "second".to_string()),
             ("C".to_string(), "third".to_string()),
         ],
-        "declared order, labels paired with their own descriptions"
+        "labels paired with their own descriptions"
     );
 }
 
@@ -508,6 +534,7 @@ async fn native_body_carries_descriptions_as_criteria() {
         prompt: "Pick.".to_string(),
         state: "st".to_string(),
         question: "qq?".to_string(),
+        question_id: String::new(),
         options: vec![
             DecisionOption {
                 label: "A".to_string(),
@@ -894,7 +921,8 @@ fn calibrated_gate_requires_control_group_zero_fires() {
         0,
         false,
     )
-    .expect("canned");
+    .expect("canned")
+    .with_question_id("intent");
     assert!(gate.authorizes(&winner));
 
     // The must-not-fire group scores high but must never act: control
@@ -950,6 +978,7 @@ fn score_request(state: &str, question: &str) -> crate::decision::DecideRequest 
         prompt: String::new(),
         state: state.to_string(),
         question: question.to_string(),
+        question_id: String::new(),
         options: Vec::new(),
         kind: DecisionKind::Score,
         version: 1,
@@ -1156,4 +1185,90 @@ fn mask_truncation_pinned_and_try_variant_errors() {
         try_mask_and(&[true, false], &[true, false]),
         Ok(vec![true, false])
     );
+}
+
+/// The checked sync bridge refuses the ambiguous current-thread driver
+/// instead of panicking, and drives on an explicit blocking boundary.
+/// Multi-thread and runtime-less callers succeed through the checked
+/// entry, preserving the legacy `decide_batch` outcomes.
+#[test]
+fn sync_judge_checked_bridge_matches_legacy() {
+    use crate::decision::SyncJudge;
+
+    let backend = Arc::new(ScriptedDecideBackend::canned(canned_choice("A")));
+    let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+
+    // Runtime-less: the shared bridge outlives the call.
+    assert!(tokio::runtime::Handle::try_current().is_err());
+    let judge = SyncJudge::new(client.clone(), 2, 4);
+    let checked = judge
+        .try_decide_batch(vec![score_request("st", "q?")])
+        .expect("runtime-less checked succeeds");
+    assert!(checked[0].as_ref().is_ok_and(|d| d.label == "A"));
+    judge.shutdown_blocking();
+
+    // Multi-thread: checked and legacy agree (backend-only, no pool —
+    // the bridge, not the pool, is what this pins).
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("test runtime");
+    {
+        let backend = Arc::new(ScriptedDecideBackend::canned(canned_choice("A")));
+        let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+        let judge = SyncJudge::for_backend(client.clone());
+        // From outside the runtime (main test thread) the checked
+        // bridge goes via the shared runtime and succeeds.
+        let checked = judge
+            .try_decide_batch(vec![score_request("st", "q?")])
+            .expect("checked succeeds outside runtime");
+        assert!(checked[0].as_ref().is_ok_and(|d| d.label == "A"));
+        // Legacy from the same context agrees.
+        let legacy = judge.decide_batch(vec![score_request("st", "q?")]);
+        assert_eq!(legacy, checked);
+    }
+    runtime.shutdown_timeout(std::time::Duration::from_secs(5));
+
+    // Current-thread driver: the checked bridge refuses instead of
+    // panicking; the future is unpolled.
+    let current = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("current-thread runtime");
+    current.block_on(async {
+        let backend = Arc::new(ScriptedDecideBackend::canned(canned_choice("A")));
+        let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+        let judge = SyncJudge::for_backend(client);
+        let err = judge
+            .try_decide_batch(vec![score_request("st", "q?")])
+            .expect_err("current-thread driver must refuse");
+        assert!(matches!(
+            err,
+            common_core::runtime::BridgeError::AmbiguousCurrentThread
+        ));
+        // Backend-only judges hold no pool: shutdown stays a no-op,
+        // including through the checked entry.
+        judge.try_shutdown_blocking().expect("no pool, no block");
+    });
+
+    // Explicit blocking boundary drives even with a current-thread
+    // handle present: the blocking-pool thread declares it may block.
+    let current = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("current-thread runtime");
+    current.block_on(async {
+        let out = tokio::task::spawn_blocking(|| {
+            let backend = Arc::new(ScriptedDecideBackend::canned(canned_choice("A")));
+            let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+            let judge = SyncJudge::for_backend(client);
+            judge
+                .decide_batch_on_blocking_thread(vec![score_request("st", "q?")])
+                .expect("explicit boundary drives")
+        })
+        .await
+        .expect("blocking task joins");
+        assert!(out[0].as_ref().is_ok_and(|d| d.label == "A"));
+    });
 }

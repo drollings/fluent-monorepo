@@ -367,10 +367,10 @@ impl ChartStore {
         };
 
         let path = Path::new(&handle.path);
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
         }
 
         // The workflow_library persistence file is a `fluent_db::SqliteStore`

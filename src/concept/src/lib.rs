@@ -39,15 +39,15 @@ pub mod yago;
 pub mod yago_view;
 pub mod ysm1;
 
-pub use annotation_store::{AnnotationStore, ANNOTATIONS_TABLE};
+pub use annotation_store::{ANNOTATIONS_TABLE, AnnotationStore};
 pub use concept_store::{ConceptStore, ConceptStoreError, ConceptStoreState, TaxonomyHierarchy};
 pub use concept_store_mem::InMemoryConceptStore;
 pub use content_store::{
-    derive_label, ensure_lod_eager, ContentNodeStore, InMemoryContentNodeStore,
+    ContentNodeStore, InMemoryContentNodeStore, derive_label, ensure_lod_eager,
 };
 pub use loader::{
-    canonical_class_name, yago_class_id, LoadStats, RegistryEntry, YaGoLoader,
-    EMBEDDED_YAGO_CLASSES,
+    EMBEDDED_YAGO_CLASSES, LoadStats, RegistryEntry, YaGoLoader, canonical_class_name,
+    yago_class_id,
 };
 pub use plausibility::{PlausibilityTriple, ScoredLemma};
 pub use yago_view::YagoView;

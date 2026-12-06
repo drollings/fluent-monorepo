@@ -81,10 +81,10 @@ impl From<rusqlite::Error> for DbError {
         // `SQLITE_BUSY` means a lock could not be acquired; classify it so
         // callers can back off and retry rather than treating it as a generic
         // failure.
-        if let rusqlite::Error::SqliteFailure(ffi, _) = &e {
-            if ffi.code == rusqlite::ErrorCode::DatabaseBusy {
-                return DbError::Busy(e.to_string());
-            }
+        if let rusqlite::Error::SqliteFailure(ffi, _) = &e
+            && ffi.code == rusqlite::ErrorCode::DatabaseBusy
+        {
+            return DbError::Busy(e.to_string());
         }
         DbError::Sqlite(common_core::error::SqliteError(e))
     }

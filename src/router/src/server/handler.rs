@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use common_core::hash::uuid_v4;
 use fluent_llm::cache::ResponseCache;
@@ -16,18 +16,18 @@ use crate::routes::plan::PlanRoute;
 use crate::routes::rigor::RigorRoute;
 use crate::server::dispatch::handle_dispatch;
 use crate::server::instances_api::route_instance_resource;
+use crate::server::responses::HyperResponse;
+use crate::server::responses::ServerStats;
 use crate::server::responses::completion_to_response;
 use crate::server::responses::empty_response;
 use crate::server::responses::error_response;
 use crate::server::responses::make_error_completion;
 use crate::server::responses::make_text_completion;
-use crate::server::responses::HyperResponse;
-use crate::server::responses::ServerStats;
 use crate::server::review::{
-    handle_review_parse_get, handle_review_parse_post, ReviewFetch, ReviewWorker,
+    ReviewFetch, ReviewWorker, handle_review_parse_get, handle_review_parse_post,
 };
 use crate::server::session_step::{
-    begin_session_step, record_dispatch_outcome, record_ledger_result, SessionStepHandle,
+    SessionStepHandle, begin_session_step, record_dispatch_outcome, record_ledger_result,
 };
 use crate::testing::mock::MockDispatchContext;
 use fluent_types::openai_wire::RouterRequest;
@@ -596,22 +596,21 @@ async fn handle_chat_completion(
         // detected on the request text enqueue a review candidate through the
         // existing credit gate. Opt-in (`review.auto_enqueue`), fail-open, and
         // the `POST /v1/sessions/{id}/review-parse` endpoint is unchanged.
-        if let Some(worker) = deps.review_worker.as_ref() {
-            if worker.auto_enqueue_enabled() {
-                if let Some(node_id) = parse_node_id {
-                    let job = crate::server::review::build_review_job(
-                        worker.review_model(),
-                        node_id,
-                        &session_id,
-                        &request_id,
-                        &request_text,
-                        &signals,
-                        nlp_confidence.as_ref(),
-                        nlp_token_confidence.as_deref(),
-                    );
-                    worker.maybe_auto_enqueue(job).await;
-                }
-            }
+        if let Some(worker) = deps.review_worker.as_ref()
+            && worker.auto_enqueue_enabled()
+            && let Some(node_id) = parse_node_id
+        {
+            let job = crate::server::review::build_review_job(
+                worker.review_model(),
+                node_id,
+                &session_id,
+                &request_id,
+                &request_text,
+                &signals,
+                nlp_confidence.as_ref(),
+                nlp_token_confidence.as_deref(),
+            );
+            worker.maybe_auto_enqueue(job).await;
         }
 
         // M6.2 entity-link auto-submit: when the overlay worker is enabled,
@@ -620,21 +619,21 @@ async fn handle_chat_completion(
         // writes candidates to `overlay_candidates` (never a doc-id write).
         // Opt-in (`overlay.entity_link_enabled`), fail-open — a submission
         // failure logs and never takes the request path down.
-        if let Some(worker) = deps.entity_link_worker.as_ref() {
-            if let Some(node_id) = parse_node_id {
-                let jobs = crate::server::entity_link::entity_link_jobs_from_signals(
-                    &request_text,
-                    node_id,
-                    &signals,
-                );
-                for job in jobs {
-                    if let Err(e) = worker.submit(job).await {
-                        tracing::warn!(
-                            target: "router.overlay",
-                            error = %e,
-                            "entity-link submission failed (fail-open)",
-                        );
-                    }
+        if let Some(worker) = deps.entity_link_worker.as_ref()
+            && let Some(node_id) = parse_node_id
+        {
+            let jobs = crate::server::entity_link::entity_link_jobs_from_signals(
+                &request_text,
+                node_id,
+                &signals,
+            );
+            for job in jobs {
+                if let Err(e) = worker.submit(job).await {
+                    tracing::warn!(
+                        target: "router.overlay",
+                        error = %e,
+                        "entity-link submission failed (fail-open)",
+                    );
                 }
             }
         }
@@ -645,20 +644,20 @@ async fn handle_chat_completion(
     // additive audit signal, never a rejection (§9.4). The ladder's
     // escalate-don't-loop consumes it to prefer a more capable model.
     const DISAMBIGUATION_CONFIDENCE: f64 = 0.5;
-    if let Some(conf) = nlp_confidence.as_ref() {
-        if conf.needs_disambiguation(DISAMBIGUATION_CONFIDENCE) {
-            crate::audit::emit(
-                "nlp_disambiguation",
-                serde_json::json!({
-                    "source": conf.source,
-                    "overall": conf.overall,
-                    "role_coverage": conf.role_coverage,
-                    "oracle_tie_count": conf.oracle_tie_count,
-                    "collision_count": conf.collision_count,
-                    "request_id": request_id,
-                }),
-            );
-        }
+    if let Some(conf) = nlp_confidence.as_ref()
+        && conf.needs_disambiguation(DISAMBIGUATION_CONFIDENCE)
+    {
+        crate::audit::emit(
+            "nlp_disambiguation",
+            serde_json::json!({
+                "source": conf.source,
+                "overall": conf.overall,
+                "role_coverage": conf.role_coverage,
+                "oracle_tie_count": conf.oracle_tie_count,
+                "collision_count": conf.collision_count,
+                "request_id": request_id,
+            }),
+        );
     }
 
     let user_text = router_request
@@ -676,10 +675,10 @@ async fn handle_chat_completion(
             .as_deref()
             .unwrap_or("request rejected");
 
-        if let Some(ref mock) = mock_dispatch {
-            if let Some(entry) = mock.lookup(&user_text) {
-                mock.validate_rejection(entry, reason);
-            }
+        if let Some(ref mock) = mock_dispatch
+            && let Some(entry) = mock.lookup(&user_text)
+        {
+            mock.validate_rejection(entry, reason);
         }
 
         // A rejection is never an accepted answer: `accepted` is false
@@ -764,14 +763,12 @@ async fn handle_chat_completion(
         if let (Some(window_ctx), Some(ledger_store)) = (
             crate::server::compaction::window_ctx_for_role(&roles, rt),
             ledger.as_ref(),
+        ) && let Some(compacted) = crate::server::compaction::maybe_compact_request(
+            &router_request,
+            window_ctx,
+            ledger_store,
         ) {
-            if let Some(compacted) = crate::server::compaction::maybe_compact_request(
-                &router_request,
-                window_ctx,
-                ledger_store,
-            ) {
-                router_request = compacted;
-            }
+            router_request = compacted;
         }
         let outcome = handle_dispatch(
             rt,
@@ -1173,16 +1170,16 @@ fn resolve_pipeline(
     // table. `<id>:latest` means the pool's default instance.
     // Canonical model-id split — zero-alloc callers use split_model_key (see pipeline.rs).
     let (base_model, qual_opt) = fluent_types::model_key::split_model_key(requested);
-    if let Some(qualifier) = qual_opt {
-        if let Some(rt) = qualified_target(base_model, Some(qualifier)) {
-            tracing::info!(
-                target: "router.server",
-                model = %model_name,
-                target = %rt.model,
-                "qualified model id resolved to owning server",
-            );
-            return direct_result(rt);
-        }
+    if let Some(qualifier) = qual_opt
+        && let Some(rt) = qualified_target(base_model, Some(qualifier))
+    {
+        tracing::info!(
+            target: "router.server",
+            model = %model_name,
+            target = %rt.model,
+            "qualified model id resolved to owning server",
+        );
+        return direct_result(rt);
     }
 
     let route = routes.get(requested).cloned();

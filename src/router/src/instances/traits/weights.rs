@@ -12,13 +12,13 @@ use fluent_llm::runtime::{
 };
 
 use crate::config::SidecarConfig;
+use crate::instances::InstancePool;
 use crate::instances::client::InstanceInfo;
 use crate::instances::manager::{
-    instance_name_from_server_id, resume_snapshot_name, InstanceManager,
+    InstanceManager, instance_name_from_server_id, resume_snapshot_name,
 };
 use crate::instances::traits::common::{info_to_row, map_instance_err, map_server_err};
 use crate::instances::traits::context::LlamaContext;
-use crate::instances::InstancePool;
 use crate::supervisor::{LlamaServerSupervisor, ManagedServer};
 
 /// The `LlmWeights` adapter for one managed llama-server: spawn/kill through

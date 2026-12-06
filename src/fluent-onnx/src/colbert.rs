@@ -186,8 +186,8 @@ mod ort_colbert {
     use crate::tokenizer::{LfmEncoding, LfmTokenizer};
 
     use super::{
-        l2_normalize, maxsim_score, strip_special_tokens, ConceptEncoding, EntitySimilarityIndex,
-        COLBERT_MAX_SEQ_LEN, DEFAULT_COLBERT_DIMS,
+        COLBERT_MAX_SEQ_LEN, ConceptEncoding, DEFAULT_COLBERT_DIMS, EntitySimilarityIndex,
+        l2_normalize, maxsim_score, strip_special_tokens,
     };
 
     /// ColBERT late-interaction retriever: encodes text into per-token 128-d
@@ -499,7 +499,7 @@ mod ort_colbert {
 
 #[cfg(feature = "onnx")]
 pub use ort_colbert::{
-    bake_entity_index, build_colbert, build_colbert_from_registry, ColbertRetriever,
+    ColbertRetriever, bake_entity_index, build_colbert, build_colbert_from_registry,
 };
 
 // ── Entity-similarity fallback (M5.4, data-time) ───────────────────────

@@ -15,8 +15,8 @@
 //! grammar-constrained call returning N resolutions (the `BatchPromptGrammar`
 //! array shape), then applies + promotes.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use fluent_concurrency::credit_pool::CreditGatedPool;
 use fluent_concurrency::pool::PoolError;

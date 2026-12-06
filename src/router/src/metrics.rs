@@ -26,12 +26,12 @@ pub fn classify_error(message: &str) -> FailureClass {
     }
 
     // Fast prefix check for compiler diagnostic codes (e.g. [E0425])
-    if message.starts_with('[') {
-        if let Some(end) = message.find(']') {
-            let code = &message[1..end];
-            if code.len() >= 3 && code.chars().all(char::is_alphanumeric) {
-                return FailureClass::Internal;
-            }
+    if message.starts_with('[')
+        && let Some(end) = message.find(']')
+    {
+        let code = &message[1..end];
+        if code.len() >= 3 && code.chars().all(char::is_alphanumeric) {
+            return FailureClass::Internal;
         }
     }
 

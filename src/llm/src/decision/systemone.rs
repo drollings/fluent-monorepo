@@ -55,8 +55,15 @@ impl SystemOneBackend {
         if requests.is_empty() {
             return Err(DecisionError::Rejected("empty decision batch".to_string()));
         }
+        // Direct backend callers bypass `Decider`; reject a label the hook
+        // would rewrite before any POST, never send it verbatim.
+        for request in requests {
+            self.transport.validate_ballot_stability(request)?;
+        }
         // Scrub clones so direct backend callers that bypass Decider still
         // redact; Decider already scrubbed, and hooks are idempotent passes.
+        // Ballot labels are preserved by `redact_request` (identity, never
+        // scrubbed), so the wire ballot matches the requested one.
         let scrubbed: Vec<DecideRequest> = requests
             .iter()
             .cloned()
@@ -66,17 +73,16 @@ impl SystemOneBackend {
             })
             .collect();
         let first = &scrubbed[0];
-        let prepared = self.transport.prepare(
-            &self.base_url,
-            &first.model,
-            format!("{}\n{}", first.prompt, first.state),
-        )?;
-        let state = if first.state.is_empty() {
-            prepared.text.clone()
-        } else {
-            prepared.text
-        };
+        // Endpoint policy applies once, before network I/O. The audit is
+        // emitted after the body is built so `sent_bytes` names what the
+        // POST actually carries, not just the shared state.
+        let (host, remote) = self.transport.check_endpoint(&self.base_url)?;
+        let state = self.transport.redact_text(&first.state);
         let body = batch_body(&state, &scrubbed);
+        if remote {
+            let sent_bytes = serde_json::to_vec(&body).map_or(0, |bytes| bytes.len());
+            self.transport.audit_send(&first.model, host, sent_bytes);
+        }
         let url = Self::endpoint(&self.base_url);
         let response = common_core::http::shared_http_client()
             .post(&url)
@@ -109,6 +115,10 @@ impl SystemOneBackend {
 }
 
 impl DecideBackend for SystemOneBackend {
+    fn max_options(&self) -> Option<usize> {
+        None
+    }
+
     fn decide(
         &self,
         request: DecideRequest,
@@ -126,43 +136,46 @@ impl DecideBackend for SystemOneBackend {
 
     fn decide_batch(&self, requests: Vec<DecideRequest>) -> BatchFuture<'_> {
         Box::pin(async move {
-            if requests.len() <= 1 {
-                let mut out = Vec::with_capacity(requests.len());
-                for request in requests {
-                    out.push(self.decide(request).await);
-                }
-                return out;
+            if requests.is_empty() {
+                return Vec::new();
             }
-            // The endpoint shares one state across questions. Preserve the
-            // sequential path when states differ rather than merging
-            // unrelated contexts into one prompt.
-            let first_state = requests[0].state.clone();
-            if requests.iter().any(|request| request.state != first_state) {
-                let mut out = Vec::with_capacity(requests.len());
-                for request in requests {
-                    out.push(self.decide(request).await);
+            let mut groups: Vec<Vec<(usize, DecideRequest)>> = Vec::new();
+            for (index, request) in requests.into_iter().enumerate() {
+                let mut target: Option<usize> = None;
+                for (gi, group) in groups.iter().enumerate() {
+                    let first = &group[0].1;
+                    if first.state == request.state
+                        && first.model == request.model
+                        && first.timeout == request.timeout
+                    {
+                        target = Some(gi);
+                        break;
+                    }
                 }
-                return out;
+                match target {
+                    Some(gi) => groups[gi].push((index, request)),
+                    None => groups.push(vec![(index, request)]),
+                }
             }
-            let started = Instant::now();
-            let body = match self.post(&requests).await {
-                Ok(body) => body,
-                Err(error) => return requests.iter().map(|_| Err(error.clone())).collect(),
-            };
-            let Some(answers) = body.get("answers").and_then(Value::as_object) else {
-                return requests
-                    .iter()
-                    .map(|_| Err(DecisionError::Decode("missing answers object".to_string())))
-                    .collect();
-            };
-            requests
-                .iter()
-                .enumerate()
-                .map(|(index, request)| {
-                    let answer = answers.get(&format!("q{}", index + 1)).ok_or_else(|| {
-                        DecisionError::Decode(format!("missing answers.q{}", index + 1))
-                    })?;
-                    decision_from_answer(answer, request, started.elapsed().as_millis() as u64)
+            let total: usize = groups.iter().map(Vec::len).sum();
+            let mut slots: Vec<Option<Result<Decision, DecisionError>>> =
+                (0..total).map(|_| None).collect();
+            for group in &groups {
+                let wire: Vec<DecideRequest> =
+                    group.iter().map(|(_, request)| request.clone()).collect();
+                let started = Instant::now();
+                let body = self.post(&wire).await;
+                let elapsed = started.elapsed().as_millis() as u64;
+                decode_group_answers(body, group, elapsed, &mut slots);
+            }
+            slots
+                .into_iter()
+                .map(|slot| {
+                    slot.unwrap_or_else(|| {
+                        Err(DecisionError::Decode(
+                            "missing systemone answer slot".to_string(),
+                        ))
+                    })
                 })
                 .collect()
         })
@@ -188,6 +201,7 @@ impl SystemOneBackend {
             prompt: "probe".to_string(),
             state: "probe".to_string(),
             question: String::new(),
+            question_id: String::new(),
             options: Vec::new(),
             kind: DecisionKind::Noul,
             version: 0,
@@ -289,7 +303,83 @@ fn question_body(request: &DecideRequest) -> Value {
     }
 }
 
+fn decode_group_answers(
+    body: Result<Value, DecisionError>,
+    group: &[(usize, DecideRequest)],
+    elapsed_ms: u64,
+    slots: &mut [Option<Result<Decision, DecisionError>>],
+) {
+    let body = match body {
+        Ok(body) => body,
+        Err(error) => {
+            for (index, _) in group {
+                slots[*index] = Some(Err(error.clone()));
+            }
+            return;
+        }
+    };
+    let Some(answers) = body.get("answers").and_then(Value::as_object) else {
+        for (index, _) in group {
+            slots[*index] = Some(Err(DecisionError::Decode(
+                "missing answers object".to_string(),
+            )));
+        }
+        return;
+    };
+    for (wire_index, (original, request)) in group.iter().enumerate() {
+        let answer = answers
+            .get(&format!("q{}", wire_index + 1))
+            .ok_or_else(|| DecisionError::Decode(format!("missing answers.q{}", wire_index + 1)));
+        let outcome = match answer {
+            Ok(answer) => decision_from_answer(answer, request, elapsed_ms),
+            Err(error) => Err(error),
+        };
+        slots[*original] = Some(outcome);
+    }
+}
+
+fn resolve_declared_rung<'a>(
+    declared: &'a [String],
+    score_str: &str,
+    numeric_score: Option<f64>,
+) -> Option<&'a str> {
+    if let Some(exact) = declared.iter().find(|rung| rung.as_str() == score_str) {
+        return Some(exact.as_str());
+    }
+    let value = numeric_score?;
+    if !value.is_finite() {
+        return None;
+    }
+    let norm = if value == 0.0 { 0.0 } else { value };
+    let mut hit: Option<&'a str> = None;
+    for rung in declared {
+        let Ok(parsed) = rung.parse::<f64>() else {
+            continue;
+        };
+        if !parsed.is_finite() {
+            continue;
+        }
+        let candidate = if parsed == 0.0 { 0.0 } else { parsed };
+        if candidate.total_cmp(&norm) == std::cmp::Ordering::Equal {
+            if hit.is_some() {
+                return None;
+            }
+            hit = Some(rung.as_str());
+        }
+    }
+    hit
+}
+
 /// Map one native answer to the shared `Decision`. Pure.
+///
+/// Reply identity is validated, never coerced: the answer `type` must
+/// match the requested kind (a wrong-kind reply is `Decode`, never a
+/// silent reinterpretation); the winning label must name a requested
+/// ballot entry (off-ballot is `Decode`); every ballot entry must carry
+/// finite measured mass (sparse coverage is `Decode`, never an invented
+/// prior); score distributions follow the declared rung order so the
+/// ordinal moment runs over the caller's ranking, not the wire order.
+/// Insufficient evidence is a typed fault — mass is never invented.
 pub fn decision_from_answer(
     answer: &Value,
     request: &DecideRequest,
@@ -299,13 +389,28 @@ pub fn decision_from_answer(
         .get("type")
         .and_then(Value::as_str)
         .unwrap_or(request.kind.as_str());
-    match kind {
+    // Wrong-kind replies never coerce: the endpoint must answer the
+    // ballot it was asked.
+    if kind != request.kind.as_str() {
+        return Err(DecisionError::Decode(format!(
+            "wrong answer kind {kind:?} for {:?} ballot",
+            request.kind.as_str()
+        )));
+    }
+    let mut decision = match kind {
         "choice" => {
             let label = answer
                 .get("choice")
                 .and_then(Value::as_str)
                 .ok_or_else(|| DecisionError::Decode("choice has no label".to_string()))?;
+            let ballot: Vec<String> = request.options.iter().map(|o| o.label.clone()).collect();
+            if !ballot.is_empty() && !ballot.iter().any(|b| b == label) {
+                return Err(DecisionError::Decode(format!(
+                    "choice label {label:?} not on ballot"
+                )));
+            }
             let distribution = probabilities(answer)?;
+            validate_ballot_coverage(&ballot, &distribution)?;
             Decision::from_distribution(
                 label,
                 distribution,
@@ -316,37 +421,92 @@ pub fn decision_from_answer(
             )
         }
         "score" => {
-            let label = answer
+            let winner_num = answer
                 .get("score")
                 .and_then(Value::as_f64)
-                .map(|score| score.to_string())
                 .ok_or_else(|| DecisionError::Decode("score has no value".to_string()))?;
-            let mut distribution = Vec::new();
+            if !winner_num.is_finite() {
+                return Err(DecisionError::Decode("score winner not finite".to_string()));
+            }
+            let winner_raw = winner_num.to_string();
+            let declared: Vec<String> = request.options.iter().map(|o| o.label.clone()).collect();
+            let label = if declared.is_empty() {
+                winner_raw.clone()
+            } else {
+                resolve_declared_rung(&declared, &winner_raw, Some(winner_num))
+                    .ok_or_else(|| {
+                        DecisionError::Decode(format!("score winner {winner_raw:?} not on ballot"))
+                    })?
+                    .to_string()
+            };
+            let mut by_label: std::collections::HashMap<String, f64> =
+                std::collections::HashMap::new();
             if let Some(probabilities) = answer.get("probabilities").and_then(Value::as_object) {
                 let legend = answer.get("legend").and_then(Value::as_object);
                 for (key, probability) in probabilities {
                     let Some(probability) = probability.as_f64() else {
                         continue;
                     };
-                    let label = legend
+                    if !probability.is_finite() {
+                        return Err(DecisionError::Decode(
+                            "score probability not finite".to_string(),
+                        ));
+                    }
+                    let legend_num = legend
                         .and_then(|legend| legend.get(key))
                         .and_then(|entry| entry.get("score"))
-                        .and_then(Value::as_f64)
-                        .map_or_else(|| key.clone(), |score| score.to_string());
-                    distribution.push((label, probability));
+                        .and_then(Value::as_f64);
+                    let candidate_raw =
+                        legend_num.map_or_else(|| key.clone(), |score| score.to_string());
+                    let numeric = legend_num.or_else(|| key.parse::<f64>().ok());
+                    let label = if declared.is_empty() {
+                        candidate_raw
+                    } else {
+                        match resolve_declared_rung(&declared, &candidate_raw, numeric) {
+                            Some(rung) => rung.to_string(),
+                            None => candidate_raw,
+                        }
+                    };
+                    by_label.insert(label, probability);
+                }
+            }
+            // Declared rung order, not wire order: the ordinal moment
+            // runs over distribution order.
+            let mut distribution: Vec<(String, f64)> = Vec::new();
+            if declared.is_empty() {
+                // No declared ballot (legacy raw path): keep wire masses
+                // in sorted key order for determinism, but still require
+                // the winner to carry measured mass.
+                let mut keys: Vec<String> = by_label.keys().cloned().collect();
+                keys.sort();
+                for key in keys {
+                    if let Some(mass) = by_label.get(&key) {
+                        distribution.push((key, *mass));
+                    }
+                }
+            } else {
+                for rung in &declared {
+                    let Some(mass) = by_label.get(rung) else {
+                        return Err(DecisionError::Decode(format!(
+                            "score rung {rung:?} has no measured mass"
+                        )));
+                    };
+                    distribution.push((rung.clone(), *mass));
+                }
+                // Off-ballot masses never become measured answers.
+                if by_label.len() != declared.len() {
+                    return Err(DecisionError::Decode(
+                        "score probabilities do not match declared rungs".to_string(),
+                    ));
                 }
             }
             if !distribution
                 .iter()
                 .any(|(candidate, _)| candidate == &label)
             {
-                distribution.push((
-                    label.clone(),
-                    answer
-                        .get("confidence")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(1.0),
-                ));
+                return Err(DecisionError::Decode(format!(
+                    "score winner {label:?} has no measured mass"
+                )));
             }
             Decision::from_distribution(
                 &label,
@@ -367,6 +527,11 @@ pub fn decision_from_answer(
                     "noul probability not finite".to_string(),
                 ));
             }
+            if !(0.0..=1.0).contains(&p_no) {
+                return Err(DecisionError::Decode(
+                    "noul probability out of range".to_string(),
+                ));
+            }
             let label = if p_no >= 0.5 { "No" } else { "Yes" };
             Decision::from_distribution(
                 label,
@@ -383,7 +548,41 @@ pub fn decision_from_answer(
         other => Err(DecisionError::Decode(format!(
             "unknown systemone answer type: {other}"
         ))),
+    }?;
+    decision.question_id.clone_from(&request.question_id);
+    Ok(decision)
+}
+
+/// Every ballot entry must carry finite measured mass, and no mass may
+/// name an entry off the ballot. Empty ballots (legacy raw path) skip
+/// coverage — the wire is the only evidence.
+fn validate_ballot_coverage(
+    ballot: &[String],
+    distribution: &[(String, f64)],
+) -> Result<(), DecisionError> {
+    if ballot.is_empty() {
+        return Ok(());
     }
+    for (label, mass) in distribution {
+        if !mass.is_finite() {
+            return Err(DecisionError::Decode(format!(
+                "probability for {label:?} not finite"
+            )));
+        }
+        if !ballot.iter().any(|b| b == label) {
+            return Err(DecisionError::Decode(format!(
+                "probability names off-ballot label {label:?}"
+            )));
+        }
+    }
+    for wanted in ballot {
+        if !distribution.iter().any(|(label, _)| label == wanted) {
+            return Err(DecisionError::Decode(format!(
+                "ballot label {wanted:?} has no measured mass"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn probabilities(answer: &Value) -> Result<Vec<(String, f64)>, DecisionError> {

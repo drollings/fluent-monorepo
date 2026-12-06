@@ -46,10 +46,10 @@ fn walk_recursive<F>(
                 continue;
             }
             walk_recursive(&path, extensions, skip, callback);
-        } else if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            if extensions.contains(ext) {
-                callback(&path);
-            }
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str())
+            && extensions.contains(ext)
+        {
+            callback(&path);
         }
     }
 }
@@ -250,11 +250,11 @@ fn visit_or_skip<F, S>(
     let Ok(meta) = std::fs::metadata(path) else {
         return;
     };
-    if let Some(cap) = filter.max_bytes {
-        if meta.len() > cap {
-            on_skip(path, SkipReason::TooLarge);
-            return;
-        }
+    if let Some(cap) = filter.max_bytes
+        && meta.len() > cap
+    {
+        on_skip(path, SkipReason::TooLarge);
+        return;
     }
     if gi.is_ignored(path) {
         on_skip(path, SkipReason::Ignored);

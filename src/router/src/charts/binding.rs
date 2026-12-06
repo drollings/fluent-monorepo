@@ -254,15 +254,15 @@ fn evaluate_field(rule: &FieldRule, v: &serde_json::Value) -> bool {
     if rule.min.is_some() || rule.max.is_some() {
         match as_f64(field) {
             Some(n) => {
-                if let Some(min) = rule.min {
-                    if n < min {
-                        return false;
-                    }
+                if let Some(min) = rule.min
+                    && n < min
+                {
+                    return false;
                 }
-                if let Some(max) = rule.max {
-                    if n > max {
-                        return false;
-                    }
+                if let Some(max) = rule.max
+                    && n > max
+                {
+                    return false;
                 }
             }
             None => return false,

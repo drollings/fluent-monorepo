@@ -1,3 +1,8 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
 use common_core::runtime::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -40,4 +45,75 @@ async fn nested_block_in_place_does_not_panic() {
     // without panicking.
     let value = tokio::task::block_in_place(|| block_on(async { 40 + 2 }));
     assert_eq!(value, 42);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn checked_bridge_rejects_current_thread_driver_without_polling() {
+    // Inside the current-thread driver no bridge is safe: `handle.block_on`
+    // would panic and `block_in_place` panics on this flavor. The checked
+    // entry must refuse before touching the future — the poll counter proves
+    // no work ran.
+    let polls = Arc::new(AtomicUsize::new(0));
+    let probe = {
+        let polls = Arc::clone(&polls);
+        std::future::poll_fn(move |_| {
+            polls.fetch_add(1, Ordering::SeqCst);
+            std::task::Poll::Pending::<()>
+        })
+    };
+    let outcome: Result<(), BridgeError> = block_on_checked(probe);
+    assert!(
+        matches!(outcome, Err(BridgeError::AmbiguousCurrentThread)),
+        "driver context must be refused, got {outcome:?}"
+    );
+    assert_eq!(
+        polls.load(Ordering::SeqCst),
+        0,
+        "checked rejection must not poll the future"
+    );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn checked_bridge_accepts_spawn_blocking_under_current_thread() {
+    // A blocking-pool thread carrying the current-thread handle is the
+    // explicit supported boundary: blocking there is legal, so the
+    // caller-declared entry drives it directly.
+    let value = tokio::task::spawn_blocking(|| block_on_blocking_thread(async { 40 + 2 }))
+        .await
+        .expect("blocking task must not panic")
+        .expect("blocking-thread boundary must accept");
+    assert_eq!(value, 42);
+}
+
+#[test]
+fn checked_bridge_accepts_runtime_less_caller() {
+    // No runtime at all: independent callers run on the long-lived shared
+    // runtime instead of a per-call one.
+    let value = std::thread::spawn(|| block_on_checked(async { 40 + 2 }))
+        .join()
+        .expect("thread must not panic")
+        .expect("runtime-less caller must be accepted");
+    assert_eq!(value, 42);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn checked_bridge_accepts_multi_thread_worker() {
+    // The valid multi-thread path is preserved: drive via `block_in_place`
+    // so the worker is not starved.
+    let value = block_on_checked(async { 40 + 2 }).expect("multi-thread worker must be accepted");
+    assert_eq!(value, 42);
+}
+
+#[test]
+fn explicit_boundary_without_handle_is_rejected() {
+    // The caller-declared blocking boundary requires a runtime handle; a
+    // bare thread must get a typed refusal, never a panic or a hang.
+    let outcome: Result<(), BridgeError> =
+        std::thread::spawn(|| block_on_blocking_thread(std::future::ready(())))
+            .join()
+            .expect("thread must not panic");
+    assert!(
+        matches!(outcome, Err(BridgeError::NoRuntime)),
+        "handle-less boundary use must be refused, got {outcome:?}"
+    );
 }

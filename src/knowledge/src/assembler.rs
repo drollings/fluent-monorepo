@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use fluent_concept::content_store::ContentNodeStore;
 use fluent_types::NodeId;
 
-use crate::lod::{Lod, LOD0_FULL_TEXT, LOD5_LABEL};
+use crate::lod::{LOD0_FULL_TEXT, LOD5_LABEL, Lod};
 use crate::lod_policy::{LodSpec, PromptBudget, RelevanceSignal, WorkerContext};
 use crate::selector::{CosineRankSelector, FidelitySelector, UniformSelector};
 use crate::views::LedgerView;

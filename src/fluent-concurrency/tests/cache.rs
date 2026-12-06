@@ -121,3 +121,87 @@ async fn cancelled_leader_wakes_waiters_into_fresh_election() {
     assert_eq!(outcome, Ok("fresh".to_string()));
     assert_eq!(cache.get("k").as_deref(), Some("fresh"));
 }
+
+#[tokio::test]
+async fn panicking_leader_wakes_waiters_into_fresh_election() {
+    // Panic is the async twin of the sync loader-panic window: waiters
+    // parked on the leader's slot must wake on abnormal retirement and elect
+    // a successor instead of stranding.
+    let cache = Arc::new(AsyncLoadCache::<String, String, String>::try_new(16).expect("capacity"));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let cache_leader = Arc::clone(&cache);
+    let gate_leader = Arc::clone(&gate);
+    let leader = tokio::spawn(async move {
+        cache_leader
+            .get_or_compute("k".to_string(), async move {
+                gate_leader.notified().await;
+                panic!("leader compute panics");
+                #[allow(unreachable_code)]
+                Ok::<_, String>("stale".to_string())
+            })
+            .await
+    });
+    // Give the leader time to win the election and park on the gate.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let cache_waiter = Arc::clone(&cache);
+    let waiter = tokio::spawn(async move {
+        cache_waiter
+            .get_or_compute("k".to_string(), async move {
+                Ok::<_, String>("fresh".to_string())
+            })
+            .await
+    });
+    // Let the waiter join the leader's election, then release the leader
+    // into its panic.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    gate.notify_waiters();
+    let leader_outcome = leader.await;
+    assert!(leader_outcome.is_err(), "leader must panic");
+    let outcome = tokio::time::timeout(Duration::from_secs(5), waiter)
+        .await
+        .expect("waiter must not strand on a panicking leader")
+        .expect("join");
+    assert_eq!(outcome, Ok("fresh".to_string()));
+    assert_eq!(cache.get("k").as_deref(), Some("fresh"));
+}
+
+#[tokio::test]
+async fn rejected_values_are_usable_once_never_stored() {
+    // Admission control: a value the `admit` predicate refuses is still
+    // returned to this caller once, but never populates the cache, so the
+    // next miss recomputes.
+    let cache = AsyncLoadCache::<String, String, String>::try_new(16).expect("capacity");
+    let calls = Arc::new(AtomicUsize::new(0));
+    for _ in 0..2 {
+        let calls = Arc::clone(&calls);
+        let value = cache
+            .get_or_compute_with(
+                "k".to_string(),
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, String>("v".to_string())
+                },
+                |_| false,
+            )
+            .await
+            .expect("rejected value still usable once");
+        assert_eq!(value, "v");
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "rejected values never populate the cache"
+    );
+    assert!(cache.get("k").is_none(), "nothing stored on refusal");
+    // An admitted value stores normally.
+    let stored = cache
+        .get_or_compute_with(
+            "k".to_string(),
+            async { Ok::<_, String>("v".to_string()) },
+            |_| true,
+        )
+        .await
+        .expect("admitted");
+    assert_eq!(stored, "v");
+    assert_eq!(cache.get("k").as_deref(), Some("v"));
+}

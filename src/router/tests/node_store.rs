@@ -529,10 +529,12 @@ fn annotation_for_derives_once_and_caches_same_arc() {
 fn annotation_for_fail_open_without_pipeline() {
     let store = temp_store();
     let id = store.record_request("s", "r1", "text").unwrap();
-    assert!(store
-        .annotation_for(id)
-        .expect("no pipeline is fail-open")
-        .is_none());
+    assert!(
+        store
+            .annotation_for(id)
+            .expect("no pipeline is fail-open")
+            .is_none()
+    );
 }
 
 #[test]
@@ -877,7 +879,7 @@ fn summarizer_lock_is_free_during_the_model_call() {
                 *entered = true;
                 cvar.notify_all();
             } // the entered guard must drop before blocking — otherwise the
-              // test's wait loop can never acquire the mutex
+            // test's wait loop can never acquire the mutex
             let (lock, cvar) = &*self.release;
             let mut released = lock.lock().unwrap();
             while !*released {

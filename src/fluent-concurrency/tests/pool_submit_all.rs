@@ -283,3 +283,42 @@ async fn try_submit_fails_fast_when_full_while_submit_waits() {
     );
     p.shutdown().await;
 }
+
+/// A pre-fired abort fails every batch slot at admission: no handler runs.
+#[tokio::test]
+async fn submit_all_with_precancelled_abort_runs_nothing() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    let entered = Arc::new(AtomicUsize::new(0));
+    let entered_job = Arc::clone(&entered);
+    let p = ResultPool::new(
+        fluent_concurrency::tokio_runtime(),
+        4,
+        8,
+        move |job: u64| {
+            let entered_job = Arc::clone(&entered_job);
+            async move {
+                entered_job.fetch_add(1, Ordering::SeqCst);
+                Ok::<u64, String>(job)
+            }
+        },
+    );
+    let abort = fluent_concurrency::stream::StreamAbort::new();
+    abort.cancel();
+    let outcomes = p.submit_all(vec![1, 2, 3], Some(abort)).await;
+    assert_eq!(outcomes.len(), 3, "every slot resolves");
+    for outcome in &outcomes {
+        assert!(
+            matches!(outcome, Err(ResultPoolError::Canceled)),
+            "pre-fired abort resolves Canceled per slot, got {outcome:?}"
+        );
+    }
+    assert_eq!(
+        entered.load(Ordering::SeqCst),
+        0,
+        "canceled admission never constructs a handler"
+    );
+    p.shutdown().await;
+}

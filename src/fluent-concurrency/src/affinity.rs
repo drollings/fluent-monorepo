@@ -95,7 +95,7 @@ where
         pool: Arc<PriorityResultPool<T, R, E>>,
         runtime: Arc<dyn fluent_wvr::WvrRuntime>,
     ) -> Self {
-        let cap = NonZeroUsize::new(DEFAULT_MAX_IDENTITIES).unwrap();
+        let cap = NonZeroUsize::new(DEFAULT_MAX_IDENTITIES).unwrap_or(NonZeroUsize::MIN);
         let now = runtime.now();
         Self {
             pool,
@@ -116,7 +116,7 @@ where
         cap: usize,
         aging: AgingConfig,
     ) -> Self {
-        let cap = NonZeroUsize::new(cap.max(1)).unwrap();
+        let cap = NonZeroUsize::new(cap.max(1)).unwrap_or(NonZeroUsize::MIN);
         let now = runtime.now();
         Self {
             pool,

@@ -552,3 +552,21 @@ fn read_first_line_edge_table() {
     writeln!(file, "second").expect("write");
     assert_eq!(read_first_line(&multi).as_deref(), Some("first"));
 }
+
+/// M11 replacement proof: the deprecated I/O spellings read byte-identical
+/// content to the canonical ones (missing-file behavior was already
+/// pinned above), so a future removal (with approval + release boundary)
+/// is behavior-safe. Until then the shims stay as thin forwarders.
+#[test]
+#[allow(deprecated)]
+fn deprecated_io_aliases_match_canonical_content() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("content.txt");
+    fs::write(&path, "payload").unwrap();
+    let name = path.to_string_lossy().to_string();
+    assert_eq!(read_file_alloc(&name), read_file_alloc_opt(&name));
+    assert_eq!(
+        read_file_alloc_err(&name).unwrap(),
+        read_file_alloc_result(&name).unwrap()
+    );
+}

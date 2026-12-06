@@ -316,14 +316,14 @@ fn final_error(
     index: usize,
     error: ArtifactDownloadError,
 ) -> ArtifactError {
-    if index > 0 {
-        if let Some(primary) = primary_error {
-            return ArtifactError::Resolution {
-                model: model.to_string(),
-                primary: Box::new(primary),
-                fallback: Box::new(error),
-            };
-        }
+    if index > 0
+        && let Some(primary) = primary_error
+    {
+        return ArtifactError::Resolution {
+            model: model.to_string(),
+            primary: Box::new(primary),
+            fallback: Box::new(error),
+        };
     }
     ArtifactError::Download(error)
 }

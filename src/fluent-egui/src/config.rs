@@ -10,7 +10,7 @@
 //! cursor wiring) compose these shapes in the terminal crate.
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, WvrValidate};
+use fluent_wvr::validate::{WvrValidate, check_for_execute};
 
 use crate::error::EguiError;
 use crate::paint::parse_hex_color;

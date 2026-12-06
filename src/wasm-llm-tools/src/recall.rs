@@ -111,10 +111,10 @@ impl ToolLibrary {
                     version: 1,
                 },
             );
-            if let Some(blob) = embedding {
-                if let Some(dim) = decode_embedding(&blob) {
-                    self.embeddings.insert(name, dim);
-                }
+            if let Some(blob) = embedding
+                && let Some(dim) = decode_embedding(&blob)
+            {
+                self.embeddings.insert(name, dim);
             }
         }
         Ok(())

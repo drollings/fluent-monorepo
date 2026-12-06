@@ -3,8 +3,8 @@ use std::sync::Arc;
 use internment::ArcIntern;
 
 use crate::{
-    impl_wvr_component, FieldError, MetadataValue, WorkContext, WorkError, WorkOutput,
-    WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit,
+    FieldError, MetadataValue, WorkContext, WorkError, WorkOutput, WvrComponent, WvrDescribable,
+    WvrFieldAccess, WvrWorkUnit, impl_wvr_component,
 };
 
 // Structural split (backward-compatible facade): retry helpers,
@@ -17,7 +17,7 @@ pub mod retry;
 
 pub use self::cascade::{ComponentAdapter, ComponentCascade, ExecuteFn};
 pub use self::instrumented::Instrumented;
-pub use self::retry::{retry_call, retry_call_verdict, RetryResult};
+pub use self::retry::{RetryResult, retry_call, retry_call_verdict};
 
 /// Post-erasure WvrComponent wrapper. Unlike the newtype wrappers
 /// (`Instrumented`, `ComponentAdapter`), middleware wraps an

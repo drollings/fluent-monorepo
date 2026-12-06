@@ -25,7 +25,7 @@
 use std::collections::BTreeMap;
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, WvrValidate};
+use fluent_wvr::validate::{WvrValidate, check_for_execute};
 
 use crate::config::ThemeConfig;
 use crate::error::EguiError;

@@ -54,15 +54,15 @@ pub use self::fleet::RoleParams;
 #[allow(unused_imports)]
 pub(crate) use self::fleet::{materialize_effective_pool, role_window_templates};
 pub use self::frame::FrameResolutionConfig;
-pub use self::ledger_group::{LedgerConfig, DEFAULT_LEDGER_MAX_SUMMARY_TOKENS};
+pub use self::ledger_group::{DEFAULT_LEDGER_MAX_SUMMARY_TOKENS, LedgerConfig};
 pub use self::models::{
     InstanceProfile, ModelEntry, ModelRoleOverride, SnapshotConfig, SnapshotMode,
 };
 pub use self::normalize::{
-    strip_declaration_params, warn_on_non_object_params, DECLARATION_PARAM_KEYS,
+    DECLARATION_PARAM_KEYS, strip_declaration_params, warn_on_non_object_params,
 };
 pub use self::orchestrator::OrchestratorSection;
-pub use self::overlay::{overlay_params, ArcReadyConfig, OverlayConfig};
+pub use self::overlay::{ArcReadyConfig, OverlayConfig, overlay_params};
 pub use self::refine_policy::{RouterRefineMode, RouterRefinePolicy};
 pub use self::review::ReviewConfig;
 pub use self::rigor::RigorConfig;
@@ -71,13 +71,13 @@ pub use self::rounds::{BoundedRounds, EscalationConfidence, SeverityThreshold};
 #[allow(unused_imports)]
 pub(crate) use self::routing::default_inference_point;
 pub use self::routing::{
-    expanded_role_members, fleet_default_member, models_serving_role, resolve_inference_point,
-    role_head_key, select_role_member, select_viable_member, strip_model_prefix, RequestedRef,
-    RoleEntry, RouteRef, RoutingConfig, MODEL_PREFIX,
+    MODEL_PREFIX, RequestedRef, RoleEntry, RouteRef, RoutingConfig, expanded_role_members,
+    fleet_default_member, models_serving_role, resolve_inference_point, role_head_key,
+    select_role_member, select_viable_member, strip_model_prefix,
 };
 pub use self::server::ServerConfig;
 pub use self::session::SessionConfig;
-pub use self::sidecar::{detect_device_vram_total, EvictionPolicy, SidecarConfig};
+pub use self::sidecar::{EvictionPolicy, SidecarConfig, detect_device_vram_total};
 pub use common_core::constants::default_true;
 
 /// Derived config schema inventory: assembled from the config types'

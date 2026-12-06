@@ -11,16 +11,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use fluent_concurrency::pool::Limiter;
-use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
+use fluent_llm::client::ChatBackend;
 use fluent_wvr::prelude::*;
 
 use crate::pipeline_types::{PipelineStage, StageDecision, StageVerdict};
 use crate::stages::common::extract_user_message;
 
-use super::binding::{bind_entities, parse_entities_from_ctx};
-use super::render::{render, BoundEntity, RenderContext};
 use super::DepSpec;
+use super::binding::{bind_entities, parse_entities_from_ctx};
+use super::render::{BoundEntity, RenderContext, render};
 
 /// Metadata key under which the stage records the raw LLM text (mirrors the
 /// classifier's `response` handoff key).
@@ -62,6 +62,14 @@ pub struct ChartPromptStage {
     /// fail-closed on these — their input is an upstream target's
     /// `stage.{id}.output`, not a context entity.
     graph_satisfied: Vec<String>,
+}
+
+/// A prepared chart-target LLM call: prompt preparation (extract, bind,
+/// render) separated from the await, so supervised async attempts can run
+/// preparation synchronously and await only the transport.
+pub struct PreparedChartCall {
+    /// Rendered messages ready to send.
+    pub messages: Vec<ChatMessage>,
 }
 
 impl ChartPromptStage {
@@ -108,22 +116,12 @@ impl ChartPromptStage {
     pub fn chart_name(&self) -> &str {
         &self.chart_name
     }
-}
 
-impl WvrWorkUnit for ChartPromptStage {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn depends(&self) -> &[ArcIntern<str>] {
-        &self.depends
-    }
-
-    fn provides(&self) -> &[ArcIntern<str>] {
-        &self.provides
-    }
-
-    fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+    /// Prompt preparation: extract the request, bind entities, render the
+    /// template. Synchronous and pure — safe to run before an async attempt
+    /// registers. Errors fail the target closed (unmatched/ambiguous deps,
+    /// template errors) exactly as `execute` does.
+    pub fn prepare(&self, ctx: &WorkContext) -> Result<PreparedChartCall, WorkError> {
         let request = extract_user_message(ctx)?;
         let entities = parse_entities_from_ctx(ctx);
         let bindings = bind_entities(&self.depends_specs, &entities);
@@ -200,17 +198,14 @@ impl WvrWorkUnit for ChartPromptStage {
             "chart target LLM request"
         );
 
-        let response = self
-            .limiter
-            .run_sync(|| async { self.client.chat_complete(&messages) })
-            .map_err(|e| {
-                WorkError::execution_display(format!(
-                    "chart target '{}' LLM call failed: {e}",
-                    self.name
-                ))
-            })?;
+        Ok(PreparedChartCall { messages })
+    }
 
-        let output = parse_output(&response);
+    /// Result mapping: parse the raw LLM text and build the stage decision.
+    /// Synchronous and pure — runs after the transport await, inside or
+    /// outside supervision, with identical output.
+    pub fn complete(&self, response: &str) -> Result<WorkOutput, WorkError> {
+        let output = parse_output(response);
 
         tracing::info!(
             target: "router.charts.stage",
@@ -235,6 +230,58 @@ impl WvrWorkUnit for ChartPromptStage {
         };
 
         WorkOutput::typed("chart_target_completed", &decision)
+    }
+
+    /// Supervised async execution: preparation stays synchronous, only the
+    /// transport awaits. The `Limiter` permit is held across the whole
+    /// attempt (acquired before the first await, released when the future
+    /// resolves or is dropped), and the client runs through its async entry
+    /// (`LlmClient` natively, other backends through the explicit blocking
+    /// adapter). Preparation and mapping errors surface identically to the
+    /// sync `execute` path, so the supervisor's retry taxonomy is unchanged.
+    pub async fn execute_async(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+        let prepared = self.prepare(ctx)?;
+        let client = Arc::clone(&self.client);
+        let limiter = Arc::clone(&self.limiter);
+        let name = self.name().to_string();
+        let permit = limiter.acquire_owned().await;
+        let response = client
+            .chat_complete_async_with_permit(prepared.messages, permit)
+            .await
+            .map_err(|e| {
+                WorkError::execution_display(format!("chart target '{name}' LLM call failed: {e}"))
+            })?;
+        self.complete(&response)
+    }
+}
+
+impl WvrWorkUnit for ChartPromptStage {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn depends(&self) -> &[ArcIntern<str>] {
+        &self.depends
+    }
+
+    fn provides(&self) -> &[ArcIntern<str>] {
+        &self.provides
+    }
+
+    fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+        let prepared = self.prepare(ctx)?;
+
+        let response = self
+            .limiter
+            .run_sync(|| async { self.client.chat_complete(&prepared.messages) })
+            .map_err(|e| {
+                WorkError::execution_display(format!(
+                    "chart target '{}' LLM call failed: {e}",
+                    self.name
+                ))
+            })?;
+
+        self.complete(&response)
     }
 }
 
@@ -275,13 +322,13 @@ fn read_metadata_json(
     let mut upstream = HashMap::new();
     for id in upstream_ids {
         let key = format!("stage.{id}");
-        if let Some(meta) = ctx.structured.get(&key) {
-            if let Some(output) = meta.get(CHART_OUTPUT_META_KEY) {
-                upstream.insert(
-                    id.clone(),
-                    serde_json::json!({ CHART_OUTPUT_META_KEY: output.clone() }),
-                );
-            }
+        if let Some(meta) = ctx.structured.get(&key)
+            && let Some(output) = meta.get(CHART_OUTPUT_META_KEY)
+        {
+            upstream.insert(
+                id.clone(),
+                serde_json::json!({ CHART_OUTPUT_META_KEY: output.clone() }),
+            );
         }
     }
     upstream

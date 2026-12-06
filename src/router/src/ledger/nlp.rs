@@ -14,8 +14,8 @@ use rusqlite::params;
 use spacy_rs::routing::RoutingSignal;
 
 use crate::ledger::LedgerError;
-use crate::node_store::new_node;
 use crate::node_store::ContentNodeStore;
+use crate::node_store::new_node;
 use crate::pipeline_types::NlpConfidenceSummary;
 
 /// The metadata `kind` discriminator for parse nodes.

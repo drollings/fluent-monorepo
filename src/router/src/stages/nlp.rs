@@ -251,14 +251,14 @@ impl NlpStage {
                 // persist the vocab after each parse so newly interned lemmas
                 // (from annotation) survive restarts. Best-effort — a failed
                 // write only logs.
-                if let Some(path) = &self.strings_path {
-                    if let Err(e) = self.pipeline.persist_strings(path) {
-                        tracing::warn!(
-                            target: "router.nlp",
-                            error = %e,
-                            "string store persist failed",
-                        );
-                    }
+                if let Some(path) = &self.strings_path
+                    && let Err(e) = self.pipeline.persist_strings(path)
+                {
+                    tracing::warn!(
+                        target: "router.nlp",
+                        error = %e,
+                        "string store persist failed",
+                    );
                 }
                 let signals = spacy_rs::routing::extract_routing_signals(&doc);
                 if signals.is_empty() {

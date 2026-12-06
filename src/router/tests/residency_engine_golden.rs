@@ -118,10 +118,8 @@ fn normalize_models(models: &mut [Value]) {
 /// separately by the eviction-order tests).
 fn normalize_onnx_last_used(entry: &mut Value) {
     let is_onnx = entry["runtime"].as_str() == Some("onnx");
-    if is_onnx {
-        if let Value::Object(obj) = entry {
-            obj.insert("last_used".into(), Value::Number(0.into()));
-        }
+    if is_onnx && let Value::Object(obj) = entry {
+        obj.insert("last_used".into(), Value::Number(0.into()));
     }
 }
 

@@ -38,10 +38,10 @@ use vector_search::hnsw::AdaptiveHnsw;
 use vector_search::math::knn_brute_force;
 
 use crate::ledger::annotations::AnnotationStore;
-use crate::ledger::correction_index::{upsert_correction_row, CorrectionRow};
+use crate::ledger::correction_index::{CorrectionRow, upsert_correction_row};
 use crate::ledger::{
-    CompactionStrategy, LedgerEntry, LedgerError, RecencyCompaction, LAZY_LOD_RANGE,
-    LOD0_FULL_TEXT, LOD5_LABEL,
+    CompactionStrategy, LAZY_LOD_RANGE, LOD0_FULL_TEXT, LOD5_LABEL, LedgerEntry, LedgerError,
+    RecencyCompaction,
 };
 use crate::ledger_guard::scrub_for_ledger;
 use crate::summarization::Summarizer;
@@ -134,8 +134,7 @@ const MAX_QA_ENTRIES: usize = 2000;
 pub const LLM_OVERLAY_META_KEY: &str = "llm_overlay";
 
 /// The system prompt for the one-call LLM enrichment overlay.
-const LLM_OVERLAY_SYSTEM_PROMPT: &str =
-    "Write one concise sentence summarizing the user's message for later retrieval. \
+const LLM_OVERLAY_SYSTEM_PROMPT: &str = "Write one concise sentence summarizing the user's message for later retrieval. \
      Reply with only the summary text, no labels.";
 
 impl ContentNodeStore {
@@ -282,27 +281,27 @@ impl ContentNodeStore {
     /// `overlay_pending` so the backfill stays O(pending) (Plan B F1).
     fn enqueue_if_needs_overlay(&self, node_id: NodeId) {
         let sender = lock(&self.overlay_events).clone();
-        if let Some(sender) = sender {
-            if self.needs_overlay(node_id) {
-                // Track pending before the try_send so a full channel still
-                // leaves the node in the pending set for the next backfill.
-                lock_write(&self.overlay_pending).insert(node_id);
-                match sender.try_send(node_id) {
-                    Ok(()) => {}
-                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                        tracing::debug!(
-                            target: "router.ledger.overlay",
-                            node_id = node_id.as_int(),
-                            "overlay feed full - skipping sync enqueue",
-                        );
-                    }
-                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                        tracing::warn!(
-                            target: "router.ledger.overlay",
-                            node_id = node_id.as_int(),
-                            "overlay feed closed - skipping sync enqueue",
-                        );
-                    }
+        if let Some(sender) = sender
+            && self.needs_overlay(node_id)
+        {
+            // Track pending before the try_send so a full channel still
+            // leaves the node in the pending set for the next backfill.
+            lock_write(&self.overlay_pending).insert(node_id);
+            match sender.try_send(node_id) {
+                Ok(()) => {}
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    tracing::debug!(
+                        target: "router.ledger.overlay",
+                        node_id = node_id.as_int(),
+                        "overlay feed full - skipping sync enqueue",
+                    );
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                    tracing::warn!(
+                        target: "router.ledger.overlay",
+                        node_id = node_id.as_int(),
+                        "overlay feed closed - skipping sync enqueue",
+                    );
                 }
             }
         }
@@ -571,24 +570,24 @@ impl ContentNodeStore {
     /// `enqueue_with_credit`, and the next boot backfill catches stragglers).
     fn enqueue_if_needs_tier(&self, node_id: NodeId) {
         let sender = lock(&self.tier_events).clone();
-        if let Some(sender) = sender {
-            if self.needs_tier(node_id) {
-                match sender.try_send(node_id) {
-                    Ok(()) => {}
-                    Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                        tracing::debug!(
-                            target: "router.ledger.tier",
-                            node_id = node_id.as_int(),
-                            "tier feed full - skipping sync enqueue",
-                        );
-                    }
-                    Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                        tracing::warn!(
-                            target: "router.ledger.tier",
-                            node_id = node_id.as_int(),
-                            "tier feed closed - skipping sync enqueue",
-                        );
-                    }
+        if let Some(sender) = sender
+            && self.needs_tier(node_id)
+        {
+            match sender.try_send(node_id) {
+                Ok(()) => {}
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    tracing::debug!(
+                        target: "router.ledger.tier",
+                        node_id = node_id.as_int(),
+                        "tier feed full - skipping sync enqueue",
+                    );
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
+                    tracing::warn!(
+                        target: "router.ledger.tier",
+                        node_id = node_id.as_int(),
+                        "tier feed closed - skipping sync enqueue",
+                    );
                 }
             }
         }
@@ -727,11 +726,7 @@ impl ContentNodeStore {
                     let failed = [OverlayKind::Spacy, OverlayKind::Embedding, OverlayKind::Llm]
                         .iter()
                         .all(|k| guard.overlay(*k).status == OverlayStatus::Failed);
-                    if needs && !failed {
-                        Some(id)
-                    } else {
-                        None
-                    }
+                    if needs && !failed { Some(id) } else { None }
                 })
                 .collect()
         };
@@ -1010,11 +1005,11 @@ impl ContentNodeStore {
     /// initializing the index if the threshold has been crossed.
     fn sync_hnsw_insert(&self, node_id: NodeId, embedding: &[f32]) {
         // If already built, just insert.
-        if let Some(hnsw) = lock_read(&self.hnsw).clone() {
-            if hnsw.is_built() {
-                hnsw.insert(node_id.as_int(), embedding);
-                return;
-            }
+        if let Some(hnsw) = lock_read(&self.hnsw).clone()
+            && hnsw.is_built()
+        {
+            hnsw.insert(node_id.as_int(), embedding);
+            return;
         }
         // Not built — check if we should build now.
         let len = lock_read(&self.nodes).len();
@@ -1332,11 +1327,11 @@ impl ContentNodeStore {
         let mut demoted = Vec::new();
         for (node, lod) in nodes.iter().zip(lods) {
             let current = node.active_lod.unwrap_or(LOD0_FULL_TEXT);
-            if lod > current {
-                if let Some(id) = node.id {
-                    self.set_active_lod(id, lod)?;
-                    demoted.push(id);
-                }
+            if lod > current
+                && let Some(id) = node.id
+            {
+                self.set_active_lod(id, lod)?;
+                demoted.push(id);
             }
         }
         Ok(demoted)
@@ -1469,21 +1464,21 @@ impl ContentNodeStore {
             // A concurrent unload can clear the index between the dispatch
             // check and this clone; a missing index degrades to the
             // brute-force path below instead of panicking.
-            if let Some(hnsw) = lock_read(&self.hnsw).clone() {
-                if let Some(neighbours) = vector_search::hnsw::hnsw_lookup(&hnsw, embedding, k) {
-                    let mut results = Vec::with_capacity(neighbours.len());
-                    for (raw, distance) in neighbours {
-                        let node_id = NodeId::from_int(raw);
-                        let name = self.snapshot(node_id).map(|n| n.name).unwrap_or_default();
-                        results.push(KnnHit {
-                            node_id,
-                            distance,
-                            name,
-                        });
-                    }
-                    if !results.is_empty() {
-                        return results;
-                    }
+            if let Some(hnsw) = lock_read(&self.hnsw).clone()
+                && let Some(neighbours) = vector_search::hnsw::hnsw_lookup(&hnsw, embedding, k)
+            {
+                let mut results = Vec::with_capacity(neighbours.len());
+                for (raw, distance) in neighbours {
+                    let node_id = NodeId::from_int(raw);
+                    let name = self.snapshot(node_id).map(|n| n.name).unwrap_or_default();
+                    results.push(KnnHit {
+                        node_id,
+                        distance,
+                        name,
+                    });
+                }
+                if !results.is_empty() {
+                    return results;
                 }
             }
         }

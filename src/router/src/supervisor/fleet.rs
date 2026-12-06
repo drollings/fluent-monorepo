@@ -1,19 +1,19 @@
 //! The supervisor process: one managed server per managed model.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use common_core::registry::ConcurrentRegistry;
 
 use crate::config::RouterConfig;
 
+use super::ManagedServer;
 use super::adopt;
 use super::spec::{
-    build_shared_client, free_port, resolve_llama_server, LlamaServerSpec, LLAMA_SERVER_ENV,
+    LLAMA_SERVER_ENV, LlamaServerSpec, build_shared_client, free_port, resolve_llama_server,
 };
-use super::ManagedServer;
 
 /// The supervisor: one [`ManagedServer`] per managed model.
 pub struct LlamaServerSupervisor {

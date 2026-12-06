@@ -13,7 +13,7 @@ use crate::pipeline_types::{
     PiiVerdict, PipelineStage, StageDecision, StageDecisionProducer, StageMetadata, StageVerdict,
 };
 use crate::stages::common::extract_user_message;
-use crate::target_match::{resolve_route_to_target, RoleExpansion};
+use crate::target_match::{RoleExpansion, resolve_route_to_target};
 
 static COMMAND_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[/.,](\w[\w-]*)(?:\s+(.*))?$").unwrap());
@@ -271,120 +271,120 @@ impl DeterministicPreFilter {
 
         tracing::debug!(target: "router.pipeline.stage1", input_len = input.len(), "deterministic pre-filter");
 
-        if self.commands_enabled {
-            if let Some(captures) = COMMAND_RE.captures(trimmed) {
-                let cmd = captures.get(1).map_or("", |m| m.as_str());
-                let args: Vec<String> = captures
-                    .get(2)
-                    .map(|m| m.as_str().split_whitespace().map(String::from).collect())
-                    .unwrap_or_default();
+        if self.commands_enabled
+            && let Some(captures) = COMMAND_RE.captures(trimmed)
+        {
+            let cmd = captures.get(1).map_or("", |m| m.as_str());
+            let args: Vec<String> = captures
+                .get(2)
+                .map(|m| m.as_str().split_whitespace().map(String::from).collect())
+                .unwrap_or_default();
 
-                tracing::info!(target: "router.pipeline.stage1", command = %cmd, args = ?args, "command detected");
+            tracing::info!(target: "router.pipeline.stage1", command = %cmd, args = ?args, "command detected");
 
-                if let Some(handler) = self.command_registry.get(cmd) {
-                    match handler(&args) {
-                        Ok(result) => {
-                            tracing::info!(target: "router.pipeline.stage1", command = %cmd, "command dispatched");
-                            crate::audit::AuditRecord::filter(
-                                PipelineStage::DeterministicPreFilter,
-                                "command_dispatched",
-                                Some(cmd),
-                            )
-                            .emit();
-                            let mut metadata = StageMetadata::default();
-                            metadata.set_command_result(&result);
-                            metadata.insert("command", serde_json::Value::String(cmd.into()));
-                            return Ok((
-                                "command_dispatched".into(),
-                                StageDecision {
-                                    stage: PipelineStage::DeterministicPreFilter,
-                                    verdict: StageVerdict::Rejected,
-                                    score: Some(1.0),
-                                    reason: format!("command '{cmd}' executed deterministically"),
-                                    latency_ms: 0,
-                                    metadata: metadata.into_value(),
-                                },
-                                None,
-                            ));
-                        }
-                        Err(e) => {
-                            tracing::warn!(target: "router.pipeline.stage1", command = %cmd, error = %e, "command handler error");
-                            crate::audit::emit(
-                                "filter",
-                                serde_json::json!({
-                                    "stage": "deterministic",
-                                    "verdict": "command_error",
-                                    "command": cmd,
-                                    "error": e,
-                                }),
-                            );
-                            return Ok((
-                                "command_error".into(),
-                                StageDecision {
-                                    stage: PipelineStage::DeterministicPreFilter,
-                                    verdict: StageVerdict::Rejected,
-                                    score: Some(1.0),
-                                    reason: format!("command '{cmd}' parse error: {e}"),
-                                    latency_ms: 0,
-                                    metadata: serde_json::json!({}),
-                                },
-                                None,
-                            ));
-                        }
+            if let Some(handler) = self.command_registry.get(cmd) {
+                match handler(&args) {
+                    Ok(result) => {
+                        tracing::info!(target: "router.pipeline.stage1", command = %cmd, "command dispatched");
+                        crate::audit::AuditRecord::filter(
+                            PipelineStage::DeterministicPreFilter,
+                            "command_dispatched",
+                            Some(cmd),
+                        )
+                        .emit();
+                        let mut metadata = StageMetadata::default();
+                        metadata.set_command_result(&result);
+                        metadata.insert("command", serde_json::Value::String(cmd.into()));
+                        return Ok((
+                            "command_dispatched".into(),
+                            StageDecision {
+                                stage: PipelineStage::DeterministicPreFilter,
+                                verdict: StageVerdict::Rejected,
+                                score: Some(1.0),
+                                reason: format!("command '{cmd}' executed deterministically"),
+                                latency_ms: 0,
+                                metadata: metadata.into_value(),
+                            },
+                            None,
+                        ));
+                    }
+                    Err(e) => {
+                        tracing::warn!(target: "router.pipeline.stage1", command = %cmd, error = %e, "command handler error");
+                        crate::audit::emit(
+                            "filter",
+                            serde_json::json!({
+                                "stage": "deterministic",
+                                "verdict": "command_error",
+                                "command": cmd,
+                                "error": e,
+                            }),
+                        );
+                        return Ok((
+                            "command_error".into(),
+                            StageDecision {
+                                stage: PipelineStage::DeterministicPreFilter,
+                                verdict: StageVerdict::Rejected,
+                                score: Some(1.0),
+                                reason: format!("command '{cmd}' parse error: {e}"),
+                                latency_ms: 0,
+                                metadata: serde_json::json!({}),
+                            },
+                            None,
+                        ));
                     }
                 }
+            }
 
-                // Check filter engine for commands that matched pattern
-                let filter_ctx = FilterContext::pipeline(trimmed.to_string());
-                if let Some(FilterDecision::HardReject { pattern, message }) =
-                    self.filter_engine.evaluate(&filter_ctx)
-                {
-                    tracing::info!(target: "router.pipeline.stage1", pattern = %pattern, "hard reject on command");
-                    crate::audit::emit(
-                        "filter",
-                        serde_json::json!({
-                            "stage": "deterministic",
-                            "verdict": "hard_reject",
-                            "pattern": pattern,
-                            "message": message,
-                        }),
-                    );
-                    return Ok((
-                        "rejected".into(),
-                        StageDecision {
-                            stage: PipelineStage::DeterministicPreFilter,
-                            verdict: StageVerdict::Rejected,
-                            score: Some(1.0),
-                            reason: format!("pattern match '{pattern}': {message}"),
-                            latency_ms: 0,
-                            metadata: serde_json::json!({ "blacklist": pattern, "http_code": 422 }),
-                        },
-                        None,
-                    ));
-                }
-
-                tracing::info!(target: "router.pipeline.stage1", command = %cmd, "unknown command rejected");
+            // Check filter engine for commands that matched pattern
+            let filter_ctx = FilterContext::pipeline(trimmed.to_string());
+            if let Some(FilterDecision::HardReject { pattern, message }) =
+                self.filter_engine.evaluate(&filter_ctx)
+            {
+                tracing::info!(target: "router.pipeline.stage1", pattern = %pattern, "hard reject on command");
                 crate::audit::emit(
                     "filter",
                     serde_json::json!({
                         "stage": "deterministic",
-                        "verdict": "unknown_command",
-                        "command": cmd,
+                        "verdict": "hard_reject",
+                        "pattern": pattern,
+                        "message": message,
                     }),
                 );
                 return Ok((
-                    "unknown_command".into(),
+                    "rejected".into(),
                     StageDecision {
                         stage: PipelineStage::DeterministicPreFilter,
                         verdict: StageVerdict::Rejected,
                         score: Some(1.0),
-                        reason: format!("unknown command: '{cmd}'"),
+                        reason: format!("pattern match '{pattern}': {message}"),
                         latency_ms: 0,
-                        metadata: serde_json::json!({}),
+                        metadata: serde_json::json!({ "blacklist": pattern, "http_code": 422 }),
                     },
                     None,
                 ));
             }
+
+            tracing::info!(target: "router.pipeline.stage1", command = %cmd, "unknown command rejected");
+            crate::audit::emit(
+                "filter",
+                serde_json::json!({
+                    "stage": "deterministic",
+                    "verdict": "unknown_command",
+                    "command": cmd,
+                }),
+            );
+            return Ok((
+                "unknown_command".into(),
+                StageDecision {
+                    stage: PipelineStage::DeterministicPreFilter,
+                    verdict: StageVerdict::Rejected,
+                    score: Some(1.0),
+                    reason: format!("unknown command: '{cmd}'"),
+                    latency_ms: 0,
+                    metadata: serde_json::json!({}),
+                },
+                None,
+            ));
         }
 
         // Run filter engine on the input

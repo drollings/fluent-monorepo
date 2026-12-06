@@ -198,8 +198,14 @@ fn adapter_field_override_set_then_get() {
     let mut adapter = ComponentAdapter::new(Arc::new(host))
         .with_field_overrides(HashMap::from([("port".to_string(), "8079".to_string())]));
     assert_eq!(adapter.get_field("port").unwrap(), "8079");
+    // A validated write clears the stale override: the inner is
+    // authoritative afterwards. This host stores nothing, so reads fall
+    // through to its canonical answer (`NotFound`), not the input spelling.
     adapter.set_field("port", "9090").unwrap();
-    assert_eq!(adapter.get_field("port").unwrap(), "9090");
+    assert!(matches!(
+        adapter.get_field("port"),
+        Err(FieldError::NotFound(_))
+    ));
 }
 
 #[test]

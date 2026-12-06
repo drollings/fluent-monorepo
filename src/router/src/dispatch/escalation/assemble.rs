@@ -167,11 +167,7 @@ impl Decomposer for BackendDecomposer {
 /// task), matching the historical behavior.
 pub(super) fn parse_subtask_array(raw: &str) -> Option<Vec<String>> {
     let arr = parse_typed::<Vec<String>>(raw, &serde_json::Value::Null, |_| {}).ok()?;
-    if arr.is_empty() {
-        None
-    } else {
-        Some(arr)
-    }
+    if arr.is_empty() { None } else { Some(arr) }
 }
 
 /// Render a session's completed steps as ledger text for the turnover

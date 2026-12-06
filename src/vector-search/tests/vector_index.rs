@@ -84,10 +84,10 @@ fn ann_calibration_control_50_unrelated_queries_must_not_fire_high_confidence() 
     for q in 0..50 {
         let query = random_embedding(dim, 1_000_000 + q as u64 * 12345);
         let hits = index.search(&query, 1);
-        if let Some((_, score)) = hits.first() {
-            if *score > 0.9 {
-                false_high += 1;
-            }
+        if let Some((_, score)) = hits.first()
+            && *score > 0.9
+        {
+            false_high += 1;
         }
     }
     assert_eq!(

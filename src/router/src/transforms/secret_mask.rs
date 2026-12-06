@@ -2,7 +2,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::transforms::{rewrite_text_messages, TransformError, TransformStrategy};
+use crate::transforms::{TransformError, TransformStrategy, rewrite_text_messages};
 use fluent_types::openai_wire::RouterRequest;
 
 // NOTE (M6.2 disposition): deliberately NOT unified with

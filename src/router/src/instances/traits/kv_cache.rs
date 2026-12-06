@@ -109,17 +109,15 @@ impl LlmKVCache for LlamaKVCache {
         // (model, adapter, instance) key and a live identity is known, a
         // known-vs-known difference rejects instead of serving stale KV.
         // Either side unknown degrades to today's existence check.
-        if let (Some(store), Some(expected)) = (&self.store, &self.expected_identity) {
-            if let Ok(record) =
+        if let (Some(store), Some(expected)) = (&self.store, &self.expected_identity)
+            && let Ok(record) =
                 store.retrieve(&self.model_key, self.adapter.as_deref(), &self.instance)
-            {
-                if let Err(e) = record.check_compatible(expected) {
-                    return Err(LlmRuntimeError::NotLoaded(format!(
-                        "snapshot {name} identity rejected for instance {}: {e}",
-                        self.instance
-                    )));
-                }
-            }
+            && let Err(e) = record.check_compatible(expected)
+        {
+            return Err(LlmRuntimeError::NotLoaded(format!(
+                "snapshot {name} identity rejected for instance {}: {e}",
+                self.instance
+            )));
         }
         Ok(())
     }

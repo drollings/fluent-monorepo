@@ -685,3 +685,79 @@ fn confidence_act_rejects_degraded_and_below_bar() {
     degraded.degraded = true;
     assert!(!confidence_act(&degraded, 0.5));
 }
+
+/// One arm with many labels tournaments explicitly: 12 labels chunk
+/// 10+2, winners meet once — exactly 3 model calls, never a silent
+/// extra round. `_many` is the explicit cost choice; one-call `switch`
+/// stays one-call (see `switch_runs_winning_arm`).
+#[test]
+fn switch_many_twelve_labels_costs_three_calls() {
+    use fluent_llm::decision::switch_many;
+    let ask = FlowAsk::ask(0.5);
+    let mut table = VTable::new();
+    for i in 0..12 {
+        let label = format!("A{i}");
+        table = table.arm(
+            [label],
+            handler_fn(|d: Decision| async move { format!("W:{}", d.label) }),
+        );
+    }
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        // Chunk 1 (A0..A9) winner, chunk 2 (A10..A11) winner, final.
+        Ok(choice("A3", 0.9)),
+        Ok(choice("A11", 0.9)),
+        Ok(choice("A11", 0.9)),
+    ]));
+    let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
+    client.decider.decide_backend = Some(backend.clone());
+    let (out, decision) = block_on(switch_many(
+        &client,
+        "st",
+        "pick?",
+        table,
+        &ask,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "W:A11");
+    assert_eq!(decision.expect("decision").label, "A11");
+    assert_eq!(backend.prompts().len(), 3, "two chunks plus final");
+}
+
+/// A faulted rank fails loudly: the first transport error fails the
+/// whole rank, never a silent partial ordering.
+#[test]
+fn rank_score_transport_error_fails_loudly() {
+    use fluent_llm::decision::{QuestionSpec, rank_score};
+    let scale = QuestionSpec::new()
+        .id("s".to_string())
+        .version(1)
+        .kind("score".to_string())
+        .prompt_template("Rate.".to_string())
+        .options_csv("1,2,3,4,5".to_string())
+        .act_threshold(0.5)
+        .review_threshold(0.0)
+        .timeout_ms(1000)
+        .cacheable(false)
+        .build();
+    let err = block_on(rank_score(
+        &client(vec![Err(DecisionError::Unavailable("down".into()))]),
+        &scale,
+        "st",
+        &["item".to_string()],
+        None,
+    ))
+    .expect_err("transport failure fails the rank");
+    assert!(matches!(err, DecisionError::Unavailable(_)));
+}
+
+/// Sticky degradation across rotations is preserved end to end: any
+/// degraded rotation degrades the aggregate the caller merges.
+#[test]
+fn aggregated_rotation_keeps_degraded_sticky() {
+    use fluent_llm::decision::{aggregate_rotations, rotation_agreement};
+    let mut bad = choice("A", 0.7);
+    bad.degraded = true;
+    let merged = aggregate_rotations(&[choice("A", 0.8), bad]).expect("merge");
+    assert!(merged.degraded, "mixed evidence never reads clean");
+    assert!(!rotation_agreement(&[choice("A", 0.8), choice("B", 0.8)]));
+}

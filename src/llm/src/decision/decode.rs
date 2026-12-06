@@ -195,10 +195,10 @@ fn fallback(
             }
         }
     }
-    if let Ok((doc, _)) = fluent_wvr::decode_boundary_typed::<LabelDoc>(text) {
-        if let Some(label) = match_label(doc.label.trim(), candidates) {
-            return downgraded(label, candidates, model, version);
-        }
+    if let Ok((doc, _)) = fluent_wvr::decode_boundary_typed::<LabelDoc>(text)
+        && let Some(label) = match_label(doc.label.trim(), candidates)
+    {
+        return downgraded(label, candidates, model, version);
     }
     Err(DecisionError::Decode(format!(
         "text fallback matched no candidate in {text:?}"

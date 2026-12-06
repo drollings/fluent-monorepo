@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{overlay_params, InstanceProfile, ModelEntry, RoleEntry};
+use super::{InstanceProfile, ModelEntry, RoleEntry, overlay_params};
 use common_core::constants::default_true;
 
 /// A role's run parameters — the `params` block on a `roles` entry.
@@ -157,10 +157,10 @@ impl RoleParams {
         }
         // The max_ctx cap limits the size of num_ctx: a model whose cap
         // sits below its (possibly overridden) window clamps at spawn.
-        if let Some(cap) = out.max_ctx {
-            if out.num_ctx > cap {
-                out.num_ctx = cap;
-            }
+        if let Some(cap) = out.max_ctx
+            && out.num_ctx > cap
+        {
+            out.num_ctx = cap;
         }
         out
     }
@@ -246,10 +246,10 @@ fn expand_instance_map(merged: &HashMap<String, InstanceProfile>) -> Vec<Instanc
             // A profile whose `max_ctx` cap sits below its `num_ctx` is
             // clamped at materialization; absent cap (the default) is a
             // no-op — byte-identical to today's profiles.
-            if let Some(cap) = p.max_ctx {
-                if cap < p.num_ctx {
-                    p.num_ctx = cap;
-                }
+            if let Some(cap) = p.max_ctx
+                && cap < p.num_ctx
+            {
+                p.num_ctx = cap;
             }
             // One-shot profiles (the default) never carry multi-step
             // state: a `resume: true` on them is inapplicable, forced
@@ -296,10 +296,10 @@ pub(crate) fn role_window_templates(
         let over = entry.role_params.as_ref().and_then(|o| o.get(name));
         let cap = over.and_then(|o| o.max_ctx).or(entry.max_ctx);
         let mut num_ctx = role.params.num_ctx;
-        if let Some(c) = cap {
-            if c < num_ctx {
-                num_ctx = c;
-            }
+        if let Some(c) = cap
+            && c < num_ctx
+        {
+            num_ctx = c;
         }
         out.insert(
             name.clone(),

@@ -184,10 +184,10 @@ async fn supervisor_boot_rewrite_and_on_demand_residency() {
     // Boot-time endpoint rewrite (mirrors the coral-router binary's boot loop):
     // every managed model's endpoint is rewritten to its spawned server.
     for key in sup.model_keys() {
-        if let Some(server) = sup.server_for(&key) {
-            if let Some(entry) = config.models.get_mut(&key) {
-                entry.endpoint = format!("{}/v1/chat/completions", server.base_url());
-            }
+        if let Some(server) = sup.server_for(&key)
+            && let Some(entry) = config.models.get_mut(&key)
+        {
+            entry.endpoint = format!("{}/v1/chat/completions", server.base_url());
         }
     }
 

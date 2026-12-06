@@ -54,7 +54,7 @@
 //! Repaired output is *recovered, not pristine*: always prefer a strict parse,
 //! and treat a successful repair as a signal to inspect, not as clean input.
 
-use crate::coerce::{escaped_char, literal_kind, LiteralKind};
+use crate::coerce::{LiteralKind, escaped_char, literal_kind};
 use crate::{WvrDescribable, WvrFieldAccess};
 
 /// A minimal schema for member recognition: the declared field names of a
@@ -270,15 +270,15 @@ fn walk(raw: &str, opts: &BoundaryOptions) -> (String, Vec<(String, String)>) {
                 in_string = false;
                 if let Some((ks, ke)) = key_slice.take() {
                     let key: String = chars[ks..ke].iter().collect();
-                    if let Some(schema) = opts.schema {
-                        if schema.field_names.contains(&key.as_str()) {
-                            let mut j = i + 1;
-                            while j < n && chars[j].is_whitespace() {
-                                j += 1;
-                            }
-                            if j < n && matches!(chars[j], ':' | '=') {
-                                push_member(&chars, &mut members, &key, j + 1);
-                            }
+                    if let Some(schema) = opts.schema
+                        && schema.field_names.contains(&key.as_str())
+                    {
+                        let mut j = i + 1;
+                        while j < n && chars[j].is_whitespace() {
+                            j += 1;
+                        }
+                        if j < n && matches!(chars[j], ':' | '=') {
+                            push_member(&chars, &mut members, &key, j + 1);
                         }
                     }
                 }
@@ -334,21 +334,21 @@ fn walk(raw: &str, opts: &BoundaryOptions) -> (String, Vec<(String, String)>) {
                         sq_escaped = true;
                     } else if ch == '\'' {
                         out.push('"');
-                        if let Some(ks) = ks {
-                            if let Some(schema) = schema {
-                                // Candidate key: resolved now that the string
-                                // closed, when a separator follows.
-                                let name: String = chars[ks..i].iter().collect();
-                                let mut j = i + 1;
-                                while j < n && chars[j].is_whitespace() {
-                                    j += 1;
-                                }
-                                if j < n
-                                    && matches!(chars[j], ':' | '=')
-                                    && schema.field_names.contains(&name.as_str())
-                                {
-                                    push_member(&chars, &mut members, &name, j + 1);
-                                }
+                        if let Some(ks) = ks
+                            && let Some(schema) = schema
+                        {
+                            // Candidate key: resolved now that the string
+                            // closed, when a separator follows.
+                            let name: String = chars[ks..i].iter().collect();
+                            let mut j = i + 1;
+                            while j < n && chars[j].is_whitespace() {
+                                j += 1;
+                            }
+                            if j < n
+                                && matches!(chars[j], ':' | '=')
+                                && schema.field_names.contains(&name.as_str())
+                            {
+                                push_member(&chars, &mut members, &name, j + 1);
                             }
                         }
                         closed = true;
@@ -454,10 +454,11 @@ fn walk(raw: &str, opts: &BoundaryOptions) -> (String, Vec<(String, String)>) {
                     out.push('"');
                     out.push_str(&ident);
                     out.push('"');
-                    if let Some(schema) = opts.schema {
-                        if schema.field_names.contains(&ident.as_str()) && depth <= 1 {
-                            push_member(&chars, &mut members, &ident, j + 1);
-                        }
+                    if let Some(schema) = opts.schema
+                        && schema.field_names.contains(&ident.as_str())
+                        && depth <= 1
+                    {
+                        push_member(&chars, &mut members, &ident, j + 1);
                     }
                     i = j;
                     continue;

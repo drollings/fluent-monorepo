@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Three independent, composable guardrails for long-running operations.
@@ -38,10 +38,10 @@ impl WatchdogSet {
             return Some(event);
         }
 
-        if let Some(item) = item {
-            if let Some(event) = self.repetition.check(item) {
-                return Some(event);
-            }
+        if let Some(item) = item
+            && let Some(event) = self.repetition.check(item)
+        {
+            return Some(event);
         }
 
         None

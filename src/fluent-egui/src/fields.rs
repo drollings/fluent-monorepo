@@ -949,7 +949,7 @@ fn number_range(field: &SchemaField) -> Option<std::ops::RangeInclusive<f64>> {
 /// from the ambient visuals so it follows the theme with no color of its
 /// own. A click flips the value; anything else leaves it alone.
 fn paint_switch(row: &mut egui::Ui, value: &mut bool) -> egui::Response {
-    use egui::{pos2, Color32, Sense, Stroke, Vec2};
+    use egui::{Color32, Sense, Stroke, Vec2, pos2};
     let desired = Vec2::new(30.0, 16.0);
     let (rect, mut response) = row.allocate_exact_size(desired, Sense::click());
     if response.clicked() {
@@ -1011,11 +1011,7 @@ fn matching_option_indices(corpus: &[String], query: &str) -> Vec<usize> {
         .filter(|(_, option)| option.contains(&query))
         .map(|(index, _)| index)
         .collect();
-    if hits.is_empty() {
-        all
-    } else {
-        hits
-    }
+    if hits.is_empty() { all } else { hits }
 }
 
 /// A dropdown over the schema's option set. A current value outside the set

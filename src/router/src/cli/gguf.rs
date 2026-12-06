@@ -627,10 +627,10 @@ pub fn needs_rescan(gguf_dir: &Path) -> bool {
         return true;
     }
     let current = mtime_snapshot(file_mtime(gguf_dir));
-    if let Some(parent) = data.get("parent_mtime").and_then(Value::as_f64) {
-        if parent > 0.0 {
-            return current > parent;
-        }
+    if let Some(parent) = data.get("parent_mtime").and_then(Value::as_f64)
+        && parent > 0.0
+    {
+        return current > parent;
     }
     if let Some(newest) = data.get("newest_mtime").and_then(Value::as_f64) {
         return newest > 0.0 && current > newest;
@@ -660,10 +660,10 @@ pub fn load_gguf_cache(gguf_dir: &Path) -> Option<GgufCache> {
 pub fn write_gguf_cache(gguf_dir: &Path, cache: &mut GgufCache) {
     let mut last = 0.0f64;
     for _ in 0..8 {
-        if let Ok(text) = serde_json::to_string_pretty(cache) {
-            if std::fs::write(cache_path(gguf_dir), text).is_err() {
-                return;
-            }
+        if let Ok(text) = serde_json::to_string_pretty(cache)
+            && std::fs::write(cache_path(gguf_dir), text).is_err()
+        {
+            return;
         }
         let now = mtime_snapshot(file_mtime(gguf_dir));
         cache.parent_mtime = now;
@@ -719,13 +719,13 @@ pub fn resolve_model(gguf_dir: &Path, model_name: &str) -> Option<GgufEntry> {
         return Some(e.clone());
     }
     // Single-component name with no matching directory: try `library/<name>`.
-    if !base.contains('/') && !gguf_dir.join(base).exists() {
-        if let Some(e) = entries
+    if !base.contains('/')
+        && !gguf_dir.join(base).exists()
+        && let Some(e) = entries
             .iter()
             .find(|e| e.name == library_base && (tag.is_empty() || e.tag == tag))
-        {
-            return Some(e.clone());
-        }
+    {
+        return Some(e.clone());
     }
     None
 }

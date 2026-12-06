@@ -27,10 +27,10 @@ use fluent_wvr::wvr_component_downcast_ref;
 use crate::config::ThemeConfig;
 use crate::error::EguiError;
 use crate::feed::PaneHandle;
-use crate::fields::{paint_tabbed_schema_fields_compact, FieldEdits, SchemaField, SettingsTab};
+use crate::fields::{FieldEdits, SchemaField, SettingsTab, paint_tabbed_schema_fields_compact};
 use crate::paint::{
-    eye_icon_geom, hex_bolt_icon_geom, paint_eye_icon, paint_hex_bolt_icon, resolve_color,
-    state_layer, ACTION_PILL_PX, HOVER_FRAC, MODAL_CORNER_PX, PRESS_FRAC,
+    ACTION_PILL_PX, HOVER_FRAC, MODAL_CORNER_PX, PRESS_FRAC, eye_icon_geom, hex_bolt_icon_geom,
+    paint_eye_icon, paint_hex_bolt_icon, resolve_color, state_layer,
 };
 use crate::plan::PanePlan;
 use crate::style::IndicatorStyle;

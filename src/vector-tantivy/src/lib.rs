@@ -53,7 +53,11 @@ impl TantivyTextIndex {
         (builder.build(), id_field, text_field)
     }
 
-    fn assemble(index: &Index, id_field: Field, text_field: Field) -> Result<Self, TantivyIndexError> {
+    fn assemble(
+        index: &Index,
+        id_field: Field,
+        text_field: Field,
+    ) -> Result<Self, TantivyIndexError> {
         let writer = index.writer(50_000_000)?;
         let reader = index
             .reader_builder()

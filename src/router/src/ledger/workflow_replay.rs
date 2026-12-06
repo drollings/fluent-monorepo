@@ -32,7 +32,7 @@ use fluent_dag::target::{Target, TargetRegistry};
 use fluent_types::{AnnotationClaim, ContentHash, ContentNode, ProvenanceTier};
 use serde::{Deserialize, Serialize};
 
-use super::workflow_store::{gated_insert_allowed, WorkflowEntry, WorkflowStore};
+use super::workflow_store::{WorkflowEntry, WorkflowStore, gated_insert_allowed};
 
 /// Calibration date for the replay-gate numbers below (M14-CAL): the
 /// held-out synthetic traffic the threshold + reuse curves were measured on.
@@ -348,8 +348,7 @@ impl WorkflowReplay {
         {
             return Ok(Resolution::Replayed(replayed));
         }
-        let fresh =
-            fluent_wvr::ladder::first_accept_in_order(fresh_rungs, run, stop).await?;
+        let fresh = fluent_wvr::ladder::first_accept_in_order(fresh_rungs, run, stop).await?;
         Ok(Resolution::Fresh(fresh))
     }
 
@@ -692,10 +691,11 @@ fn build_target_dag(steps: &[RecordedStep]) -> Option<Vec<Target>> {
             if step.provides.iter().any(|o| o == name) {
                 continue;
             }
-            if let Some(&p) = provider.get(name.as_str()) {
-                if p != i && !deps.contains(&steps[p].step_id) {
-                    deps.push(steps[p].step_id.clone());
-                }
+            if let Some(&p) = provider.get(name.as_str())
+                && p != i
+                && !deps.contains(&steps[p].step_id)
+            {
+                deps.push(steps[p].step_id.clone());
             }
         }
         if graph

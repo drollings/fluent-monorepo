@@ -56,14 +56,31 @@ pub struct FeedConfig {
 }
 
 impl FeedConfig {
-    /// Refuse degenerate sizing before any channel is created: a zero
-    /// `queue_capacity` would build an `mpsc` channel that can never
-    /// carry an item.
+    /// Refuse degenerate sizing before any channel is created.
+    ///
+    /// Every bound feeds a loop or a channel that a zero would stall:
+    /// `queue_capacity` (channel slots), `credit_limit` (initial sender
+    /// budget — zero blocks the first send forever), `credit_more_after`
+    /// (refill threshold — zero divides the credit protocol),
+    /// `max_concurrent` (JoinSet window — zero never drains),
+    /// `batch_size` (drain batch — zero never advances).
+    /// `poll_interval_ms` may be zero (it just polls without waiting).
     pub fn validate(&self) -> Result<(), crate::pool::CapacityError> {
-        if self.queue_capacity == 0 {
+        for (what, got) in [
+            ("feed queue", self.queue_capacity),
+            ("feed credit", self.credit_limit),
+            ("feed credit refill", self.credit_more_after),
+            ("feed concurrency", self.max_concurrent),
+            ("feed batch", self.batch_size),
+        ] {
+            if got == 0 {
+                return Err(crate::pool::CapacityError { what, got });
+            }
+        }
+        if self.credit_more_after > self.credit_limit {
             return Err(crate::pool::CapacityError {
-                what: "feed",
-                got: self.queue_capacity,
+                what: "feed credit refill exceeds credit limit",
+                got: self.credit_more_after,
             });
         }
         Ok(())
@@ -128,22 +145,37 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
     ///
     /// Panics on a zero `queue_capacity`: the bounded channel would never
     /// carry an item, stalling producers at creation time instead.
+    /// Prefer [`try_new`](Self::try_new) when the capacity comes from
+    /// configuration or arithmetic rather than a literal.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(runtime: Arc<dyn WvrRuntime>, config: FeedConfig, handler: F) -> Self
     where
         F: Fn(Item) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        config
-            .validate()
-            .unwrap_or_else(|refused| panic!("{refused}"));
+        Self::try_new(runtime, config, handler).unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`new`](Self::new): zero `queue_capacity` is a typed
+    /// [`CapacityError`](crate::pool::CapacityError), never a stalled producer.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn try_new<F, Fut>(
+        runtime: Arc<dyn WvrRuntime>,
+        config: FeedConfig,
+        handler: F,
+    ) -> Result<Self, crate::pool::CapacityError>
+    where
+        F: Fn(Item) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        config.validate()?;
         let handler: Handler<Item> = Arc::new(move |item| Box::pin(handler(item)));
         let (sender, receiver) = mpsc::channel(config.queue_capacity);
-        let (credit, credit_receiver) = flow::new(CreditSpec {
+        let (credit, credit_receiver) = flow::try_new(CreditSpec {
             initial: config.credit_limit,
             more_after: config.credit_more_after,
-        });
-        Self {
+        })?;
+        Ok(Self {
             runtime,
             config,
             handler,
@@ -153,16 +185,25 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
             credit_receiver,
             draining: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
-        }
+        })
     }
 
     /// The feed's sender; attach it to a producer (e.g. a store's write path)
     /// with the store's event-setter. Cloned, so the caller owns an
     /// independent send handle.
+    ///
+    /// Panics after [`drain`](Self::drain): the channel is gone and there is
+    /// no sender to hand out. Prefer [`try_sender`](Self::try_sender) when
+    /// the drain state is data-dependent rather than a programming error.
     pub fn sender(&self) -> mpsc::Sender<Item> {
-        lock(&self.sender)
-            .clone()
+        self.try_sender()
             .expect("CreditedFeedWorker::sender called after drain")
+    }
+
+    /// Fallible form of [`sender`](Self::sender): `None` after
+    /// [`drain`](Self::drain), never a panic.
+    pub fn try_sender(&self) -> Option<mpsc::Sender<Item>> {
+        lock(&self.sender).clone()
     }
 
     /// Enqueue an item non-blocking. On a full feed it skips with a debug log
@@ -234,9 +275,16 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
     /// `Err(FeedError::FeedClosed)` when the feed is closed (drained).
     pub async fn enqueue_with_credit(&self, item: Item) -> Result<(), FeedError> {
         let sender = lock(&self.sender).clone().ok_or(FeedError::FeedClosed)?;
-        self.credit
-            .send(move || async move { sender.send(item).await.map_err(|_| FeedError::FeedClosed) })
+        let permit = self
+            .credit
+            .acquire_checked()
             .await
+            .map_err(|_| FeedError::FeedClosed)?;
+        let outcome = sender.send(item).await.map_err(|_| FeedError::FeedClosed);
+        if outcome.is_ok() {
+            permit.commit();
+        }
+        outcome
     }
 
     /// Whether the credit-gated producer is currently blocked waiting for a
@@ -259,11 +307,17 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
     /// Start the background drain loop, returning its join handle (the caller
     /// holds it so the worker lives for the process lifetime). Spawned through
     /// the injected `WvrRuntime` — no ambient `tokio::spawn`. Must be called at
-    /// most once.
+    /// most once: a second call panics. Prefer [`try_start`](Self::try_start)
+    /// when double-start is data-dependent rather than a programming error.
     pub fn start(self: &Arc<Self>) -> JoinHandle<()> {
-        let receiver = lock(&self.receiver)
-            .take()
-            .expect("CreditedFeedWorker::start must be called at most once");
+        self.try_start()
+            .expect("CreditedFeedWorker::start must be called at most once")
+    }
+
+    /// Fallible form of [`start`](Self::start): `None` when the worker was
+    /// already started (or drained past the point of handoff), never a panic.
+    pub fn try_start(self: &Arc<Self>) -> Option<JoinHandle<()>> {
+        let receiver = lock(&self.receiver).take()?;
         let this = Arc::clone(self);
         let runtime = Arc::clone(&this.runtime);
         // Ferry the ambient capability set into the background loop: spawn
@@ -273,11 +327,11 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
         let caps = fluent_wvr::capability::CURRENT_CAPS
             .try_with(Clone::clone)
             .unwrap_or_default();
-        runtime.spawn(Box::pin(async move {
+        Some(runtime.spawn(Box::pin(async move {
             fluent_wvr::capability::CURRENT_CAPS
                 .scope(caps, this.run(receiver))
                 .await;
-        }))
+        })))
     }
 
     /// Graceful shutdown: stop accepting new items and let queued items

@@ -173,15 +173,13 @@ impl InstancePool {
                 admitted = manager.load_bytes_for(instance);
                 self.make_room_for(model_key, admitted).await;
             }
-            if !running {
-                if let Err(e) = sup.ensure_running(model_key).await {
-                    tracing::warn!(
-                        target: "router.instances",
-                        model = %model_key,
-                        error = %e,
-                        "on-demand model load failed",
-                    );
-                }
+            if !running && let Err(e) = sup.ensure_running(model_key).await {
+                tracing::warn!(
+                    target: "router.instances",
+                    model = %model_key,
+                    error = %e,
+                    "on-demand model load failed",
+                );
             }
             if let Some(name) = instance {
                 // Open the role's window on the resident server (`<model>:
@@ -203,16 +201,16 @@ impl InstancePool {
             }
             return;
         }
-        if let Some(instance) = instance {
-            if let Err(e) = manager.ensure_instance(instance).await {
-                tracing::warn!(
-                    target: "router.instances",
-                    model = %model_key,
-                    instance = %instance,
-                    error = %e,
-                    "on-demand instance create failed",
-                );
-            }
+        if let Some(instance) = instance
+            && let Err(e) = manager.ensure_instance(instance).await
+        {
+            tracing::warn!(
+                target: "router.instances",
+                model = %model_key,
+                instance = %instance,
+                error = %e,
+                "on-demand instance create failed",
+            );
         }
     }
 
@@ -254,13 +252,13 @@ impl InstancePool {
         if need <= profile.num_ctx {
             return Ok(());
         }
-        if let Some(cap) = profile.max_ctx {
-            if need > cap {
-                return Err(InstanceError::Rejected {
-                    status: 400,
-                    body: format!("instance '{instance}' resize to {need} exceeds max_ctx {cap}"),
-                });
-            }
+        if let Some(cap) = profile.max_ctx
+            && need > cap
+        {
+            return Err(InstanceError::Rejected {
+                status: 400,
+                body: format!("instance '{instance}' resize to {need} exceeds max_ctx {cap}"),
+            });
         }
         tracing::info!(
             target: "router.instances",

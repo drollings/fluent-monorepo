@@ -32,7 +32,7 @@ use std::collections::HashSet;
 
 use fluent_types::InterlinguaId;
 
-use crate::doc::{sentence_spans, Doc};
+use crate::doc::{Doc, sentence_spans};
 use crate::labels::Upos;
 use crate::routing::extract_routing_signals;
 

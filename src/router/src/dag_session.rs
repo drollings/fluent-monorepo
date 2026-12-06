@@ -334,10 +334,10 @@ impl DependencySession {
     pub fn cancel_dependents(&mut self, step_id: &str) {
         let dependents = self.graph.cancel_dependents(&step_id.to_string());
         for dep_id in &dependents {
-            if let Some(step) = self.graph.state_mut(dep_id) {
-                if step.status == StepStatus::Pending || step.status == StepStatus::InProgress {
-                    step.status = StepStatus::Cancelled;
-                }
+            if let Some(step) = self.graph.state_mut(dep_id)
+                && (step.status == StepStatus::Pending || step.status == StepStatus::InProgress)
+            {
+                step.status = StepStatus::Cancelled;
             }
         }
     }
@@ -410,19 +410,18 @@ impl DependencySession {
         // for audit — the primitive does not touch `S`).
         let mut discarded: Vec<String> = Vec::new();
         for step_id in &reset {
-            if let Some(step) = self.graph.state_mut(step_id) {
-                if step.status == StepStatus::Completed
+            if let Some(step) = self.graph.state_mut(step_id)
+                && (step.status == StepStatus::Completed
                     || step.status == StepStatus::Cancelled
-                    || step.status == StepStatus::Failed
-                {
-                    tracing::info!(
-                        session_id = %self.session_id,
-                        step_id = %step_id,
-                        "rewinding step"
-                    );
-                    step.status = StepStatus::Pending;
-                    discarded.push(step_id.clone());
-                }
+                    || step.status == StepStatus::Failed)
+            {
+                tracing::info!(
+                    session_id = %self.session_id,
+                    step_id = %step_id,
+                    "rewinding step"
+                );
+                step.status = StepStatus::Pending;
+                discarded.push(step_id.clone());
             }
         }
 

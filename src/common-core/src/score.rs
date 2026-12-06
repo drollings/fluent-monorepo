@@ -7,11 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Normalize a raw score to a finite value: non-finite (NaN/±Inf) becomes 0.0.
 pub fn normalize_score(raw: f64) -> f64 {
-    if raw.is_finite() {
-        raw
-    } else {
-        0.0
-    }
+    if raw.is_finite() { raw } else { 0.0 }
 }
 
 /// Dot product over the shared prefix (`min(signals, weights)`); empty or
@@ -199,11 +195,11 @@ where
                 let weight = self.weights.get(i).copied().unwrap_or(0.0);
                 route_vector.push((dim.clone(), score));
 
-                if let Some(&(min, max)) = bands.bands.get(dim) {
-                    if score < min || score > max {
-                        matches_all = false;
-                        break;
-                    }
+                if let Some(&(min, max)) = bands.bands.get(dim)
+                    && (score < min || score > max)
+                {
+                    matches_all = false;
+                    break;
                 }
                 total += score * weight;
             }

@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt as _;
 use reqwest::Client;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::ShowFlags;
-use super::{cli_err, sync_preset, TableFormat};
+use super::{TableFormat, cli_err, sync_preset};
 use crate::cli::gguf::{
-    cached_entries, format_relative_time, format_size, quant_name, read_gguf_metadata,
-    resolve_model, scan_gguf_models, GgufEntry,
+    GgufEntry, cached_entries, format_relative_time, format_size, quant_name, read_gguf_metadata,
+    resolve_model, scan_gguf_models,
 };
 use crate::cli::preset::{render_aichat_config, render_litellm_yaml, write_models_preset};
 use crate::cli::tables::{content_widths, render_text_table, terminal_width};
@@ -794,10 +794,10 @@ fn hf_repo_from_base(base: &str) -> &str {
 
 async fn resolve_gguf_url(client: &Client, clean_base: &str, tag: &str) -> String {
     let exact = format!("https://huggingface.co/{clean_base}/resolve/main/{tag}.gguf");
-    if let Ok(resp) = client.head(&exact).send().await {
-        if resp.status().is_success() {
-            return exact;
-        }
+    if let Ok(resp) = client.head(&exact).send().await
+        && resp.status().is_success()
+    {
+        return exact;
     }
     let Some(files) = fetch_hf_json(
         client,
@@ -831,8 +831,8 @@ async fn resolve_gguf_url(client: &Client, clean_base: &str, tag: &str) -> Strin
     if let Some((_, path)) = best {
         return format!("https://huggingface.co/{clean_base}/resolve/main/{path}");
     }
-    if tag == "latest" {
-        if let Some(largest) = files
+    if tag == "latest"
+        && let Some(largest) = files
             .iter()
             .filter(|e| {
                 e.get("path")
@@ -840,11 +840,9 @@ async fn resolve_gguf_url(client: &Client, clean_base: &str, tag: &str) -> Strin
                     .is_some_and(|p| p.ends_with(".gguf"))
             })
             .max_by_key(|e| e.get("size").and_then(Value::as_u64).unwrap_or(0))
-        {
-            if let Some(path) = largest.get("path").and_then(Value::as_str) {
-                return format!("https://huggingface.co/{clean_base}/resolve/main/{path}");
-            }
-        }
+        && let Some(path) = largest.get("path").and_then(Value::as_str)
+    {
+        return format!("https://huggingface.co/{clean_base}/resolve/main/{path}");
     }
     exact
 }
@@ -952,28 +950,25 @@ async fn setup_model_from_hf(client: &Client, clean_base: &str, target_dir: &Pat
         let source = source.as_str();
         if let Some(tok_text) =
             fetch_hf_raw(client, &format!("{source}/raw/main/tokenizer_config.json")).await
+            && let Ok(tok_config) = serde_json::from_str::<Value>(&tok_text)
+            && let Some(template) = tok_config.get("chat_template").and_then(Value::as_str)
         {
-            if let Ok(tok_config) = serde_json::from_str::<Value>(&tok_text) {
-                if let Some(template) = tok_config.get("chat_template").and_then(Value::as_str) {
-                    let tmpl_file = target_dir.join("template.txt");
-                    if !tmpl_file.exists() {
-                        let _ = std::fs::write(&tmpl_file, template);
-                        println!("Wrote template to {}", tmpl_file.display());
-                    }
-                }
+            let tmpl_file = target_dir.join("template.txt");
+            if !tmpl_file.exists() {
+                let _ = std::fs::write(&tmpl_file, template);
+                println!("Wrote template to {}", tmpl_file.display());
             }
         }
         if let Some(cfg_text) =
             fetch_hf_raw(client, &format!("{source}/raw/main/config.json")).await
+            && let Ok(cfg) = serde_json::from_str::<Value>(&cfg_text)
         {
-            if let Ok(cfg) = serde_json::from_str::<Value>(&cfg_text) {
-                let cfg_file = target_dir.join("config.json");
-                if !cfg_file.exists() {
-                    if let Ok(text) = serde_json::to_string_pretty(&cfg) {
-                        let _ = std::fs::write(&cfg_file, text);
-                        println!("Wrote config to {}", cfg_file.display());
-                    }
-                }
+            let cfg_file = target_dir.join("config.json");
+            if !cfg_file.exists()
+                && let Ok(text) = serde_json::to_string_pretty(&cfg)
+            {
+                let _ = std::fs::write(&cfg_file, text);
+                println!("Wrote config to {}", cfg_file.display());
             }
         }
         let lic_file = target_dir.join("LICENSE.txt");

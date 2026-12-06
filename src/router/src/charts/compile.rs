@@ -18,7 +18,7 @@ use fluent_wvr::prelude::WvrComponent;
 
 use crate::charts::stage::ChartPromptStage;
 
-use super::binding::{bind_entities, Bindings, Entity};
+use super::binding::{Bindings, Entity, bind_entities};
 use super::{ChartDef, ChartError, ChartRubric, ChartTarget, DepSpec};
 
 /// A compiled chart target: the executable stage plus the metadata the

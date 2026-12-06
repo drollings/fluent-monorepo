@@ -75,28 +75,26 @@ pub(crate) fn normalize_fleet_role_params(value: &mut serde_json::Value) {
         .and_then(|default| default.get("params"))
         .and_then(|params| params.as_object())
         .cloned()
-    {
-        if let Some(default_role) = value
+        && let Some(default_role) = value
             .as_object_mut()
             .and_then(|root| root.get_mut("roles"))
             .and_then(|roles| roles.as_object_mut())
             .and_then(|roles| roles.get_mut("default"))
             .and_then(|default| default.as_object_mut())
-        {
-            match default_role.get_mut("params") {
-                Some(params) => {
-                    if let Some(fleet_params) = params.as_object_mut() {
-                        for (key, val) in &template_params {
-                            fleet_params.entry(key.clone()).or_insert(val.clone());
-                        }
+    {
+        match default_role.get_mut("params") {
+            Some(params) => {
+                if let Some(fleet_params) = params.as_object_mut() {
+                    for (key, val) in &template_params {
+                        fleet_params.entry(key.clone()).or_insert(val.clone());
                     }
                 }
-                None => {
-                    default_role.insert(
-                        "params".to_string(),
-                        serde_json::Value::Object(template_params),
-                    );
-                }
+            }
+            None => {
+                default_role.insert(
+                    "params".to_string(),
+                    serde_json::Value::Object(template_params),
+                );
             }
         }
     }
@@ -141,16 +139,16 @@ pub(crate) fn normalize_fleet_role_params(value: &mut serde_json::Value) {
 /// contribute nothing).
 pub fn warn_on_non_object_params(cfg: &RouterConfig) {
     fn check(value: Option<&serde_json::Value>, path: &str) {
-        if let Some(v) = value {
-            if !v.is_object() {
-                tracing::warn!(
-                    target: "router.config",
-                    path = %path,
-                    "params must be a JSON object; non-object value ignored \
-                     (params are supplemented or overwritten per key, \
-                     never replaced wholesale)",
-                );
-            }
+        if let Some(v) = value
+            && !v.is_object()
+        {
+            tracing::warn!(
+                target: "router.config",
+                path = %path,
+                "params must be a JSON object; non-object value ignored \
+                 (params are supplemented or overwritten per key, \
+                 never replaced wholesale)",
+            );
         }
     }
     let mut model_keys: Vec<&String> = cfg.models.keys().collect();

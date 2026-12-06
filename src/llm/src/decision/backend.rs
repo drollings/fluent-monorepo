@@ -24,6 +24,8 @@ use crate::decision::{Decision, DecisionError, DecisionKind};
 /// that rank option text rather than single tokens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionOption {
+    /// Ballot identity. Must be invariant under the configured redaction
+    /// hook (use an opaque token); identifying text belongs in `description`.
     pub label: String,
     pub description: String,
 }
@@ -36,6 +38,9 @@ pub struct DecideRequest {
     pub prompt: String,
     pub state: String,
     pub question: String,
+    /// Decision-point identity (the calibration point). Empty is the legacy
+    /// raw-prompt path; task-value gates reject empty.
+    pub question_id: String,
     pub options: Vec<DecisionOption>,
     pub kind: DecisionKind,
     pub version: u64,
@@ -76,6 +81,23 @@ pub trait DecideBackend: Send + Sync {
         &self,
         request: DecideRequest,
     ) -> Pin<Box<dyn Future<Output = Result<Decision, DecisionError>> + Send + '_>>;
+
+    /// True for in-process trusted backends (scripted doubles, local
+    /// deterministic policies): no endpoint, no network, no transport
+    /// gate — the caller must not use a fictitious URL as a grant.
+    /// Network backends return `false` (the default) and own their
+    /// endpoint policy at their POST.
+    fn is_local_trusted(&self) -> bool {
+        false
+    }
+
+    /// Maximum options this backend accepts in one request (`None` for
+    /// no backend-specific cap). The default is the chat single-token
+    /// distribution cap; capable native backends override to lift it
+    /// instead of inheriting a universal chat limit.
+    fn max_options(&self) -> Option<usize> {
+        Some(crate::decision::MAX_DECISION_OPTIONS)
+    }
 
     /// Answer many requests, outputs aligned with inputs. The default fans
     /// out sequential per-question calls; a native endpoint overrides this
@@ -139,6 +161,7 @@ pub trait DecideBackend: Send + Sync {
 ///     prompt: "hi".to_string(),
 ///     state: String::new(),
 ///     question: "hi".to_string(),
+///     question_id: "intent".to_string(),
 ///     options: Vec::new(),
 ///     kind: DecisionKind::Choice,
 ///     version: 1,
@@ -189,6 +212,14 @@ impl ScriptedDecideBackend {
 }
 
 impl DecideBackend for ScriptedDecideBackend {
+    fn is_local_trusted(&self) -> bool {
+        true
+    }
+
+    fn max_options(&self) -> Option<usize> {
+        None
+    }
+
     fn decide(
         &self,
         request: DecideRequest,

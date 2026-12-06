@@ -395,19 +395,18 @@ impl LlamaServerSupervisor {
             // every scanned process whose alias matches (full verification
             // happens per candidate via HTTP + weights comparison).
             let mut candidates: Vec<DiscoveredServer> = Vec::new();
-            if let Some(entry) = saved.servers.get(&key) {
-                if entry.port != 0
-                    && pid_still_ours(entry.pid, &spec.name, entry.port)
-                    && !candidates.iter().any(|c| c.port == entry.port)
-                {
-                    candidates.push(DiscoveredServer {
-                        pid: entry.pid,
-                        port: entry.port,
-                        alias: spec.name.clone(),
-                        weights: spec.weights.clone(),
-                        hf_repo: spec.hf_repo.clone(),
-                    });
-                }
+            if let Some(entry) = saved.servers.get(&key)
+                && entry.port != 0
+                && pid_still_ours(entry.pid, &spec.name, entry.port)
+                && !candidates.iter().any(|c| c.port == entry.port)
+            {
+                candidates.push(DiscoveredServer {
+                    pid: entry.pid,
+                    port: entry.port,
+                    alias: spec.name.clone(),
+                    weights: spec.weights.clone(),
+                    hf_repo: spec.hf_repo.clone(),
+                });
             }
             for found in &scanned {
                 if found.alias == spec.name
@@ -550,10 +549,10 @@ impl LlamaServerSupervisor {
         let Ok(text) = serde_json::to_string_pretty(&state) else {
             return;
         };
-        if let Some(parent) = Path::new(path).parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = fluent_wvr::capability::capability_aware_fs::create_dir_all(parent);
-            }
+        if let Some(parent) = Path::new(path).parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = fluent_wvr::capability::capability_aware_fs::create_dir_all(parent);
         }
         let cap = fluent_wvr::capability::FsCapability::new();
         if let Err(e) = cap.write(path, text).await {

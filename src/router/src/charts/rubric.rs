@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use common_core::cache::LoadCache;
 use common_core::hash::fnv1a64;
-use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
+use fluent_llm::client::ChatBackend;
 
 use super::binding::resolve_path;
 use super::{ChartError, ChartRubric};
@@ -142,15 +142,15 @@ pub fn check_rubric(
     cache: Option<&RubricCache>,
     owner: &str,
 ) -> Result<RubricVerdict, ChartError> {
-    if let Some(cache) = cache {
-        if cache.is_cached_accepted(rubric, output) {
-            return Ok(RubricVerdict {
-                accepted: true,
-                reason: "rubric gate passed (cached)".into(),
-                score: None,
-                judged: false,
-            });
-        }
+    if let Some(cache) = cache
+        && cache.is_cached_accepted(rubric, output)
+    {
+        return Ok(RubricVerdict {
+            accepted: true,
+            reason: "rubric gate passed (cached)".into(),
+            score: None,
+            judged: false,
+        });
     }
 
     if let Err(reason) = deterministic_fields_pass(rubric, output) {
@@ -181,10 +181,10 @@ pub fn check_rubric(
 
     match judge_output(judge_backend, rubric, owner, output) {
         Ok(verdict) => {
-            if verdict.accepted {
-                if let Some(cache) = cache {
-                    cache.record_accepted(rubric, output);
-                }
+            if verdict.accepted
+                && let Some(cache) = cache
+            {
+                cache.record_accepted(rubric, output);
             }
             Ok(verdict)
         }

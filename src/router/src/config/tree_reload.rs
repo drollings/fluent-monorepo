@@ -18,7 +18,7 @@
 use std::sync::{Arc, RwLock};
 
 use crate::config::classification::{
-    default_coherence_threshold, default_safety_threshold, ClassificationNode, ClassificationTree,
+    ClassificationNode, ClassificationTree, default_coherence_threshold, default_safety_threshold,
 };
 use crate::config::compiled_tree::CompiledTree;
 
@@ -454,13 +454,13 @@ fn validate_topology_tuning(tree: &ClassificationTree) -> Result<(), ReloadError
             ("coherence", *coherence_threshold),
             ("safety", *safety_threshold),
         ] {
-            if let Some(value) = value {
-                if !(0.0..=1.0).contains(&value) {
-                    return Err(ReloadError::ThresholdOutOfRange {
-                        path: format!("{}:{name}", format_path(&path_vec)),
-                        value,
-                    });
-                }
+            if let Some(value) = value
+                && !(0.0..=1.0).contains(&value)
+            {
+                return Err(ReloadError::ThresholdOutOfRange {
+                    path: format!("{}:{name}", format_path(&path_vec)),
+                    value,
+                });
             }
         }
         let prompt = node.build_prompt(

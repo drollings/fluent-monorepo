@@ -6,8 +6,8 @@ use internment::ArcIntern;
 use tracing::info;
 
 use crate::{
-    impl_wvr_component, FieldError, WorkContext, WorkError, WorkOutput, WvrComponent,
-    WvrDescribable, WvrFieldAccess, WvrWorkUnit,
+    FieldError, WorkContext, WorkError, WorkOutput, WvrComponent, WvrDescribable, WvrFieldAccess,
+    WvrWorkUnit, impl_wvr_component,
 };
 
 /// A `WvrWorkUnit` wrapper that logs execution timing and optionally records

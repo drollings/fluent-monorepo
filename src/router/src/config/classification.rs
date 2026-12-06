@@ -19,7 +19,7 @@ use fluent_types::InterlinguaId;
 use serde::{Deserialize, Serialize};
 
 use crate::config::filters::FilterOutcome;
-use fluent_llm::prompt::{render_available_routes, RouteEntry};
+use fluent_llm::prompt::{RouteEntry, render_available_routes};
 use fluent_wvr::{Describable, FieldAccess};
 
 /// The interlingua match for a `Filter` node: a
@@ -318,10 +318,10 @@ impl ClassificationNode {
             ClassificationNode::Classifier {
                 model, children, ..
             } => {
-                if let Some(model) = model {
-                    if seen.insert(model.clone()) {
-                        out.push(model.clone());
-                    }
+                if let Some(model) = model
+                    && seen.insert(model.clone())
+                {
+                    out.push(model.clone());
                 }
                 for child in children {
                     child.node.collect_classifier_models(seen, out);

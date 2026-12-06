@@ -81,10 +81,10 @@ impl Filter for RegexFilter {
                     .find(|re| re.is_match(&ctx.user_message))?;
                 let m = matched.find(&ctx.user_message)?;
 
-                if let ConfidenceGate::LuhnValid = self.confidence_gate {
-                    if !super::luhn::luhn_valid(m.as_str()) {
-                        return None;
-                    }
+                if let ConfidenceGate::LuhnValid = self.confidence_gate
+                    && !super::luhn::luhn_valid(m.as_str())
+                {
+                    return None;
                 }
 
                 Some(FilterDecision::HardReject {
@@ -99,10 +99,10 @@ impl Filter for RegexFilter {
 
                 for re in &self.regexes {
                     for m in re.find_iter(&ctx.user_message) {
-                        if let ConfidenceGate::LuhnValid = self.confidence_gate {
-                            if !super::luhn::luhn_valid(m.as_str()) {
-                                continue;
-                            }
+                        if let ConfidenceGate::LuhnValid = self.confidence_gate
+                            && !super::luhn::luhn_valid(m.as_str())
+                        {
+                            continue;
                         }
                         matches.push(RegexMatch {
                             pattern_name: self.name.clone(),
@@ -137,10 +137,10 @@ impl Filter for RegexFilter {
                     .find(|re| re.is_match(&ctx.user_message))?;
                 let m = matched.find(&ctx.user_message)?;
 
-                if let ConfidenceGate::LuhnValid = self.confidence_gate {
-                    if !super::luhn::luhn_valid(m.as_str()) {
-                        return None;
-                    }
+                if let ConfidenceGate::LuhnValid = self.confidence_gate
+                    && !super::luhn::luhn_valid(m.as_str())
+                {
+                    return None;
                 }
 
                 Some(FilterDecision::SoftRedirect {

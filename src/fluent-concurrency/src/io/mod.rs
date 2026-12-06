@@ -7,7 +7,7 @@
 //! capability (`DbCapability`) lives in `fluent-db` and is re-exported from
 //! the `db` submodule.
 
-pub use fluent_wvr::capability::{check_capability, CapabilityError};
+pub use fluent_wvr::capability::{CapabilityError, check_capability};
 
 #[cfg(feature = "db")]
 pub mod db;

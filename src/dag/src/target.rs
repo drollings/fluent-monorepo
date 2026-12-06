@@ -137,18 +137,22 @@ impl TargetRegistry {
                 return Vec::new();
             }
         }
-        // Insertion order (as before); the per-candidate superset check is a
-        // zero-alloc verification of the posting-list invariant that also
-        // tolerates provides vectors shorter than the requirement (`get`
-        // returns `None` instead of panicking).
-        self.targets
-            .iter()
-            .enumerate()
-            .filter(|(idx, t)| {
-                candidates.contains(idx)
-                    && bits.iter().all(|b| t.provides.get(*b).is_some_and(|x| *x))
+        // Insertion order, without scanning unrelated targets: the matched
+        // registry positions sort to insertion order (positions are
+        // insertion indices), and the per-candidate superset check is the
+        // same zero-alloc verification of the posting-list invariant as
+        // before (it also tolerates provides vectors shorter than the
+        // requirement — `get` returns `None` instead of panicking).
+        let mut positions: Vec<usize> = candidates.into_iter().collect();
+        positions.sort_unstable();
+        positions
+            .into_iter()
+            .filter(|idx| {
+                self.targets
+                    .get(*idx)
+                    .is_some_and(|t| bits.iter().all(|b| t.provides.get(*b).is_some_and(|x| *x)))
             })
-            .map(|(_, t)| t)
+            .filter_map(|idx| self.targets.get(idx))
             .collect()
     }
 

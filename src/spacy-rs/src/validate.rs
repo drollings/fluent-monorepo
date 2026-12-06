@@ -78,9 +78,7 @@ pub enum AnnotationError {
     #[error("malformed BILUO entity at token {index}: {detail}")]
     MalformedBiluo { index: usize, detail: String },
     /// Check 8 (optional): the parse is non-projective.
-    #[error(
-        "non-projective dependency edge: token {token} heads {head} across tokens {blocked:?}"
-    )]
+    #[error("non-projective dependency edge: token {token} heads {head} across tokens {blocked:?}")]
     NonProjective {
         token: usize,
         head: usize,

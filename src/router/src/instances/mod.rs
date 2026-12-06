@@ -27,8 +27,8 @@ pub use client::{
     InstanceClient, InstanceError, InstanceInfo, InstanceList, InstanceTotals, SnapshotInfo,
 };
 pub use manager::{
-    build_instance_managers, resume_snapshot_name, weights_identity, InstanceManager,
-    WeightsIdentity,
+    InstanceManager, WeightsIdentity, build_instance_managers, resume_snapshot_name,
+    weights_identity,
 };
 pub use pool::InstancePool;
 pub use traits::{LlamaBackend, LlamaContext, LlamaKVCache, LlamaWeights, LlmFleet};
@@ -66,11 +66,11 @@ fn render_one(profile: &InstanceProfile) -> String {
     let name = profile.name.clone().unwrap_or_default();
     let mut s = name.clone();
 
-    if let Some(group) = &profile.group {
-        if *group != name {
-            s.push_str(":group=");
-            s.push_str(group);
-        }
+    if let Some(group) = &profile.group
+        && *group != name
+    {
+        s.push_str(":group=");
+        s.push_str(group);
     }
 
     if profile.num_ctx > 0 {
@@ -78,11 +78,11 @@ fn render_one(profile: &InstanceProfile) -> String {
         s.push_str(&profile.num_ctx.to_string());
     }
 
-    if let Some(parallel) = profile.parallel {
-        if parallel > 0 {
-            s.push_str(":parallel=");
-            s.push_str(&parallel.to_string());
-        }
+    if let Some(parallel) = profile.parallel
+        && parallel > 0
+    {
+        s.push_str(":parallel=");
+        s.push_str(&parallel.to_string());
     }
 
     if profile.pinned {

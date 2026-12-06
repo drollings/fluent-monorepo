@@ -12,11 +12,11 @@
 //! router's `NoSummarizer` fail-open, mirrored here as `None`).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use common_core::sync::{lock_read, lock_write};
-use fluent_types::{ContentHash, ContentNode, NodeId, OriginRole, LOD5_LABEL};
+use fluent_types::{ContentHash, ContentNode, LOD5_LABEL, NodeId, OriginRole};
 
 /// The read seam over a content-node store: snapshots, single-tier text, and
 /// session membership. Writes, lazy derivation, sqlite, and model calls live
@@ -125,11 +125,7 @@ impl ContentNodeStore for InMemoryContentNodeStore {
         let nodes = lock_read(&self.nodes);
         let node = nodes.get(&id)?;
         let text = node.lod.get(level as usize)?.clone();
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
+        if text.is_empty() { None } else { Some(text) }
     }
 
     fn session_node_ids(&self, session_id: &str) -> Vec<NodeId> {

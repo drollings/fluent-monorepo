@@ -425,11 +425,7 @@ fn cache_quant_label(config: Option<&RouterConfig>, model_key: &str) -> String {
         }
         None => ("q8_0".to_string(), "q8_0".to_string()),
     };
-    if k == v {
-        k
-    } else {
-        format!("{k}/{v}")
-    }
+    if k == v { k } else { format!("{k}/{v}") }
 }
 
 /// The idle-sleep policy for one instance: the envelope row's own fields

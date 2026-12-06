@@ -38,11 +38,11 @@ use health::HealthProbe;
 pub use self::fleet::LlamaServerSupervisor;
 
 pub use self::spec::{
-    build_server_args, fleet_lib_dir, free_port, prepend_library_path, resolve_llama_server,
-    LlamaServerSpec, LLAMA_SERVER_BIN, LLAMA_SERVER_ENV,
+    LLAMA_SERVER_BIN, LLAMA_SERVER_ENV, LlamaServerSpec, build_server_args, fleet_lib_dir,
+    free_port, prepend_library_path, resolve_llama_server,
 };
 
-pub(crate) use self::spec::{build_shared_client, restart_backoff, HEALTH_POLL, HEALTH_TIMEOUT};
+pub(crate) use self::spec::{HEALTH_POLL, HEALTH_TIMEOUT, build_shared_client, restart_backoff};
 
 /// One supervised server: the spawn spec, its localhost address, and the shared
 /// process state guarded for the supervision task.

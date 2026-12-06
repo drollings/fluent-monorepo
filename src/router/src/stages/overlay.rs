@@ -206,18 +206,18 @@ impl OverlayStage {
         for result in results {
             match result {
                 Ok(contribution) => {
-                    if contribution.kind == ResidualKind::Disambiguation {
-                        if let Some(payload) = contribution.payload.get("route_hints") {
-                            // M2: intentionally a direct `from_value`, NOT the
-                            // tolerant LLM codec. The payload is our own
-                            // `OverlayContribution` struct (built with
-                            // `serde_json::json!` by the overlay itself) — a
-                            // typed internal round-trip, never LLM text.
-                            if let Ok(parsed) =
-                                serde_json::from_value::<Vec<RouteHint>>(payload.clone())
-                            {
-                                hints.extend(parsed);
-                            }
+                    if contribution.kind == ResidualKind::Disambiguation
+                        && let Some(payload) = contribution.payload.get("route_hints")
+                    {
+                        // M2: intentionally a direct `from_value`, NOT the
+                        // tolerant LLM codec. The payload is our own
+                        // `OverlayContribution` struct (built with
+                        // `serde_json::json!` by the overlay itself) — a
+                        // typed internal round-trip, never LLM text.
+                        if let Ok(parsed) =
+                            serde_json::from_value::<Vec<RouteHint>>(payload.clone())
+                        {
+                            hints.extend(parsed);
                         }
                     }
                     contributions.push(contribution);
@@ -313,15 +313,15 @@ impl OverlayStage {
         for r in results {
             match r {
                 Ok(contribution) => {
-                    if contribution.kind == ResidualKind::Disambiguation {
-                        if let Some(payload) = contribution.payload.get("route_hints") {
-                            // M2: intentionally direct — own-struct round-trip,
-                            // never LLM text (see the sync `decide` above).
-                            if let Ok(parsed) =
-                                serde_json::from_value::<Vec<RouteHint>>(payload.clone())
-                            {
-                                hints.extend(parsed);
-                            }
+                    if contribution.kind == ResidualKind::Disambiguation
+                        && let Some(payload) = contribution.payload.get("route_hints")
+                    {
+                        // M2: intentionally direct — own-struct round-trip,
+                        // never LLM text (see the sync `decide` above).
+                        if let Ok(parsed) =
+                            serde_json::from_value::<Vec<RouteHint>>(payload.clone())
+                        {
+                            hints.extend(parsed);
                         }
                     }
                     contributions.push(contribution);

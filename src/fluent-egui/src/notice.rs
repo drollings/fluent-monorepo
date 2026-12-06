@@ -19,7 +19,7 @@ use std::time::Instant;
 use common_core::sync::lock;
 use fluent_concurrency::stream::StreamAbort;
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, WvrValidate};
+use fluent_wvr::validate::{WvrValidate, check_for_execute};
 
 use crate::error::EguiError;
 

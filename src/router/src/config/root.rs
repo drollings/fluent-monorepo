@@ -10,14 +10,14 @@ use fluent_types::model_key::split_model_key;
 use fluent_wvr::{Describable, FieldAccess};
 
 use super::fleet::{
-    default_onnx_limiter_cap, default_onnx_threads, RoleParams, DEFAULT_ONNX_LIMITER_CAP,
-    DEFAULT_ONNX_THREADS,
+    DEFAULT_ONNX_LIMITER_CAP, DEFAULT_ONNX_THREADS, RoleParams, default_onnx_limiter_cap,
+    default_onnx_threads,
 };
 use super::models::ModelEntry;
 use super::{
-    default_classifier_failure_policy, materialize_effective_pool, ChartsConfig,
-    ClassifierFailurePolicy, FrameResolutionConfig, LedgerConfig, OverlayConfig, PostProcessConfig,
-    ReviewConfig, RigorConfig, ServerConfig, SessionConfig, SidecarConfig,
+    ChartsConfig, ClassifierFailurePolicy, FrameResolutionConfig, LedgerConfig, OverlayConfig,
+    PostProcessConfig, ReviewConfig, RigorConfig, ServerConfig, SessionConfig, SidecarConfig,
+    default_classifier_failure_policy, materialize_effective_pool,
 };
 use crate::config::builder::PipelineParams;
 use crate::config::classification::ClassificationTree;
@@ -25,7 +25,7 @@ use crate::config::filters::MockConfig;
 use crate::config::normalize::{
     normalize_fleet_role_params, normalize_model_defaults, warn_on_non_object_params,
 };
-use crate::config::routing::{models_serving_role, role_head_key, RoleEntry, RouteRef};
+use crate::config::routing::{RoleEntry, RouteRef, models_serving_role, role_head_key};
 use crate::logging::LoggingConfig;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FieldAccess, Describable)]
@@ -572,10 +572,10 @@ impl RouterConfig {
     /// legacy fallback.
     pub fn ledger_head_key(&self) -> Option<String> {
         if let Some(ledger) = &self.ledger {
-            if let Some(role) = ledger.role.as_deref() {
-                if let Some(key) = role_head_key(&self.models, &self.roles, role, false) {
-                    return Some(key);
-                }
+            if let Some(role) = ledger.role.as_deref()
+                && let Some(key) = role_head_key(&self.models, &self.roles, role, false)
+            {
+                return Some(key);
             }
             if let Some(model) = ledger.model.as_deref() {
                 return Some(model.to_string());
@@ -589,10 +589,10 @@ impl RouterConfig {
     /// literal `selector_model`. Role wins when set; the literal is the
     /// legacy fallback.
     pub fn chart_selector_key(&self) -> Option<String> {
-        if let Some(role) = self.charts.selector_role.as_deref() {
-            if let Some(key) = role_head_key(&self.models, &self.roles, role, false) {
-                return Some(key);
-            }
+        if let Some(role) = self.charts.selector_role.as_deref()
+            && let Some(key) = role_head_key(&self.models, &self.roles, role, false)
+        {
+            return Some(key);
         }
         self.charts.selector_model.clone()
     }
@@ -650,10 +650,10 @@ impl RouterConfig {
                 &mut fleet.colbert,
                 &mut fleet.policy,
             ] {
-                if let Some(cfg) = role_cfg.as_mut() {
-                    if cfg.model.tokenizer_path.is_none() {
-                        cfg.model.tokenizer_path = Some(tok.clone());
-                    }
+                if let Some(cfg) = role_cfg.as_mut()
+                    && cfg.model.tokenizer_path.is_none()
+                {
+                    cfg.model.tokenizer_path = Some(tok.clone());
                 }
             }
         }

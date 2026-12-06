@@ -388,21 +388,21 @@ impl ModelEntry {
         // The max_ctx cap bounds the composed window: the model-side role
         // override wins, then the entry cap. A composed num_ctx above the
         // cap is clamped down (never silently dropped).
-        if let Some(cap) = over.and_then(|o| o.max_ctx).or(self.max_ctx) {
-            if let Some(obj) = merged.as_object_mut() {
-                for key in ["num_ctx", "ctx_size"] {
-                    if let Some(n) = obj.get(key).and_then(serde_json::Value::as_u64) {
-                        if n > cap {
-                            obj.insert(key.to_string(), serde_json::Value::from(cap));
-                        }
-                    }
+        if let Some(cap) = over.and_then(|o| o.max_ctx).or(self.max_ctx)
+            && let Some(obj) = merged.as_object_mut()
+        {
+            for key in ["num_ctx", "ctx_size"] {
+                if let Some(n) = obj.get(key).and_then(serde_json::Value::as_u64)
+                    && n > cap
+                {
+                    obj.insert(key.to_string(), serde_json::Value::from(cap));
                 }
             }
         }
-        if let Some(level) = self.resolve_thinking(role_entry, over) {
-            if let Some(obj) = merged.as_object_mut() {
-                obj.insert("thinking".to_string(), serde_json::Value::String(level));
-            }
+        if let Some(level) = self.resolve_thinking(role_entry, over)
+            && let Some(obj) = merged.as_object_mut()
+        {
+            obj.insert("thinking".to_string(), serde_json::Value::String(level));
         }
         Some(strip_declaration_params(merged))
     }
@@ -439,28 +439,27 @@ impl ModelEntry {
             .map(bool_level)
             .or_else(|| over.and_then(|o| params_level(o.params.as_ref())));
         // Role layer.
-        if level.is_none() {
-            if let Some(role) = role {
-                level = role
-                    .enable_thinking
-                    .map(bool_level)
-                    .or_else(|| params_level(role.params.sampling_value().as_ref()));
-            }
+        if level.is_none()
+            && let Some(role) = role
+        {
+            level = role
+                .enable_thinking
+                .map(bool_level)
+                .or_else(|| params_level(role.params.sampling_value().as_ref()));
         }
         // Entry layer.
         if level.is_none() {
             level = self.enable_thinking.map(bool_level);
         }
-        if self.filter_thinking {
-            if let Some(ref set) = level {
-                if set != "off" {
-                    tracing::warn!(
-                        target: "router.config",
-                        thinking = %set,
-                        "explicit thinking level wins over filter_thinking:true",
-                    );
-                }
-            }
+        if self.filter_thinking
+            && let Some(ref set) = level
+            && set != "off"
+        {
+            tracing::warn!(
+                target: "router.config",
+                thinking = %set,
+                "explicit thinking level wins over filter_thinking:true",
+            );
         }
         level
     }
@@ -507,16 +506,14 @@ impl ModelEntry {
     /// `models.default`). `None` selects no embedding duty from this model.
     /// `qualifier = None` resolves the entry default (the bare-model path).
     pub fn embedding_for(&self, qualifier: Option<&str>) -> Option<String> {
-        if let Some(q) = qualifier {
-            if let Some(profile) = self
+        if let Some(q) = qualifier
+            && let Some(profile) = self
                 .effective_pool()
                 .iter()
                 .find(|p| p.name.as_deref() == Some(q) || p.group.as_deref() == Some(q))
-            {
-                if let Some(embed) = profile.embedding.clone() {
-                    return Some(embed);
-                }
-            }
+            && let Some(embed) = profile.embedding.clone()
+        {
+            return Some(embed);
         }
         self.embedding.clone()
     }

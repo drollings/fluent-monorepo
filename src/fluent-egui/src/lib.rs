@@ -41,17 +41,17 @@ pub mod table;
 pub mod tokens;
 pub mod wheel;
 
-pub use config::{load_theme_file, theme_from_json, PaneConfig, ThemeConfig};
+pub use config::{PaneConfig, ThemeConfig, load_theme_file, theme_from_json};
 pub use dialog::{DialogCommit, DialogOutcome, DialogState};
 pub use error::EguiError;
 pub use feed::{
-    run_wave, submit_rebuild, AsyncBind, BindState, CreditIntake, PaneHandle, PaneWaveUnit,
-    RefreshGate, TransportRetry,
+    AsyncBind, BindState, CreditIntake, PaneHandle, PaneWaveUnit, RefreshGate, TransportRetry,
+    run_wave, submit_rebuild,
 };
 pub use fields::{
-    classify_schema_field, fields_for_tab, paint_schema_fields, paint_tabbed_schema_fields,
+    COLOR_FORMAT, FieldEdits, FieldKind, SchemaField, SettingsTab, classify_schema_field,
+    fields_for_tab, paint_schema_fields, paint_tabbed_schema_fields,
     paint_tabbed_schema_fields_compact, project_style_fields, schema_fields, tab_fields,
-    FieldEdits, FieldKind, SchemaField, SettingsTab, COLOR_FORMAT,
 };
 pub use fonts::{
     bundled_font_insert, font_insert, install_bundled_font, monospace_font_insert,
@@ -59,39 +59,38 @@ pub use fonts::{
 };
 pub use icons::{IconCache, IconKey};
 pub use images::{
-    net_fetch, placeholder_rect, validate_image_bytes, ImageError, ImageFetch, ImageLoader,
+    ImageError, ImageFetch, ImageLoader, net_fetch, placeholder_rect, validate_image_bytes,
 };
-pub use modal::{paint_catalog_modal, CatalogAction, CatalogEntry, CatalogModal, TagFilter};
-pub use notice::{offsets, Notice, NoticeCenter};
+pub use modal::{CatalogAction, CatalogEntry, CatalogModal, TagFilter, paint_catalog_modal};
+pub use notice::{Notice, NoticeCenter, offsets};
 pub use paint::{
-    alpha_u8, area_vertex_color, candle_body_width, column_runs, disabled_content,
-    disabled_outline, eye_icon_geom, hex_bolt_icon_geom, needs_column_aggregation,
-    opacity_from_transparency, paint_area_fill, paint_candles, paint_candles_as,
-    paint_candles_tinted, paint_crosshair, paint_delta_bars, paint_delta_bars_styled,
-    paint_delta_bars_tinted, paint_error_chip, paint_eye_icon, paint_hex_bolt_icon,
-    paint_oscillator, paint_oscillator_styled, paint_ribbon, paint_ribbon_fill, paint_search_icon,
-    parse_hex_color, resolve_color, ribbon_fill_style_key, ribbon_style_key,
-    sample_column_extremes, sample_column_last, search_icon_geom, state_layer, translate_bands,
-    translate_candles, translate_delta_bars, translate_points, translate_polygons, CandleGeom,
-    CrosshairLines, DeltaBarGeom, EyeIconGeom, HexBoltIconGeom, RibbonBand, RibbonPolygon,
-    SearchIconGeom, TintedCandle, TintedDeltaBar, ACTION_PILL_PX, CANDLE_BODY_FRACTION,
-    CANDLE_GAP_THRESHOLD_PX, CANDLE_MIN_BODY_PX, HOVER_FRAC, MODAL_CORNER_PX, PRESS_FRAC,
+    ACTION_PILL_PX, CANDLE_BODY_FRACTION, CANDLE_GAP_THRESHOLD_PX, CANDLE_MIN_BODY_PX, CandleGeom,
+    CrosshairLines, DeltaBarGeom, EyeIconGeom, HOVER_FRAC, HexBoltIconGeom, MODAL_CORNER_PX,
+    PRESS_FRAC, RibbonBand, RibbonPolygon, SearchIconGeom, TintedCandle, TintedDeltaBar, alpha_u8,
+    area_vertex_color, candle_body_width, column_runs, disabled_content, disabled_outline,
+    eye_icon_geom, hex_bolt_icon_geom, needs_column_aggregation, opacity_from_transparency,
+    paint_area_fill, paint_candles, paint_candles_as, paint_candles_tinted, paint_crosshair,
+    paint_delta_bars, paint_delta_bars_styled, paint_delta_bars_tinted, paint_error_chip,
+    paint_eye_icon, paint_hex_bolt_icon, paint_oscillator, paint_oscillator_styled, paint_ribbon,
+    paint_ribbon_fill, paint_search_icon, parse_hex_color, resolve_color, ribbon_fill_style_key,
+    ribbon_style_key, sample_column_extremes, sample_column_last, search_icon_geom, state_layer,
+    translate_bands, translate_candles, translate_delta_bars, translate_points, translate_polygons,
 };
-pub use plan::{cache_key, CachedSeries, PaneCache, PanePlan};
+pub use plan::{CachedSeries, PaneCache, PanePlan, cache_key};
 pub use replay::{ReplayController, ReplayState};
 pub use slot::{
-    badge_dot, paint_hot_slot_stack, paint_slot_settings_modal, seed_fields, seed_pending, HotSlot,
-    HotSlotAction, HotSlotStack, PendingSettings, ReadoutValue, SettingsCommit, SettingsOutcome,
-    SlotAttachment, SlotControlHit, SlotControlRect, StackDensity, StagedFields, STACK_CARD_GAP,
-    STACK_CARD_HEIGHT, STACK_TOUCH_MIN_PX,
+    HotSlot, HotSlotAction, HotSlotStack, PendingSettings, ReadoutValue, STACK_CARD_GAP,
+    STACK_CARD_HEIGHT, STACK_TOUCH_MIN_PX, SettingsCommit, SettingsOutcome, SlotAttachment,
+    SlotControlHit, SlotControlRect, StackDensity, StagedFields, badge_dot, paint_hot_slot_stack,
+    paint_slot_settings_modal, seed_fields, seed_pending,
 };
 pub use style::IndicatorStyle;
-pub use style::{style_key, LINE_WIDTH_FIELD, MAX_LINE_WIDTH, MIN_LINE_WIDTH, STYLE_FIELDS};
+pub use style::{LINE_WIDTH_FIELD, MAX_LINE_WIDTH, MIN_LINE_WIDTH, STYLE_FIELDS, style_key};
 pub use table::{ColWidth, SortDirection, TablePlan};
-pub use tokens::{apply_visuals, chart_roles, known_roles, MaterialTokens, ResolvedScheme};
+pub use tokens::{MaterialTokens, ResolvedScheme, apply_visuals, chart_roles, known_roles};
 pub use wheel::{
-    flip_within, menu_anchor, readout_anchor, PaneZones, Pos2 as WheelPos2, Rect as WheelRect,
-    WheelTarget, WheelZones,
+    PaneZones, Pos2 as WheelPos2, Rect as WheelRect, WheelTarget, WheelZones, flip_within,
+    menu_anchor, readout_anchor,
 };
 
 /// Paint-edge marker; touches the linked paint dependency so wiring breaks

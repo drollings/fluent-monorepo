@@ -905,10 +905,10 @@ impl OnnxInstanceProfile {
     /// clamps the context window. A no-op when `max_ctx` is absent (the
     /// default) — byte-identical to today's behavior.
     pub fn apply_max_ctx(&mut self) {
-        if let Some(cap) = self.max_ctx {
-            if cap < self.num_ctx {
-                self.num_ctx = cap;
-            }
+        if let Some(cap) = self.max_ctx
+            && cap < self.num_ctx
+        {
+            self.num_ctx = cap;
         }
     }
 }

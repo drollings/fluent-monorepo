@@ -1,5 +1,5 @@
 use super::*;
-use crate::charts::store::{chart_from_str, ChartStore};
+use crate::charts::store::{ChartStore, chart_from_str};
 use crate::test_stubs::{HashEmbedder, StubChatBackend};
 use tempfile::TempDir;
 use vector_search::hnsw::HnswIndexHandle;

@@ -12,8 +12,8 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 
 use common_core::sync::lock;
@@ -52,17 +52,21 @@ where
     K: Eq + Hash,
 {
     fn drop(&mut self) {
-        // `HashMap<K, _>` needs `K` by value to remove; `key` was cloned at
-        // election time, so take it here. `Mutex` poisoning recovers via the
-        // shared [`common_core::sync`] guard.
-        let table = lock(self.table);
-        let stale = table
-            .get(&self.key)
-            .is_some_and(|current| Arc::ptr_eq(current, &self.shared));
-        // Drop the read guard before mutating: re-lock for the removal.
-        drop(table);
-        if stale {
-            lock(self.table).remove(&self.key);
+        // Terminal publication first: a waiter that clones the slot after
+        // this store observes `published` and re-elects instead of parking
+        // on a notification that already fired. Then remove only the slot
+        // this election installed — a successor's entry is left alone — in
+        // one identity-checked map operation, and only then wake waiters so
+        // every woken waiter observes the removal.
+        self.shared.published.store(true, Ordering::Release);
+        {
+            let mut table = lock(self.table);
+            if table
+                .get(&self.key)
+                .is_some_and(|current| Arc::ptr_eq(current, &self.shared))
+            {
+                table.remove(&self.key);
+            }
         }
         self.shared.notify.notify_waiters();
     }
@@ -84,8 +88,10 @@ where
 {
     /// Create a bounded cache holding up to `capacity` entries.
     pub fn try_new(capacity: usize) -> Result<Self, crate::pool::CapacityError> {
-        let cap = std::num::NonZeroUsize::new(capacity)
-            .ok_or(crate::pool::CapacityError { what: "cache", got: capacity })?;
+        let cap = std::num::NonZeroUsize::new(capacity).ok_or(crate::pool::CapacityError {
+            what: "cache",
+            got: capacity,
+        })?;
         Ok(Self {
             inner: Mutex::new(LruCache::new(cap)),
             inflight: Mutex::new(HashMap::new()),
@@ -159,10 +165,13 @@ where
                 notified.await;
                 continue;
             }
+            // Leader election won above (this key maps to our slot), so the
+            // entry must still be ours here; a missing entry would mean the
+            // retire guard ran without us, which cannot happen on this path.
             let shared = lock(&self.inflight)
                 .get(&key)
                 .map(Arc::clone)
-                .expect("leader entry");
+                .expect("AsyncLoadCache leader entry vanished mid-election");
             let _retire = Retire {
                 table: &self.inflight,
                 key: key.clone(),

@@ -100,6 +100,10 @@ pub struct Decision {
     pub degraded: bool,
     pub model: String,
     pub question_version: u64,
+    /// Decision-point identity carried from the request. Empty means the
+    /// producer supplied no point, so task-value gates fail closed.
+    #[serde(default)]
+    pub question_id: String,
     pub latency_ms: u64,
     pub cached: bool,
 }
@@ -108,7 +112,8 @@ impl Decision {
     /// Build from a label plus its probability distribution.
     ///
     /// Rejects empty, label-absent, non-finite, negative, and all-zero
-    /// inputs with `Decode`.
+    /// inputs with `Decode`. The returned decision starts with an empty
+    /// `question_id`; attach the point with [`with_question_id`](Self::with_question_id).
     pub fn from_distribution(
         label: &str,
         distribution: Vec<(String, f64)>,
@@ -151,9 +156,17 @@ impl Decision {
             degraded: false,
             model,
             question_version,
+            question_id: String::new(),
             latency_ms,
             cached,
         })
+    }
+
+    /// Attach the decision-point identity carried by the request.
+    #[must_use]
+    pub fn with_question_id(mut self, question_id: impl Into<String>) -> Self {
+        self.question_id = question_id.into();
+        self
     }
 
     /// Recompute `certainty` from the stored distribution. Old records

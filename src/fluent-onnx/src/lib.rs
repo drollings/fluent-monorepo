@@ -35,11 +35,11 @@ pub mod two_tower;
 
 pub use align::{SpacyTokenAligner, SpacyTokenAlignment};
 pub use annotate::{
-    aggregate_to_spacy, argmax, argmax_of_mean, decode_heads, LfmAnnotation, TokenAnnotation,
+    LfmAnnotation, TokenAnnotation, aggregate_to_spacy, argmax, argmax_of_mean, decode_heads,
 };
 pub use colbert::{
-    l2_normalize, maxsim_score, maxsim_score_normalized, ConceptEncoding, EntitySimilarityHit,
-    EntitySimilarityIndex,
+    ConceptEncoding, EntitySimilarityHit, EntitySimilarityIndex, l2_normalize, maxsim_score,
+    maxsim_score_normalized,
 };
 pub use config::{
     AnnotationHeads, AnnotationLabels, LlmIo, OnnxConfig, OnnxFleetConfig, OnnxRole,
@@ -48,13 +48,13 @@ pub use config::{
 pub use encoder::mean_pool;
 pub use error::OrtError;
 pub use grammar::{
-    grammar_from_json_schema, is_valid_json_prefix, tokens_for_literal, BatchPromptGrammar,
-    Grammar, JsonArrayGrammar, JsonField, JsonObjectGrammar, JsonSchema, JsonType, TokenVocab,
+    BatchPromptGrammar, Grammar, JsonArrayGrammar, JsonField, JsonObjectGrammar, JsonSchema,
+    JsonType, TokenVocab, grammar_from_json_schema, is_valid_json_prefix, tokens_for_literal,
 };
 pub use pii::{decode_biluo, load_id2label};
 pub use session::{OrtSessionRegistry, ResidencyReportEntry, SessionHandle, SessionLoader};
-pub use two_tower::{load_policy_labels, PolicyHit};
-pub use two_tower::{policy_hits_from_matrix, PromptBuilder, TwoTowerHead, TwoTowerPrompt};
+pub use two_tower::{PolicyHit, load_policy_labels};
+pub use two_tower::{PromptBuilder, TwoTowerHead, TwoTowerPrompt, policy_hits_from_matrix};
 pub use vector_math::cosine_similarity_f32;
 
 #[cfg(feature = "onnx")]
@@ -66,33 +66,33 @@ pub mod llm;
 #[cfg(feature = "onnx")]
 pub mod tokenizer;
 #[cfg(feature = "onnx")]
-pub use annotate::{build_annotation_worker_from_registry, OrtAnnotationWorker};
+pub use annotate::{OrtAnnotationWorker, build_annotation_worker_from_registry};
 #[cfg(feature = "onnx")]
 pub use colbert::{
-    bake_entity_index, build_colbert, build_colbert_from_registry, ColbertRetriever,
+    ColbertRetriever, bake_entity_index, build_colbert, build_colbert_from_registry,
 };
 #[cfg(feature = "onnx")]
 pub use context::{
-    OnnxContext, OnnxContextProfile, OnnxKVCache, PastState, DEFAULT_ONNX_CONTEXT_TOKENS,
+    DEFAULT_ONNX_CONTEXT_TOKENS, OnnxContext, OnnxContextProfile, OnnxKVCache, PastState,
 };
 #[cfg(feature = "onnx")]
 pub use context_pool::OnnxContextPool;
 #[cfg(feature = "onnx")]
-pub use encoder::{build_encoder, build_encoder_from_registry, OrtEncoder};
+pub use encoder::{OrtEncoder, build_encoder, build_encoder_from_registry};
 #[cfg(feature = "onnx")]
 pub use grammar::HuggingFaceVocab;
 #[cfg(feature = "onnx")]
 pub use llm::{
+    BOS_TOKEN_ID, EOS_TOKEN_ID, LlmParams, OnnxChatCompletion, OrtLlmSession, VOCAB_SIZE,
     apply_chat_template, build_llm_session, build_llm_session_from_handle, sample_next_token,
-    LlmParams, OnnxChatCompletion, OrtLlmSession, BOS_TOKEN_ID, EOS_TOKEN_ID, VOCAB_SIZE,
 };
 #[cfg(feature = "onnx")]
 pub use ort_loader::OrtSessionLoader;
 #[cfg(feature = "onnx")]
-pub use overlay::{build_prompt_router_overlay, PromptRouterOverlay};
+pub use overlay::{PromptRouterOverlay, build_prompt_router_overlay};
 #[cfg(feature = "onnx")]
-pub use pii::{build_pii_classifier, OrtPiiClassifier};
+pub use pii::{OrtPiiClassifier, build_pii_classifier};
 #[cfg(feature = "onnx")]
 pub use two_tower::{
-    build_policy_linter_from_registry, build_two_tower_from_registry, PolicyLinter, TwoTowerWorker,
+    PolicyLinter, TwoTowerWorker, build_policy_linter_from_registry, build_two_tower_from_registry,
 };

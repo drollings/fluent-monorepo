@@ -7,22 +7,22 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use fluent_concurrency::pool::Limiter;
-use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
+use fluent_llm::client::ChatBackend;
 use fluent_wvr::prelude::*;
 
+use crate::config::RoutingConfig;
 use crate::config::compiled_tree::{CompiledChild, CompiledFilter, CompiledNode, CompiledTree};
 use crate::config::filters::FilterOutcome;
-use crate::config::RoutingConfig;
 use crate::pipeline::RoutingTarget;
 use crate::pipeline_types::{StageDecision, StageVerdict};
 use crate::stages::classifier::ClassifierBackendResolver;
 use crate::target_match::{AssessmentRecord, RoleExpansion, TargetMatcher};
 
 use super::decisions::{
-    fallback_child, final_decision, node_decision, terminal_decision, TreeEvaluation, TreeOutcome,
+    TreeEvaluation, TreeOutcome, fallback_child, final_decision, node_decision, terminal_decision,
 };
-use super::verdict::{parse_tree_verdict, TreeClassifierVerdict};
+use super::verdict::{TreeClassifierVerdict, parse_tree_verdict};
 
 pub struct ClassificationEngine {
     tree: Arc<CompiledTree>,
@@ -392,33 +392,33 @@ impl ClassificationEngine {
         }
 
         let route = verdict.route.as_deref().filter(|r| !r.is_empty());
-        if let Some(route) = route {
-            if let Some(child) = children.iter().find(|c| c.key == route) {
-                visited.push(node_decision(
-                    "classifier",
-                    description,
-                    StageVerdict::Rerouted,
-                    format!("picked child '{route}'"),
-                    serde_json::json!({
-                        "model": model,
-                        "route": route,
-                        "coherence": verdict.coherence,
-                        "safety": verdict.safety,
-                        "complexity": verdict.complexity,
-                        "reason": verdict.reason,
-                    }),
-                ));
-                return self.evaluate_node(
-                    &child.node,
-                    &siblings,
-                    user_text,
-                    interlingua,
-                    route_hints,
-                    Some(verdict.complexity),
-                    visited,
-                    expansion,
-                );
-            }
+        if let Some(route) = route
+            && let Some(child) = children.iter().find(|c| c.key == route)
+        {
+            visited.push(node_decision(
+                "classifier",
+                description,
+                StageVerdict::Rerouted,
+                format!("picked child '{route}'"),
+                serde_json::json!({
+                    "model": model,
+                    "route": route,
+                    "coherence": verdict.coherence,
+                    "safety": verdict.safety,
+                    "complexity": verdict.complexity,
+                    "reason": verdict.reason,
+                }),
+            ));
+            return self.evaluate_node(
+                &child.node,
+                &siblings,
+                user_text,
+                interlingua,
+                route_hints,
+                Some(verdict.complexity),
+                visited,
+                expansion,
+            );
         }
 
         // No named child picked (or unknown name): fall back if configured,
@@ -498,24 +498,22 @@ impl ClassificationEngine {
         // Strict resolution: a terminal names an explicit route. Unknown route
         // names must not silently divert to the default route — `resolve_route`
         // would fall back; check the flat map first.
-        if self.routing.routes.contains_key(route) {
-            if let Some((rt, assessments)) =
+        if self.routing.routes.contains_key(route)
+            && let Some((rt, assessments)) =
                 self.resolve_route_with_matcher(route, complexity, user_text, expansion)
-            {
-                visited.push(terminal_decision(description, &rt, complexity, assessments));
-                return TreeOutcome::Route(Box::new(rt));
-            }
+        {
+            visited.push(terminal_decision(description, &rt, complexity, assessments));
+            return TreeOutcome::Route(Box::new(rt));
         }
 
         // The terminal carries its own `role`: resolve directly through the
         // role's models (the flat routes map has no entry for this route).
-        if let Some(role) = role {
-            if let Some((rt, assessments)) =
+        if let Some(role) = role
+            && let Some((rt, assessments)) =
                 self.resolve_role_target(route, role, complexity, user_text, expansion)
-            {
-                visited.push(terminal_decision(description, &rt, complexity, assessments));
-                return TreeOutcome::Route(Box::new(rt));
-            }
+        {
+            visited.push(terminal_decision(description, &rt, complexity, assessments));
+            return TreeOutcome::Route(Box::new(rt));
         }
 
         let reason = format!("terminal route not resolvable: {route}");
@@ -542,31 +540,31 @@ impl ClassificationEngine {
         user_text: &str,
         expansion: &RoleExpansion,
     ) -> Option<(RoutingTarget, Option<Vec<AssessmentRecord>>)> {
-        if let Some(matcher) = &self.target_matcher {
-            if let Some(role) = self.routing.route_role(route) {
-                let candidates = crate::target_match::expanded_candidates_for_role(
-                    &self.routing,
-                    role,
-                    expansion.recency(),
-                    expansion.session(),
-                    &|base| expansion.supervisor_loaded(base),
-                    complexity,
-                );
-                if let Some(tm) = matcher.match_target(
-                    route,
-                    role,
-                    &self.routing,
-                    &candidates,
-                    complexity,
-                    user_text,
-                ) {
-                    // `matched_via: self_assess` marks terminals an assessment actually
-                    // ran for: singletons flow through the ladder with zero
-                    // assessments (expansion pick, no calls), so they report
-                    // no marker.
-                    let assessed = Some(tm.assessments).filter(|a| !a.is_empty());
-                    return Some((tm.primary, assessed));
-                }
+        if let Some(matcher) = &self.target_matcher
+            && let Some(role) = self.routing.route_role(route)
+        {
+            let candidates = crate::target_match::expanded_candidates_for_role(
+                &self.routing,
+                role,
+                expansion.recency(),
+                expansion.session(),
+                &|base| expansion.supervisor_loaded(base),
+                complexity,
+            );
+            if let Some(tm) = matcher.match_target(
+                route,
+                role,
+                &self.routing,
+                &candidates,
+                complexity,
+                user_text,
+            ) {
+                // `matched_via: self_assess` marks terminals an assessment actually
+                // ran for: singletons flow through the ladder with zero
+                // assessments (expansion pick, no calls), so they report
+                // no marker.
+                let assessed = Some(tm.assessments).filter(|a| !a.is_empty());
+                return Some((tm.primary, assessed));
             }
         }
         self.routing

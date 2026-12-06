@@ -12,8 +12,8 @@ use fluent_db::error::DbError;
 use fluent_db::store::SqliteStore;
 use fluent_types::InterlinguaId;
 use rusqlite::params;
-use spacy_rs::review::Correction;
 use spacy_rs::CorrectionIndex;
+use spacy_rs::review::Correction;
 
 /// Sentinel node id for pattern-cache rows (not a real parse node).
 pub const PATTERN_NODE: i64 = 0;

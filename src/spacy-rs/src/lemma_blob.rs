@@ -12,7 +12,7 @@ use std::cmp::Ordering;
 
 use crate::error::SpacyError;
 use crate::labels::Upos;
-use common_core::blob_spec::{slice, BlobCursor};
+use common_core::blob_spec::{BlobCursor, slice};
 
 /// Magic bytes `"SLM1"` legacy.
 pub const BLOB_MAGIC: u32 = 0x534C_4D31;

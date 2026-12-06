@@ -14,7 +14,7 @@ pub mod capability_aware_fs {
     use std::io;
     use std::path::Path;
 
-    use super::{check_capability, FsCapability};
+    use super::{FsCapability, check_capability};
 
     fn granted() -> io::Result<()> {
         check_capability(&FsCapability::new())

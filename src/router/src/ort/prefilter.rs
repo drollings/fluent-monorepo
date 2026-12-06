@@ -279,7 +279,7 @@ pub fn colbert_entity_scorer(
     concept_store: &Arc<dyn fluent_concept::ConceptStore>,
     threshold: f64,
 ) -> Result<crate::server::entity_link::EntityLinkScorer, OrtError> {
-    use fluent_onnx::colbert::{bake_entity_index, EntitySimilarityIndex};
+    use fluent_onnx::colbert::{EntitySimilarityIndex, bake_entity_index};
     use fluent_types::InterlinguaId;
 
     let empty: crate::server::entity_link::EntityLinkScorer = Arc::new(|_text| Vec::new());

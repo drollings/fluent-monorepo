@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 
 use fluent_dag::hierarchy::HierarchyIndex;
 use fluent_rdf::normalize::hash_iri;
-use fluent_types::{local_id_of, property_id_for_iri, InterlinguaId};
+use fluent_types::{InterlinguaId, local_id_of, property_id_for_iri};
 
 pub const YAGO_VERSION: &str = "4.5";
 

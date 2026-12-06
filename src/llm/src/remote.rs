@@ -448,10 +448,11 @@ fn read_provider_error(body: &serde_json::Value) -> ProviderError {
 /// hint (return `None`, not `0`, to avoid tight loops).
 fn parse_retry_after(value: Option<&str>) -> Option<u64> {
     let value = value?;
-    if let Ok(seconds) = value.parse::<f64>() {
-        if seconds.is_finite() && seconds >= 0.0 {
-            return Some((seconds * 1000.0).round() as u64);
-        }
+    if let Ok(seconds) = value.parse::<f64>()
+        && seconds.is_finite()
+        && seconds >= 0.0
+    {
+        return Some((seconds * 1000.0).round() as u64);
     }
     // HTTP-date form: milliseconds until the named instant. Past dates
     // carry no retry hint (return `None`, not `0`, to avoid tight loops).

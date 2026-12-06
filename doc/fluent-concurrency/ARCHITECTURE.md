@@ -24,7 +24,7 @@
 | `flow` | `CreditSpec`, `CreditSender` (+`try_send`), `CreditReceiver`, `flow::new`, `Backpressure` vocabulary | `src/fluent-concurrency/src/flow.rs` |
 | `feed_worker` | `CreditedFeedWorker`, `FeedConfig` | `src/fluent-concurrency/src/feed_worker.rs` |
 | `credit_pool` | `CreditGatedPool` credit-gated worker pool | `src/fluent-concurrency/src/credit_pool.rs` |
-| `queue` | `PriorityOrder` (sync ordering), `PriorityQueue` (async shell; import as `pool::PriorityQueue`), `BoundedPriorityQueue` (deprecated alias) | `src/fluent-concurrency/src/queue.rs` |
+| `queue` | `PriorityOrder` (sync ordering), `PriorityQueue` (async shell; canonical path `pool::PriorityQueue`) | `src/fluent-concurrency/src/queue.rs` |
 | `stream` | `StreamAbort` sticky cancellation | `src/fluent-concurrency/src/stream.rs` |
 
 ## Runtime-lifetime and HTTP-client ownership

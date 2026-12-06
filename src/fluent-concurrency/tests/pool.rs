@@ -5,6 +5,56 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+/// `run_blocking` holds its permit until the thread exits, even when the
+/// await is timed out: a second acquisition waits, so peak concurrency
+/// stays at one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn limiter_run_blocking_holds_permit_across_timeout() {
+    let limiter = Arc::new(Limiter::new(1));
+    let current = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let l1 = Arc::clone(&limiter);
+    let c1 = Arc::clone(&current);
+    let p1 = Arc::clone(&peak);
+    let first = tokio::spawn(async move {
+        let _ = tokio::time::timeout(
+            Duration::from_millis(20),
+            l1.run_blocking(move || {
+                let cur = c1.fetch_add(1, Ordering::SeqCst) + 1;
+                p1.fetch_max(cur, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(150));
+                c1.fetch_sub(1, Ordering::SeqCst);
+            }),
+        )
+        .await;
+    });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let l2 = Arc::clone(&limiter);
+    let c2 = Arc::clone(&current);
+    let p2 = Arc::clone(&peak);
+    let second = tokio::spawn(async move {
+        l2.run_blocking(move || {
+            let cur = c2.fetch_add(1, Ordering::SeqCst) + 1;
+            p2.fetch_max(cur, Ordering::SeqCst);
+            c2.fetch_sub(1, Ordering::SeqCst);
+        })
+        .await
+        .expect("blocking work completes");
+    });
+    let _ = first.await;
+    tokio::time::timeout(Duration::from_secs(5), second)
+        .await
+        .expect("second waits for the first thread")
+        .expect("join");
+    // Give the detached first thread time to exit before reading peak.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        peak.load(Ordering::SeqCst),
+        1,
+        "cancelled await must not release capacity early"
+    );
+}
+
 /// `run_sync` from a thread with no active runtime must bridge on a runtime
 /// that outlives the call.
 ///
@@ -591,7 +641,7 @@ async fn credit_pool_try_submit_fails_fast_without_credit() {
     let mut waiting = Box::pin(p.submit(3));
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(
-        !futures_util::FutureExt::now_or_never(&mut waiting).is_some(),
+        futures_util::FutureExt::now_or_never(&mut waiting).is_none(),
         "submit must park on exhausted credit, not fail"
     );
     gate.notify_one();
@@ -616,4 +666,513 @@ fn every_pool_implements_its_facade_trait() {
     assert_sink::<CreditGatedPool<i32>>();
     assert_request::<ResultPool<String, String, String>>();
     assert_priority_request::<PriorityResultPool<String, String, String>>();
+}
+
+/// Construction contract: every bounded constructor has a fallible twin
+/// that refuses zero with `CapacityError` instead of panicking, so computed
+/// bounds (config, arithmetic) never need `catch_unwind`.
+#[test]
+fn fallible_constructors_refuse_zero_without_panicking() {
+    assert!(Limiter::try_new(0).is_err());
+    assert!(Limiter::try_new(1).is_ok());
+    assert!(
+        ResultPool::<i32, i32, String>::try_new(
+            crate::tokio_runtime(),
+            0,
+            8,
+            |job: i32| async move { Ok(job) }
+        )
+        .is_err()
+    );
+    assert!(
+        ResultPool::<i32, i32, String>::try_new(
+            crate::tokio_runtime(),
+            1,
+            0,
+            |job: i32| async move { Ok(job) }
+        )
+        .is_err()
+    );
+    assert!(WorkerPool::<i32>::try_new(crate::tokio_runtime(), 0, 1, |_| async {}).is_err());
+    assert!(
+        PriorityResultPool::<i32, i32, String>::try_new(
+            crate::tokio_runtime(),
+            0,
+            |job: i32| async move { Ok(job) }
+        )
+        .is_err()
+    );
+    assert!(
+        PriorityResultPool::<i32, i32, String>::try_with_queue_capacity(
+            crate::tokio_runtime(),
+            1,
+            0,
+            |job: i32| async move { Ok(job) },
+        )
+        .is_err()
+    );
+    assert!(
+        crate::credit_pool::CreditGatedPool::<i32>::try_new(
+            crate::tokio_runtime(),
+            1,
+            0,
+            |_| async {}
+        )
+        .is_err()
+    );
+    assert!(
+        crate::feed_worker::CreditedFeedWorker::try_new(
+            crate::tokio_runtime(),
+            crate::feed_worker::FeedConfig {
+                queue_capacity: 0,
+                ..Default::default()
+            },
+            |_: i32| async {},
+        )
+        .is_err()
+    );
+}
+
+// ─── M03 lifecycle pins: teardown owns admitted work ───
+
+/// A panicking handler retires its worker and resolves the job as
+/// `Canceled`; the panicked job runs exactly once (never replayed). Queued
+/// jobs drain as `Canceled` on last-worker death, and admission afterwards
+/// is refused (`Closed`) instead of stranding the submitter.
+#[tokio::test]
+async fn result_pool_handler_panic_retires_worker_without_replay() {
+    let entered = Arc::new(AtomicUsize::new(0));
+    let entered_job = Arc::clone(&entered);
+    let pool = Arc::new(ResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        8,
+        move |job: i32| {
+            let entered_job = Arc::clone(&entered_job);
+            async move {
+                entered_job.fetch_add(1, Ordering::SeqCst);
+                if job == 0 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    panic!("handler panic");
+                }
+                Ok::<_, String>(job)
+            }
+        },
+    ));
+    // The panic job runs; two siblings queue behind it while it sleeps.
+    let p0 = Arc::clone(&pool);
+    let j0 = tokio::spawn(async move { p0.submit(0).await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let p1 = Arc::clone(&pool);
+    let j1 = tokio::spawn(async move { p1.submit(1).await });
+    let p2 = Arc::clone(&pool);
+    let j2 = tokio::spawn(async move { p2.submit(2).await });
+    for (n, handle) in [j0, j1, j2].into_iter().enumerate() {
+        let outcome = tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("no strand on last-worker loss")
+            .expect("join");
+        assert!(
+            matches!(outcome, Err(ResultPoolError::Canceled)),
+            "job {n} resolves Canceled, got {outcome:?}"
+        );
+    }
+    assert_eq!(
+        entered.load(Ordering::SeqCst),
+        1,
+        "only the panicking job ever ran (never replayed, queued never started)"
+    );
+    // Admission after last-worker loss: the last-exit hook closes the
+    // queue. A submit racing the hook still resolves (Canceled via the
+    // drain); once the hook has run every submit is refused with Closed.
+    let mut saw_closed = false;
+    for _ in 0..100 {
+        let outcome = tokio::time::timeout(Duration::from_secs(5), pool.submit(3))
+            .await
+            .expect("no hang");
+        match outcome {
+            Err(ResultPoolError::Pool(crate::pool::PoolError::Closed)) => {
+                saw_closed = true;
+                break;
+            }
+            Err(ResultPoolError::Canceled) => {}
+            other => panic!("unexpected post-death outcome: {other:?}"),
+        }
+    }
+    assert!(saw_closed, "admission closes after last-worker loss");
+}
+
+/// A factory panic (the handler closure panics when called, before any
+/// future exists) is caught at the same boundary: `Canceled`, no replay,
+/// worker retired, admission closed after last-worker loss.
+#[tokio::test]
+async fn result_pool_factory_panic_retires_worker() {
+    let entered = Arc::new(AtomicUsize::new(0));
+    let entered_job = Arc::clone(&entered);
+    let pool = ResultPool::new(crate::tokio_runtime(), 1, 8, move |job: i32| {
+        entered_job.fetch_add(1, Ordering::SeqCst);
+        assert!(job != 0, "factory panic");
+        async move { Ok::<_, String>(job) }
+    });
+    let first = pool.submit(0).await;
+    assert!(
+        matches!(first, Err(ResultPoolError::Canceled)),
+        "factory panic resolves Canceled, got {first:?}"
+    );
+    assert_eq!(entered.load(Ordering::SeqCst), 1, "panicked job ran once");
+    pool.shutdown().await;
+}
+
+/// A pre-fired abort is checked at admission: the job is never enqueued and
+/// the handler is never constructed.
+#[tokio::test]
+async fn result_pool_precancelled_abort_never_runs_handler() {
+    let entered = Arc::new(AtomicUsize::new(0));
+    let entered_job = Arc::clone(&entered);
+    let pool = ResultPool::new(crate::tokio_runtime(), 2, 8, move |job: i32| {
+        let entered_job = Arc::clone(&entered_job);
+        async move {
+            entered_job.fetch_add(1, Ordering::SeqCst);
+            Ok::<_, String>(job)
+        }
+    });
+    let abort = crate::stream::StreamAbort::new();
+    abort.cancel();
+    let outcome = pool.submit_with_abort(0, Some(abort)).await;
+    assert!(
+        matches!(outcome, Err(ResultPoolError::Canceled)),
+        "pre-fired abort resolves Canceled at admission, got {outcome:?}"
+    );
+    assert_eq!(
+        entered.load(Ordering::SeqCst),
+        0,
+        "canceled admission never constructs the handler"
+    );
+    pool.shutdown().await;
+}
+
+/// Cancellation while admission waits for queue space resolves promptly
+/// instead of parking until space frees.
+#[tokio::test]
+async fn result_pool_abort_while_admission_waits_resolves() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let gate_job = Arc::clone(&gate);
+    let pool = Arc::new(ResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        1,
+        move |job: i32| {
+            let gate_job = Arc::clone(&gate_job);
+            async move {
+                if job == 0 {
+                    gate_job.notified().await;
+                }
+                Ok::<_, String>(job)
+            }
+        },
+    ));
+    // Occupy the worker (job 0) and the single queue slot (job 1).
+    let p0 = Arc::clone(&pool);
+    let running = tokio::spawn(async move { p0.submit(0).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let p1 = Arc::clone(&pool);
+    let queued = tokio::spawn(async move { p1.submit(1).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Job 2 parks in admission (queue full). Firing its abort must resolve it.
+    let abort = crate::stream::StreamAbort::new();
+    let abort_task = abort.clone();
+    let p2 = Arc::clone(&pool);
+    let pending = tokio::spawn(async move { p2.submit_with_abort(2, Some(abort_task)).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!pending.is_finished(), "admission is genuinely waiting");
+    abort.cancel();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("aborted admission must resolve")
+        .expect("join");
+    assert!(
+        matches!(outcome, Err(ResultPoolError::Canceled)),
+        "aborted admission resolves Canceled, got {outcome:?}"
+    );
+    gate.notify_waiters();
+    let _ = running.await;
+    let _ = queued.await;
+}
+
+/// Dropping the pool closes admission and aborts workers: a handler parked
+/// mid-flight never completes, and queued submitters resolve instead of
+/// stranding.
+#[tokio::test]
+async fn worker_pool_drop_aborts_and_discards() {
+    let entered = Arc::new(AtomicUsize::new(0));
+    let completed = Arc::new(AtomicUsize::new(0));
+    let entered_job = Arc::clone(&entered);
+    let completed_job = Arc::clone(&completed);
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let gate_job = Arc::clone(&gate);
+    let pool = WorkerPool::new(crate::tokio_runtime(), 1, 8, move |_job: i32| {
+        let entered_job = Arc::clone(&entered_job);
+        let completed_job = Arc::clone(&completed_job);
+        let gate_job = Arc::clone(&gate_job);
+        async move {
+            entered_job.fetch_add(1, Ordering::SeqCst);
+            gate_job.notified().await;
+            completed_job.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    pool.try_submit(0).await.expect("first submit fits");
+    // Let the worker pick the job up and park inside the handler.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while entered.load(Ordering::SeqCst) < 1 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "worker never picked up"
+        );
+        tokio::task::yield_now().await;
+    }
+    drop(pool);
+    gate.notify_waiters();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(entered.load(Ordering::SeqCst), 1, "job ran once");
+    assert_eq!(
+        completed.load(Ordering::SeqCst),
+        0,
+        "dropped pool aborts the worker: parked handler never completes"
+    );
+}
+
+/// Dropping a shutdown future still tears the pool down: the future owns
+/// the pool, so dropping it runs the owned teardown (close admission, abort
+/// workers) and a handler parked mid-flight never completes.
+#[tokio::test]
+async fn result_pool_dropped_shutdown_future_still_tears_down() {
+    let entered = Arc::new(AtomicUsize::new(0));
+    let entered_job = Arc::clone(&entered);
+    let completed = Arc::new(AtomicUsize::new(0));
+    let completed_job = Arc::clone(&completed);
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let gate_job = Arc::clone(&gate);
+    let pool = Arc::new(ResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        8,
+        move |_job: i32| {
+            let entered_job = Arc::clone(&entered_job);
+            let completed_job = Arc::clone(&completed_job);
+            let gate_job = Arc::clone(&gate_job);
+            async move {
+                entered_job.fetch_add(1, Ordering::SeqCst);
+                gate_job.notified().await;
+                completed_job.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, String>(0)
+            }
+        },
+    ));
+    let p = Arc::clone(&pool);
+    let parked = tokio::spawn(async move { p.submit(0).await });
+    // Let the worker pick the job up and park inside the handler.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while entered.load(Ordering::SeqCst) < 1 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "worker never picked up"
+        );
+        tokio::task::yield_now().await;
+    }
+    // Release the submitter's Arc so the pool has one owner, then build and
+    // drop the shutdown future: the teardown must still run.
+    parked.abort();
+    let _ = parked.await;
+    let pool = Arc::try_unwrap(pool)
+        .map_err(|_| "sole owner")
+        .expect("sole owner");
+    let shutdown = pool.shutdown();
+    drop(shutdown);
+    gate.notify_waiters();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(entered.load(Ordering::SeqCst), 1, "job ran once");
+    assert_eq!(
+        completed.load(Ordering::SeqCst),
+        0,
+        "dropped shutdown future aborts the worker: parked handler never completes"
+    );
+}
+
+/// Last-worker loss closes a priority pool too: queued priorities drain as
+/// `Canceled` and later admission is refused instead of stranding.
+#[tokio::test]
+async fn priority_pool_worker_death_closes_and_discards() {
+    let entered = Arc::new(AtomicUsize::new(0));
+    let entered_job = Arc::clone(&entered);
+    let pool = Arc::new(PriorityResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        move |job: i32| {
+            let entered_job = Arc::clone(&entered_job);
+            async move {
+                entered_job.fetch_add(1, Ordering::SeqCst);
+                if job == 0 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    panic!("priority handler panic");
+                }
+                Ok::<_, String>(job)
+            }
+        },
+    ));
+    let p0 = Arc::clone(&pool);
+    let j0 = tokio::spawn(async move { p0.submit(0, 0).await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut queued = Vec::new();
+    for (job, priority) in [(1, 1), (2, 9), (3, 5)] {
+        let p = Arc::clone(&pool);
+        queued.push(tokio::spawn(async move { p.submit(job, priority).await }));
+    }
+    for (n, handle) in std::iter::once(j0).chain(queued).enumerate() {
+        let outcome = tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("no strand on last-worker loss")
+            .expect("join");
+        assert!(
+            matches!(outcome, Err(ResultPoolError::Canceled)),
+            "job {n} resolves Canceled, got {outcome:?}"
+        );
+    }
+    assert_eq!(
+        entered.load(Ordering::SeqCst),
+        1,
+        "only the panicking job ran"
+    );
+    // Admission after last-worker loss: the last-exit hook closes the
+    // queue (see the FIFO test for the racing-hook case).
+    let mut saw_closed = false;
+    for _ in 0..100 {
+        let outcome = tokio::time::timeout(Duration::from_secs(5), pool.submit(4, 7))
+            .await
+            .expect("no hang");
+        match outcome {
+            Err(ResultPoolError::Pool(crate::pool::PoolError::Closed)) => {
+                saw_closed = true;
+                break;
+            }
+            Err(ResultPoolError::Canceled) => {}
+            other => panic!("unexpected post-death outcome: {other:?}"),
+        }
+    }
+    assert!(saw_closed, "admission closes after last-worker loss");
+}
+
+/// A handler closure panicking before returning its future retires the
+/// worker and closes admission; later submits fail fast with `Closed`.
+#[tokio::test]
+async fn worker_pool_sync_factory_panic_closes_admission() {
+    let pool = WorkerPool::new(crate::tokio_runtime(), 1, 8, |_job: i32| {
+        panic!("sync factory panic");
+        #[allow(unreachable_code)]
+        async move {}
+    });
+    pool.try_submit(0)
+        .await
+        .expect("enqueue succeeds; panic retires the worker");
+    // Last-exit hook closes admission once the worker retires.
+    let mut saw_closed = false;
+    for _ in 0..100 {
+        match tokio::time::timeout(Duration::from_secs(5), pool.try_submit(1)).await {
+            Ok(Err(PoolError::Closed)) => {
+                saw_closed = true;
+                break;
+            }
+            Ok(Err(PoolError::Full) | Ok(())) => {
+                tokio::task::yield_now().await;
+            }
+            Err(elapsed) => panic!("submit hung after worker death: {elapsed}"),
+        }
+    }
+    assert!(saw_closed, "admission closes after factory panic");
+}
+
+/// An abort fired while queued behind a blocked worker resolves promptly.
+#[tokio::test]
+async fn result_pool_submit_with_abort_while_queued_resolves_promptly() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let gate_job = Arc::clone(&gate);
+    let pool = Arc::new(ResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        8,
+        move |job: i32| {
+            let gate_job = Arc::clone(&gate_job);
+            async move {
+                if job == 0 {
+                    gate_job.notified().await;
+                }
+                Ok::<_, String>(job)
+            }
+        },
+    ));
+    let p0 = Arc::clone(&pool);
+    let h0 = tokio::spawn(async move { p0.submit(0).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let p1 = Arc::clone(&pool);
+    let h1 = tokio::spawn(async move { p1.submit(1).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let abort = crate::stream::StreamAbort::new();
+    let p2 = Arc::clone(&pool);
+    let a2 = abort.clone();
+    let pending = tokio::spawn(async move { p2.submit_with_abort(2, Some(a2)).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    abort.cancel();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("aborted queued submit must resolve")
+        .expect("join");
+    assert!(
+        matches!(outcome, Err(ResultPoolError::Canceled)),
+        "queued abort resolves Canceled, got {outcome:?}"
+    );
+    gate.notify_waiters();
+    let _ = h0.await;
+    let _ = h1.await;
+}
+
+/// Priority twin: queued abort resolves without waiting for the worker.
+#[tokio::test]
+async fn priority_pool_submit_with_abort_while_queued_resolves_promptly() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let gate_job = Arc::clone(&gate);
+    let pool = Arc::new(PriorityResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        move |job: i32| {
+            let gate_job = Arc::clone(&gate_job);
+            async move {
+                if job == 0 {
+                    gate_job.notified().await;
+                }
+                Ok::<_, String>(job)
+            }
+        },
+    ));
+    let p0 = Arc::clone(&pool);
+    let h0 = tokio::spawn(async move { p0.submit(0, 0).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let p1 = Arc::clone(&pool);
+    let h1 = tokio::spawn(async move { p1.submit(1, 0).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let abort = crate::stream::StreamAbort::new();
+    let p2 = Arc::clone(&pool);
+    let a2 = abort.clone();
+    let pending = tokio::spawn(async move { p2.submit_with_abort(2, 0, Some(a2)).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    abort.cancel();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("aborted queued submit must resolve")
+        .expect("join");
+    assert!(
+        matches!(outcome, Err(ResultPoolError::Canceled)),
+        "queued abort resolves Canceled, got {outcome:?}"
+    );
+    gate.notify_waiters();
+    let _ = h0.await;
+    let _ = h1.await;
 }

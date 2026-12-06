@@ -61,7 +61,7 @@ pub struct CachedResponse {
 // re-exported here so every existing `fluent_llm::cache::` path keeps
 // working unchanged.
 pub use common_core::cache::{
-    frame_parts, CacheAdmission, CacheIdentity, EmbeddingContentKey, ModelRequestKey, TtlPolicy,
+    CacheAdmission, CacheIdentity, EmbeddingContentKey, ModelRequestKey, TtlPolicy, frame_parts,
 };
 
 /// Raw key/value store behind `ResponseCache`. TTL and key format stay in
@@ -276,11 +276,11 @@ impl ResponseCache {
         // Pre-election TTL sweep: a singleflight row outliving its backend
         // TTL must not be shared — evict it (and the backend row, already
         // evicted-on-read above when present) before electing.
-        if let Some((stale, _)) = table.get(&key) {
-            if self.is_expired(&stale) {
-                table.remove(&key);
-                self.backend.evict_key(&key);
-            }
+        if let Some((stale, _)) = table.get(&key)
+            && self.is_expired(&stale)
+        {
+            table.remove(&key);
+            self.backend.evict_key(&key);
         }
         let (entry, _) = table
             .get_or_compute_with(

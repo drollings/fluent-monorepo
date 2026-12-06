@@ -133,14 +133,14 @@ impl WordIndex {
     }
 
     pub fn remove_file(&mut self, path: &str) {
-        if let Some(&doc_id) = self.registry.path_to_id.get(path) {
-            if let Some(words) = self.file_words.remove(&doc_id) {
-                for word in words.keys() {
-                    if let Some(hits) = self.index.get_mut(word) {
-                        hits.retain(|h| h.doc_id != doc_id);
-                        if hits.is_empty() {
-                            self.index.remove(word);
-                        }
+        if let Some(&doc_id) = self.registry.path_to_id.get(path)
+            && let Some(words) = self.file_words.remove(&doc_id)
+        {
+            for word in words.keys() {
+                if let Some(hits) = self.index.get_mut(word) {
+                    hits.retain(|h| h.doc_id != doc_id);
+                    if hits.is_empty() {
+                        self.index.remove(word);
                     }
                 }
             }

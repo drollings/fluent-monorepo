@@ -325,6 +325,34 @@ fn feed_config_validate_refuses_zero_queue_capacity() {
     assert!(config().validate().is_ok());
 }
 
+/// Every zeroable sizing knob is refused, not just the queue: a zero
+/// credit budget, refill threshold, concurrency window, or batch size
+/// would each stall the drain loop in a different way.
+#[test]
+fn feed_config_validate_refuses_all_degenerate_bounds() {
+    for bad in [
+        FeedConfig {
+            credit_limit: 0,
+            ..config()
+        },
+        FeedConfig {
+            credit_more_after: 0,
+            ..config()
+        },
+        FeedConfig {
+            max_concurrent: 0,
+            ..config()
+        },
+        FeedConfig {
+            batch_size: 0,
+            ..config()
+        },
+    ] {
+        assert!(bad.validate().is_err());
+    }
+    assert!(config().validate().is_ok());
+}
+
 /// Constructing the worker on a zero-capacity config fails fast instead
 /// of building a channel that can never carry items.
 #[test]
@@ -388,4 +416,25 @@ fn feed_config_defaults_match_tier_tuning() {
     assert_eq!(defaults.max_concurrent, 8);
     assert_eq!(defaults.batch_size, 8);
     assert_eq!(defaults.poll_interval_ms, 100);
+}
+
+/// Fallible accessors never panic: `try_sender` goes `None` after drain
+/// and `try_start` goes `None` on a second start, where `sender`/`start`
+/// would panic.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feed_worker_fallible_accessors_never_panic() {
+    let worker = Arc::new(
+        CreditedFeedWorker::try_new(runtime(), config(), |_: usize| async {})
+            .expect("valid config builds"),
+    );
+    assert!(worker.try_sender().is_some());
+    let handle = worker.try_start();
+    assert!(handle.is_some());
+    // Second start is refused, not panicked.
+    assert!(worker.try_start().is_none());
+    worker.drain();
+    assert!(worker.try_sender().is_none());
+    if let Some(handle) = handle {
+        handle.abort();
+    }
 }

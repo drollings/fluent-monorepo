@@ -351,10 +351,10 @@ pub fn parse_json_response(text: &str) -> Result<Value, JsonParseError> {
     if let Some(v) = extract_first_json_value(cleaned) {
         return Ok(v);
     }
-    if let Some(repaired) = repair_json(cleaned) {
-        if let Ok(v) = serde_json::from_str::<Value>(&repaired) {
-            return Ok(v);
-        }
+    if let Some(repaired) = repair_json(cleaned)
+        && let Ok(v) = serde_json::from_str::<Value>(&repaired)
+    {
+        return Ok(v);
     }
     Err(JsonParseError::NoJson)
 }

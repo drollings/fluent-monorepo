@@ -21,14 +21,18 @@ fn key(state: &str, version: u64, model: &str) -> String {
     CacheKeyInput {
         state: state.to_string(),
         question: "q?".to_string(),
+        prompt: "p".to_string(),
         question_id: "q".to_string(),
         version,
         model: model.to_string(),
         endpoint: "http://localhost:8080".to_string(),
         extras: serde_json::json!({"max_tokens": 1}),
         think: None,
+        redaction_policy: 0,
         fingerprint: None,
         descriptions: Vec::new(),
+        kind: fluent_llm::decision::DecisionKind::Choice,
+        options: Vec::new(),
     }
     .key()
 }
@@ -76,14 +80,18 @@ fn extras_and_think_flag_change_miss() {
         CacheKeyInput {
             state: "s".to_string(),
             question: "q?".to_string(),
+            prompt: "p".to_string(),
             question_id: "q".to_string(),
             version: 1,
             model: "m".to_string(),
             endpoint: "http://a".to_string(),
             extras: extras.clone(),
             think,
+            redaction_policy: 0,
             fingerprint: None,
             descriptions: Vec::new(),
+            kind: fluent_llm::decision::DecisionKind::Choice,
+            options: Vec::new(),
         }
         .key()
     };
@@ -102,14 +110,18 @@ fn key_separates_question_text_framing_and_endpoint() {
         CacheKeyInput {
             state: state.to_string(),
             question: question.to_string(),
+            prompt: "p".to_string(),
             question_id: "qid".to_string(),
             version: 1,
             model: "m".to_string(),
             endpoint: endpoint.to_string(),
             extras: serde_json::json!({}),
             think: None,
+            redaction_policy: 0,
             fingerprint: None,
             descriptions: Vec::new(),
+            kind: fluent_llm::decision::DecisionKind::Choice,
+            options: Vec::new(),
         }
         .key()
     };
@@ -226,14 +238,18 @@ fn key_struct_scopes_fingerprint() {
     let input = CacheKeyInput {
         state: "s".to_string(),
         question: "q?".to_string(),
+        prompt: "p".to_string(),
         question_id: "qid".to_string(),
         version: 1,
         model: "m".to_string(),
         endpoint: "http://a".to_string(),
         extras: extras.clone(),
         think: None,
+        redaction_policy: 0,
         fingerprint: None,
         descriptions: Vec::new(),
+        kind: fluent_llm::decision::DecisionKind::Choice,
+        options: Vec::new(),
     };
     let scoped = CacheKeyInput {
         fingerprint: Some("fp-weights-v2".to_string()),
@@ -245,6 +261,98 @@ fn key_struct_scopes_fingerprint() {
     };
     assert_ne!(input.key(), scoped.key());
     assert_ne!(scoped.key(), other.key());
+}
+
+/// Ballot kind frames the key: the same options under choice vs score
+/// are different effective judgments and must never share a slot.
+/// Descriptions already frame (labels-only stays byte-identical); kind
+/// extends the same rule to the judgment shape.
+#[test]
+fn key_struct_scopes_kind() {
+    use fluent_llm::decision::{CacheKeyInput, DecisionKind};
+    let base = || CacheKeyInput {
+        state: "s".to_string(),
+        question: "q?".to_string(),
+        prompt: "p".to_string(),
+        question_id: "qid".to_string(),
+        version: 1,
+        model: "m".to_string(),
+        endpoint: "http://a".to_string(),
+        extras: serde_json::json!({}),
+        think: None,
+        redaction_policy: 0,
+        fingerprint: None,
+        descriptions: Vec::new(),
+        kind: DecisionKind::Choice,
+        options: vec!["A".to_string(), "B".to_string()],
+    };
+    let choice = base();
+    let score = CacheKeyInput {
+        kind: DecisionKind::Score,
+        ..base()
+    };
+    let noul = CacheKeyInput {
+        kind: DecisionKind::Noul,
+        ..base()
+    };
+    assert_ne!(choice.key(), score.key());
+    assert_ne!(choice.key(), noul.key());
+    assert_ne!(score.key(), noul.key());
+    // Same kind restates the same key (no spurious framing).
+    assert_eq!(choice.key(), base().key());
+}
+
+/// `cacheable=false` opts out of both reads and writes across the bulk
+/// path: misses serve from origin with `cached=false` and never
+/// populate, so a second call still sends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cacheable_false_opts_out_of_bulk_cache() {
+    use fluent_llm::client::{LlmClient, block_on};
+    use fluent_llm::decision::{Question, QuestionSpec, ScriptedDecideBackend, decide_all_cached};
+    let spec = QuestionSpec::new()
+        .id("q".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template("Pick.".to_string())
+        .options_csv("A,B".to_string())
+        .act_threshold(0.5)
+        .review_threshold(0.0)
+        .timeout_ms(1000)
+        .cacheable(false)
+        .build();
+    assert!(!spec.cacheable);
+    let backend = std::sync::Arc::new(ScriptedDecideBackend::canned(canned("A")));
+    let client = LlmClient::deciding("http://127.0.0.1:9", "m", backend);
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let questions = [Question {
+        spec: &spec,
+        state: "st",
+        question: "qq?",
+    }];
+    for _ in 0..2 {
+        let out = block_on(decide_all_cached(
+            &client, &questions, &cache, None, 2, 4, None,
+        ));
+        assert!(!out[0].as_ref().expect("ok").cached, "origin, never cache");
+    }
+    assert_eq!(cache.len(), 0, "cacheable=false never populates");
+}
+
+/// The direct insert path refuses degraded evidence: an uncalibrated
+/// prior is usable once, never stored as a result.
+#[test]
+fn direct_insert_refuses_degraded() {
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let mut degraded = canned("B");
+    degraded.degraded = true;
+    cache.insert("k".to_string(), degraded);
+    assert_eq!(cache.len(), 0, "degraded insert refused");
+    assert!(cache.get("k").is_none());
+    let mut clean = canned("B");
+    clean.degraded = false;
+    cache.insert("k".to_string(), clean);
+    assert_eq!(cache.len(), 1);
+    assert!(cache.get("k").is_some());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
@@ -377,7 +485,7 @@ fn decide_all_cached_serves_second_call_without_backend() {
         .act_threshold(0.5)
         .review_threshold(0.0)
         .timeout_ms(1000)
-        .cacheable(false)
+        .cacheable(true)
         .build();
     let backend = std::sync::Arc::new(ScriptedDecideBackend::canned(
         Decision::from_distribution(
@@ -424,7 +532,7 @@ fn decide_all_cached_never_stores_degraded() {
         .act_threshold(0.5)
         .review_threshold(0.0)
         .timeout_ms(1000)
-        .cacheable(false)
+        .cacheable(true)
         .build();
     let mut degraded = Decision::from_distribution(
         "A",
@@ -449,4 +557,156 @@ fn decide_all_cached_never_stores_degraded() {
     ));
     assert!(!first[0].as_ref().expect("ok").cached);
     assert_eq!(cache.len(), 0);
+}
+
+/// Presence/count/kind framing is injective: a fingerprint must not alias
+/// a description, and equal options under different kinds must not share.
+#[test]
+fn key_framing_separates_fingerprint_descriptions_and_kind() {
+    use fluent_llm::decision::{CacheKeyInput, DecisionKind};
+    let base = || CacheKeyInput {
+        state: "s".to_string(),
+        question: "q?".to_string(),
+        prompt: "p".to_string(),
+        question_id: "qid".to_string(),
+        version: 1,
+        model: "m".to_string(),
+        endpoint: "http://a".to_string(),
+        extras: serde_json::json!({}),
+        think: None,
+        redaction_policy: 0,
+        fingerprint: None,
+        descriptions: Vec::new(),
+        kind: DecisionKind::Choice,
+        options: vec!["A".to_string(), "B".to_string()],
+    };
+    // Fingerprint-vs-description alias: flat framing collides these.
+    let with_fp = CacheKeyInput {
+        fingerprint: Some("fp".to_string()),
+        descriptions: Vec::new(),
+        ..base()
+    };
+    let with_desc = CacheKeyInput {
+        fingerprint: None,
+        descriptions: vec!["fp".to_string()],
+        ..base()
+    };
+    assert_ne!(with_fp.key(), with_desc.key());
+    // Kind boundary: same options under Choice vs Score never share.
+    let score = CacheKeyInput {
+        kind: DecisionKind::Score,
+        ..base()
+    };
+    let noul = CacheKeyInput {
+        kind: DecisionKind::Noul,
+        ..base()
+    };
+    assert_ne!(base().key(), score.key());
+    assert_ne!(base().key(), noul.key());
+    assert_ne!(score.key(), noul.key());
+}
+
+/// The rendered prompt is part of cache identity: a template change with
+/// the same id/version must never hit the old prompt's decision.
+#[test]
+fn key_separates_rendered_prompt() {
+    let base = CacheKeyInput {
+        state: "s".to_string(),
+        question: "q?".to_string(),
+        prompt: "s\n\nPick one.".to_string(),
+        question_id: "q".to_string(),
+        version: 1,
+        model: "m".to_string(),
+        endpoint: "http://a".to_string(),
+        extras: serde_json::json!({}),
+        think: None,
+        redaction_policy: 0,
+        fingerprint: None,
+        descriptions: Vec::new(),
+        kind: fluent_llm::decision::DecisionKind::Choice,
+        options: vec!["A".to_string(), "B".to_string()],
+    };
+    let changed = CacheKeyInput {
+        prompt: "s\n\nPick another.".to_string(),
+        ..base.clone()
+    };
+    assert_ne!(base.key(), changed.key());
+}
+
+fn cache_spec() -> fluent_llm::decision::QuestionSpec {
+    fluent_llm::decision::QuestionSpec::new()
+        .id("same".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template("Pick.".to_string())
+        .options_csv("A,B".to_string())
+        .act_threshold(0.9)
+        .review_threshold(0.7)
+        .timeout_ms(5000)
+        .cacheable(true)
+        .build()
+}
+
+/// Two clients with different sampling extras must not share a cached
+/// decision: the key binds the decide-relevant configuration.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bulk_cache_key_binds_extras_and_think() {
+    use fluent_llm::client::LlmClient;
+    use fluent_llm::decision::{Question, ScriptedDecideBackend, decide_all_cached};
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(canned("A")),
+        Ok(canned("B")),
+    ]));
+    let mut first = LlmClient::new("http://127.0.0.1:9", "m");
+    first.decider.decide_backend = Some(backend.clone());
+    first.decider.config.extra_body_params = Some(serde_json::json!({"seed": 1}));
+    let mut second = LlmClient::new("http://127.0.0.1:9", "m");
+    second.decider.decide_backend = Some(backend.clone());
+    second.decider.config.extra_body_params = Some(serde_json::json!({"seed": 2}));
+
+    let spec = cache_spec();
+    let q = Question {
+        spec: &spec,
+        state: "st",
+        question: "qq?",
+    };
+    let cache = DecisionCache::try_new(8).expect("capacity");
+    let a = decide_all_cached(&first, &[q], &cache, None, 1, 2, None).await;
+    let b = decide_all_cached(&second, &[q], &cache, None, 1, 2, None).await;
+    assert_eq!(a[0].as_ref().expect("first").label, "A");
+    assert_eq!(b[0].as_ref().expect("second").label, "B");
+    assert_eq!(backend.requests().len(), 2, "extras drift must miss");
+}
+
+/// A redaction policy changes the model-facing text, so it changes the
+/// cache identity even when the raw state and model match.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bulk_cache_key_binds_redaction_policy() {
+    use fluent_llm::client::LlmClient;
+    use fluent_llm::decision::{
+        DecisionTransport, Question, ScriptedDecideBackend, anonymize_hook, decide_all_cached,
+    };
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(canned("A")),
+        Ok(canned("B")),
+    ]));
+    let mut raw = LlmClient::new("http://127.0.0.1:9", "m");
+    raw.decider.decide_backend = Some(backend.clone());
+    let mut redacted = LlmClient::new("http://127.0.0.1:9", "m");
+    redacted.decider.decide_backend = Some(backend.clone());
+    redacted.decider.decision_transport =
+        DecisionTransport::local_only().with_redact(anonymize_hook());
+
+    let spec = cache_spec();
+    let q = Question {
+        spec: &spec,
+        state: "server 10.0.0.1",
+        question: "qq?",
+    };
+    let cache = DecisionCache::try_new(8).expect("capacity");
+    let a = decide_all_cached(&raw, &[q], &cache, None, 1, 2, None).await;
+    let b = decide_all_cached(&redacted, &[q], &cache, None, 1, 2, None).await;
+    assert_eq!(a[0].as_ref().expect("raw").label, "A");
+    assert_eq!(b[0].as_ref().expect("redacted").label, "B");
+    assert_eq!(backend.requests().len(), 2, "redaction drift must miss");
 }

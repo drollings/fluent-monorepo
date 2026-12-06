@@ -21,7 +21,7 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 
 use fluent_llm::client::ChatBackend;
-use fluent_llm::{parse::parse_typed, ChatMessage};
+use fluent_llm::{ChatMessage, parse::parse_typed};
 
 /// Errors produced by the [`chat_json`] round-trip: the LLM call failed, or
 /// the returned text did not coerce into the target type.

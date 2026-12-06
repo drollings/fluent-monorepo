@@ -214,13 +214,13 @@ impl MockDispatchContext {
     }
 
     pub fn validate_rejection(&self, entry: &MockTranscriptEntry, reject_reason: &str) {
-        if let Some(expected_substr) = &entry.reject_reason_contains {
-            if !reject_reason.contains(expected_substr.as_str()) {
-                lock(&self.failures).push(format!(
-                    "rejection reason mismatch for '{}': expected reason to contain '{}', got '{}'",
-                    entry.user_message, expected_substr, reject_reason
-                ));
-            }
+        if let Some(expected_substr) = &entry.reject_reason_contains
+            && !reject_reason.contains(expected_substr.as_str())
+        {
+            lock(&self.failures).push(format!(
+                "rejection reason mismatch for '{}': expected reason to contain '{}', got '{}'",
+                entry.user_message, expected_substr, reject_reason
+            ));
         }
     }
 

@@ -23,8 +23,8 @@ use std::sync::Arc;
 
 use common_core::registry::ConcurrentRegistry;
 use fluent_concurrency::pool::{Limiter, ResultPool};
-use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
+use fluent_llm::client::ChatBackend;
 use fluent_wvr::prelude::*;
 
 use crate::config::RoleMember;
@@ -167,12 +167,12 @@ impl RoleRecency {
                     }
                 }
             }
-            if let Some((session_key, role_key, _)) = oldest {
-                if let Some(roles) = inner.get_mut(&session_key) {
-                    roles.remove(&role_key);
-                    if roles.is_empty() {
-                        inner.remove(&session_key);
-                    }
+            if let Some((session_key, role_key, _)) = oldest
+                && let Some(roles) = inner.get_mut(&session_key)
+            {
+                roles.remove(&role_key);
+                if roles.is_empty() {
+                    inner.remove(&session_key);
                 }
             }
         }
@@ -378,12 +378,12 @@ pub fn viable_last_key(
     recency: Option<&RoleRecency>,
     is_running: &dyn Fn(&str) -> bool,
 ) -> Option<String> {
-    if let Some(wire) = recency.and_then(RoleRecency::last_any) {
-        if let Some(key) = key_for_wire(routing, &wire) {
-            let (base, _) = fluent_types::model_key::split_model_key(&key);
-            if duty_fittable(routing, base, is_running(base)) {
-                return Some(key);
-            }
+    if let Some(wire) = recency.and_then(RoleRecency::last_any)
+        && let Some(key) = key_for_wire(routing, &wire)
+    {
+        let (base, _) = fluent_types::model_key::split_model_key(&key);
+        if duty_fittable(routing, base, is_running(base)) {
+            return Some(key);
         }
     }
     let picked = crate::config::select_viable_member(
@@ -1190,41 +1190,41 @@ pub(crate) fn resolve_route_to_target(
     user_text: &str,
     expansion: &RoleExpansion,
 ) -> Option<RoutingTarget> {
-    if let Some(matcher) = matcher {
-        if let Some(role) = routing_config.route_role(route) {
-            let candidates = expanded_candidates_for_role(
-                routing_config,
+    if let Some(matcher) = matcher
+        && let Some(role) = routing_config.route_role(route)
+    {
+        let candidates = expanded_candidates_for_role(
+            routing_config,
+            role,
+            expansion.recency(),
+            expansion.session(),
+            &|base| expansion.supervisor_loaded(base),
+            complexity,
+        );
+        if candidates.len() >= 2 {
+            if let Some(tm) = matcher.match_target(
+                route,
                 role,
-                expansion.recency(),
-                expansion.session(),
-                &|base| expansion.supervisor_loaded(base),
+                routing_config,
+                &candidates,
                 complexity,
-            );
-            if candidates.len() >= 2 {
-                if let Some(tm) = matcher.match_target(
-                    route,
-                    role,
-                    routing_config,
-                    &candidates,
-                    complexity,
-                    user_text,
-                ) {
-                    tracing::info!(
-                        target: "router.pipeline.stage2",
-                        route = %route,
-                        role = %role,
-                        model = %tm.primary.model,
-                        assessments = tm.assessments.len(),
-                        "routing target resolved via self-assessment ladder",
-                    );
-                    return Some(tm.primary);
-                }
-                tracing::warn!(
+                user_text,
+            ) {
+                tracing::info!(
                     target: "router.pipeline.stage2",
                     route = %route,
-                    "target-matching ladder produced no target — static fallback",
+                    role = %role,
+                    model = %tm.primary.model,
+                    assessments = tm.assessments.len(),
+                    "routing target resolved via self-assessment ladder",
                 );
+                return Some(tm.primary);
             }
+            tracing::warn!(
+                target: "router.pipeline.stage2",
+                route = %route,
+                "target-matching ladder produced no target — static fallback",
+            );
         }
     }
     // Sentinel-bearing roles (the `last`/`any` availability vocabulary)
@@ -1246,12 +1246,12 @@ pub(crate) fn resolve_route_to_target(
                 &|base| expansion.supervisor_loaded(base),
                 complexity,
             );
-            if let Some(key) = keys.first() {
-                if let Some(mut rt) = routing_config.target_for_key(key) {
-                    rt.role = Some(role.to_string());
-                    rt.target_name = Some(route.to_string());
-                    return Some(rt);
-                }
+            if let Some(key) = keys.first()
+                && let Some(mut rt) = routing_config.target_for_key(key)
+            {
+                rt.role = Some(role.to_string());
+                rt.target_name = Some(route.to_string());
+                return Some(rt);
             }
         }
     }

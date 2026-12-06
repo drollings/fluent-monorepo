@@ -17,19 +17,19 @@ mod registry;
 mod weights;
 
 #[cfg(feature = "onnx")]
-pub use self::backends::{onnx_chart_embedder, onnx_context_backend, ColbertChartReranker};
+pub use self::backends::{ColbertChartReranker, onnx_chart_embedder, onnx_context_backend};
 pub use self::backends::{
-    onnx_chat_backend, onnx_colbert_reranker, onnx_pool_context, OnnxBackend,
+    OnnxBackend, onnx_chat_backend, onnx_colbert_reranker, onnx_pool_context,
 };
 #[cfg(all(test, feature = "onnx"))]
 pub(crate) use self::backends::{OnnxChatBackend, OnnxLlmRunner};
 pub use self::prefilter::{colbert_entity_scorer, nlp_encoder_fetch, pii_prefilter};
 #[cfg(all(test, feature = "onnx"))]
 pub(crate) use self::prefilter::{map_annotations, score_span};
-pub use self::registry::{build_onnx_registry, disambiguation_overlays, OrtRegistry};
+pub use self::registry::{OrtRegistry, build_onnx_registry, disambiguation_overlays};
 #[cfg(feature = "onnx")]
 pub use self::weights::OnnxWeights;
-pub use self::weights::{onnx_weights_impls, DEFAULT_SLEEP_IDLE_SECONDS};
+pub use self::weights::{DEFAULT_SLEEP_IDLE_SECONDS, onnx_weights_impls};
 
 #[cfg(test)]
 #[path = "../tests/ort.rs"]

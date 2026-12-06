@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use fluent_llm::tokens::estimate_tokens;
 use fluent_types::openai_wire::{RouterMessage, RouterMessageContent, RouterRequest};
-use fluent_types::{OriginRole, LOD5_LABEL};
+use fluent_types::{LOD5_LABEL, OriginRole};
 
 use crate::config::RoleEntry;
 use crate::node_store::ContentNodeStore;

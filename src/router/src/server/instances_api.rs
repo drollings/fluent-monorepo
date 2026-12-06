@@ -18,7 +18,7 @@ use hyper::HeaderMap;
 
 use crate::instances::InstanceTotals;
 use crate::server::handler::ServerDeps;
-use crate::server::responses::{error_response, json_response, HyperResponse};
+use crate::server::responses::{HyperResponse, error_response, json_response};
 use fluent_types::openai_wire::RouterRequest;
 
 /// Decode a URL query component (`%XX` and `+`).
@@ -144,10 +144,10 @@ fn resolve_instance_target(
     if let Some((model, name)) = pool.resolve_instance_id(path_name) {
         return Ok((model, name));
     }
-    if let Some(fleet) = deps.fleet.as_ref() {
-        if let Some((model, name)) = fleet.resolve_instance_id(path_name) {
-            return Ok((model, name));
-        }
+    if let Some(fleet) = deps.fleet.as_ref()
+        && let Some((model, name)) = fleet.resolve_instance_id(path_name)
+    {
+        return Ok((model, name));
     }
     let model = resolve_model(deps, query_model(query))?;
     if !is_known_model(deps, &model) {
@@ -218,13 +218,13 @@ pub async fn handle_get_instances(deps: &ServerDeps, query: &[(String, String)])
     // The unified fleet (llama + onnx) when attached; the llama-only pool
     // path is the byte-identical fallback for fleet-less builds.
     if let Some(fleet) = deps.fleet.as_ref() {
-        if let Some(m) = model {
-            if !fleet.is_known_model(m) {
-                return error_response(
-                    hyper::StatusCode::BAD_REQUEST,
-                    &format!("unknown model: '{m}'"),
-                );
-            }
+        if let Some(m) = model
+            && !fleet.is_known_model(m)
+        {
+            return error_response(
+                hyper::StatusCode::BAD_REQUEST,
+                &format!("unknown model: '{m}'"),
+            );
         }
         return match fleet.aggregate(model).await {
             Ok(value) => json_response(hyper::StatusCode::OK, &value),
@@ -234,13 +234,13 @@ pub async fn handle_get_instances(deps: &ServerDeps, query: &[(String, String)])
     let Some(pool) = deps.instance_pool.as_ref() else {
         return error_response(hyper::StatusCode::NOT_FOUND, "no managed instances");
     };
-    if let Some(m) = model {
-        if pool.manager(m).is_none() {
-            return error_response(
-                hyper::StatusCode::BAD_REQUEST,
-                &format!("unknown model: '{m}'"),
-            );
-        }
+    if let Some(m) = model
+        && pool.manager(m).is_none()
+    {
+        return error_response(
+            hyper::StatusCode::BAD_REQUEST,
+            &format!("unknown model: '{m}'"),
+        );
     }
     match pool.aggregate(model).await {
         Ok(value) => json_response(hyper::StatusCode::OK, &value),
@@ -366,19 +366,19 @@ pub async fn handle_instance_op(
             // An onnx context resizes through `LlmContext::resize`
             // (the onnx half of the unified facade). Llama contexts stay on the
             // pool's `client.resize` path (byte-identical).
-            if let Some(fleet) = deps.fleet.as_ref() {
-                if fleet.weights().iter().any(|w| {
+            if let Some(fleet) = deps.fleet.as_ref()
+                && fleet.weights().iter().any(|w| {
                     w.model_key() == model
                         && w.eviction_policy() == fluent_llm::runtime::EvictionPolicy::LruLargest
-                }) {
-                    return match fleet.resize_context(&model, &instance, ctx_size).await {
-                        Ok(()) => json_response(
-                            hyper::StatusCode::OK,
-                            &serde_json::json!({ "success": true }),
-                        ),
-                        Err(e) => runtime_error_response(&e),
-                    };
-                }
+                })
+            {
+                return match fleet.resize_context(&model, &instance, ctx_size).await {
+                    Ok(()) => json_response(
+                        hyper::StatusCode::OK,
+                        &serde_json::json!({ "success": true }),
+                    ),
+                    Err(e) => runtime_error_response(&e),
+                };
             }
             pool.resize(&model, &instance, ctx_size).await
         }

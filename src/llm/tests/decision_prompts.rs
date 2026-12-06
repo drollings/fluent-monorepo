@@ -152,14 +152,18 @@ fn version_bump_rotates_cache_keys_identical_template() {
         CacheKeyInput {
             state: "st".to_string(),
             question: "q?".to_string(),
+            prompt: "p".to_string(),
             question_id: spec.id.clone(),
             version: spec.version,
             model: "m".to_string(),
             endpoint: "http://127.0.0.1:9".to_string(),
             extras: serde_json::json!({}),
             think: None,
+            redaction_policy: 0,
             fingerprint: None,
             descriptions: Vec::new(),
+            kind: fluent_llm::decision::DecisionKind::Choice,
+            options: Vec::new(),
         }
         .key()
     }

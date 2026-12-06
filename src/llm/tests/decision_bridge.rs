@@ -44,6 +44,20 @@ async fn timeouts_errors_panics_never_touch_caller() {
     assert_eq!(bridge.completed_count(), 1);
 }
 
+/// A panic while constructing the shadow future is contained like a
+/// future panic: counted, driver survives, subsequent jobs still run.
+/// (A guard around only the returned future misses this and kills the
+/// driver.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn factory_panic_is_contained_and_driver_survives() {
+    let mut bridge = ShadowBridge::new(8, std::time::Duration::from_secs(5));
+    assert!(bridge.submit(job("factory-boom", || { panic!("shadow factory panic") })));
+    assert!(bridge.submit(job("fine", || Box::pin(async { Ok(()) }))));
+    assert!(bridge.shutdown(std::time::Duration::from_secs(5)).await);
+    assert_eq!(bridge.panic_count(), 1);
+    assert_eq!(bridge.completed_count(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_is_bounded() {
     let mut bridge = ShadowBridge::new(8, std::time::Duration::from_secs(10));

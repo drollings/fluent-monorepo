@@ -172,10 +172,10 @@ impl WvrWorkUnit for YagoResolveStage {
             None
         };
         state.semantic_plausibility = plausibility;
-        if let Some(ann) = state.annotation.as_mut() {
-            if let Some(pc) = ann.parse_confidence_mut() {
-                pc.semantic_plausibility = plausibility;
-            }
+        if let Some(ann) = state.annotation.as_mut()
+            && let Some(pc) = ann.parse_confidence_mut()
+        {
+            pc.semantic_plausibility = plausibility;
         }
         Ok(WorkOutput::ok("yago resolve done"))
     }

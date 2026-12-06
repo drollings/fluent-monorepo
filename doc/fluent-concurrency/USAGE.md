@@ -121,7 +121,8 @@ handler)`, `submit` (blocks only when credit is exhausted),
 `try_submit` (fail-fast on exhausted credit or full queue),
 `is_blocked()`, `drain()`, `worker_count()`.
 
-**`Limiter` — lightweight concurrency cap.** `Limiter::new(cap)`;
+**`Limiter` — lightweight concurrency cap.** `Limiter::new(cap)` /
+`Limiter::try_new(cap)` (fallible twin for computed bounds);
 `run(f)` (async); `run_sync(f)` (sync↔async bridge — correct only
 for control-plane callers that genuinely cannot `await`; prefer
 async `run` everywhere else, never on throughput-critical paths).
@@ -133,10 +134,15 @@ in priority order. O(log P) push/pop. The async close-aware shell is
 `pool::PriorityQueue` (same ordering, `push`/`push_wait`/`pop`/`close`).
 
 **`CreditFlow` — chain backpressure.** `(sender, receiver) =
-flow::new(CreditSpec { initial, more_after })`. Producer:
-`sender.send(op)` (CAS loop: credit `> 0` runs, else marks blocked
-and awaits a bump). Consumer: `receiver.recv()` (counts; sends a
-`more_after`-sized bump when the counter crosses the threshold).
+flow::new(CreditSpec { initial, more_after })` (`flow::try_new` for
+computed specs; zero `more_after` is refused). Producer:
+`sender.send_checked(op)` (returns `Err(CreditClosed)`) or the legacy
+`sender.send(op)` (panics on a closed flow); a CAS loop runs while
+credit `> 0`, else marks blocked and awaits a bump. A dropped receiver
+closes the flow even when unconsumed credit remains, so a closed
+sender never starts new work. Consumer: `receiver.recv()` (counts;
+sends a `more_after`-sized bump when the counter crosses the
+threshold).
 
 **`WvrRuntime` trait** (`fluent_wvr::runtime`): `spawn`, `sleep`,
 `now`. Backends: `NoopRuntime` (dry-run/default contexts),
@@ -253,6 +259,13 @@ additionally blocks on credit in both paths.
 
 ## Rules
 
+- Bounded construction is fallible-or-explicit: `Queue::new`,
+`PriorityQueue::new`, `AsyncLoadCache::try_new`, and every pool
+(`ResultPool` / `WorkerPool` / `PriorityResultPool` /
+`CreditGatedPool` / `CreditedFeedWorker` / `Limiter`) expose `try_new`
+(resp. `try_with_queue_capacity`) returning `Err(CapacityError)` on
+zero; `new` panics with the same reason and is reserved for literal
+non-zero capacities in tests and examples.
 - Bare `submit` waits for capacity on every pool; `try_submit` fails fast with `Pool(Full)`. Pick the verb, not the pool, to choose the backpressure contract.
 - Queue homes: both async shells live under `pool::` (`Queue`, `PriorityQueue`); `queue::` holds only the sync `PriorityOrder`. Import shells from `pool::`.
 - Raw `tokio::spawn`/`spawn_blocking` only inside `Scope`/`SupervisedBatch` install sites, pool workers, and capability-gated `DbCapability` offload. Every other async effect flows through `Scope::spawn`, `SupervisedBatch`, or a pool — otherwise it loses `CURRENT_CAPS` and fails closed at the first gated I/O.

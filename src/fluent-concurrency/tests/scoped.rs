@@ -42,3 +42,29 @@ async fn close_report_surfaces_spawned_panic() {
         report.panicked
     );
 }
+
+/// `spawn_with_output` keeps Scope ownership while returning one value:
+/// the receiver resolves on completion and errors when the scope aborts.
+#[tokio::test]
+async fn spawn_with_output_delivers_value_and_counts_completion() {
+    let mut scope = Scope::new();
+    let rx = scope.spawn_with_output(async move { 41 + 1 });
+    assert_eq!(rx.await.expect("task completes with value"), 42);
+    let report: ScopeCloseReport = scope.close().await;
+    assert_eq!(report.completed, 1);
+    assert!(report.cancelled == 0 && report.panicked.is_empty());
+}
+
+/// `spawn_with_output` on an aborted scope drops the sender: the receiver
+/// observes cancellation instead of hanging.
+#[tokio::test]
+async fn spawn_with_output_receiver_errors_on_abort() {
+    let mut scope = Scope::new();
+    let rx = scope.spawn_with_output(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        1
+    });
+    let report: ScopeCloseReport = scope.close().await;
+    assert_eq!(report.cancelled, 1);
+    assert!(rx.await.is_err());
+}

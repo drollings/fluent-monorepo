@@ -18,7 +18,7 @@ use fluent_wvr::WvrFieldAccess;
 use crate::config::ThemeConfig;
 use crate::error::EguiError;
 use crate::fields::{commit_staged, seed_staged};
-use crate::paint::{resolve_color, ACTION_PILL_PX, MODAL_CORNER_PX};
+use crate::paint::{ACTION_PILL_PX, MODAL_CORNER_PX, resolve_color};
 
 /// What one dialog frame raised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -10,18 +10,18 @@ use fluent_wvr::prelude::*;
 use crate::config::FrontierConfig;
 use crate::dispatch::frontier::DispatchError;
 use crate::server::dispatch::render_prompt;
-use crate::server::responses::{completion_to_response, make_text_completion, HyperResponse};
+use crate::server::responses::{HyperResponse, completion_to_response, make_text_completion};
 use crate::stages::deterministic::DeterministicPreFilter;
 use crate::summarization::{ResultScorer, ScoredResult};
-use crate::transforms::pii_anonymize::PiiAnonymize;
 use crate::transforms::TransformStrategy;
+use crate::transforms::pii_anonymize::PiiAnonymize;
 use fluent_types::openai_wire::{
     RouterMessage, RouterMessageContent, RouterRequest, RouterResponse,
 };
 
 use super::assemble::{
-    assemble_answers, judge_verdict, response_text, session_ledger_text, summarize_votes,
     BackendDecomposer, ClassifierSlot, HypotheticalTask, SCORE_ACCEPTANCE_THRESHOLD,
+    assemble_answers, judge_verdict, response_text, session_ledger_text, summarize_votes,
 };
 use super::audit::emit_audit;
 use super::{EscalationContext, Ladder};
@@ -502,17 +502,17 @@ impl Ladder {
         };
 
         let mut req = ctx.request.clone();
-        if let Some(session) = ctx.session {
-            if let Some(ledger_text) = session_ledger_text(session) {
-                req.messages.push(RouterMessage {
-                    role: "system".into(),
-                    content: RouterMessageContent::Text(format!(
-                        "Session ledger (prior verified work):\n{ledger_text}"
-                    )),
-                    tool_calls: None,
-                    tool_call_id: None,
-                });
-            }
+        if let Some(session) = ctx.session
+            && let Some(ledger_text) = session_ledger_text(session)
+        {
+            req.messages.push(RouterMessage {
+                role: "system".into(),
+                content: RouterMessageContent::Text(format!(
+                    "Session ledger (prior verified work):\n{ledger_text}"
+                )),
+                tool_calls: None,
+                tool_call_id: None,
+            });
         }
         let payload = render_prompt(&req);
 
@@ -533,10 +533,10 @@ impl Ladder {
         let raw = response_text(&resp);
 
         // Hand off: subsequent requests in this session go through frontier.
-        if let Some(session) = ctx.session {
-            if let Ok(mut s) = session.lock() {
-                s.set_frontier_owned(true);
-            }
+        if let Some(session) = ctx.session
+            && let Ok(mut s) = session.lock()
+        {
+            s.set_frontier_owned(true);
         }
 
         emit_audit(

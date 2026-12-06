@@ -38,10 +38,10 @@ pub(crate) fn coerce_float(obj: &mut Map<String, Value>, key: &str, default: f64
             }
         }
         Some(Value::String(s)) => {
-            if let Ok(n) = s.parse::<f64>() {
-                if let Some(num) = serde_json::Number::from_f64(n) {
-                    obj[key] = Value::Number(num);
-                }
+            if let Ok(n) = s.parse::<f64>()
+                && let Some(num) = serde_json::Number::from_f64(n)
+            {
+                obj[key] = Value::Number(num);
             }
         }
         _ => {}

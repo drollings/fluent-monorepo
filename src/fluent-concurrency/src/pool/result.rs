@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common_core::capacity::nonzero_capacity;
 use fluent_wvr::WvrRuntime;
@@ -10,7 +11,7 @@ use thiserror::Error;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use super::common::{run_wrapped, spawn_queue_workers, WrappedJob};
+use super::common::{WrappedJob, run_wrapped, spawn_queue_workers};
 use super::queue::Queue;
 use super::traits::{PoolError, RequestPool};
 
@@ -72,6 +73,8 @@ where
     ///
     /// Panics on zero `cap` or zero `queue_capacity`: no workers would
     /// drain submits, and no slots would hold them, hanging submitters.
+    /// Prefer [`try_new`](Self::try_new) when either bound comes from
+    /// configuration or arithmetic rather than a literal.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(
         runtime: Arc<dyn WvrRuntime>,
@@ -83,29 +86,68 @@ where
         F: Fn(T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<R, E>> + Send,
     {
-        let cap = nonzero_capacity(cap, "result pool worker")
+        Self::try_new(runtime, cap, queue_capacity, handler)
             .unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`new`](Self::new): zero `cap` or zero
+    /// `queue_capacity` is a typed [`CapacityError`](super::traits::CapacityError),
+    /// never a hung submitter.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn try_new<F, Fut>(
+        runtime: Arc<dyn WvrRuntime>,
+        cap: usize,
+        queue_capacity: usize,
+        handler: F,
+    ) -> Result<Self, super::traits::CapacityError>
+    where
+        F: Fn(T) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<R, E>> + Send,
+    {
+        let cap = nonzero_capacity(cap, "result pool worker")
+            .map_err(|_| super::traits::CapacityError {
+                what: "result pool worker",
+                got: cap,
+            })?
             .get();
-        let queue: Arc<Queue<WrappedJob<T, R, E>>> =
-            Arc::new(Queue::new(queue_capacity).unwrap_or_else(|refused| panic!("{refused}")));
+        let queue: Arc<Queue<WrappedJob<T, R, E>>> = Arc::new(Queue::new(queue_capacity)?);
         let shutdown = Arc::new(Notify::new());
         let handler = Arc::new(handler);
-        let workers = spawn_queue_workers(runtime, cap, &queue, &shutdown, {
-            let handler = Arc::clone(&handler);
-            move |wrapped: WrappedJob<T, R, E>| {
+        let live = Arc::new(AtomicUsize::new(cap));
+        let workers = spawn_queue_workers(
+            runtime,
+            cap,
+            &queue,
+            &shutdown,
+            {
                 let handler = Arc::clone(&handler);
-                async move {
-                    run_wrapped(wrapped, handler).await;
+                move |wrapped: WrappedJob<T, R, E>| {
+                    let handler = Arc::clone(&handler);
+                    async move {
+                        super::common::run_panic_guarded("ResultPool", || {
+                            run_wrapped(wrapped, handler)
+                        })
+                        .await
+                    }
                 }
-            }
-        });
+            },
+            {
+                let queue = Arc::clone(&queue);
+                let live = Arc::clone(&live);
+                move || {
+                    if live.fetch_sub(1, Ordering::AcqRel) == 1 {
+                        let _ = queue.close_and_drain();
+                    }
+                }
+            },
+        );
 
-        Self {
+        Ok(Self {
             queue,
             workers,
             worker_count: cap,
             shutdown,
-        }
+        })
     }
 
     /// Returns the configured number of workers.
@@ -174,20 +216,39 @@ where
         backpressure: bool,
         abort: Option<crate::stream::StreamAbort>,
     ) -> Result<R, ResultPoolError<E>> {
+        // Abort at admission: a fired signal resolves `Canceled` without
+        // enqueueing and without constructing the handler.
+        if abort
+            .as_ref()
+            .is_some_and(crate::stream::StreamAbort::is_cancelled)
+        {
+            return Err(ResultPoolError::Canceled);
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
         let wrapped = WrappedJob {
             job,
             result_tx: tx,
-            abort,
+            abort: abort.clone(),
         };
         if backpressure {
-            self.queue.push_wait(wrapped).await?;
+            if let Some(signal) = abort.as_ref() {
+                // Admission itself is abort-aware: a cancel while parked
+                // for space resolves `Canceled`. If the push already won
+                // the race the job runs orphaned (its result is dropped) —
+                // admission cannot be un-sent, only un-awaited.
+                let cancelled = signal.cancelled();
+                tokio::pin!(cancelled);
+                tokio::select! {
+                    r = self.queue.push_wait(wrapped) => r?,
+                    () = &mut cancelled => return Err(ResultPoolError::Canceled),
+                }
+            } else {
+                self.queue.push_wait(wrapped).await?;
+            }
         } else {
             self.queue.push(wrapped)?;
         }
-        rx.await
-            .map_err(|_| ResultPoolError::Canceled)?
-            .map_err(ResultPoolError::Inner)
+        super::common::await_result_with_abort(rx, abort).await
     }
 
     /// Submits every job concurrently and returns per-job outcomes in
@@ -206,12 +267,30 @@ where
     }
 
     /// Shuts down the pool: closes the queue, notifies workers, and awaits their completion.
-    pub async fn shutdown(self) {
+    /// Leftovers no worker remained to pick up (retired workers) are ejected
+    /// as `Canceled`.
+    pub async fn shutdown(mut self) {
         self.queue.close();
         self.shutdown.notify_waiters();
-        for w in self.workers {
+        for w in std::mem::take(&mut self.workers) {
             let _ = w.await;
         }
+        let _ = self.queue.close_and_drain();
+    }
+}
+
+impl<T, R, E> Drop for ResultPool<T, R, E>
+where
+    T: Send + 'static,
+    R: Send + 'static,
+    E: Send + 'static,
+{
+    fn drop(&mut self) {
+        self.queue.close();
+        for w in &self.workers {
+            w.abort();
+        }
+        let _ = self.queue.close_and_drain();
     }
 }
 

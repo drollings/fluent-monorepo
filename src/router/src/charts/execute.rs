@@ -26,12 +26,12 @@ use fluent_concurrency::batch::{SupervisedBatch, SupervisedBatchConfig, Supervis
 use fluent_concurrency::pool::Limiter;
 use fluent_dag::dep_graph::DependencyGraph;
 use fluent_llm::client::ChatBackend;
-use fluent_wvr::prelude::*;
 use fluent_wvr::WvrRuntime;
+use fluent_wvr::prelude::*;
 use serde::Serialize;
 
-use crate::charts::compile::{compile_chart_stages, CompiledTarget};
-use crate::charts::rubric::{check_rubric, RubricCache};
+use crate::charts::compile::{CompiledTarget, compile_chart_stages};
+use crate::charts::rubric::{RubricCache, check_rubric};
 use crate::charts::stage::{CHART_OUTPUT_META_KEY, CHART_TARGET_META_KEY};
 use crate::charts::store::ChartStore;
 use crate::charts::{ChartDef, ChartError, ChartRubric};
@@ -285,6 +285,65 @@ impl ChartExecutionPlan {
                     ctx.caps = CapabilitySet::default();
                 }
 
+                // Pilot async path for chart prompt stages: preparation stays
+                // synchronous inside the attempt, only the transport awaits
+                // under `Limiter::run`. Other component shapes keep the
+                // historical sync registration below.
+                if fluent_wvr::wvr_component_downcast_ref::<super::stage::ChartPromptStage>(
+                    &*target.stage,
+                )
+                .is_some()
+                {
+                    let stage = Arc::clone(&target.stage);
+                    let depends = stage.depends().to_vec();
+                    let provides = stage.provides().to_vec();
+                    let target_name = target.name.clone();
+                    let label = format!("chart.{}.{}", self.chart_name, target.name);
+                    let hist = opts.metrics.clone();
+                    let ctx_for_attempts = ctx.clone();
+                    batch
+                        .register_async(&target.name, &depends, &provides, ctx, move || {
+                            let stage = Arc::clone(&stage);
+                            let ctx = ctx_for_attempts.clone();
+                            let label = label.clone();
+                            let hist = hist.clone();
+                            let target_name = target_name.clone();
+                            async move {
+                                let started = std::time::Instant::now();
+                                let outcome = async {
+                                    let Some(stage) = fluent_wvr::wvr_component_downcast_ref::<
+                                        super::stage::ChartPromptStage,
+                                    >(&*stage) else {
+                                        return Err(WorkError::execution_display(format!(
+                                            "chart target '{target_name}' is not a prompt stage"
+                                        )));
+                                    };
+                                    stage.execute_async(&ctx).await
+                                }
+                                .await;
+                                // Observability parity with the
+                                // `Instrumented` sync path: same
+                                // histogram observation, same log line.
+                                let elapsed = started.elapsed();
+                                if let Some(hist) = &hist {
+                                    hist.observe_duration(started);
+                                }
+                                tracing::info!(
+                                    target: "instrumented",
+                                    label = %label,
+                                    elapsed = ?elapsed,
+                                    name = %target_name,
+                                    "executed"
+                                );
+                                outcome
+                            }
+                        })
+                        .map_err(|e| ChartError::Compile {
+                            reason: format!("register chart target '{}': {e}", target.name),
+                        })?;
+                    continue;
+                }
+
                 let wrapped: Arc<dyn WvrComponent> = match &opts.metrics {
                     Some(hist) => Arc::new(Instrumented::with_metrics(
                         target.stage.clone(),
@@ -365,41 +424,41 @@ impl ChartExecutionPlan {
             .last()
             .and_then(|d| d.metadata.get(CHART_OUTPUT_META_KEY).cloned());
         let mut accepted = summary.failed.is_empty() && summary.cancelled.is_empty();
-        if let Some(rubric) = &self.chart_rubric {
-            if let Some(final_output) = summary.final_output.clone() {
-                let verdict = check_rubric(
-                    rubric,
-                    &final_output,
-                    opts.judge.as_ref(),
-                    opts.cache.as_deref(),
-                    &self.chart_name,
-                )
-                .map_err(|e| ChartError::Selection {
-                    reason: format!("chart rubric gate failed: {e}"),
-                })?;
-                accepted = accepted && verdict.accepted;
-                if !verdict.accepted {
-                    let entry = ChartAuditEntry {
-                        chart: self.chart_name.clone(),
-                        target: "<chart>".into(),
-                        fit: opts.fit.clone(),
-                        score: opts.score,
-                        verdict: ChartTargetVerdict::RubricRejected,
-                        reason: verdict.reason,
-                    };
-                    entry.emit();
-                    summary.audit.push(entry);
-                }
+        if let Some(rubric) = &self.chart_rubric
+            && let Some(final_output) = summary.final_output.clone()
+        {
+            let verdict = check_rubric(
+                rubric,
+                &final_output,
+                opts.judge.as_ref(),
+                opts.cache.as_deref(),
+                &self.chart_name,
+            )
+            .map_err(|e| ChartError::Selection {
+                reason: format!("chart rubric gate failed: {e}"),
+            })?;
+            accepted = accepted && verdict.accepted;
+            if !verdict.accepted {
+                let entry = ChartAuditEntry {
+                    chart: self.chart_name.clone(),
+                    target: "<chart>".into(),
+                    fit: opts.fit.clone(),
+                    score: opts.score,
+                    verdict: ChartTargetVerdict::RubricRejected,
+                    reason: verdict.reason,
+                };
+                entry.emit();
+                summary.audit.push(entry);
             }
         }
         summary.accepted = accepted;
 
         // Staleness: feed the rubric-gate result to the store so
         // consecutive failures demote the chart and a pass promotes a draft.
-        if let Some(store) = &opts.health {
-            if store.get(&self.chart_name).is_some() {
-                store.record_rubric_result(&self.chart_name, !summary.rubric_rejected());
-            }
+        if let Some(store) = &opts.health
+            && store.get(&self.chart_name).is_some()
+        {
+            store.record_rubric_result(&self.chart_name, !summary.rubric_rejected());
         }
 
         crate::audit::emit(

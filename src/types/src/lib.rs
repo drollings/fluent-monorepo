@@ -23,9 +23,9 @@ pub mod sidecar;
 
 pub use file_kind::FileKind;
 pub use interlingua::{
+    ConceptMetadata, InterlinguaId, InterlinguaNamespace, LOCAL_BITS, LOCAL_MASK, NAMESPACE_BITS,
     id_for_namespace, lemma_id_for_str, local_id_of, property_id_for_iri, yago_class_id_for_iri,
-    yago_entity_id_for_iri, ConceptMetadata, InterlinguaId, InterlinguaNamespace, LOCAL_BITS,
-    LOCAL_MASK, NAMESPACE_BITS,
+    yago_entity_id_for_iri,
 };
 #[allow(deprecated)]
 pub use knowledge::KnowledgeCapability;

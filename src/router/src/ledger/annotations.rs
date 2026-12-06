@@ -3,4 +3,4 @@
 //! existing `crate::ledger::annotations::…` paths keep working. The sqlite
 //! home (DDL in `crate::ledger::ledger_migrations`) stays router-side.
 
-pub use fluent_concept::annotation_store::{AnnotationStore, ANNOTATIONS_TABLE};
+pub use fluent_concept::annotation_store::{ANNOTATIONS_TABLE, AnnotationStore};

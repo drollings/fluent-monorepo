@@ -28,7 +28,7 @@ use fluent_concurrency::pool::PoolError;
 use fluent_llm::backend::{PiiSpan, PiiSpanDetector};
 use fluent_types::{AnnotationClaim, InterlinguaId, NodeId, ProvenanceTier};
 use fluent_wvr::WvrRuntime;
-use spacy_rs::review::{apply_corrections, review_prompt, ParseReview};
+use spacy_rs::review::{ParseReview, apply_corrections, review_prompt};
 use spacy_rs::{AnnotationResult, CorrectionIndex};
 use thiserror::Error;
 
@@ -36,7 +36,7 @@ use crate::ledger::correction_index::CorrectionRow;
 use crate::ledger::nlp::review_node;
 use crate::node_store::ContentNodeStore;
 use crate::server::handler::ServerDeps;
-use crate::server::responses::{error_response, HyperResponse};
+use crate::server::responses::{HyperResponse, error_response};
 
 /// One review job: a parse node plus the interlingua pattern keys to
 /// (re)check against the correction index.
@@ -457,15 +457,15 @@ fn process_job(
             .iter()
             .map(|le| le.interlingua_id)
             .collect();
-        if let Some(candidates) = crate::ledger::overlay::candidate_store(ledger) {
-            if let Err(e) = candidates.promote_linked_for_node(job.node_id, &linked) {
-                tracing::warn!(
-                    target: "router.review",
-                    node_id = job.node_id.as_int(),
-                    error = %e,
-                    "candidate promotion failed (best-effort)",
-                );
-            }
+        if let Some(candidates) = crate::ledger::overlay::candidate_store(ledger)
+            && let Err(e) = candidates.promote_linked_for_node(job.node_id, &linked)
+        {
+            tracing::warn!(
+                target: "router.review",
+                node_id = job.node_id.as_int(),
+                error = %e,
+                "candidate promotion failed (best-effort)",
+            );
         }
     }
 }
@@ -489,12 +489,11 @@ fn candidate_concepts(
         if resolved.len() >= 8 {
             break;
         }
-        if let Ok(id) = concepts.resolve_name(&rec.lemma) {
-            if let Ok(meta) = concepts.get(id) {
-                if !resolved.iter().any(|m| m.id == meta.id) {
-                    resolved.push(meta);
-                }
-            }
+        if let Ok(id) = concepts.resolve_name(&rec.lemma)
+            && let Ok(meta) = concepts.get(id)
+            && !resolved.iter().any(|m| m.id == meta.id)
+        {
+            resolved.push(meta);
         }
     }
     if !resolved.is_empty() {

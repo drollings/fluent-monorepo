@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::client::{InstanceError, InstanceInfo, InstanceTotals, SnapshotInfo};
 use super::instance_aliases;
-use super::manager::{instance_name_from_server_id, resume_snapshot_name, InstanceManager};
+use super::manager::{InstanceManager, instance_name_from_server_id, resume_snapshot_name};
 use super::pool::InstancePool;
 use fluent_types::instance_id::InstanceId;
 
@@ -104,10 +104,10 @@ impl InstancePool {
             let Some(manager) = self.managers.get(&model_key).map(|m| m.as_ref().clone()) else {
                 continue;
             };
-            if let Some(filter) = model {
-                if filter != model_key.as_str() {
-                    continue;
-                }
+            if let Some(filter) = model
+                && filter != model_key.as_str()
+            {
+                continue;
             }
             let Some((envelope, _plain)) = manager.list_with_fallback().await else {
                 tracing::debug!(

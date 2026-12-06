@@ -22,7 +22,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::doc::{dep_in, lemma_of, sentence_roles, Doc, SentenceRoles};
+use crate::doc::{Doc, SentenceRoles, dep_in, lemma_of, sentence_roles};
 use crate::labels::{MODIFIER_DEPS, POBJ_DEPS, PREP_DEPS, QUALIFIER_DEPS};
 use fluent_types::InterlinguaId;
 
@@ -177,10 +177,10 @@ fn signal_for_sentence(doc: &Doc, roles: &SentenceRoles) -> RoutingSignal {
                 dependents.push(lemma_of(doc, i));
             }
         }
-        if let Some(ent) = token.interlingua_entity_id {
-            if ent.is_yago() {
-                concept_ids.push(ent);
-            }
+        if let Some(ent) = token.interlingua_entity_id
+            && ent.is_yago()
+        {
+            concept_ids.push(ent);
         }
     }
 

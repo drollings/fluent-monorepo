@@ -10,8 +10,8 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use fluent_dag::dep_graph::DependencyGraph;
-use fluent_wvr::prelude::*;
 use fluent_wvr::WvrRuntime;
+use fluent_wvr::prelude::*;
 use internment::ArcIntern;
 use thiserror::Error;
 use tokio::task::JoinSet;
@@ -163,11 +163,16 @@ impl SupervisedBatch {
     }
 
     /// Creates a new SupervisedBatch with the given runtime, capabilities, and configuration.
+    ///
+    /// A zero `poll_budget` would starve the executor (the poll loop yields
+    /// without progress), so it is clamped to 1 — the smallest budget that
+    /// still drains.
     pub fn new_with_config(
         runtime: Arc<dyn WvrRuntime>,
         caps: CapabilitySet,
-        config: SupervisedBatchConfig,
+        mut config: SupervisedBatchConfig,
     ) -> Self {
+        config.poll_budget = config.poll_budget.max(1);
         Self {
             runtime,
             caps,
@@ -193,9 +198,14 @@ impl SupervisedBatch {
         &mut self,
         unit: Arc<dyn WvrComponent>,
     ) -> Result<&mut Self, SupervisedBatchError> {
+        let timeout = unit.default_timeout();
         self.register_work_unit_with_context(
             unit,
-            WorkContext::for_unit_in_batch(&self.runtime, &self.caps, |_| {}),
+            WorkContext::for_unit_in_batch(&self.runtime, &self.caps, move |ctx| {
+                // The unit's own budget applies when the caller did not pick
+                // an explicit context (see `register_with_context`).
+                ctx.timeout = timeout;
+            }),
         )
     }
 
@@ -210,7 +220,11 @@ impl SupervisedBatch {
         &mut self,
         unit: Arc<dyn WvrWorkUnit>,
     ) -> Result<&mut Self, SupervisedBatchError> {
-        let ctx = WorkContext::for_unit_in_batch(&self.runtime, &self.caps, |_| {});
+        let timeout = unit.default_timeout();
+        let ctx = WorkContext::for_unit_in_batch(&self.runtime, &self.caps, move |ctx| {
+            // Same unit-default rule as [`register`](Self::register).
+            ctx.timeout = timeout;
+        });
         self.register_work_unit_with_context(unit, ctx)
     }
 
@@ -247,6 +261,82 @@ impl SupervisedBatch {
 
         self.spawn_unit(unit, ctx);
         Ok(self)
+    }
+
+    /// Registers one async attempt factory under work metadata: the attempt
+    /// future is built fresh per try, so a transient error rebuilds the
+    /// attempt instead of replaying a consumed future.
+    ///
+    /// Shares registration, `CURRENT_CAPS`, outcome accounting, retry/backoff,
+    /// and deadlines with the sync paths; the explicit `ctx` takes precedence
+    /// exactly like [`register_with_context`](Self::register_with_context).
+    /// The caller registers ready work — preparation that can fail fast
+    /// belongs in the factory's future (surfacing as `Failed`), not before
+    /// registration. Unlike sync `execute`, the attempt future may await at
+    /// real I/O boundaries, so the whole-unit timeout can fire mid-attempt
+    /// and drop it; explicit blocking adapters must hold capacity until the
+    /// blocking work actually finishes and must not replay uncertain effects.
+    ///
+    /// Returns `Err(BatchError::DuplicateName)` for a repeated `name`.
+    pub fn register_async<F, Fut>(
+        &mut self,
+        name: &str,
+        depends: &[ArcIntern<str>],
+        provides: &[ArcIntern<str>],
+        ctx: WorkContext,
+        factory: F,
+    ) -> Result<&mut Self, SupervisedBatchError>
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<WorkOutput, WorkError>> + Send + 'static,
+    {
+        let name: ArcIntern<str> = ArcIntern::from(name);
+        let depends: Vec<ArcIntern<str>> = depends.to_vec();
+        let provides: Vec<ArcIntern<str>> = provides.to_vec();
+        let duplicate = name.clone();
+
+        self.graph
+            .register(&name, &depends, &provides)
+            .map_err(move |_| SupervisedBatchError::DuplicateName(duplicate))?;
+
+        self.spawn_async_unit(name, ctx, Arc::new(factory));
+        Ok(self)
+    }
+
+    fn spawn_async_unit<F, Fut>(&mut self, name: ArcIntern<str>, ctx: WorkContext, factory: Arc<F>)
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<WorkOutput, WorkError>> + Send + 'static,
+    {
+        let max_retries = ctx.max_retries;
+        let timeout = ctx.timeout;
+        let is_retryable = self.config.is_retryable;
+        let backoff_base = self.config.backoff_base;
+        let backoff_jitter_pct = self.config.backoff_jitter_pct;
+        // Same task-local capability install as the sync spawn path.
+        let caps_for_task = ctx.caps;
+        let name_for_future = name.clone();
+        let abort = self
+            .join_set
+            .spawn(
+                fluent_wvr::capability::CURRENT_CAPS.scope(caps_for_task, async move {
+                    execute_async_with_timeout_and_retry(
+                        factory,
+                        name_for_future,
+                        max_retries,
+                        timeout,
+                        is_retryable,
+                        backoff_base,
+                        backoff_jitter_pct,
+                    )
+                    .await
+                }),
+            );
+
+        let id = abort.id();
+        self.task_names.insert(id, name.clone());
+        self.abort_handles.insert(name, abort);
+        self.active_count += 1;
     }
 
     fn spawn_unit(&mut self, unit: Arc<dyn WvrWorkUnit>, ctx: WorkContext) {
@@ -298,12 +388,14 @@ impl SupervisedBatch {
     /// Remove a finished task's entries from both bookkeeping maps and
     /// return its name. Removing before dependent cancellation is safe:
     /// aborting a completed task is a no-op, and the dependent lookup
-    /// already tolerates a missing handle.
+    /// already tolerates a missing handle. An unknown id (JoinSet reuse
+    /// across polls) degrades to `"unknown"` rather than panicking the
+    /// supervisor; tests assert the drained `(0, 0)` state instead.
     fn take_finished_name(&mut self, id: tokio::task::Id) -> ArcIntern<str> {
-        let name = self
-            .task_names
-            .remove(&id)
-            .unwrap_or_else(|| ArcIntern::from("unknown"));
+        let name = self.task_names.remove(&id).unwrap_or_else(|| {
+            debug_assert!(false, "JoinSet id missing from task_names");
+            ArcIntern::from("unknown")
+        });
         self.abort_handles.remove(&name);
         name
     }
@@ -316,11 +408,11 @@ impl SupervisedBatch {
         // abort side effect to each.
         let to_cancel = self.graph.dependents_of(name);
         for task_name in &to_cancel {
-            if let Some(handle) = self.abort_handles.get(task_name) {
-                if !handle.is_finished() {
-                    handle.abort();
-                    self.cancelled_tasks.insert(task_name.clone());
-                }
+            if let Some(handle) = self.abort_handles.get(task_name)
+                && !handle.is_finished()
+            {
+                handle.abort();
+                self.cancelled_tasks.insert(task_name.clone());
             }
         }
     }
@@ -506,6 +598,61 @@ async fn execute_with_timeout_and_retry(
             Err(_) => Err(WorkError::Timeout {
                 duration: timeout,
                 unit: unit.name().to_string(),
+            }),
+        }
+    }
+}
+
+/// Async twin of [`execute_with_timeout_and_retry`]: the attempt future is
+/// built fresh per try by `factory`, so a transient error rebuilds the
+/// attempt instead of replaying a consumed future.
+///
+/// Unlike the sync body — which never yields, so the timeout can only fire
+/// between attempts — an async attempt yields at real I/O boundaries, so the
+/// whole-unit timeout can fire mid-attempt and drop the in-flight future.
+/// Panics propagate to the `JoinSet` exactly like the sync path (recorded
+/// as `Panicked`, dependents cancelled, never restarted).
+async fn execute_async_with_timeout_and_retry<F, Fut>(
+    factory: Arc<F>,
+    name: ArcIntern<str>,
+    max_retries: u32,
+    timeout: Duration,
+    is_retryable: fn(&WorkError) -> bool,
+    backoff_base: Duration,
+    backoff_jitter_pct: u64,
+) -> Result<WorkOutput, WorkError>
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<WorkOutput, WorkError>> + Send + 'static,
+{
+    // Yield to allow pending abort signals to be processed before the first
+    // attempt, mirroring the sync path.
+    tokio::task::yield_now().await;
+    let backoff_base_ms = u64::try_from(backoff_base.as_millis().max(1).min(u128::from(u64::MAX)))
+        .unwrap_or(u64::MAX);
+    let fut = async {
+        common_core::retry::retry_async(
+            max_retries.saturating_add(1).max(1),
+            backoff_base_ms,
+            backoff_jitter_pct as u32,
+            is_retryable,
+            || async {
+                // Allow abort signals to be processed before each attempt.
+                tokio::task::yield_now().await;
+                factory().await
+            },
+        )
+        .await
+    };
+
+    if timeout.is_zero() {
+        fut.await
+    } else {
+        match tokio::time::timeout(timeout, fut).await {
+            Ok(result) => result,
+            Err(_) => Err(WorkError::Timeout {
+                duration: timeout,
+                unit: name.to_string(),
             }),
         }
     }

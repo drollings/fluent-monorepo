@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 
 use crate::protocol::{ChatMessage, LlmConfig, LlmError, LlmRequestQueue};
@@ -28,6 +29,53 @@ pub(crate) use transport::chat_complete_http_inner_async;
 /// Implemented by `LlmClient` (production) and test stubs.
 pub trait ChatBackend: Send + Sync {
     fn chat_complete(&self, messages: &[ChatMessage]) -> Result<String, LlmError>;
+
+    /// Async chat completion bound to an owned handle.
+    ///
+    /// Backends with a native async transport (notably `LlmClient`) override
+    /// this to await without occupying a blocking thread. The default runs
+    /// the sync implementation on the blocking pool, so every existing
+    /// backend (including test stubs) gains an async entry without changing
+    /// its implementation — an explicit blocking adapter, owned by the
+    /// caller holding the concurrency budget. Cancellation drops the attempt
+    /// (a still-running blocking thread is detached, never replayed).
+    fn chat_complete_async_arc(
+        self: Arc<Self>,
+        messages: Vec<ChatMessage>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<String, LlmError>> + Send + 'static>>
+    where
+        Self: 'static,
+    {
+        Box::pin(async move {
+            let this = self;
+            tokio::task::spawn_blocking(move || this.chat_complete(&messages))
+                .await
+                .map_err(|e| LlmError::Api(format!("blocking chat task failed: {e}")))?
+        })
+    }
+
+    /// Async completion holding an owned capacity permit across the call.
+    ///
+    /// The default moves the permit into the blocking thread so timeout
+    /// cancellation never releases capacity while the thread still runs.
+    fn chat_complete_async_with_permit(
+        self: Arc<Self>,
+        messages: Vec<ChatMessage>,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<String, LlmError>> + Send + 'static>>
+    where
+        Self: 'static,
+    {
+        Box::pin(async move {
+            let this = self;
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                this.chat_complete(&messages)
+            })
+            .await
+            .map_err(|e| LlmError::Api(format!("blocking chat task failed: {e}")))?
+        })
+    }
 
     /// Chat completion with per-call extra body parameters merged on top of
     /// the backend's configured defaults (e.g. `response_format` for
@@ -224,6 +272,32 @@ impl ChatBackend for LlmClient {
         extras: &serde_json::Value,
     ) -> Result<String, LlmError> {
         self.chat.chat_complete_with_extras(messages, extras)
+    }
+
+    /// Native async path: no blocking thread, no bridge.
+    fn chat_complete_async_arc(
+        self: Arc<Self>,
+        messages: Vec<ChatMessage>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<String, LlmError>> + Send + 'static>>
+    where
+        Self: 'static,
+    {
+        Box::pin(async move { self.chat.chat_complete_async(&messages).await })
+    }
+
+    /// Native permit-aware path: the permit drops with the HTTP future.
+    fn chat_complete_async_with_permit(
+        self: Arc<Self>,
+        messages: Vec<ChatMessage>,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<String, LlmError>> + Send + 'static>>
+    where
+        Self: 'static,
+    {
+        Box::pin(async move {
+            let _permit = permit;
+            self.chat.chat_complete_async(&messages).await
+        })
     }
 }
 

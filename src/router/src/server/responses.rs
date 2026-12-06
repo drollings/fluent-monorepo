@@ -48,7 +48,7 @@ impl Default for ServerStats {
 }
 
 pub use crate::server::cors::{
-    add_cors_headers, CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, CORS_ALLOW_ORIGIN,
+    CORS_ALLOW_HEADERS, CORS_ALLOW_METHODS, CORS_ALLOW_ORIGIN, add_cors_headers,
 };
 
 pub fn completion_to_response(

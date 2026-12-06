@@ -71,6 +71,11 @@ impl<T: Send + 'static> Queue<T> {
         self.inner.close();
     }
 
+    /// Atomically close and eject all buffered items under one lock hold.
+    pub(crate) fn close_and_drain(&self) -> Vec<T> {
+        self.inner.close_and_drain()
+    }
+
     /// Number of buffered items (for shutdown accounting).
     #[must_use]
     pub fn len(&self) -> usize {

@@ -77,6 +77,11 @@ fn ladder_registry(caps: &CapabilityInterner) -> TargetRegistry {
 /// names), so no borrow escapes. Resolving the `fallback` seed through the
 /// `All` path pulls the closed linear chain in topological order.
 ///
+/// The topology is static: the first call builds once via
+/// `OnceLock` and every call clones the cached plan, instead of
+/// rebuilding the same registry/resolver per judgment. The public
+/// owned-plan view is unchanged.
+///
 /// ```rust
 /// use fluent_llm::decision::ladder_plan;
 ///
@@ -87,15 +92,19 @@ fn ladder_registry(caps: &CapabilityInterner) -> TargetRegistry {
 /// assert_eq!(plan.order, vec![0, 1, 2, 3, 4]);
 /// ```
 pub fn ladder_plan() -> ExecutionPlan {
-    let caps = CapabilityInterner::new();
-    let registry = ladder_registry(&caps);
-    let plan = DependencyResolver::new(&registry)
-        .resolve(&["fallback"])
-        .expect("ladder chain is closed by construction");
-    // Compose without per-entry boilerplate: the helper must agree with the
-    // stored names on a fresh registry (stale-index skipping is a no-op here).
-    debug_assert_eq!(plan.resolve_names(&registry), plan.target_names);
-    plan
+    static PLAN: std::sync::OnceLock<ExecutionPlan> = std::sync::OnceLock::new();
+    PLAN.get_or_init(|| {
+        let caps = CapabilityInterner::new();
+        let registry = ladder_registry(&caps);
+        let plan = DependencyResolver::new(&registry)
+            .resolve(&["fallback"])
+            .expect("ladder chain is closed by construction");
+        // Compose without per-entry boilerplate: the helper must agree with the
+        // stored names on a fresh registry (stale-index skipping is a no-op here).
+        debug_assert_eq!(plan.resolve_names(&registry), plan.target_names);
+        plan
+    })
+    .clone()
 }
 
 /// Run the full chain driven by [`ladder_plan`] in plan order.

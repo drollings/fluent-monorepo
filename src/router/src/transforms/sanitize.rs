@@ -1,6 +1,6 @@
-use common_core::string::{filter_unsafe_chars, AnsiStripper};
+use common_core::string::{AnsiStripper, filter_unsafe_chars};
 
-use crate::transforms::{rewrite_text_messages, TransformError, TransformStrategy};
+use crate::transforms::{TransformError, TransformStrategy, rewrite_text_messages};
 use fluent_types::openai_wire::RouterRequest;
 
 pub struct Sanitize;

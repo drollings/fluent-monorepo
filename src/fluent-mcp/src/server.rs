@@ -5,8 +5,8 @@
 //! its nodes here (the guidance adapter lives in the guidance tree,
 //! never here).
 
-use crate::fanout::{fan_out, FanoutBudgets, SourceOutcome};
-use crate::merge::{merge, MergedHit};
+use crate::fanout::{FanoutBudgets, SourceOutcome, fan_out};
+use crate::merge::{MergedHit, merge};
 use crate::registry::{RegistryError, SourceRegistry};
 use crate::source::KnowledgeSource;
 use crate::taxonomy::{NodeId, Scope, SourceDescriptor};

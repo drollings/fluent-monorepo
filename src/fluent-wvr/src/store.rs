@@ -55,8 +55,13 @@ impl OutputStore {
     /// site; a later [`OutputStore::get::<T>`](Self::get) must use the same
     /// `T` to retrieve it. Takes `&self`: the map is shared, so this works
     /// from `WvrWorkUnit::execute`'s shared context reference.
+    ///
+    /// The displaced value drops **after** the write lock is released: a
+    /// destructor may reenter the store (read or write) and observes the
+    /// new state instead of deadlocking under the lock that displaced it.
     pub fn set<T: Send + Sync + 'static>(&self, key: impl Into<String>, value: T) {
-        lock_write(&self.inner).insert(key.into(), Arc::new(value));
+        let displaced = lock_write(&self.inner).insert(key.into(), Arc::new(value));
+        drop(displaced);
     }
 
     /// Read the typed value stored under `key`, if one exists with exactly
@@ -75,8 +80,14 @@ impl OutputStore {
     }
 
     /// Remove the value under `key`. Returns `true` if a value was present.
+    ///
+    /// Like [`set`](Self::set), the removed value drops after the write
+    /// lock is released, so a reentrant destructor observes the removal.
     pub fn remove(&self, key: &str) -> bool {
-        lock_write(&self.inner).remove(key).is_some()
+        let displaced = lock_write(&self.inner).remove(key);
+        let present = displaced.is_some();
+        drop(displaced);
+        present
     }
 
     /// Number of stored handoff values.
@@ -90,7 +101,12 @@ impl OutputStore {
     }
 
     /// Remove all values.
+    ///
+    /// The whole map moves out from under the write lock, so every value
+    /// drops after the lock is released and reentrant destructors observe
+    /// the emptied store.
     pub fn clear(&self) {
-        lock_write(&self.inner).clear();
+        let old = std::mem::take(&mut *lock_write(&self.inner));
+        drop(old);
     }
 }

@@ -549,16 +549,16 @@ impl Tokenizer {
         has_special: &mut bool,
         mode: SpecialCaseMode,
     ) -> bool {
-        if mode.is_enabled() {
-            if let Some(rule) = self.tables().specials.get(&key) {
-                for st in &rule.tokens {
-                    let mut record = TokenRecord::new(st.orth.clone());
-                    record.norm = st.norm;
-                    doc.push_record(record, false);
-                }
-                *has_special = true;
-                return true;
+        if mode.is_enabled()
+            && let Some(rule) = self.tables().specials.get(&key)
+        {
+            for st in &rule.tokens {
+                let mut record = TokenRecord::new(st.orth.clone());
+                record.norm = st.norm;
+                doc.push_record(record, false);
             }
+            *has_special = true;
+            return true;
         }
         if let Some(cached) = common_core::sync::lock(&self.cache[shard_of(key)])
             .get(&key)
@@ -628,13 +628,12 @@ impl Tokenizer {
         let mut last_size = 0usize;
         while lo < hi && hi - lo != last_size {
             let string = &span[lo..hi];
-            if let Some(tm) = &self.token_match {
-                if tm
+            if let Some(tm) = &self.token_match
+                && tm
                     .is_match(string)
                     .map_err(|e| SpacyError::Regex(e.to_string()))?
-                {
-                    break;
-                }
+            {
+                break;
             }
             if mode.is_enabled() && self.has_special(string) {
                 break;
@@ -952,13 +951,12 @@ impl Tokenizer {
         if self.find_prefix(key)? != 0 {
             return Ok(true);
         }
-        if let Some(re) = &self.infixes {
-            if re
+        if let Some(re) = &self.infixes
+            && re
                 .is_match(key)
                 .map_err(|e| SpacyError::Regex(e.to_string()))?
-            {
-                return Ok(true);
-            }
+        {
+            return Ok(true);
         }
         Ok(self.find_suffix(key)? != 0)
     }

@@ -9,10 +9,10 @@
 //! and the fallback ladder live in `common-core` and `fluent-wvr` —
 //! import them there, never through here. See `doc/fluent-concurrency/USAGE.md`.
 
-/// Supervision batches: `SupervisedBatch` failure containment.
-pub mod batch;
 /// Session-aware priority boosting over `PriorityResultPool`.
 pub mod affinity;
+/// Supervision batches: `SupervisedBatch` failure containment.
+pub mod batch;
 // The `capability` module provides the concrete Fs/Net capability tokens and
 // the `io` module the gated fs/net engines behind them; both are available
 // without the `db` feature so non-DB consumers pay nothing for the database

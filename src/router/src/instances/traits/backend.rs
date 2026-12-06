@@ -12,8 +12,8 @@ use fluent_wvr::prelude::*;
 
 use crate::config::builder::{llama_chat_backend_for_instance, llama_chat_backend_for_key};
 use crate::config::{ModelEntry, SidecarConfig};
-use crate::instances::traits::weights::LlamaWeights;
 use crate::instances::InstancePool;
+use crate::instances::traits::weights::LlamaWeights;
 
 /// The llama inference backend: a thin [`InferenceBackend`] adapter over the
 /// `InstancePool` + supervisor lookup. Chat construction delegates to the

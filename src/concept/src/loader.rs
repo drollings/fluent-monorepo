@@ -22,7 +22,7 @@ use std::path::Path;
 
 use fluent_rdf::normalize::hash_iri;
 use fluent_types::{
-    yago_class_id_for_iri, ConceptMetadata, InterlinguaId, InterlinguaNamespace, NodeId,
+    ConceptMetadata, InterlinguaId, InterlinguaNamespace, NodeId, yago_class_id_for_iri,
 };
 use serde::Deserialize;
 
@@ -153,13 +153,12 @@ impl YaGoLoader {
             .map_err(|e| ConceptStoreError::Storage(format!("parse labels: {e}")))?;
         let mut applied = 0;
         for e in &entries {
-            if let Some(id) = self.class_iri_to_id.get(&e.iri) {
-                if let Some(&idx) = self.id_to_concept_idx.get(id) {
-                    if let Some(meta) = self.concepts.get_mut(idx) {
-                        meta.label = Some(e.label.clone());
-                        applied += 1;
-                    }
-                }
+            if let Some(id) = self.class_iri_to_id.get(&e.iri)
+                && let Some(&idx) = self.id_to_concept_idx.get(id)
+                && let Some(meta) = self.concepts.get_mut(idx)
+            {
+                meta.label = Some(e.label.clone());
+                applied += 1;
             }
         }
         self.stats.labels = applied;

@@ -1148,10 +1148,10 @@ fn refine_pos_post_comma_verb(
         // Coordinated predicate adjectives (`red and fast`) and
         // infinitival/complement adjacency (`still works`) are not clause
         // openings.
-        if let Some(next_pos) = pos.get(i + 1) {
-            if matches!(next_pos, Upos::Cconj | Upos::Verb) {
-                continue;
-            }
+        if let Some(next_pos) = pos.get(i + 1)
+            && matches!(next_pos, Upos::Cconj | Upos::Verb)
+        {
+            continue;
         }
         // The comma must close parenthetical material opened right after a
         // nominal — otherwise the target is a subordinate subject
@@ -2751,11 +2751,7 @@ impl DeterministicOracle {
                         }
                     }
                     l if l == labels.det && matches!(pos[b], Upos::Noun | Upos::Propn) => {
-                        if pos[s] == Upos::Det {
-                            90.0
-                        } else {
-                            5.0
-                        }
+                        if pos[s] == Upos::Det { 90.0 } else { 5.0 }
                     }
                     l if l == labels.compound => {
                         if matches!(pos[s], Upos::Noun | Upos::Propn)
@@ -3758,10 +3754,10 @@ fn pick_root(
     }
     // A copular predicate nominal: be + DET + nominals with the nominal
     // span running to the sentence end crowns the LAST nominal of the span.
-    if !flags.get(s).is_some_and(|f| f.is_where_word()) {
-        if let Some(pred) = copular_predicate_nominal(pos, texts, flags, s, e) {
-            return pred;
-        }
+    if !flags.get(s).is_some_and(|f| f.is_where_word())
+        && let Some(pred) = copular_predicate_nominal(pos, texts, flags, s, e)
+    {
+        return pred;
     }
     (s..e)
         .find(|&i| pos[i] == Upos::Adj)
@@ -3817,14 +3813,12 @@ fn copular_predicate_nominal(
                 }
             }
         }
-        if clean {
-            if let Some(j) = idx {
-                // No predicative adjective later in the sentence: `Is the
-                // report ready` keeps `ready`.
-                let adj_later = pos[j + 1..e].contains(&Upos::Adj);
-                if !adj_later {
-                    return Some(j);
-                }
+        if clean && let Some(j) = idx {
+            // No predicative adjective later in the sentence: `Is the
+            // report ready` keeps `ready`.
+            let adj_later = pos[j + 1..e].contains(&Upos::Adj);
+            if !adj_later {
+                return Some(j);
             }
         }
     }

@@ -222,26 +222,26 @@ fn run_golden_cases(cases: &[GoldenCase], provider: TranscriptProvider) {
             }
         }
 
-        if !case.expected_pii.is_empty() {
-            if let Ok(pipeline_result) = &result {
-                for decision in &pipeline_result.decisions {
-                    if decision.stage == PipelineStage::DeterministicPreFilter {
-                        let detected: Vec<&str> = decision
-                            .metadata
-                            .get("pii_filter")
-                            .and_then(|v| v.get("pattern"))
-                            .and_then(|v| v.as_str())
-                            .map(|p| vec![p])
-                            .unwrap_or_default();
-                        for expected in case.expected_pii {
-                            assert!(
-                                detected.contains(expected),
-                                "case '{}': expected PII class '{}' to be detected, got: {:?}",
-                                case.name,
-                                expected,
-                                detected
-                            );
-                        }
+        if !case.expected_pii.is_empty()
+            && let Ok(pipeline_result) = &result
+        {
+            for decision in &pipeline_result.decisions {
+                if decision.stage == PipelineStage::DeterministicPreFilter {
+                    let detected: Vec<&str> = decision
+                        .metadata
+                        .get("pii_filter")
+                        .and_then(|v| v.get("pattern"))
+                        .and_then(|v| v.as_str())
+                        .map(|p| vec![p])
+                        .unwrap_or_default();
+                    for expected in case.expected_pii {
+                        assert!(
+                            detected.contains(expected),
+                            "case '{}': expected PII class '{}' to be detected, got: {:?}",
+                            case.name,
+                            expected,
+                            detected
+                        );
                     }
                 }
             }

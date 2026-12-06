@@ -285,7 +285,10 @@ where
 
     // The cache lookup is sync, so snapshot it before the wave: the carrier
     // then holds exactly what the canonical cache rung would have seen.
-    let cache_hit = if cacheable {
+    // A rule hit never reads the cache: the rule rung precedes it and
+    // wins first, so no model future is constructed and no cache probe
+    // warms an unvisited rung.
+    let cache_hit = if cacheable && rule.is_none() {
         cache.get(key.as_str())
     } else {
         None

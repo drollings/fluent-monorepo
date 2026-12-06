@@ -30,7 +30,7 @@ use fluent_wvr::{ArcIntern, WorkContext, WorkError, WorkOutput, WvrWorkUnit};
 #[derive(Debug, Clone, fluent_wvr::FieldAccess, fluent_wvr::Describable, bon::Builder)]
 #[builder(start_fn = new)]
 pub struct QuestionSpec {
-    #[field(desc = "Question id")]
+    #[field(desc = "Decision-point id (the registry calibration point for gated use)")]
     pub id: String,
     #[field(desc = "Question version", min = 1)]
     pub version: u64,
@@ -38,7 +38,7 @@ pub struct QuestionSpec {
     pub kind: String,
     #[field(desc = "Prompt template rendered between state and question")]
     pub prompt_template: String,
-    #[field(desc = "Comma-separated single-token option labels")]
+    #[field(desc = "Comma-separated single-token option labels (opaque/redaction-stable)")]
     pub options_csv: String,
     #[field(
         desc = "Per-option descriptions for native endpoints, parallel to options_csv (empty = labels only)"
@@ -136,7 +136,7 @@ impl QuestionSpec {
                     found: descriptions.len(),
                 });
             }
-            if descriptions.iter().any(|d| d.is_empty()) {
+            if descriptions.iter().any(String::is_empty) {
                 return Err(QuestionError::EmptyDescription);
             }
         }
@@ -333,7 +333,7 @@ pub const MAX_DECISION_OPTIONS: usize = 10;
 /// Over-cap is not widened here: callers that hold more options route the
 /// shared `route_hierarchical` tournament explicitly (cost-labelled, never
 /// a silent extra round trip).
-#[must_use]
+#[must_use = "ballot validation gates dispatch; do not discard the verdict"]
 pub fn validate_ballot(len: usize) -> Result<(), QuestionError> {
     if len < 2 {
         return Err(QuestionError::EmptyOptions);

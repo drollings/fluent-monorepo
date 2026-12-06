@@ -7,11 +7,11 @@ use std::time::Instant;
 use crate::metrics::FailureClass;
 use bytes::Bytes;
 use common_core::hash::uuid_v4;
-use fluent_wvr::ladder::first_accept_in_order;
 use fluent_concurrency::stream::StreamAbort;
+use fluent_llm::HttpClass;
 use fluent_llm::openai::drain_sse_lines;
 use fluent_llm::thinking::strip_thinking_blocks;
-use fluent_llm::HttpClass;
+use fluent_wvr::ladder::first_accept_in_order;
 use http_body::Frame;
 use serde_json::Value;
 
@@ -181,20 +181,17 @@ fn build_chat_body(
     if !body
         .as_object()
         .is_some_and(|o| o.contains_key("temperature"))
+        && let Some(temp) = request.temperature
+        && let Some(n) = serde_json::Number::from_f64(temp)
     {
-        if let Some(temp) = request.temperature {
-            if let Some(n) = serde_json::Number::from_f64(temp) {
-                body["temperature"] = Value::Number(n);
-            }
-        }
+        body["temperature"] = Value::Number(n);
     }
     if !body
         .as_object()
         .is_some_and(|o| o.contains_key("max_tokens"))
+        && let Some(max_tokens) = request.max_tokens
     {
-        if let Some(max_tokens) = request.max_tokens {
-            body["max_tokens"] = Value::Number(serde_json::Number::from(max_tokens));
-        }
+        body["max_tokens"] = Value::Number(serde_json::Number::from(max_tokens));
     }
     Ok(body)
 }
@@ -293,16 +290,14 @@ fn apply_auth(
 /// bodies, so tolerance here would add nothing but a wider accept set on an
 /// error path.
 fn parse_group_miss(body: &str) -> Option<String> {
-    if let Ok(value) = serde_json::from_str::<Value>(body) {
-        if let Some(msg) = value
+    if let Ok(value) = serde_json::from_str::<Value>(body)
+        && let Some(msg) = value
             .get("error")
             .and_then(|e| e.get("message"))
             .and_then(Value::as_str)
-        {
-            if let Some(group) = group_from_message(msg) {
-                return Some(group);
-            }
-        }
+        && let Some(group) = group_from_message(msg)
+    {
+        return Some(group);
     }
     group_from_message(body)
 }

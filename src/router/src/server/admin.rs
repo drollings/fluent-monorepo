@@ -13,7 +13,7 @@ use hyper::body::Incoming;
 use crate::ledger::frame_index::FrameResolutionGate;
 use crate::ledger::orchestrator::CoordinatorGate;
 use crate::server::handler::ServerDeps;
-use crate::server::responses::{add_cors_headers, error_response, json_response, HyperResponse};
+use crate::server::responses::{HyperResponse, add_cors_headers, error_response, json_response};
 
 /// `POST /admin/coordinator/rollback` — the M14c one-command rollback: close
 /// the coordinator runtime gate so dispatch returns to the pre-coordinator
@@ -86,27 +86,27 @@ pub async fn handle_unload_model(
     }
     // Onnx models with `Always` residency load once at boot and are never
     // evicted or unloaded — refuse loudly instead of silently no-oping.
-    if let Some(onnx) = deps.onnx.as_ref() {
-        if onnx.refuses_unload(&key) {
-            return error_response(
-                hyper::StatusCode::CONFLICT,
-                &format!("model '{key}' is an always-resident onnx model and cannot be unloaded"),
-            );
-        }
+    if let Some(onnx) = deps.onnx.as_ref()
+        && onnx.refuses_unload(&key)
+    {
+        return error_response(
+            hyper::StatusCode::CONFLICT,
+            &format!("model '{key}' is an always-resident onnx model and cannot be unloaded"),
+        );
     }
     // Route through the unified fleet when attached: onnx `Unloadable` roles
     // release through their `OnnxWeights`; llama through the supervisor
     // adapter. The `Always`/pinned refusal above is preserved exactly.
-    if let Some(fleet) = deps.fleet.as_ref() {
-        if fleet.is_known_model(&key) {
-            return match fleet.unload(&key).await {
-                Ok(()) => json_response(
-                    hyper::StatusCode::OK,
-                    &serde_json::json!({ "status": "ok", "model": key }),
-                ),
-                Err(e) => error_response(hyper::StatusCode::BAD_GATEWAY, &e.to_string()),
-            };
-        }
+    if let Some(fleet) = deps.fleet.as_ref()
+        && fleet.is_known_model(&key)
+    {
+        return match fleet.unload(&key).await {
+            Ok(()) => json_response(
+                hyper::StatusCode::OK,
+                &serde_json::json!({ "status": "ok", "model": key }),
+            ),
+            Err(e) => error_response(hyper::StatusCode::BAD_GATEWAY, &e.to_string()),
+        };
     }
     let Some(supervisor) = deps.supervisor.as_ref() else {
         return error_response(hyper::StatusCode::NOT_FOUND, "no managed models");
@@ -162,10 +162,10 @@ pub async fn handle_metrics(deps: &ServerDeps, query: &[(String, String)]) -> Hy
 
     let mut bodies = Vec::new();
     for key in keys {
-        if let Some(base_url) = supervisor.base_url_for(&key) {
-            if let Ok(text) = fetch_metrics(&client, &format!("{base_url}/metrics")).await {
-                bodies.push(text);
-            }
+        if let Some(base_url) = supervisor.base_url_for(&key)
+            && let Ok(text) = fetch_metrics(&client, &format!("{base_url}/metrics")).await
+        {
+            bodies.push(text);
         }
     }
     if bodies.is_empty() {
@@ -216,13 +216,13 @@ fn dedupe_metric_docs(bodies: Vec<String>) -> String {
     for body in bodies {
         for line in body.lines() {
             let trimmed = line.trim();
-            if let Some(doc) = trimmed.strip_prefix("# ") {
-                if doc.starts_with("HELP ") || doc.starts_with("TYPE ") {
-                    let name = doc.split_whitespace().nth(1).unwrap_or_default();
-                    let key = format!("{} {name}", &doc[..4]);
-                    if !seen.insert(key) {
-                        continue;
-                    }
+            if let Some(doc) = trimmed.strip_prefix("# ")
+                && (doc.starts_with("HELP ") || doc.starts_with("TYPE "))
+            {
+                let name = doc.split_whitespace().nth(1).unwrap_or_default();
+                let key = format!("{} {name}", &doc[..4]);
+                if !seen.insert(key) {
+                    continue;
                 }
             }
             out.push_str(line);

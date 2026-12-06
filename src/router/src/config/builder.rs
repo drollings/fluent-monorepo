@@ -33,8 +33,8 @@ use fluent_llm::{LlmClient, LlmConfig};
 use fluent_wvr::wrapper::{ComponentAdapter, Instrumented};
 
 use super::{
-    default_true, refine_policy::RouterRefinePolicy, strip_declaration_params, ModelEntry,
-    RejectPatterns, RouterConfig,
+    ModelEntry, RejectPatterns, RouterConfig, default_true, refine_policy::RouterRefinePolicy,
+    strip_declaration_params,
 };
 use crate::pipeline::PipelineOrchestrator;
 use crate::pipeline_types::StageDecisionProducer;
@@ -1054,26 +1054,26 @@ pub(crate) fn resolve_classifier_model_key(
     if let Some(key) = config.classifier_role_key() {
         return Some(key);
     }
-    if let Some(tree) = config.classification.as_ref() {
-        if let Some(model) = super::ClassificationTree::root_classifier_model(tree) {
-            // The `last`/`any` availability sentinels: the classifier duty
-            // works with whatever model is loaded rather than loading
-            // another. With no dispatch history yet, the viable fleet
-            // member (intelligence-passing, cheapest) serves — the same
-            // viability rule as every other sentinel fallback.
-            if model == "last" || model == "any" {
-                let sentinel = model.to_string();
-                return super::select_viable_member(
-                    "classifier",
-                    std::slice::from_ref(&sentinel),
-                    &config.models,
-                    None,
-                    None,
-                )
-                .or_else(|| Some(model.to_string()));
-            }
-            return Some(model.to_string());
+    if let Some(tree) = config.classification.as_ref()
+        && let Some(model) = super::ClassificationTree::root_classifier_model(tree)
+    {
+        // The `last`/`any` availability sentinels: the classifier duty
+        // works with whatever model is loaded rather than loading
+        // another. With no dispatch history yet, the viable fleet
+        // member (intelligence-passing, cheapest) serves — the same
+        // viability rule as every other sentinel fallback.
+        if model == "last" || model == "any" {
+            let sentinel = model.to_string();
+            return super::select_viable_member(
+                "classifier",
+                std::slice::from_ref(&sentinel),
+                &config.models,
+                None,
+                None,
+            )
+            .or_else(|| Some(model.to_string()));
         }
+        return Some(model.to_string());
     }
     config.classifier_role_key()
 }
@@ -1468,10 +1468,10 @@ impl RouterConfig {
     /// backend (the default enrichment model, config-driven). `None` when
     /// neither resolves.
     fn ledger_enrichment_backend(&self, explicit: Option<&str>) -> Option<Arc<dyn ChatBackend>> {
-        if let Some(key) = explicit {
-            if let Some(backend) = self.local_backend_for_instance(key, "ledger") {
-                return Some(backend);
-            }
+        if let Some(key) = explicit
+            && let Some(backend) = self.local_backend_for_instance(key, "ledger")
+        {
+            return Some(backend);
         }
         self.onnx_llm_backend()
     }

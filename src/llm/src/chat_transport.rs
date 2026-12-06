@@ -170,4 +170,32 @@ impl ChatBackend for ChatTransport {
     ) -> Result<String, LlmError> {
         self.chat_complete_with_extras(messages, extras)
     }
+
+    fn chat_complete_async_arc(
+        self: Arc<Self>,
+        messages: Vec<ChatMessage>,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<String, LlmError>> + Send + 'static>,
+    >
+    where
+        Self: 'static,
+    {
+        Box::pin(async move { self.chat_complete_async(&messages).await })
+    }
+
+    fn chat_complete_async_with_permit(
+        self: Arc<Self>,
+        messages: Vec<ChatMessage>,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<String, LlmError>> + Send + 'static>,
+    >
+    where
+        Self: 'static,
+    {
+        Box::pin(async move {
+            let _permit = permit;
+            self.chat_complete_async(&messages).await
+        })
+    }
 }

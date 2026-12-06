@@ -22,10 +22,10 @@ fn names_of(value: &serde_json::Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    if names.is_empty() {
-        if let Some(object) = value.as_object() {
-            names = object.keys().cloned().collect();
-        }
+    if names.is_empty()
+        && let Some(object) = value.as_object()
+    {
+        names = object.keys().cloned().collect();
     }
     names.sort();
     names

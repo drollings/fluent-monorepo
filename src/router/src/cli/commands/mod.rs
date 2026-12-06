@@ -66,11 +66,7 @@ pub enum TableFormat {
 impl TableFormat {
     /// Resolve `--markdown` into a format.
     pub fn from_markdown_flag(markdown: bool) -> Self {
-        if markdown {
-            Self::Markdown
-        } else {
-            Self::Text
-        }
+        if markdown { Self::Markdown } else { Self::Text }
     }
 }
 

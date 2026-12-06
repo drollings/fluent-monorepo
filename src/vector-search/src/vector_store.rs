@@ -180,10 +180,10 @@ impl VectorDocStore {
         }
         // Try HNSW first, but fall back to brute-force if it returns fewer
         // results than requested (can happen with very small indices).
-        if let Some(results) = self.hnsw_search(query_vec, k) {
-            if results.len() >= k {
-                return Ok(results);
-            }
+        if let Some(results) = self.hnsw_search(query_vec, k)
+            && results.len() >= k
+        {
+            return Ok(results);
         }
 
         // Fall back to brute-force

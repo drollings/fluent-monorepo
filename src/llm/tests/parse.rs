@@ -169,12 +169,11 @@ fn parse_typed_runs_sanitize_field_coercion() {
     // "score" arrives as a string; sanitize coerces it to a number so the
     // typed deserialize succeeds (mirrors the classifier's coerce_float).
     let coerce = |v: &mut Value| {
-        if let Some(obj) = v.as_object_mut() {
-            if let Some(s) = obj.get("score").and_then(Value::as_str) {
-                if let Ok(n) = s.parse::<f64>() {
-                    obj["score"] = Value::from(n);
-                }
-            }
+        if let Some(obj) = v.as_object_mut()
+            && let Some(s) = obj.get("score").and_then(Value::as_str)
+            && let Ok(n) = s.parse::<f64>()
+        {
+            obj["score"] = Value::from(n);
         }
     };
     let t =

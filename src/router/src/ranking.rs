@@ -27,10 +27,10 @@ use std::sync::Arc;
 
 use fluent_db::error::DbError;
 use fluent_db::store::SqliteStore;
-use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
+use fluent_llm::client::ChatBackend;
 use fluent_types::NodeId;
-use vector_search::salience::{pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS};
+use vector_search::salience::{NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS, pagerank};
 
 use crate::node_store::ContentNodeStore;
 

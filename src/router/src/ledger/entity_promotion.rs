@@ -20,11 +20,11 @@ use fluent_llm::backend::ResidualKind;
 use fluent_types::NodeId;
 use spacy_rs::doc::Doc;
 use spacy_rs::entity_gate::{
-    stamp_gated, verify_stamps, EntityStampGate, StampCandidate, StampOutcome, StampedSpan,
+    EntityStampGate, StampCandidate, StampOutcome, StampedSpan, stamp_gated, verify_stamps,
 };
 
-use crate::ledger::overlay::OverlayCandidateStore;
 use crate::ledger::LedgerError;
+use crate::ledger::overlay::OverlayCandidateStore;
 
 /// The promotion seam: an explicit enabled flag plus the calibrated gate.
 /// Disabled (the default) is a complete no-op — no doc mutation, no stamp

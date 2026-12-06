@@ -191,12 +191,12 @@ pub fn preselect_versioned_seeds(
     // A bare seed naming an excluded rival contradicts the pin — refuse
     // rather than silently dropping the caller's explicit seed.
     for seed in &rewritten {
-        if let Some(target) = registry.get(seed.as_str()) {
-            if excluded.contains(&(target.id as usize)) {
-                return Err(ResolverError::MissingDependency(format!(
-                    "seed '{seed}' contradicts a version pin (its provider was excluded)"
-                )));
-            }
+        if let Some(target) = registry.get(seed.as_str())
+            && excluded.contains(&(target.id as usize))
+        {
+            return Err(ResolverError::MissingDependency(format!(
+                "seed '{seed}' contradicts a version pin (its provider was excluded)"
+            )));
         }
     }
     Ok((rewritten, excluded))

@@ -43,13 +43,13 @@ pub mod vector_store;
 #[cfg(feature = "sqlite")]
 pub use embed::SqliteEmbeddingStore;
 pub use embed::{
-    check_embed_batch_output, validate_embed_batch, BatchEmbedding, CachedEmbeddingProvider,
-    EmbeddingError, EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
-    DEFAULT_CACHE_LIMIT,
+    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
+    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
+    check_embed_batch_output, validate_embed_batch,
 };
 pub use math::QuantizedEmbedding;
 pub use salience::{
-    pagerank, personalized_pagerank, NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS,
+    NodeGraph, PAGERANK_ALPHA, PAGERANK_ITERATIONS, pagerank, personalized_pagerank,
 };
 #[cfg(feature = "hnsw")]
 pub use vector_index::HnswVectorIndex;

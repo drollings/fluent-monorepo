@@ -168,14 +168,14 @@ pub fn extract_chart_from_audit(transcript: &ChartAuditTranscript) -> Result<Cha
 /// LLM. Entity/dep placeholders are intentionally left as-is (the operator
 /// or a later extraction pass can tighten them).
 pub(crate) fn template_from_prompt(prompt: &str, query: &str) -> String {
-    if !query.is_empty() {
-        if let Some(pos) = prompt.find(query) {
-            let mut t = String::with_capacity(prompt.len() + 16);
-            t.push_str(&prompt[..pos]);
-            t.push_str("{{ request }}");
-            t.push_str(&prompt[pos + query.len()..]);
-            return t;
-        }
+    if !query.is_empty()
+        && let Some(pos) = prompt.find(query)
+    {
+        let mut t = String::with_capacity(prompt.len() + 16);
+        t.push_str(&prompt[..pos]);
+        t.push_str("{{ request }}");
+        t.push_str(&prompt[pos + query.len()..]);
+        return t;
     }
     format!("{prompt}\nUser request: {{{{ request }}}}")
 }

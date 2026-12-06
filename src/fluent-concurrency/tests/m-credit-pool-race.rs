@@ -4,6 +4,7 @@
 
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 fn runtime() -> Arc<dyn WvrRuntime> {
     crate::tokio_runtime()
@@ -89,4 +90,95 @@ async fn concurrent_submits_all_succeed_without_drain() {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
     pool.drain().await;
+}
+
+/// Credit is conserved under concurrent returns: every acquired token comes
+/// back exactly once, so after quiescence the balance equals the initial
+/// credit — no inflation from racing refills, no leak from dropped submits.
+#[tokio::test]
+async fn credit_conserved_across_concurrent_returns() {
+    let completed = Arc::new(AtomicUsize::new(0));
+    let completed_job = Arc::clone(&completed);
+    let pool = Arc::new(CreditGatedPool::new(runtime(), 4, 32, move |_: usize| {
+        let completed_job = Arc::clone(&completed_job);
+        async move {
+            completed_job.fetch_add(1, Ordering::SeqCst);
+        }
+    }));
+    let initial = pool.credit_balance_for_tests();
+    let mut handles = Vec::new();
+    for t in 0..8usize {
+        let p = Arc::clone(&pool);
+        handles.push(tokio::spawn(async move {
+            for i in 0..25usize {
+                p.submit(t * 100 + i).await.expect("submit");
+            }
+        }));
+    }
+    for h in handles {
+        h.await.expect("submitter joins");
+    }
+    // Drain first: it waits out every worker, so every completion has sent
+    // its bump, then folds the channel into the ledger — the balance is
+    // exact, not eventually-consistent.
+    pool.drain().await;
+    assert_eq!(
+        pool.credit_balance_for_tests(),
+        initial,
+        "every acquired token returned exactly once"
+    );
+}
+
+/// A submitter blocked on exhausted credit still resolves when the pool
+/// drains: the drain waits out the in-flight snapshot instead of deadlocking.
+#[tokio::test]
+async fn drain_waits_out_credit_blocked_submitter() {
+    // Two barrier rendezvous (never a notify gate, whose wakeup could be
+    // lost): the first proves the worker picked the job up, the second
+    // holds it parked until the drain is waiting.
+    let picked = Arc::new(tokio::sync::Barrier::new(2));
+    let picked_job = Arc::clone(&picked);
+    let release = Arc::new(tokio::sync::Barrier::new(2));
+    let release_job = Arc::clone(&release);
+    let ran = Arc::new(AtomicUsize::new(0));
+    let ran_job = Arc::clone(&ran);
+    let pool = Arc::new(CreditGatedPool::new(runtime(), 1, 8, move |job: usize| {
+        let picked_job = Arc::clone(&picked_job);
+        let release_job = Arc::clone(&release_job);
+        let ran_job = Arc::clone(&ran_job);
+        async move {
+            // Only the first job barrier-syncs: the second must run straight
+            // through (a reused barrier would park it forever).
+            if job == 1 {
+                picked_job.wait().await;
+                release_job.wait().await;
+            }
+            ran_job.fetch_add(1, Ordering::SeqCst);
+        }
+    }));
+    pool.submit(1).await.expect("first consumes the credit");
+    // Rendezvous 1: returns only once the worker picked the job up.
+    picked.wait().await;
+    // Second submit parks on exhausted credit while the first job waits.
+    let p = Arc::clone(&pool);
+    let blocked = tokio::spawn(async move { p.submit(2).await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(pool.is_blocked(), "second submit blocked on credit");
+    // Drain waits out the parked snapshot instead of deadlocking.
+    let p = Arc::clone(&pool);
+    let draining = tokio::spawn(async move { p.drain().await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    // Rendezvous 2: release the worker now that the drain is parked.
+    tokio::time::timeout(Duration::from_secs(10), release.wait())
+        .await
+        .expect("worker reaches release");
+    tokio::time::timeout(Duration::from_secs(10), draining)
+        .await
+        .expect("drain returns")
+        .expect("drain task joins");
+    blocked
+        .await
+        .expect("parked submitter resolves")
+        .expect("ok");
+    assert_eq!(ran.load(Ordering::SeqCst), 2, "both jobs ran");
 }

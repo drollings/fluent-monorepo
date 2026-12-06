@@ -32,7 +32,7 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-use crate::doc::{dep_in, dep_is, lemma_of, sentence_roles, Doc};
+use crate::doc::{Doc, dep_in, dep_is, lemma_of, sentence_roles};
 use crate::interlingua::InterlinguaResolver;
 use crate::labels::{
     ARGUMENT_DEPS, AUX_DEP, DIRECT_OBJECT_DEPS, INDIRECT_OBJECT_DEPS, MODIFIER_DEPS, NEG_DEP,

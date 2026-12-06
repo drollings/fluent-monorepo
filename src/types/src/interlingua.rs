@@ -218,11 +218,7 @@ impl InterlinguaId {
     /// input (all built-in namespaces sit below bit 63, so their `as_i64` is
     /// always non-negative; `UserDefined` callers must respect this).
     pub fn from_i64(v: i64) -> Option<Self> {
-        if v >= 0 {
-            Some(Self(v as u64))
-        } else {
-            None
-        }
+        if v >= 0 { Some(Self(v as u64)) } else { None }
     }
 
     pub const fn is_yago(self) -> bool {

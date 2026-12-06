@@ -11,9 +11,9 @@
 
 use std::collections::BTreeMap;
 
+use fluent_rdf::RDFS_SUBCLASS_OF;
 use fluent_rdf::lexer::{Lexer, TokenKind};
 use fluent_rdf::parser::{Parser, Term, Triple};
-use fluent_rdf::RDFS_SUBCLASS_OF;
 
 use crate::taxonomy::expand_curie;
 
@@ -24,11 +24,10 @@ pub fn subclass_edges(ttl: &str) -> (BTreeMap<String, String>, Vec<(String, Stri
     let mut parser = Parser::new(ttl);
     let mut edges = Vec::new();
     while let Ok(Some(triple)) = parser.next_triple() {
-        if is_subclass_triple(&triple) {
-            if let (Some(subject), Some(object)) = (iri_of(&triple.subject), iri_of(&triple.object))
-            {
-                edges.push((subject, object));
-            }
+        if is_subclass_triple(&triple)
+            && let (Some(subject), Some(object)) = (iri_of(&triple.subject), iri_of(&triple.object))
+        {
+            edges.push((subject, object));
         }
     }
     let prefixes = parser
@@ -56,11 +55,11 @@ pub fn subclass_edges_in_line(
         }
         if is_subclass_predicate(token.kind, token.value, prefixes) {
             let Ok(object) = lex.next_token() else { break };
-            if matches!(object.kind, TokenKind::Iri | TokenKind::PrefixedName) {
-                if let Some(subject) = subject.take() {
-                    edges.push((subject, expand_curie(object.value, prefixes)));
-                    continue;
-                }
+            if matches!(object.kind, TokenKind::Iri | TokenKind::PrefixedName)
+                && let Some(subject) = subject.take()
+            {
+                edges.push((subject, expand_curie(object.value, prefixes)));
+                continue;
             }
             subject = None;
             continue;

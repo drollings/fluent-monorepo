@@ -95,6 +95,9 @@ impl<T: Send + 'static, S: QueueStorage<T> + Default + Send> BoundedCloseQueue<T
             return Err(PoolError::Closed);
         }
         let mut inner = lock(&self.inner);
+        if self.waker.is_closed() {
+            return Err(PoolError::Closed);
+        }
         if inner.len() >= self.capacity {
             return Err(PoolError::Full);
         }
@@ -111,8 +114,14 @@ impl<T: Send + 'static, S: QueueStorage<T> + Default + Send> BoundedCloseQueue<T
             }
             {
                 let mut inner = lock(&self.inner);
+                if self.waker.is_closed() {
+                    return Err(PoolError::Closed);
+                }
                 if inner.len() < self.capacity {
-                    let (item, priority) = item.take().expect("push_wait item taken twice");
+                    // `item` is `Some` until exactly one successful handoff;
+                    // the loop returns right after, so a second `take` here
+                    // would mean the loop continued past a handoff.
+                    let (item, priority) = item.take().expect("push_wait handoff ran twice");
                     inner.push(item, priority);
                     self.waker.wake_item();
                     return Ok(());
@@ -149,6 +158,21 @@ impl<T: Send + 'static, S: QueueStorage<T> + Default + Send> BoundedCloseQueue<T
 
     pub(crate) fn close(&self) {
         self.waker.close();
+    }
+
+    /// Atomically close and empty the queue under one lock hold.
+    ///
+    /// The close flag flips while the storage mutex is held, so every
+    /// `push` linearizes either before (drained here) or after (sees
+    /// closed) — no item strands in a dead queue.
+    pub(crate) fn close_and_drain(&self) -> Vec<T> {
+        let mut inner = lock(&self.inner);
+        self.waker.close();
+        let mut out = Vec::with_capacity(inner.len());
+        while let Some(item) = inner.pop() {
+            out.push(item);
+        }
+        out
     }
 
     pub(crate) fn len(&self) -> usize {

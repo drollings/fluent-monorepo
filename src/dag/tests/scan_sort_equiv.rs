@@ -248,10 +248,10 @@ fn closure_matrix(
     let mut pairs = Vec::new();
     for &child in ids {
         for &parent in ids {
-            if let (Some(anc), Some(&pb)) = (closure.get(&child), id_to_bit.get(&parent)) {
-                if anc[pb] {
-                    pairs.push((child, parent));
-                }
+            if let (Some(anc), Some(&pb)) = (closure.get(&child), id_to_bit.get(&parent))
+                && anc[pb]
+            {
+                pairs.push((child, parent));
             }
         }
     }

@@ -77,6 +77,12 @@ pub fn control_fires(cases: &[ScoredCase], threshold: f64) -> usize {
 /// and a never-firing threshold (vacuous precision, zero recall) proves
 /// nothing, so it cannot pass either.
 ///
+/// This is the single decision-specific eligibility predicate: it delegates
+/// to [`gate_for_point_with`](crate::decision::gate_for_point_with) with the
+/// shipped default floors, so the two spellings cannot drift. Empty or
+/// insufficient evidence fails closed here; the generic empty-denominator
+/// math underneath stays unchanged.
+///
 /// ```rust
 /// use fluent_llm::decision::{gate_for_point, CaseProvenance, ScoredCase};
 ///
@@ -89,13 +95,7 @@ pub fn control_fires(cases: &[ScoredCase], threshold: f64) -> usize {
 /// ```
 #[must_use]
 pub fn gate_for_point(cases: &[ScoredCase], threshold: f64) -> bool {
-    let report = common_core::calibration::calibrate_threshold(
-        cases,
-        |c| c.score,
-        |c| c.expected,
-        threshold,
-    );
-    report.passes_gate() && report.recall > 0.0 && control_fires(cases, threshold) == 0
+    crate::decision::gate_for_point_with(cases, threshold, &crate::decision::GateParams::default())
 }
 
 /// `render_point_table`: render the sweep as the shared markdown table.

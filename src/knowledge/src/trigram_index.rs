@@ -103,10 +103,11 @@ impl TrigramIndex {
         for hits in lists.iter().skip(1) {
             let mut seen = std::collections::HashSet::new();
             for hit in *hits {
-                if counts.contains_key(&hit.doc_id) && seen.insert(hit.doc_id) {
-                    if let Some(count) = counts.get_mut(&hit.doc_id) {
-                        *count += 1;
-                    }
+                if counts.contains_key(&hit.doc_id)
+                    && seen.insert(hit.doc_id)
+                    && let Some(count) = counts.get_mut(&hit.doc_id)
+                {
+                    *count += 1;
                 }
             }
         }

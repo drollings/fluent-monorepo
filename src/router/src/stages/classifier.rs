@@ -21,8 +21,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use fluent_concurrency::pool::Limiter;
-use fluent_llm::client::ChatBackend;
 use fluent_llm::ChatMessage;
+use fluent_llm::client::ChatBackend;
 use fluent_wvr::prelude::*;
 
 use crate::metrics::classify_error;
@@ -35,15 +35,15 @@ use crate::pipeline_types::{
 use crate::score_matrix::ScoreMatrix;
 use crate::stages::common::{coerce_float, coerce_string, coerce_u8, extract_user_message};
 use crate::stages::tree::ClassificationEngine;
-use crate::target_match::resolve_route_to_target;
 use crate::target_match::RoleExpansion;
 use crate::target_match::TargetMatcher;
+use crate::target_match::resolve_route_to_target;
 
 pub mod action;
 pub use action::{ClassifierAction, UnknownAction};
 // M6.3: the `prompt` submodule was removed — `render_available_routes` /
 // `substitute_thresholds` / `RouteEntry` live in `fluent_llm::prompt`.
-pub(crate) use fluent_llm::prompt::{render_available_routes, substitute_thresholds, RouteEntry};
+pub(crate) use fluent_llm::prompt::{RouteEntry, render_available_routes, substitute_thresholds};
 
 const DEFAULT_COMPLEXITY: u8 = 5;
 const COMPLEXITY_SCALE: f64 = 10.0;
@@ -209,10 +209,8 @@ fn parse_classifier_response(
             }
             // No JSON attempt at all: if this route permits direct answering,
             // the prose IS the answer the model was allowed to give.
-            if direct_answer_allowed {
-                if let Some(output) = prose_as_respond(response) {
-                    return Ok((output, true));
-                }
+            if direct_answer_allowed && let Some(output) = prose_as_respond(response) {
+                return Ok((output, true));
             }
             tracing::error!(
                 target: "router.pipeline.stage2",
@@ -998,24 +996,23 @@ impl ClassifierStage {
         // so its `action=respond` is overridden to `action=route` toward the
         // requested route regardless of its complexity judgment. Simple prompts
         // on `local`-style routes keep the direct-answer path.
-        if let Some(route) = requested_route.as_deref() {
-            if self
+        if let Some(route) = requested_route.as_deref()
+            && self
                 .routing_config
                 .routes
                 .get(route)
                 .is_some_and(|r| r.always_route)
-            {
-                tracing::info!(
-                    target: "router.pipeline.stage2",
-                    model = %self.classifier_model,
-                    route = %route,
-                    classifier_action = %output.action,
-                    "always_route override - dispatching instead of direct response",
-                );
-                output.action = "route".into();
-                output.target = Some(route.to_string());
-                output.response = None;
-            }
+        {
+            tracing::info!(
+                target: "router.pipeline.stage2",
+                model = %self.classifier_model,
+                route = %route,
+                classifier_action = %output.action,
+                "always_route override - dispatching instead of direct response",
+            );
+            output.action = "route".into();
+            output.target = Some(route.to_string());
+            output.response = None;
         }
 
         // Matrix-authoritative routing. When opted in, the weighted score
@@ -1024,40 +1021,40 @@ impl ClassifierStage {
         // — instead of the LLM's `action`/`target` being metadata-only. The
         // coherence/safety thresholds and the `reject` action above run first:
         // gating checks still protect downstream models.
-        if self.score_matrix_authoritative {
-            if let Some(sm) = &self.score_matrix {
-                let scores = Self::score_vector(&output);
-                if let Some(top) = sm.resolve(&scores).first() {
-                    tracing::info!(
-                        target: "router.pipeline.stage2",
-                        model = %self.classifier_model,
-                        matrix_route = %top.route_name,
-                        weighted_score = top.weighted_score,
-                        "score matrix decided the route"
-                    );
-                    let routing_target = if top.route_name == "respond" {
-                        // "respond" has no dispatch target — preserve a direct
-                        // response (build_decision sets the response metadata).
-                        None
-                    } else {
-                        resolve_route_to_target(
-                            &self.routing_config,
-                            self.target_matcher.as_ref(),
-                            &top.route_name,
-                            output.complexity,
-                            &input,
-                            &expansion,
-                        )
-                    };
-                    return Ok(Self::build_decision(
-                        &output,
-                        routing_target.as_ref(),
-                        ok,
-                        Some(sm),
-                    ));
-                }
-                // No route matched any band — fall through to the LLM path.
+        if self.score_matrix_authoritative
+            && let Some(sm) = &self.score_matrix
+        {
+            let scores = Self::score_vector(&output);
+            if let Some(top) = sm.resolve(&scores).first() {
+                tracing::info!(
+                    target: "router.pipeline.stage2",
+                    model = %self.classifier_model,
+                    matrix_route = %top.route_name,
+                    weighted_score = top.weighted_score,
+                    "score matrix decided the route"
+                );
+                let routing_target = if top.route_name == "respond" {
+                    // "respond" has no dispatch target — preserve a direct
+                    // response (build_decision sets the response metadata).
+                    None
+                } else {
+                    resolve_route_to_target(
+                        &self.routing_config,
+                        self.target_matcher.as_ref(),
+                        &top.route_name,
+                        output.complexity,
+                        &input,
+                        &expansion,
+                    )
+                };
+                return Ok(Self::build_decision(
+                    &output,
+                    routing_target.as_ref(),
+                    ok,
+                    Some(sm),
+                ));
             }
+            // No route matched any band — fall through to the LLM path.
         }
 
         let routing_target = match resolve_routing_target(

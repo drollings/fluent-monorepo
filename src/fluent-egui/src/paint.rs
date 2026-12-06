@@ -180,11 +180,7 @@ pub fn parse_hex_color(key: &str, slot: &str) -> Result<egui::Color32, EguiError
 /// Theme style key for one ribbon bar; resolved against the theme at paint time.
 #[must_use]
 pub fn ribbon_style_key(bullish: bool) -> &'static str {
-    if bullish {
-        "bull"
-    } else {
-        "bear"
-    }
+    if bullish { "bull" } else { "bear" }
 }
 
 /// Theme style key for one ribbon *fill* run.
@@ -1152,8 +1148,8 @@ pub fn paint_search_icon(
     );
     painter.line_segment(
         [
-            egui::Pos2::new(geom.handle.0 .0, geom.handle.0 .1),
-            egui::Pos2::new(geom.handle.1 .0, geom.handle.1 .1),
+            egui::Pos2::new(geom.handle.0.0, geom.handle.0.1),
+            egui::Pos2::new(geom.handle.1.0, geom.handle.1.1),
         ],
         stroke,
     );

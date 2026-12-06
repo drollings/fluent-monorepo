@@ -18,7 +18,7 @@ use crate::config::EscalationLadderConfig;
 use crate::dag_session::DependencySession;
 use crate::dispatch::frontier::DispatchError;
 use crate::frontier::modes::EscalationMode;
-use crate::server::responses::{completion_to_response, make_text_completion, HyperResponse};
+use crate::server::responses::{HyperResponse, completion_to_response, make_text_completion};
 use fluent_types::openai_wire::RouterRequest;
 
 /// A sync local-model backend — the role engines (decomposer/assembler/
@@ -98,31 +98,31 @@ impl Ladder {
         // Deterministic-first: a context hit short-circuits before any
         // frontier call (VISION §"Post-processing": the same question never
         // pays frontier cost twice).
-        if let Some(cache) = ctx.context_cache {
-            if let Some(hit) = cache.lookup(ctx.user_text) {
-                tracing::info!(
-                    target: "router.dispatch.escalation",
-                    mode = "context",
-                    source = %hit.source,
-                    score = hit.score,
-                    "context cache short-circuit"
-                );
-                audit::emit_audit(
-                    "context",
-                    true,
-                    ctx.user_text,
-                    &hit.content,
-                    "context cache hit",
-                    &serde_json::json!({ "source": hit.source, "score": hit.score }),
-                );
-                let completion = make_text_completion(ctx.model_name, &hit.content);
-                return Some(completion_to_response(
-                    &completion,
-                    ctx.model_name,
-                    false,
-                    None,
-                ));
-            }
+        if let Some(cache) = ctx.context_cache
+            && let Some(hit) = cache.lookup(ctx.user_text)
+        {
+            tracing::info!(
+                target: "router.dispatch.escalation",
+                mode = "context",
+                source = %hit.source,
+                score = hit.score,
+                "context cache short-circuit"
+            );
+            audit::emit_audit(
+                "context",
+                true,
+                ctx.user_text,
+                &hit.content,
+                "context cache hit",
+                &serde_json::json!({ "source": hit.source, "score": hit.score }),
+            );
+            let completion = make_text_completion(ctx.model_name, &hit.content);
+            return Some(completion_to_response(
+                &completion,
+                ctx.model_name,
+                false,
+                None,
+            ));
         }
 
         // Owned rungs (a ≤4-mode Copy enum): moved into each future, so the

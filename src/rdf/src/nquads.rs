@@ -1,6 +1,6 @@
-use crate::lexer::{Lexer, TokenKind};
-use crate::parser::{extract_iri, extract_literal_content, Literal, Term};
 use crate::RdfError;
+use crate::lexer::{Lexer, TokenKind};
+use crate::parser::{Literal, Term, extract_iri, extract_literal_content};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quad {

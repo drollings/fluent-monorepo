@@ -212,13 +212,13 @@ impl ContextLifecycle for StubContext {
     }
 
     async fn evict(&self) -> Result<(), LlmRuntimeError> {
-        if self.resume {
-            if let Some(events) = &self.events {
-                events
-                    .lock()
-                    .unwrap()
-                    .push(format!("snapshot:{}", self.name));
-            }
+        if self.resume
+            && let Some(events) = &self.events
+        {
+            events
+                .lock()
+                .unwrap()
+                .push(format!("snapshot:{}", self.name));
         }
         self.destroy().await
     }

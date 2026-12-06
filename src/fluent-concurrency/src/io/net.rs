@@ -16,11 +16,31 @@ pub struct NetCapability {
 }
 
 impl NetCapability {
+    /// Capability-gated network I/O with default configuration.
+    ///
+    /// Panics only when the HTTP client cannot be built (TLS mislink or
+    /// similar process-wide misconfiguration). Prefer
+    /// [`try_new`](Self::try_new) when the caller can propagate the error.
     pub fn new() -> Self {
-        Self::with_config(&NetConfig::default())
+        Self::try_new().unwrap_or_else(|e| panic!("failed to build reqwest client: {e}"))
     }
 
+    /// Fallible form of [`new`](Self::new).
+    pub fn try_new() -> Result<Self, reqwest::Error> {
+        Self::try_with_config(&NetConfig::default())
+    }
+
+    /// Capability-gated network I/O with explicit configuration.
+    ///
+    /// Panics only when the HTTP client cannot be built (see [`new`](Self::new)).
+    /// Prefer [`try_with_config`](Self::try_with_config) in production paths.
     pub fn with_config(config: &NetConfig) -> Self {
+        Self::try_with_config(config)
+            .unwrap_or_else(|e| panic!("failed to build reqwest client: {e}"))
+    }
+
+    /// Fallible form of [`with_config`](Self::with_config).
+    pub fn try_with_config(config: &NetConfig) -> Result<Self, reqwest::Error> {
         // Capability-gated fetches may target https: install the TLS
         // provider explicitly (`rustls-no-provider` links none).
         common_core::http::ensure_tls_provider();
@@ -34,9 +54,9 @@ impl NetCapability {
             builder = builder.user_agent(user_agent);
         }
 
-        let client = builder.build().expect("failed to build reqwest client");
+        let client = builder.build()?;
 
-        Self { client }
+        Ok(Self { client })
     }
 
     pub fn client(&self) -> &reqwest::Client {

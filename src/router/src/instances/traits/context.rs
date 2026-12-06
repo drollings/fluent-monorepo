@@ -1,14 +1,14 @@
 //! The `LlmContext` adapter for one named llama-fork instance.
 
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use fluent_llm::runtime::{ContextLifecycle, LlmContext, LlmKVCache, LlmRuntimeError};
 
 use crate::config::InstanceProfile;
 use crate::instances::client::{InstanceClient, InstanceInfo};
 use crate::instances::manager::{
-    instance_name_from_server_id, resume_snapshot_name, InstanceManager,
+    InstanceManager, instance_name_from_server_id, resume_snapshot_name,
 };
 use crate::instances::traits::common::map_instance_err;
 use crate::instances::traits::kv_cache::LlamaKVCache;
@@ -83,13 +83,13 @@ impl LlamaContext {
 #[async_trait::async_trait]
 impl ContextLifecycle for LlamaContext {
     async fn resize(&self, n_ctx: u64) -> Result<(), LlmRuntimeError> {
-        if let Some(cap) = self.max_ctx {
-            if n_ctx > cap {
-                return Err(LlmRuntimeError::Other(format!(
-                    "context {} resize to {n_ctx} exceeds max_ctx {cap}",
-                    self.name
-                )));
-            }
+        if let Some(cap) = self.max_ctx
+            && n_ctx > cap
+        {
+            return Err(LlmRuntimeError::Other(format!(
+                "context {} resize to {n_ctx} exceeds max_ctx {cap}",
+                self.name
+            )));
         }
         self.client
             .resize(&self.name, n_ctx)

@@ -279,13 +279,13 @@ pub fn verify_sha256_file(
     expected_hex: &str,
 ) -> std::io::Result<FileVerification> {
     let actual_size = std::fs::metadata(path)?.len();
-    if let Some(expected) = expected_size {
-        if actual_size != expected.get() {
-            return Ok(FileVerification::SizeMismatch {
-                actual: actual_size,
-                expected: expected.get(),
-            });
-        }
+    if let Some(expected) = expected_size
+        && actual_size != expected.get()
+    {
+        return Ok(FileVerification::SizeMismatch {
+            actual: actual_size,
+            expected: expected.get(),
+        });
     }
     let actual = hash_file(path, HashAlgorithm::Sha256)?;
     if actual == expected_hex {

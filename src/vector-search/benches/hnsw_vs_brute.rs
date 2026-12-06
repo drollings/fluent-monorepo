@@ -7,9 +7,9 @@
 //! `DEFAULT_HNSW_THRESHOLD = 512`) is pinned by unit tests; this bench
 //! supplies the timing evidence behind it.
 
-use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use vector_search::hnsw::HnswIndex;
-use vector_search::math::{knn_brute_force_q8, QuantizedEmbedding};
+use vector_search::math::{QuantizedEmbedding, knn_brute_force_q8};
 
 use std::hint::black_box;
 

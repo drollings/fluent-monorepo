@@ -1076,11 +1076,11 @@ async fn resolve_model_path(
             reporter.report(&progress.artifact, progress.downloaded_bytes);
         }),
         on_fallback: Some(&|message: &str| {
-            if let Ok(mut warned) = fallback_warned.lock() {
-                if !*warned {
-                    *warned = true;
-                    reporter.warning(message);
-                }
+            if let Ok(mut warned) = fallback_warned.lock()
+                && !*warned
+            {
+                *warned = true;
+                reporter.warning(message);
             }
         }),
     };
@@ -1149,10 +1149,10 @@ fn default_model_cache_dir() -> PathBuf {
         MODEL_CACHE_ENVIRONMENT_VARIABLE,
         LEGACY_MODEL_CACHE_ENVIRONMENT_VARIABLE,
     ] {
-        if let Ok(dir) = std::env::var(variable) {
-            if !dir.trim().is_empty() {
-                return PathBuf::from(dir);
-            }
+        if let Ok(dir) = std::env::var(variable)
+            && !dir.trim().is_empty()
+        {
+            return PathBuf::from(dir);
         }
     }
     default_home().join("models")
@@ -1164,37 +1164,37 @@ const LEGACY_HOME_DIR: &str = ".guidance";
 
 fn default_home() -> PathBuf {
     for variable in [HOME_ENVIRONMENT_VARIABLE, LEGACY_HOME_ENVIRONMENT_VARIABLE] {
-        if let Ok(home) = std::env::var(variable) {
-            if !home.trim().is_empty() {
-                return PathBuf::from(home);
-            }
+        if let Ok(home) = std::env::var(variable)
+            && !home.trim().is_empty()
+        {
+            return PathBuf::from(home);
         }
     }
     #[cfg(unix)]
-    if let Ok(home) = std::env::var("HOME") {
-        if !home.trim().is_empty() {
-            let base = PathBuf::from(&home);
-            let candidate = base.join(".fluent-llm");
-            let legacy = base.join(LEGACY_HOME_DIR);
-            // Existing installs keep their home; fresh installs get the
-            // generic name.
-            if !candidate.exists() && legacy.exists() {
-                return legacy;
-            }
-            return candidate;
+    if let Ok(home) = std::env::var("HOME")
+        && !home.trim().is_empty()
+    {
+        let base = PathBuf::from(&home);
+        let candidate = base.join(".fluent-llm");
+        let legacy = base.join(LEGACY_HOME_DIR);
+        // Existing installs keep their home; fresh installs get the
+        // generic name.
+        if !candidate.exists() && legacy.exists() {
+            return legacy;
         }
+        return candidate;
     }
     #[cfg(windows)]
-    if let Ok(profile) = std::env::var("USERPROFILE") {
-        if !profile.trim().is_empty() {
-            let base = PathBuf::from(&profile);
-            let candidate = base.join(".fluent-llm");
-            let legacy = base.join(LEGACY_HOME_DIR);
-            if !candidate.exists() && legacy.exists() {
-                return legacy;
-            }
-            return candidate;
+    if let Ok(profile) = std::env::var("USERPROFILE")
+        && !profile.trim().is_empty()
+    {
+        let base = PathBuf::from(&profile);
+        let candidate = base.join(".fluent-llm");
+        let legacy = base.join(LEGACY_HOME_DIR);
+        if !candidate.exists() && legacy.exists() {
+            return legacy;
         }
+        return candidate;
     }
     PathBuf::from(".fluent-llm")
 }

@@ -401,11 +401,7 @@ pub mod ort_pii {
                 let (argmax, _) = row.iter().enumerate().fold(
                     (0usize, f32::NEG_INFINITY),
                     |(bi, bs), (i, &v)| {
-                        if v > bs {
-                            (i, v)
-                        } else {
-                            (bi, bs)
-                        }
+                        if v > bs { (i, v) } else { (bi, bs) }
                     },
                 );
                 let score = softmax_row(row)[argmax];
@@ -462,7 +458,7 @@ pub mod ort_pii {
 }
 
 #[cfg(feature = "onnx")]
-pub use ort_pii::{build_pii_classifier, OrtPiiClassifier};
+pub use ort_pii::{OrtPiiClassifier, build_pii_classifier};
 
 #[cfg(test)]
 #[path = "../tests/pii.rs"]

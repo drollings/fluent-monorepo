@@ -17,32 +17,17 @@ use crate::decision::{
     QuestionSpec, decide_verdict,
 };
 
-/// Owned bulk job: the rendered prompt plus everything decoding needs.
-/// Borrowed `Question`s render into these before fan-out so the pool owns
-/// `'static` work.
-struct OwnedJob {
-    prompt: String,
-    candidates: Vec<String>,
-    descriptions: Vec<String>,
-    kind: crate::decision::DecisionKind,
-    version: u64,
-    timeout: std::time::Duration,
-}
+/// Owned bulk job: the full validated request. Borrowed `Question`s render
+/// into these before fan-out so the pool owns `'static` work. The job
+/// carries `state`/`question`/`model` through scheduling — never dropped
+/// and reconstructed — so the sender transmits what was rendered.
+type OwnedJob = DecideRequest;
 
-/// Rendered requests become owned jobs: the single request→job mapping
-/// every pool path shares (fan-out, cached misses, sync judge).
+/// Rendered requests become owned jobs: identity — the single
+/// request→job mapping every pool path shares (fan-out, cached misses,
+/// sync judge).
 fn requests_to_jobs(requests: Vec<DecideRequest>) -> Vec<OwnedJob> {
     requests
-        .into_iter()
-        .map(|r| OwnedJob {
-            prompt: r.prompt,
-            candidates: r.options.iter().map(|o| o.label.clone()).collect(),
-            descriptions: r.options.into_iter().map(|o| o.description).collect(),
-            kind: r.kind,
-            version: r.version,
-            timeout: r.timeout,
-        })
-        .collect()
 }
 
 /// Owned-request pool fan-out: one `try_submit_all` round over `pool`,
@@ -57,6 +42,18 @@ pub async fn decide_requests_with_pool(
     submit_owned(&pool.pool, requests, abort).await
 }
 
+/// Bounded owned-request pool fan-out: one `submit_all` round over
+/// `pool` (waits for space). Same mapping as
+/// [`decide_requests_with_pool`]; the reusable bounded path for owners
+/// that prefer backpressure to fail-fast.
+pub async fn decide_requests_with_pool_wait(
+    pool: &DecidePool,
+    requests: Vec<DecideRequest>,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    submit_owned_wait(&pool.pool, requests, abort).await
+}
+
 /// One `try_submit_all` round over a raw pool with the shared mapping.
 /// Fail-fast preserved: a full queue fails that job instead of waiting,
 /// so bulk behavior is unchanged by the pool's submit convention.
@@ -68,6 +65,24 @@ async fn submit_owned(
     let jobs = requests_to_jobs(requests);
     let mut out = Vec::with_capacity(jobs.len());
     for result in pool.try_submit_all(jobs, abort).await {
+        out.push(result.map_err(pool_error));
+    }
+    out
+}
+
+/// One `submit_all` round over a raw pool with the shared mapping:
+/// waits for queue space instead of failing fast. The reusable bounded
+/// bulk path — same job mapping and per-index alignment as
+/// [`submit_owned`], only the admission semantics differ (wait vs
+/// reject). Legacy fail-fast entry points stay on `try_submit_all`.
+async fn submit_owned_wait(
+    pool: &ResultPool<OwnedJob, Decision, DecisionError>,
+    requests: Vec<DecideRequest>,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    let jobs = requests_to_jobs(requests);
+    let mut out = Vec::with_capacity(jobs.len());
+    for result in pool.submit_all(jobs, abort).await {
         out.push(result.map_err(pool_error));
     }
     out
@@ -88,8 +103,19 @@ fn pool_error(error: ResultPoolError<DecisionError>) -> DecisionError {
 /// Pool sizing (`cap`, `queue_capacity`) is backpressure tuning owned by
 /// the caller (router/orchestrator), not by the decision library: a
 /// saturated pool slows submitters down, never changes a verdict.
+///
+/// The pool records the client it was bound to (`api_base`/`model`/
+/// backend presence). Bulk entry points validate that the rendering
+/// client matches before sending, so a reused pool cannot silently
+/// transmit under the wrong model or endpoint.
 pub struct DecidePool {
     pool: ResultPool<OwnedJob, Decision, DecisionError>,
+    api_base: String,
+    model: String,
+    has_backend: bool,
+    transport: crate::decision::DecisionTransport,
+    think: Option<bool>,
+    extra_body_params: Option<serde_json::Value>,
 }
 
 impl DecidePool {
@@ -105,21 +131,31 @@ impl DecidePool {
             let client = client.clone();
             move |job: OwnedJob| {
                 let client = client.clone();
-                async move {
-                    client
-                        .decide_prompt_with_descriptions(
-                            job.prompt,
-                            job.candidates,
-                            job.descriptions,
-                            job.kind,
-                            job.version,
-                            job.timeout,
-                        )
-                        .await
-                }
+                async move { client.decide_request(job).await }
             }
         });
-        Self { pool }
+        Self {
+            pool,
+            api_base: client.decider.api_base.clone(),
+            model: client.decider.model.clone(),
+            has_backend: client.decider.decide_backend.is_some(),
+            transport: client.decider.decision_transport.clone(),
+            think: client.decider.config.think,
+            extra_body_params: client.decider.config.extra_body_params.clone(),
+        }
+    }
+
+    /// True when `client` is the same sending identity this pool was
+    /// bound to: same endpoint, same model, same backend presence.
+    /// A mismatch must fail closed before any send.
+    #[must_use]
+    pub fn matches_client(&self, client: &LlmClient) -> bool {
+        self.api_base == client.decider.api_base
+            && self.model == client.decider.model
+            && self.has_backend == client.decider.decide_backend.is_some()
+            && self.transport.policy_eq(&client.decider.decision_transport)
+            && self.think == client.decider.config.think
+            && self.extra_body_params == client.decider.config.extra_body_params
     }
 
     /// The configured number of workers, stable for the pool's lifetime.
@@ -132,6 +168,77 @@ impl DecidePool {
     pub async fn shutdown(self) {
         self.pool.shutdown().await;
     }
+}
+
+/// Shared validated request builder: one home for spec→request rendering
+/// (validation, label/description pairing, prompt render, model/timeout).
+/// Every entry point — raw, spec, sync, bulk — funnels through here, so
+/// ballot identity and model attribution cannot drift between paths.
+pub(crate) fn build_request_from_spec(
+    client_model: &str,
+    spec: &QuestionSpec,
+    state: &str,
+    question: &str,
+) -> Result<DecideRequest, DecisionError> {
+    spec.validate()
+        .map_err(|e| DecisionError::Rejected(e.to_string()))?;
+    // Labels pair with descriptions by index. A requested rotation must
+    // change actual backend option order for its documented benefit
+    // (position-bias mitigation): for Choice the options vector rotates
+    // in the same permutation as the prompt text, so chat and native
+    // transports both observe the rotated ballot. Score keeps declared
+    // order — the ordinal moment runs over distribution order, so a
+    // shuffled wire would move the mean — and Noul answers fixed Yes/No.
+    // The prompt rotation is prompt-text only; this is the option-order
+    // half for transports that rank structured options.
+    let labels = spec.options();
+    let descriptions = spec.descriptions();
+    debug_assert!(
+        descriptions.is_empty() || descriptions.len() == labels.len(),
+        "validated specs pair every option with a description"
+    );
+    let kind = spec
+        .kind_enum()
+        .map_err(|e| DecisionError::Rejected(e.to_string()))?;
+    let (labels, descriptions) = match kind {
+        crate::decision::DecisionKind::Choice => {
+            let salt = common_core::hash::fnv1a64(question.as_bytes());
+            let rotated_labels =
+                crate::decision::rotated_options(&labels, &spec.rotation, spec.seed, salt);
+            let rotated_descriptions = if descriptions.is_empty() {
+                Vec::new()
+            } else {
+                crate::decision::rotated_options(&descriptions, &spec.rotation, spec.seed, salt)
+            };
+            (rotated_labels, rotated_descriptions)
+        }
+        _ => (labels, descriptions),
+    };
+    let options: Vec<DecisionOption> = labels
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| DecisionOption {
+            description: descriptions.get(i).cloned().unwrap_or_default(),
+            label,
+        })
+        .collect();
+    let prompt = Question {
+        spec,
+        state,
+        question,
+    }
+    .render();
+    Ok(DecideRequest {
+        prompt,
+        state: state.to_string(),
+        question: question.to_string(),
+        question_id: spec.id.clone(),
+        options,
+        kind,
+        version: spec.version,
+        timeout: std::time::Duration::from_millis(spec.timeout_ms),
+        model: client_model.to_string(),
+    })
 }
 
 /// Validated render shared by both entry points: invalid specs become
@@ -149,43 +256,21 @@ fn render_requests(client: &LlmClient, questions: &[Question<'_>]) -> Rendered {
     let mut order: Vec<usize> = Vec::new();
     let mut requests: Vec<DecideRequest> = Vec::new();
     for (index, q) in questions.iter().enumerate() {
-        match q.spec.validate() {
-            Ok(()) => {
-                order.push(index);
-                // Labels pair with descriptions by declared index (see
-                // `QuestionSpec::descriptions`): the prompt rotation only
-                // reorders prompt text, never this vector, so score rung
-                // order and native criteria stay stable.
-                let labels = q.spec.options();
-                let descriptions = q.spec.descriptions();
-                debug_assert!(
-                    descriptions.is_empty() || descriptions.len() == labels.len(),
-                    "validated specs pair every option with a description"
-                );
-                let options: Vec<DecisionOption> = labels
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, label)| DecisionOption {
-                        description: descriptions.get(i).cloned().unwrap_or_default(),
-                        label,
-                    })
-                    .collect();
-                requests.push(DecideRequest {
-                    prompt: q.render(),
-                    state: q.state.to_string(),
-                    question: q.question.to_string(),
-                    options,
-                    kind: q
-                        .spec
-                        .kind_enum()
-                        .unwrap_or(crate::decision::DecisionKind::Choice),
-                    version: q.spec.version,
-                    timeout: std::time::Duration::from_millis(q.spec.timeout_ms),
-                    model: client.decider.model.clone(),
-                });
+        match build_request_from_spec(&client.decider.model, q.spec, q.state, q.question) {
+            Ok(request) => {
+                if let Err(error) = client
+                    .decider
+                    .decision_transport
+                    .validate_ballot_stability(&request)
+                {
+                    outcomes[index] = Some(Err(error));
+                } else {
+                    order.push(index);
+                    requests.push(request);
+                }
             }
-            Err(detail) => {
-                outcomes[index] = Some(Err(DecisionError::Rejected(detail.to_string())));
+            Err(error) => {
+                outcomes[index] = Some(Err(error));
             }
         }
     }
@@ -244,6 +329,27 @@ async fn fan_out_pool(
 ) -> Vec<Result<Decision, DecisionError>> {
     let mut slots = order.into_iter();
     let results = submit_owned(pool, requests, abort).await;
+    for result in results {
+        let Some(slot) = slots.next() else {
+            debug_assert!(false, "slots match results");
+            break;
+        };
+        outcomes[slot] = Some(result);
+    }
+    finalize(outcomes)
+}
+
+/// Bounded pool fan-out: same mapping as [`fan_out_pool`] but waits for
+/// queue space instead of failing fast.
+async fn fan_out_pool_wait(
+    pool: &ResultPool<OwnedJob, Decision, DecisionError>,
+    mut outcomes: Vec<Option<Result<Decision, DecisionError>>>,
+    order: Vec<usize>,
+    requests: Vec<DecideRequest>,
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    let mut slots = order.into_iter();
+    let results = submit_owned_wait(pool, requests, abort).await;
     for result in results {
         let Some(slot) = slots.next() else {
             debug_assert!(false, "slots match results");
@@ -314,7 +420,65 @@ pub async fn decide_all_with_pool(
         )
         .await
     } else {
+        // The pool transmits what was rendered: a pool bound to a
+        // different endpoint/model must fail closed before any send,
+        // never silently re-attribute the request.
+        if !pool.matches_client(client) {
+            let mut outcomes = rendered.outcomes;
+            for slot in rendered.order {
+                outcomes[slot] = Some(Err(DecisionError::Rejected(
+                    "decision pool bound to a different client (endpoint/model/backend mismatch)"
+                        .to_string(),
+                )));
+            }
+            return finalize(outcomes);
+        }
         fan_out_pool(
+            &pool.pool,
+            rendered.outcomes,
+            rendered.order,
+            rendered.requests,
+            abort,
+        )
+        .await
+    }
+}
+
+/// Bounded bulk over a caller-owned pool: waits for queue space instead
+/// of failing fast. Same rendering, ordering, and client validation as
+/// [`decide_all_with_pool`]; only admission differs (wait vs reject).
+/// The reusable bounded path for hot loops that own their backpressure.
+pub async fn decide_all_with_pool_bounded(
+    client: &LlmClient,
+    pool: &DecidePool,
+    questions: &[Question<'_>],
+    abort: Option<fluent_concurrency::stream::StreamAbort>,
+) -> Vec<Result<Decision, DecisionError>> {
+    let rendered = render_requests(client, questions);
+    if rendered.requests.is_empty() {
+        return finalize(rendered.outcomes);
+    }
+    if client.decider.decide_backend.is_some() {
+        fan_out_backend(
+            client,
+            rendered.outcomes,
+            rendered.order,
+            rendered.requests,
+            abort,
+        )
+        .await
+    } else {
+        if !pool.matches_client(client) {
+            let mut outcomes = rendered.outcomes;
+            for slot in rendered.order {
+                outcomes[slot] = Some(Err(DecisionError::Rejected(
+                    "decision pool bound to a different client (endpoint/model/backend mismatch)"
+                        .to_string(),
+                )));
+            }
+            return finalize(outcomes);
+        }
+        fan_out_pool_wait(
             &pool.pool,
             rendered.outcomes,
             rendered.order,
@@ -499,20 +663,47 @@ async fn decide_all_cached_impl(
     let mut outcomes = rendered.outcomes;
     let mut miss_order: Vec<usize> = Vec::new();
     let mut miss_requests: Vec<DecideRequest> = Vec::new();
-    let mut miss_keys: Vec<(usize, String)> = Vec::new();
+    // `None` = `cacheable=false` bypass (origin only, never stored);
+    // `Some(key)` = cacheable miss to populate on eligible success.
+    let mut miss_keys: Vec<(usize, Option<String>)> = Vec::new();
     for (pos, slot) in rendered.order.into_iter().enumerate() {
         let q = &questions[slot];
+        // `cacheable=false` opts out of reads and writes: serve from
+        // origin every time, never probe and never populate.
+        if !q.spec.cacheable {
+            miss_order.push(slot);
+            miss_requests.push(rendered.requests[pos].clone());
+            miss_keys.push((slot, None));
+            continue;
+        }
+        // Key the wire evidence, not the pre-redaction request: a shared
+        // cache across differently configured clients must never cross-hit.
+        let mut wire = rendered.requests[pos].clone();
+        client.decider.decision_transport.redact_request(&mut wire);
         let key = CacheKeyInput {
-            state: q.state.to_string(),
-            question: q.question.to_string(),
+            state: wire.state,
+            question: wire.question,
+            prompt: wire.prompt,
             question_id: q.spec.id.clone(),
             version: q.spec.version,
             model: client.decider.model.clone(),
             endpoint: client.decider.api_base.clone(),
-            extras: serde_json::Value::Null,
-            think: None,
+            extras: client
+                .decider
+                .config
+                .extra_body_params
+                .clone()
+                .unwrap_or(serde_json::Value::Null),
+            think: client.decider.config.think,
+            redaction_policy: client.decider.decision_transport.policy_id(),
             fingerprint: fingerprint.clone(),
-            descriptions: q.spec.descriptions(),
+            descriptions: if wire.options.iter().all(|o| o.description.is_empty()) {
+                Vec::new()
+            } else {
+                wire.options.iter().map(|o| o.description.clone()).collect()
+            },
+            kind: wire.kind,
+            options: wire.options.iter().map(|o| o.label.clone()).collect(),
         }
         .key();
         if let Some(hit) = cache.get(&key) {
@@ -520,7 +711,7 @@ async fn decide_all_cached_impl(
         } else {
             miss_order.push(slot);
             miss_requests.push(rendered.requests[pos].clone());
-            miss_keys.push((slot, key));
+            miss_keys.push((slot, Some(key)));
         }
     }
     if miss_requests.is_empty() {
@@ -529,7 +720,19 @@ async fn decide_all_cached_impl(
     let results: Vec<Result<Decision, DecisionError>> = if client.decider.decide_backend.is_some() {
         client.decide_batch_requests(miss_requests, abort).await
     } else if let Some(pool) = pool {
-        submit_misses(&pool.pool, miss_requests, abort).await
+        if pool.matches_client(client) {
+            submit_misses(&pool.pool, miss_requests, abort).await
+        } else {
+            miss_requests
+                .into_iter()
+                .map(|_| {
+                    Err(DecisionError::Rejected(
+                        "decision pool bound to a different client (endpoint/model/backend mismatch)"
+                            .to_string(),
+                    ))
+                })
+                .collect()
+        }
     } else {
         let pool = DecidePool::new(
             fluent_concurrency::tokio_runtime(),
@@ -547,7 +750,12 @@ async fn decide_all_cached_impl(
             Ok(decision) => {
                 let mut stored = decision.clone();
                 stored.cached = false;
-                if !decision.degraded {
+                // `cacheable=false` bypasses (key `None`) never populate;
+                // cacheable misses populate only eligible (non-degraded)
+                // successes — `insert` refuses degraded regardless.
+                if let Some(key) = key
+                    && !decision.degraded
+                {
                     cache.insert(key, decision.clone());
                 }
                 outcomes[slot] = Some(Ok(stored));
@@ -789,9 +997,8 @@ pub async fn route_hierarchical(
     // Too few options fail closed; over-cap is the expected tournament
     // route, not an error — the chunk loop below validates each chunk.
     match crate::decision::validate_ballot(spec.options().len()) {
-        Err(QuestionError::OverCap(_)) => {}
+        Err(QuestionError::OverCap(_)) | Ok(()) => {}
         Err(error) => return Err(DecisionError::Rejected(error.to_string())),
-        Ok(()) => {}
     }
     // Descriptions shape fails loudly up front so chunking never realigns
     // a mismatched column or swallows a blank entry into a passing chunk.
@@ -822,8 +1029,9 @@ pub async fn route_hierarchical(
             .chunks(MAX_DECISION_OPTIONS)
             .map(<[String]>::to_vec)
             .collect();
-        // Later rounds advance winners as bare labels; only the first
-        // round carries descriptions, chunked parallel to its options.
+        // Winners carry full option data: each chunk's criteria ride
+        // parallel to its options, so later rounds rank described
+        // winners rather than bare labels.
         let desc_chunks: Vec<Vec<String>> = if round_descs.is_empty() {
             vec![Vec::new(); chunks.len()]
         } else {
@@ -870,8 +1078,35 @@ pub async fn route_hierarchical(
             };
             return Ok(winner);
         }
-        round = winners.into_iter().map(|w| w.label).collect();
-        round_descs = Vec::new();
+        // Advance winners with their criteria: each winner's description
+        // is the one it carried in its chunk, so the final round ranks
+        // described options end to end.
+        let mut next_round: Vec<String> = Vec::with_capacity(winners.len());
+        let mut next_descs: Vec<String> = Vec::with_capacity(winners.len());
+        let chunk_options: Vec<Vec<String>> = subs
+            .iter()
+            .map(super::question::QuestionSpec::options)
+            .collect();
+        let chunk_descs: Vec<Vec<String>> = subs
+            .iter()
+            .map(super::question::QuestionSpec::descriptions)
+            .collect();
+        for (i, winner) in winners.into_iter().enumerate() {
+            let label = winner.label;
+            let description = chunk_options
+                .get(i)
+                .and_then(|options| options.iter().position(|o| o == &label))
+                .and_then(|pos| chunk_descs.get(i).and_then(|descs| descs.get(pos).cloned()))
+                .unwrap_or_default();
+            next_round.push(label);
+            next_descs.push(description);
+        }
+        round = next_round;
+        round_descs = if next_descs.iter().all(String::is_empty) {
+            Vec::new()
+        } else {
+            next_descs
+        };
     }
 }
 

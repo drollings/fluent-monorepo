@@ -13,6 +13,7 @@
 //! only for the previously-impossible remote path.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -186,15 +187,69 @@ fn is_exact_loopback(host: &str) -> bool {
     crate::url::is_loopback_ipv4(&normalized)
 }
 
+/// Process-wide source of redaction-policy identities. Policy IDs are
+/// cache/reuse keys, never wire data.
+static NEXT_POLICY_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Localhost-only by default; remote requires explicit opt-in.
 #[derive(Clone, Default)]
 pub struct DecisionTransport {
     allow_remote: bool,
     redact: Option<RedactHook>,
     audit: Option<AuditSink>,
+    /// Identity of the text-changing policy (`0` = no hook). Clones share
+    /// it; a newly installed hook always gets a fresh one.
+    policy_id: u64,
 }
 
 impl DecisionTransport {
+    /// Identity of the text-changing policy: same value means the same
+    /// hook was cloned, so decision-cache keys may be shared. A different
+    /// value separates independently constructed hooks even when they
+    /// scrub identically (safe, if sometimes less cache-efficient).
+    #[must_use]
+    pub fn policy_id(&self) -> u64 {
+        self.policy_id
+    }
+
+    /// Reject labels the configured hook would rewrite. Ballot labels are
+    /// identity: redacting one changes the ballot the backend discriminates,
+    /// while sending it verbatim would bypass the hook.
+    pub fn validate_ballot_stability(
+        &self,
+        request: &crate::decision::DecideRequest,
+    ) -> Result<(), crate::decision::DecisionError> {
+        let Some(hook) = &self.redact else {
+            return Ok(());
+        };
+        for (index, option) in request.options.iter().enumerate() {
+            if hook(&option.label) != option.label {
+                return Err(crate::decision::DecisionError::Rejected(format!(
+                    "option {index} is not redaction-stable; use an opaque label and put human text in its description"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Policy identity: same remote opt-in and the same hook/sink
+    /// identities (pointer equality — a different closure is a
+    /// different policy even when it scrubs the same strings).
+    #[must_use]
+    pub fn policy_eq(&self, other: &Self) -> bool {
+        self.allow_remote == other.allow_remote
+            && match (&self.redact, &other.redact) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
+            && match (&self.audit, &other.audit) {
+                (None, None) => true,
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                _ => false,
+            }
+    }
+
     /// Localhost-only, no hook, no audit sink.
     #[must_use]
     pub fn local_only() -> Self {
@@ -220,6 +275,7 @@ impl DecisionTransport {
     #[must_use]
     pub fn with_redact(mut self, hook: RedactHook) -> Self {
         self.redact = Some(hook);
+        self.policy_id = NEXT_POLICY_ID.fetch_add(1, Ordering::Relaxed);
         self
     }
 
@@ -247,25 +303,22 @@ impl DecisionTransport {
     }
 
     /// Scrub a full request: prompt, state, question, and every option
-    /// label and description. Loopback without a hook stays byte-identical.
+    /// description. Labels are ballot identity and are never scrubbed:
+    /// redacting a label would silently change the ballot the backend
+    /// discriminates. Loopback without a hook stays byte-identical.
     pub fn redact_request(&self, request: &mut crate::decision::DecideRequest) {
         request.prompt = self.redact_text(&request.prompt);
         request.state = self.redact_text(&request.state);
         request.question = self.redact_text(&request.question);
         for option in &mut request.options {
-            option.label = self.redact_text(&option.label);
             option.description = self.redact_text(&option.description);
         }
     }
 
-    /// Gate one prompt for `base_url`: refuse remote without opt-in (and
-    /// without a hook), redact when a hook is configured, audit remote sends.
-    pub fn prepare(
-        &self,
-        base_url: &str,
-        model: &str,
-        prompt: String,
-    ) -> Result<PreparedPrompt, DecisionError> {
+    /// Endpoint policy check shared by prompt sends and structured bodies:
+    /// returns the host and whether it is remote. Remote requires both the
+    /// explicit opt-in and a redaction hook.
+    pub(crate) fn check_endpoint(&self, base_url: &str) -> Result<(String, bool), DecisionError> {
         let host = endpoint_host(base_url).to_string();
         let remote = !is_exact_loopback(&host);
         if remote && !self.allow_remote {
@@ -278,21 +331,24 @@ impl DecisionTransport {
                 "remote decision endpoint refused without a redaction hook: {host}"
             )));
         }
+        Ok((host, remote))
+    }
+
+    /// Gate one prompt for `base_url`: refuse remote without opt-in (and
+    /// without a hook), redact when a hook is configured, audit remote sends.
+    pub fn prepare(
+        &self,
+        base_url: &str,
+        model: &str,
+        prompt: String,
+    ) -> Result<PreparedPrompt, DecisionError> {
+        let (host, remote) = self.check_endpoint(base_url)?;
         let text = match &self.redact {
             Some(hook) => hook(&prompt),
             None => prompt,
         };
         if remote {
-            let record = DecisionAudit {
-                call_id: common_core::hash::uuid_v4(),
-                model: model.to_string(),
-                host,
-                sent_bytes: text.len(),
-                redaction_applied: self.redact.is_some(),
-            };
-            if let Some(sink) = &self.audit {
-                sink(record);
-            }
+            self.audit_send(model, host, text.len());
             Ok(PreparedPrompt {
                 text,
                 audited: true,
@@ -302,6 +358,23 @@ impl DecisionTransport {
                 text,
                 audited: false,
             })
+        }
+    }
+
+    /// Emit one audit record for a remote send attempt. Callers that retry
+    /// a POST audit every attempt (including retries), not just the first
+    /// gate: each attempt gets its own `call_id`. Loopback sends never
+    /// audit; without a sink this is a no-op.
+    pub fn audit_send(&self, model: &str, host: String, sent_bytes: usize) {
+        let record = DecisionAudit {
+            call_id: common_core::hash::uuid_v4(),
+            model: model.to_string(),
+            host,
+            sent_bytes,
+            redaction_applied: self.redact.is_some(),
+        };
+        if let Some(sink) = &self.audit {
+            sink(record);
         }
     }
 }

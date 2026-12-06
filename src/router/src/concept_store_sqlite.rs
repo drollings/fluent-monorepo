@@ -16,7 +16,7 @@ use std::sync::RwLock;
 
 use fluent_concept::{ConceptStore, ConceptStoreError, TaxonomyHierarchy};
 use fluent_db::store::SqliteStore;
-use fluent_types::{local_id_of, ConceptMetadata, InterlinguaId, InterlinguaNamespace, NodeId};
+use fluent_types::{ConceptMetadata, InterlinguaId, InterlinguaNamespace, NodeId, local_id_of};
 use rusqlite::params;
 
 /// `ConceptStore` over the `interlingua_concepts` table, sharing the ledger's

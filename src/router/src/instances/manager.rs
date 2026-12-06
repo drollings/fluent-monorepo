@@ -568,15 +568,15 @@ impl InstanceManager {
         // leftover means a server was spawned but never served a window yet.
         // Runs before the empty-pool return — placeholder-only pools need it
         // most. Best-effort, never fails reconcile.
-        if by_name.contains_key(super::BOOTSTRAP_INSTANCE) {
-            if let Err(e) = self.client.destroy(super::BOOTSTRAP_INSTANCE, false).await {
-                tracing::debug!(
-                    target: "router.instances",
-                    model = %self.model_key,
-                    error = %e,
-                    "bootstrap placeholder destroy failed - retrying next reconcile",
-                );
-            }
+        if by_name.contains_key(super::BOOTSTRAP_INSTANCE)
+            && let Err(e) = self.client.destroy(super::BOOTSTRAP_INSTANCE, false).await
+        {
+            tracing::debug!(
+                target: "router.instances",
+                model = %self.model_key,
+                error = %e,
+                "bootstrap placeholder destroy failed - retrying next reconcile",
+            );
         }
         if self.profiles.is_empty() {
             return Ok(());
@@ -625,16 +625,16 @@ impl InstanceManager {
                             "instance pinned drift",
                         );
                     }
-                    if let Some(parallel) = profile.parallel {
-                        if info.parallel != parallel {
-                            tracing::warn!(
-                                target: "router.instances",
-                                instance = %name,
-                                expected_parallel = parallel,
-                                actual_parallel = info.parallel,
-                                "instance parallel drift",
-                            );
-                        }
+                    if let Some(parallel) = profile.parallel
+                        && info.parallel != parallel
+                    {
+                        tracing::warn!(
+                            target: "router.instances",
+                            instance = %name,
+                            expected_parallel = parallel,
+                            actual_parallel = info.parallel,
+                            "instance parallel drift",
+                        );
                     }
                 }
                 None => match self
@@ -746,15 +746,14 @@ impl InstanceManager {
             .instances
             .iter()
             .any(|i| instance_name_from_server_id(&i.id) == super::BOOTSTRAP_INSTANCE)
+            && let Err(e) = self.client.destroy(super::BOOTSTRAP_INSTANCE, false).await
         {
-            if let Err(e) = self.client.destroy(super::BOOTSTRAP_INSTANCE, false).await {
-                tracing::debug!(
-                    target: "router.instances",
-                    model = %self.model_key,
-                    error = %e,
-                    "bootstrap placeholder destroy failed - proceeding with window create",
-                );
-            }
+            tracing::debug!(
+                target: "router.instances",
+                model = %self.model_key,
+                error = %e,
+                "bootstrap placeholder destroy failed - proceeding with window create",
+            );
         }
         let Some(spec) = self.window_spec_for(name) else {
             tracing::debug!(

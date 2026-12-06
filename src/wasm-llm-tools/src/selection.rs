@@ -11,8 +11,8 @@
 
 use fluent_llm::client::LlmClient;
 use fluent_llm::decision::{
-    descend_tree, match_text_label, rerank_items, DescentOutcome, FlowAsk, RerankItem, TreeLevel,
-    MAX_DECISION_OPTIONS,
+    DescentOutcome, FlowAsk, MAX_DECISION_OPTIONS, RerankItem, TreeLevel, descend_tree,
+    match_text_label, rerank_items,
 };
 use fluent_types::ToolDescriptor;
 

@@ -5,7 +5,7 @@
 //! model calls, no store — fully ledger-free unit-testable. The store-coupled
 //! selectors/assembler live in `selector`/`assembler` over the content seam.
 
-use crate::lod::{Lod, LOD5_LABEL};
+use crate::lod::{LOD5_LABEL, Lod};
 
 /// The fidelity band a worker accepts. Intermediate nodes render between
 /// `max` (coarsest, e.g. `Lod::LOD5`) and `min` (finest, e.g. `Lod::LOD1`).

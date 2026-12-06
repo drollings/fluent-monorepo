@@ -4,17 +4,15 @@ use crate::queue::{PriorityOrder, PriorityQueue};
 use std::sync::Arc;
 
 /// Both async shells are one mechanism: `pool::Queue` and
-/// `pool::PriorityQueue` share the close-wakes-waiters discipline, and the
-/// pre-rename `queue::BoundedPriorityQueue` path still resolves.
+/// `pool::PriorityQueue` share the close-wakes-waiters discipline.
 #[tokio::test(start_paused = true)]
 async fn facade_and_alias_resolve_to_same_queues() {
     let via_pool = crate::pool::PriorityQueue::<i32>::new(2).expect("capacity");
     via_pool.push(1, 0).expect("push");
     assert_eq!(via_pool.pop().await, Some(1));
-    #[allow(deprecated)]
-    let via_alias = crate::queue::BoundedPriorityQueue::<i32>::new(2).expect("capacity");
-    via_alias.push(2, 0).expect("push");
-    assert_eq!(via_alias.pop().await, Some(2));
+    let via_queue = crate::queue::PriorityQueue::<i32>::new(2).expect("capacity");
+    via_queue.push(2, 0).expect("push");
+    assert_eq!(via_queue.pop().await, Some(2));
 }
 
 #[tokio::test(start_paused = true)]

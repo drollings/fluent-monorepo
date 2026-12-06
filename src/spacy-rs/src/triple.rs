@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use crate::doc::{sentence_roles, Doc};
+use crate::doc::{Doc, sentence_roles};
 use crate::interlingua::InterlinguaResolver;
 use fluent_concept::{PlausibilityTriple, ScoredLemma};
 /// The knowledge-half scoring seam (M5): given the scorable triples the

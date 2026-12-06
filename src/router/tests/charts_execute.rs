@@ -733,3 +733,102 @@ async fn unprivileged_opt_out_denies_gated_stage() {
     );
     assert_eq!(summary.failed.len(), 1);
 }
+
+/// A backend that records the attempted messages, then sleeps past the
+/// attempt budget before answering: proves preparation ran and the request
+/// reached the transport before the timeout fired.
+struct SleepyBackend {
+    seen: Mutex<Vec<Vec<ChatMessage>>>,
+    delay: std::time::Duration,
+    response: String,
+}
+
+impl fluent_llm::client::ChatBackend for SleepyBackend {
+    fn chat_complete(&self, messages: &[ChatMessage]) -> Result<String, LlmError> {
+        self.seen
+            .lock()
+            .expect("test mutex")
+            .push(messages.to_vec());
+        std::thread::sleep(self.delay);
+        Ok(self.response.clone())
+    }
+}
+
+/// A parked transport attempt times out under supervision: the target fails,
+/// its essential failure aborts the chart, and the dependent never runs.
+/// The mock observed the prepared request, so preparation is proven to run
+/// before the await — matching the sync path's request, rubric, and
+/// promotion behavior otherwise (pinned by the tests above).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn chart_target_timeout_cancels_and_aborts_chart() {
+    let backend = Arc::new(SleepyBackend {
+        seen: Mutex::new(Vec::new()),
+        delay: std::time::Duration::from_secs(1),
+        response: "{\"ok\":true}".to_string(),
+    });
+    let concrete = Arc::clone(&backend);
+    let dyn_backend: Arc<dyn fluent_llm::client::ChatBackend> = concrete;
+    let plan = build_plan(&linear_chart_json(), &dyn_backend, &[]);
+    let mut opts = default_opts();
+    opts.timeout = std::time::Duration::from_millis(50);
+    let summary = plan
+        .execute(&make_ctx("hello"), &opts)
+        .await
+        .expect("executes");
+    assert!(!summary.accepted, "timed-out chart is not accepted");
+    assert_eq!(summary.failed, vec!["a".to_string()]);
+    assert!(
+        summary.cancelled.contains(&"b".to_string()),
+        "dependent never runs, got cancelled={:?}",
+        summary.cancelled
+    );
+    let seen = backend.seen.lock().expect("test mutex");
+    assert!(
+        !seen.is_empty(),
+        "preparation ran and the request reached the transport"
+    );
+    assert!(
+        seen.iter().flatten().any(|m| m.content.contains("hello")),
+        "attempted request carries the user request"
+    );
+}
+
+/// A slow blocking backend under a tight attempt budget never exceeds the
+/// limiter: timed-out attempts keep their permit until the thread exits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn chart_stage_respects_limiter_across_timeouts() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct TrackingSleepy {
+        delay: std::time::Duration,
+        current: Arc<AtomicUsize>,
+        peak: Arc<AtomicUsize>,
+    }
+    impl fluent_llm::client::ChatBackend for TrackingSleepy {
+        fn chat_complete(&self, messages: &[ChatMessage]) -> Result<String, LlmError> {
+            let cur = self.current.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(cur, Ordering::SeqCst);
+            std::thread::sleep(self.delay);
+            self.current.fetch_sub(1, Ordering::SeqCst);
+            let _ = messages;
+            Ok("{\"ok\":true}".to_string())
+        }
+    }
+    let current = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let backend: Arc<dyn fluent_llm::client::ChatBackend> = Arc::new(TrackingSleepy {
+        delay: std::time::Duration::from_millis(150),
+        current: Arc::clone(&current),
+        peak: Arc::clone(&peak),
+    });
+    let plan = build_plan(&linear_chart_json(), &backend, &[]);
+    let mut opts = default_opts();
+    opts.timeout = std::time::Duration::from_millis(30);
+    opts.max_retries = 1;
+    let _ = plan.execute(&make_ctx("hello"), &opts).await;
+    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    assert!(
+        peak.load(Ordering::SeqCst) <= 1,
+        "limiter cap holds across timeouts, got peak={}",
+        peak.load(Ordering::SeqCst)
+    );
+}

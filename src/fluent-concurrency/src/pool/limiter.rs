@@ -37,24 +37,68 @@ impl Limiter {
     ///
     /// Panics on zero `cap`: a zero-permit semaphore would hang every
     /// guarded future on acquire instead of bounding concurrency.
+    /// Prefer [`try_new`](Self::try_new) when the bound comes from
+    /// configuration or arithmetic rather than a literal.
     pub fn new(cap: usize) -> Self {
-        let cap = match nonzero_capacity(cap, "limiter") {
-            Ok(cap) => cap.get(),
-            Err(refused) => panic!("{refused}"),
-        };
-        Self {
-            sem: Arc::new(Semaphore::new(cap)),
-        }
+        Self::try_new(cap).unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`new`](Self::new): zero `cap` is a typed
+    /// [`CapacityError`](crate::pool::CapacityError), never a hang.
+    pub fn try_new(cap: usize) -> Result<Self, crate::pool::CapacityError> {
+        let cap = nonzero_capacity(cap, "limiter").map_err(|_| crate::pool::CapacityError {
+            what: "limiter",
+            got: cap,
+        })?;
+        Ok(Self {
+            sem: Arc::new(Semaphore::new(cap.get())),
+        })
     }
 
     /// Acquires a semaphore permit, runs `f().await`, then releases the permit.
+    ///
+    /// The semaphore is never closed (no `close` call exists on a `Limiter`),
+    /// so a failed acquire is unreachable; it panics rather than silently
+    /// running unguarded.
     pub async fn run<F, Fut, T>(&self, f: F) -> T
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = T>,
     {
-        let _permit = self.sem.acquire().await.expect("semaphore closed");
+        let _permit = self
+            .sem
+            .acquire()
+            .await
+            .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
         f().await
+    }
+
+    /// Owned permit: outlives the awaiting future when moved into a
+    /// blocking thread, so timeout cancellation never releases capacity
+    /// while the thread still runs.
+    pub async fn acquire_owned(&self) -> tokio::sync::OwnedSemaphorePermit {
+        Arc::clone(&self.sem)
+            .acquire_owned()
+            .await
+            .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"))
+    }
+
+    /// Runs blocking work with capacity held until the thread finishes,
+    /// even if the awaiting future is cancelled.
+    pub async fn run_blocking<F, T>(&self, f: F) -> Result<T, tokio::task::JoinError>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        let permit = Arc::clone(&self.sem)
+            .acquire_owned()
+            .await
+            .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            f()
+        })
+        .await
     }
 
     /// Synchronous version of `run` for callers without an async context.
@@ -98,13 +142,40 @@ impl Limiter {
     /// bridge, but it must NOT be used on throughput-critical paths (that is
     /// what the async [`Limiter::run`] is for); bound its use to control-plane
     /// callers that genuinely cannot await.
+    /// Fallible twin of [`run_sync`](Self::run_sync) for call sites that can
+    /// surface a refusal: supported sync contexts bridge exactly as `run_sync`
+    /// does (multi-thread via `block_in_place`, runtime-less via the shared
+    /// runtime), but a current-thread runtime whose thread cannot be proven
+    /// safe to block is a typed [`BridgeError`](common_core::runtime::BridgeError)
+    /// instead of a `block_on` panic. The async [`run`](Self::run) stays the
+    /// choice wherever awaiting is possible.
+    pub fn run_sync_checked<F, Fut, T>(&self, f: F) -> Result<T, common_core::runtime::BridgeError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = T>,
+    {
+        let block = async move {
+            let _permit = self
+                .sem
+                .acquire()
+                .await
+                .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
+            f().await
+        };
+        common_core::runtime::block_on_checked(block)
+    }
+
     pub fn run_sync<F, Fut, T>(&self, f: F) -> T
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = T>,
     {
         let block = async move {
-            let _permit = self.sem.acquire().await.expect("semaphore closed");
+            let _permit = self
+                .sem
+                .acquire()
+                .await
+                .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
             f().await
         };
         // `block_on` owns the in-runtime dispatch (no duplicated flavor

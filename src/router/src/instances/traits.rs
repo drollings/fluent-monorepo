@@ -29,8 +29,8 @@ pub use self::backend::LlamaBackend;
 pub use self::context::LlamaContext;
 pub use self::fleet::LlmFleet;
 pub use self::kv_cache::LlamaKVCache;
-pub(crate) use self::weights::llama_weights_for_pool;
 pub use self::weights::LlamaWeights;
+pub(crate) use self::weights::llama_weights_for_pool;
 
 #[cfg(test)]
 #[cfg(feature = "onnx")]

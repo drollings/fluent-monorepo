@@ -150,22 +150,39 @@ impl ShadowBridge {
             while let Some(job) = worker_queue.pop().await {
                 worker_counters.in_flight.fetch_add(1, Ordering::Relaxed);
                 let timer = worker_runtime.sleep(worker_timeout);
-                let work = async {
-                    futures_util::FutureExt::catch_unwind(
-                        std::panic::AssertUnwindSafe((job.work)()),
-                    )
+                // Contain the entire operation: factory invocation AND
+                // future polling. A panic guard around only the returned
+                // future misses a panic while constructing it (killing
+                // the driver); both are caught here and counted as a
+                // panic while the driver survives for subsequent jobs.
+                let work = async move {
+                    let Ok(future) =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (job.work)()))
+                    else {
+                        // Factory panicked: counted below like a
+                        // future panic, never a dead driver.
+                        return Err(());
+                    };
+                    match futures_util::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(
+                        future,
+                    ))
                     .await
+                    {
+                        Ok(Ok(())) => Ok(Ok(())),
+                        Ok(Err(_)) => Ok(Err(())),
+                        Err(_) => Err(()),
+                    }
                 };
                 futures_util::pin_mut!(work, timer);
                 match futures_util::future::select(work, timer).await {
                     futures_util::future::Either::Left((Ok(Ok(())), _)) => {
                         worker_counters.completed.fetch_add(1, Ordering::Relaxed);
                     }
-                    futures_util::future::Either::Left((Ok(Err(_)), _)) => {
+                    futures_util::future::Either::Left((Ok(Err(())), _)) => {
                         worker_counters.errors.fetch_add(1, Ordering::Relaxed);
                     }
-                    // Panicked (driver survives).
-                    futures_util::future::Either::Left((Err(_), _)) => {
+                    // Panicked in factory or future (driver survives).
+                    futures_util::future::Either::Left((Err(()), _)) => {
                         worker_counters.panics.fetch_add(1, Ordering::Relaxed);
                     }
                     // Hung past the per-call timeout.
@@ -187,10 +204,10 @@ impl ShadowBridge {
     /// Submit without blocking: `false` (and a drop count) when full.
     #[must_use]
     pub fn submit(&self, job: ShadowJob) -> bool {
-        if let Some(queue) = self.queue.as_ref() {
-            if queue.push(job).is_ok() {
-                return true;
-            }
+        if let Some(queue) = self.queue.as_ref()
+            && queue.push(job).is_ok()
+        {
+            return true;
         }
         self.counters.dropped.fetch_add(1, Ordering::Relaxed);
         false

@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use common_core::sync::lock;
-use fluent_llm::thinking::{strip_thinking_blocks, StreamingThinkFilter};
+use fluent_llm::thinking::{StreamingThinkFilter, strip_thinking_blocks};
 
 use fluent_types::openai_wire::{RouterChoice, RouterMessageContent};
 

@@ -14,9 +14,9 @@
 #[cfg(feature = "sqlite")]
 pub use vector_search::embed::SqliteEmbeddingStore;
 pub use vector_search::embed::{
-    check_embed_batch_output, validate_embed_batch, BatchEmbedding, CachedEmbeddingProvider,
-    EmbeddingError, EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
-    DEFAULT_CACHE_LIMIT,
+    BatchEmbedding, CachedEmbeddingProvider, DEFAULT_CACHE_LIMIT, EmbeddingError,
+    EmbeddingProvider, EmbeddingStore, MemoryEmbeddingStore, NoopEmbedding,
+    check_embed_batch_output, validate_embed_batch,
 };
 
 use crate::url::validate_https_or_local_http;

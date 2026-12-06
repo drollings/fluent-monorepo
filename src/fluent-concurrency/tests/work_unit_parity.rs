@@ -236,3 +236,243 @@ async fn quad_and_bare_timeout_cancel_identically() {
         }
     }
 }
+
+// ─── Async-attempt registration parity ───
+
+/// A transient error builds a fresh attempt per try: the factory runs once
+/// per attempt until one succeeds, and the summary records one completion.
+#[tokio::test(start_paused = true)]
+async fn async_transient_error_builds_fresh_attempt_per_try() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    tokio::time::resume();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let mut batch = make_batch();
+    batch
+        .register_async(
+            "flaky",
+            &[],
+            &[],
+            WorkContext {
+                max_retries: 5,
+                timeout: Duration::ZERO,
+                ..WorkContext::default()
+            },
+            {
+                let attempts = Arc::clone(&attempts);
+                move || {
+                    let attempts = Arc::clone(&attempts);
+                    async move {
+                        let n = attempts.fetch_add(1, Ordering::SeqCst);
+                        if n < 2 {
+                            return Err(WorkError::Dependency("transient".into()));
+                        }
+                        Ok(WorkOutput::ok("recovered"))
+                    }
+                }
+            },
+        )
+        .unwrap();
+    let summary = (&mut batch).await;
+    assert_eq!(
+        summary.completed.len(),
+        1,
+        "fresh attempts eventually succeed"
+    );
+    assert!(summary.failed.is_empty());
+    assert!(summary.panicked.is_empty());
+    assert!(summary.cancelled.is_empty());
+    assert_eq!(
+        attempts.load(Ordering::SeqCst),
+        3,
+        "one factory call per try"
+    );
+}
+
+/// A repeated async name is rejected without spawning.
+#[tokio::test]
+async fn async_duplicate_name_rejected() {
+    let mut batch = make_batch();
+    let ctx = || WorkContext::default();
+    batch
+        .register_async("dup", &[], &[], ctx(), || async {
+            Ok(WorkOutput::ok("first"))
+        })
+        .unwrap();
+    let err_is_duplicate = matches!(
+        batch.register_async("dup", &[], &[], ctx(), || async {
+            Ok(WorkOutput::ok("second"))
+        }),
+        Err(crate::batch::SupervisedBatchError::DuplicateName(_))
+    );
+    assert!(err_is_duplicate, "repeated async name must be refused");
+}
+
+/// An ungranted effect stays denied on the async path: without the
+/// capability the gated call fails closed; with it, the same attempt
+/// completes. Caps flow from the batch into the attempt like the sync path.
+#[tokio::test]
+async fn async_ungranted_effect_stays_denied() {
+    let gated = || async {
+        crate::io::check_capability(&crate::io::fs::FsCapability::new())
+            .map_err(|e| WorkError::execution_display(e.to_string()))?;
+        Ok(WorkOutput::ok("gated ok"))
+    };
+    let mut denied = make_batch();
+    denied
+        .register_async("gated", &[], &[], WorkContext::default(), gated)
+        .unwrap();
+    let denied_summary = (&mut denied).await;
+    assert_eq!(denied_summary.failed.len(), 1, "denied effect fails");
+    assert!(denied_summary.completed.is_empty());
+    let mut granted = crate::batch::SupervisedBatch::new(
+        crate::tokio_runtime(),
+        crate::capability::default_capability_set(),
+    );
+    granted
+        .register_async(
+            "gated",
+            &[],
+            &[],
+            WorkContext {
+                caps: crate::capability::default_capability_set(),
+                ..WorkContext::default()
+            },
+            gated,
+        )
+        .unwrap();
+    let granted_summary = (&mut granted).await;
+    assert_eq!(
+        granted_summary.completed.len(),
+        1,
+        "granted effect completes"
+    );
+}
+
+/// An async panic cancels only still-running dependents: the panicking
+/// provider is `Panicked`, its parked dependent is `DependencyFailed`, and
+/// an independent unit still completes.
+#[tokio::test(start_paused = true)]
+async fn async_panic_cancels_only_running_dependents() {
+    use crate::batch::CancelReason;
+    tokio::time::resume();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let gate_dependent = Arc::clone(&gate);
+    let mut batch = make_batch();
+    batch
+        .register_async(
+            "provider",
+            &[],
+            &[ArcIntern::from("asset")],
+            WorkContext::default(),
+            || async {
+                panic!("async panic");
+            },
+        )
+        .unwrap();
+    batch
+        .register_async(
+            "dependent",
+            &[ArcIntern::from("asset")],
+            &[],
+            WorkContext {
+                max_retries: 10,
+                ..WorkContext::default()
+            },
+            move || {
+                let gate_dependent = Arc::clone(&gate_dependent);
+                async move {
+                    gate_dependent.notified().await;
+                    Ok(WorkOutput::ok("dependent"))
+                }
+            },
+        )
+        .unwrap();
+    batch
+        .register_async("independent", &[], &[], WorkContext::default(), || async {
+            Ok(WorkOutput::ok("independent"))
+        })
+        .unwrap();
+    let summary = (&mut batch).await;
+    let (completed, failed, panicked, cancelled) = shape(&summary);
+    assert_eq!(completed, vec!["independent".to_string()]);
+    assert!(failed.is_empty());
+    assert_eq!(panicked, vec!["provider".to_string()]);
+    assert_eq!(cancelled, vec!["dependent".to_string()]);
+    match &summary.cancelled[..] {
+        [crate::batch::SupervisedBatchEvent::Cancelled { reason, .. }] => {
+            assert!(matches!(reason, CancelReason::DependencyFailed));
+        }
+        other => panic!("expected single DependencyFailed cancellation, got {other:?}"),
+    }
+}
+
+/// A unit's `default_timeout` applies only when the context is not explicit:
+/// the default registration carries the unit's own budget in the observed
+/// context, while an explicit context wins untouched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unit_default_timeout_applies_only_without_explicit_context() {
+    use std::sync::Mutex;
+    use std::time::Duration;
+    struct TimeoutProbe {
+        name: ArcIntern<str>,
+        seen: Arc<Mutex<Vec<Duration>>>,
+    }
+    impl WvrWorkUnit for TimeoutProbe {
+        fn name(&self) -> &str {
+            &self.name
+        }
+        fn depends(&self) -> &[ArcIntern<str>] {
+            &[]
+        }
+        fn provides(&self) -> &[ArcIntern<str>] {
+            &[]
+        }
+        fn default_timeout(&self) -> Duration {
+            Duration::from_millis(50)
+        }
+        fn execute(&self, ctx: &WorkContext) -> Result<WorkOutput, WorkError> {
+            self.seen.lock().unwrap().push(ctx.timeout);
+            Ok(WorkOutput::ok("probed"))
+        }
+    }
+    // Default registration carries the unit's own budget.
+    let seen_default = Arc::new(Mutex::new(Vec::new()));
+    let mut defaulted = make_batch();
+    defaulted
+        .register_work_unit(Arc::new(TimeoutProbe {
+            name: ArcIntern::from("probe-default"),
+            seen: Arc::clone(&seen_default),
+        }))
+        .unwrap();
+    let defaulted_summary = (&mut defaulted).await;
+    assert_eq!(defaulted_summary.completed.len(), 1);
+    assert_eq!(
+        *seen_default.lock().unwrap(),
+        vec![Duration::from_millis(50)],
+        "ordinary registration observes the unit default"
+    );
+    // An explicit context wins over the unit default: the unit observes the
+    // caller's budget, untouched.
+    let seen_explicit = Arc::new(Mutex::new(Vec::new()));
+    let mut explicit = make_batch();
+    explicit
+        .register_work_unit_with_context(
+            Arc::new(TimeoutProbe {
+                name: ArcIntern::from("probe-explicit"),
+                seen: Arc::clone(&seen_explicit),
+            }),
+            WorkContext {
+                timeout: Duration::from_secs(5),
+                ..WorkContext::default()
+            },
+        )
+        .unwrap();
+    let explicit_summary = (&mut explicit).await;
+    assert_eq!(explicit_summary.completed.len(), 1);
+    assert_eq!(
+        *seen_explicit.lock().unwrap(),
+        vec![Duration::from_secs(5)],
+        "explicit context is never overridden by the unit default"
+    );
+}

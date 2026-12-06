@@ -88,6 +88,10 @@ impl SyncJudge {
     /// multi-thread exactly like `Limiter::run_sync`); with no ambient
     /// runtime it bridges on the process-wide shared runtime — never a
     /// runtime built for this one call.
+    ///
+    /// The legacy bridge keeps its contexts for existing callers; new
+    /// call sites that cannot prove a blocking thread should prefer
+    /// [`try_decide_batch`](Self::try_decide_batch).
     #[must_use = "the returned judgments do no work until read, but the sends already happened"]
     pub fn decide_batch(
         &self,
@@ -99,6 +103,35 @@ impl SyncJudge {
         } else {
             common_core::runtime::block_on_shared(fut)
         }
+    }
+
+    /// Fallible bridge for supported sync uses: same dispatch as
+    /// [`decide_batch`](Self::decide_batch) except the ambiguous
+    /// current-thread context is a typed refusal instead of a `block_on`
+    /// panic. The future is returned unpolled on refusal. Prefer this at
+    /// call sites that cannot prove a blocking thread; use
+    /// [`decide_batch`](Self::decide_batch) only where the legacy
+    /// multi-thread/no-runtime contexts are established.
+    pub fn try_decide_batch(
+        &self,
+        requests: Vec<DecideRequest>,
+    ) -> Result<Vec<Result<Decision, DecisionError>>, common_core::runtime::BridgeError> {
+        let fut = self.decide_batch_async(requests);
+        common_core::runtime::block_on_checked(fut)
+    }
+
+    /// Explicit blocking-thread boundary: drives the batch even on a
+    /// current-thread runtime the caller knows may block (a
+    /// `spawn_blocking` worker, or a thread already driving a runtime via
+    /// an outer `block_on`). Calling this from an async driver task
+    /// panics; ambiguous call sites must use
+    /// [`try_decide_batch`](Self::try_decide_batch) instead.
+    pub fn decide_batch_on_blocking_thread(
+        &self,
+        requests: Vec<DecideRequest>,
+    ) -> Result<Vec<Result<Decision, DecisionError>>, common_core::runtime::BridgeError> {
+        let fut = self.decide_batch_async(requests);
+        common_core::runtime::block_on_blocking_thread(fut)
     }
 
     /// Async body behind [`decide_batch`](Self::decide_batch): backend
@@ -128,5 +161,16 @@ impl SyncJudge {
     /// Blocking [`shutdown`](Self::shutdown) for synchronous owners.
     pub fn shutdown_blocking(self) {
         common_core::runtime::block_on_shared(self.shutdown());
+    }
+
+    /// Fallible blocking shutdown: same as [`shutdown_blocking`](Self::shutdown_blocking)
+    /// except the ambiguous current-thread context is a typed refusal.
+    /// Backend-only judges hold no pool, so shutdown needs no driver and
+    /// succeeds without bridging.
+    pub fn try_shutdown_blocking(self) -> Result<(), common_core::runtime::BridgeError> {
+        if self.pool.is_none() {
+            return Ok(());
+        }
+        common_core::runtime::block_on_checked(self.shutdown())
     }
 }

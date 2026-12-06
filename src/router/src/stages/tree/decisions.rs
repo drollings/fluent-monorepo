@@ -147,11 +147,11 @@ pub fn node_decision(
         "node_type": node_type,
         "node_description": description,
     });
-    if let serde_json::Value::Object(map) = extra {
-        if let Some(m) = metadata.as_object_mut() {
-            for (k, v) in map {
-                m.insert(k, v);
-            }
+    if let serde_json::Value::Object(map) = extra
+        && let Some(m) = metadata.as_object_mut()
+    {
+        for (k, v) in map {
+            m.insert(k, v);
         }
     }
     StageDecision {

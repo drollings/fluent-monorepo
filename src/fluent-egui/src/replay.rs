@@ -17,7 +17,7 @@
 //! [`ready`]: ReplayController::ready
 
 use fluent_wvr::prelude::*;
-use fluent_wvr::validate::{check_for_execute, WvrValidate};
+use fluent_wvr::validate::{WvrValidate, check_for_execute};
 
 use crate::error::EguiError;
 use crate::plan::{PaneCache, PanePlan};

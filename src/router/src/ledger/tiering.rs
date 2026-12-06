@@ -379,10 +379,10 @@ impl LedgerTierWorker {
             while node.lod.len() < LOD5_LABEL as usize + 1 {
                 node.lod.push(String::new());
             }
-            if let Some(text) = lod4 {
-                if node.lod[4].is_empty() {
-                    node.lod[4] = text;
-                }
+            if let Some(text) = lod4
+                && node.lod[4].is_empty()
+            {
+                node.lod[4] = text;
             }
             if let Some(text) = lod5 {
                 let label = derive_label(&role, &lod0);

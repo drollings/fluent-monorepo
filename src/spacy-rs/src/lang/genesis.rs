@@ -285,10 +285,10 @@ impl GenesisIndex for InMemoryGenesisIndex {
     fn save(&self, path: &Path) -> Result<(), std::io::Error> {
         let map = common_core::sync::lock(&self.map);
         let json = serde_json::to_string_pretty(&*map).map_err(std::io::Error::other)?;
-        if let Some(parent) = path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(parent)?;
         }
         std::fs::write(path, json)
     }

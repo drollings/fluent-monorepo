@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::lexer::{Lexer, Token, TokenKind};
-use crate::{RdfError, RDF_TYPE};
+use crate::{RDF_TYPE, RdfError};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Literal {

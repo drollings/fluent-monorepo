@@ -29,16 +29,16 @@ pub mod prelude;
 pub mod wrapper;
 
 pub use boundary::{
-    decode_boundary, decode_boundary_typed, extract_members, repair_boundary, BoundaryError,
-    BoundaryOptions, BoundaryRepair, BoundarySchema,
+    BoundaryError, BoundaryOptions, BoundaryRepair, BoundarySchema, decode_boundary,
+    decode_boundary_typed, extract_members, repair_boundary,
 };
 pub use capability::{
-    check_capability, run_gated_blocking, BlockingJoinError, CapabilityError, CapabilitySet,
-    FsCapability, WvrCapability, CURRENT_CAPS,
+    BlockingJoinError, CURRENT_CAPS, CapabilityError, CapabilitySet, FsCapability, WvrCapability,
+    check_capability, run_gated_blocking,
 };
 pub use coerce::{
-    coerce, escape_control_chars, escaped_char, literal_kind, parse_bool, parse_int, parse_number,
-    split_top_level, strip_outer_quotes, Coercion, LiteralKind,
+    Coercion, LiteralKind, coerce, escape_control_chars, escaped_char, literal_kind, parse_bool,
+    parse_int, parse_number, split_top_level, strip_outer_quotes,
 };
 pub use dynamic::{DynamicComponent, DynamicExecutor};
 pub use fluent_wvr_macros::{Describable, FieldAccess};
@@ -47,11 +47,11 @@ pub use metadata::MetadataValue;
 pub use runtime::{NoopRuntime, WvrRuntime};
 pub use store::OutputStore;
 pub use traits::{
-    describe_wvr_work_unit, wvr_component_downcast_mut, wvr_component_downcast_ref, FieldError,
-    FieldSchema, WvrComponent, WvrComponentArcExt, WvrDescribable, WvrFieldAccess,
-    WvrSchemaProvider, WvrWorkUnit,
+    FieldError, FieldSchema, WvrComponent, WvrComponentArcExt, WvrDescribable, WvrFieldAccess,
+    WvrSchemaProvider, WvrWorkUnit, describe_wvr_work_unit, wvr_component_downcast_mut,
+    wvr_component_downcast_ref,
 };
-pub use validate::{check_for_execute, WvrValidate};
+pub use validate::{WvrValidate, check_for_execute};
 pub use work::{ExecutionFailure, ExecutionKind, WorkContext, WorkError, WorkOutput};
 
 // Re-export string utilities from common-core for use in derive macros and consumers.

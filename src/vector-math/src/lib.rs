@@ -29,11 +29,7 @@ pub fn cosine_similarity_f32(a: &[f32], b: &[f32]) -> f32 {
         nb += y * y;
     }
     let mag = na.sqrt() * nb.sqrt();
-    if mag == 0.0 {
-        0.0
-    } else {
-        dot / mag
-    }
+    if mag == 0.0 { 0.0 } else { dot / mag }
 }
 
 /// Cosine similarity over int8 slices: the pure quantized kernel behind

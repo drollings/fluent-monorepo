@@ -118,10 +118,10 @@ impl std::error::Error for HeapErrorContext {
 impl fmt::Display for HeapErrorContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "[{}", self.operation)?;
-        if let Some(ref field) = self.field {
-            if let Some(ref val) = self.value {
-                write!(f, " {field}={val}")?;
-            }
+        if let Some(ref field) = self.field
+            && let Some(ref val) = self.value
+        {
+            write!(f, " {field}={val}")?;
         }
         write!(f, ": {}]", self.message)
     }

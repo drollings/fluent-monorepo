@@ -4,8 +4,8 @@ use std::sync::Arc;
 use internment::ArcIntern;
 
 use crate::{
-    impl_wvr_component, impl_wvr_fieldless, FieldError, WorkContext, WorkError, WorkOutput,
-    WvrComponent, WvrDescribable, WvrFieldAccess, WvrWorkUnit,
+    FieldError, WorkContext, WorkError, WorkOutput, WvrComponent, WvrDescribable, WvrFieldAccess,
+    WvrWorkUnit, impl_wvr_component, impl_wvr_fieldless,
 };
 
 /// Override for one `WvrComponent` facet: runs in place of the inner `execute`.
@@ -133,7 +133,12 @@ impl WvrFieldAccess for ComponentAdapter {
         match Arc::get_mut(&mut self.inner) {
             Some(inner) => {
                 inner.set_field(name, value)?;
-                self.field_overrides.insert(name.into(), value.into());
+                // The write validated, so the inner is authoritative: drop
+                // any stale display override for this key and let reads fall
+                // through to the inner's canonical result instead of echoing
+                // the input spelling. Rejected writes return above and leave
+                // the prior overlay intact.
+                self.field_overrides.remove(name);
                 Ok(())
             }
             None => Err(FieldError::ReadOnly(

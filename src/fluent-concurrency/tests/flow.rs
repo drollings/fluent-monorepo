@@ -146,6 +146,10 @@ async fn producer_consumer_end_to_end() {
         initial: 5,
         more_after: 3,
     });
+    // Keep a receiver handle alive until the producer has finished: a
+    // closed flow refuses new acquisitions, and the consumer's last recv
+    // can otherwise race ahead of the producer's final send.
+    let receiver = Arc::new(receiver);
 
     let sent = Arc::new(AtomicUsize::new(0));
     let received = Arc::new(AtomicUsize::new(0));
@@ -164,12 +168,15 @@ async fn producer_consumer_end_to_end() {
         }
     });
 
-    let consumer = tokio::spawn(async move {
-        for _ in 0..10 {
-            receiver.recv();
-            r.fetch_add(1, Ordering::SeqCst);
-        }
-    });
+    let consumer = {
+        let receiver = Arc::clone(&receiver);
+        tokio::spawn(async move {
+            for _ in 0..10 {
+                receiver.recv();
+                r.fetch_add(1, Ordering::SeqCst);
+            }
+        })
+    };
 
     producer.await.unwrap();
     consumer.await.unwrap();
@@ -230,4 +237,101 @@ async fn more_after_one_bumps_each_recv() {
     handle.await.expect("bump unblocks");
     assert_eq!(sender.current_credit(), 0);
     assert!(!sender.is_blocked());
+}
+
+/// Contention: many tasks racing `try_acquire` never see a spurious
+/// refusal while credit remains.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn contention_try_acquire_never_spurious() {
+    let (sender, _receiver) = new(CreditSpec {
+        initial: 50_000,
+        more_after: 50_000,
+    });
+    let sender = Arc::new(sender);
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let s = Arc::clone(&sender);
+        handles.push(tokio::spawn(async move {
+            let mut spurious = 0usize;
+            for _ in 0..5_000 {
+                if s.try_acquire().is_none() {
+                    spurious += 1;
+                } else {
+                    // Hold the permit without committing: drop refunds,
+                    // keeping the ledger stable for the count.
+                }
+            }
+            spurious
+        }));
+    }
+    let mut total = 0usize;
+    for h in handles {
+        total += h.await.expect("join");
+    }
+    assert_eq!(total, 0, "no spurious refusal while credit remains");
+}
+
+/// A dropped receiver surfaces as a closed flow, never a spin.
+#[tokio::test(start_paused = true)]
+async fn receiver_drop_surfaces_closed() {
+    let (sender, receiver) = new(CreditSpec {
+        initial: 0,
+        more_after: 1,
+    });
+    drop(receiver);
+    assert!(sender.try_acquire().is_none());
+    assert!(matches!(
+        sender.acquire_checked().await,
+        Err(crate::flow::CreditClosed)
+    ));
+}
+
+/// A dropped receiver closes the flow even when unconsumed credit remains:
+/// no permit may be issued against a consumer that will never run.
+#[tokio::test(start_paused = true)]
+async fn receiver_drop_with_credit_surfaces_closed() {
+    let (sender, receiver) = new(CreditSpec {
+        initial: 1,
+        more_after: 1,
+    });
+    drop(receiver);
+    assert!(sender.try_acquire().is_none());
+    assert!(matches!(
+        sender.acquire_checked().await,
+        Err(crate::flow::CreditClosed)
+    ));
+}
+
+/// The checked send path refuses before running its closure when closed.
+#[tokio::test(start_paused = true)]
+async fn send_checked_on_closed_flow_does_not_run_op() {
+    let (sender, receiver) = new(CreditSpec {
+        initial: 1,
+        more_after: 1,
+    });
+    drop(receiver);
+    let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = std::sync::Arc::clone(&ran);
+    let outcome = sender
+        .send_checked(|| async move {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+        .await;
+    assert!(outcome.is_err());
+    assert!(
+        !ran.load(std::sync::atomic::Ordering::SeqCst),
+        "closed flow must not run the operation"
+    );
+}
+
+/// Zero refill is refused at construction instead of parking senders.
+#[test]
+fn try_new_rejects_zero_more_after() {
+    assert!(
+        crate::flow::try_new(CreditSpec {
+            initial: 1,
+            more_after: 0,
+        })
+        .is_err()
+    );
 }

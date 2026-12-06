@@ -5,8 +5,8 @@ use fluent_rdf::normalize::hash_iri;
 use fluent_rdf::parser::Term;
 use fluent_rdf::parser::Triple;
 use fluent_types::ContentNode;
-use fluent_types::NodeId;
 use fluent_types::LOD_COUNT;
+use fluent_types::NodeId;
 use thiserror::Error;
 
 use crate::yago;
@@ -160,45 +160,39 @@ impl TripleMapper {
                 }
             }
         } else if pred_iri == rdfs_label || pred_iri == skos_pref {
-            if let Term::Literal(lit) = &triple.object {
-                if should_use_lang(lit.lang.as_deref(), &self.config.preferred_lang) {
-                    let key = Self::term_key(&triple.subject)?;
-                    if let Some(node) = self.nodes.get_mut(&key) {
-                        if let Some(c) =
-                            check_contradiction(node, subj_id, &pred_iri, 4, &lit.value)
-                        {
-                            self.contradictions.push(c);
-                        }
-                        node.lod[4] = lit.value.as_bytes().to_vec();
+            if let Term::Literal(lit) = &triple.object
+                && should_use_lang(lit.lang.as_deref(), &self.config.preferred_lang)
+            {
+                let key = Self::term_key(&triple.subject)?;
+                if let Some(node) = self.nodes.get_mut(&key) {
+                    if let Some(c) = check_contradiction(node, subj_id, &pred_iri, 4, &lit.value) {
+                        self.contradictions.push(c);
                     }
+                    node.lod[4] = lit.value.as_bytes().to_vec();
                 }
             }
         } else if pred_iri == rdfs_comment {
-            if let Term::Literal(lit) = &triple.object {
-                if should_use_lang(lit.lang.as_deref(), &self.config.preferred_lang) {
-                    let key = Self::term_key(&triple.subject)?;
-                    if let Some(node) = self.nodes.get_mut(&key) {
-                        if let Some(c) =
-                            check_contradiction(node, subj_id, &pred_iri, 0, &lit.value)
-                        {
-                            self.contradictions.push(c);
-                        }
-                        node.lod[0] = lit.value.as_bytes().to_vec();
+            if let Term::Literal(lit) = &triple.object
+                && should_use_lang(lit.lang.as_deref(), &self.config.preferred_lang)
+            {
+                let key = Self::term_key(&triple.subject)?;
+                if let Some(node) = self.nodes.get_mut(&key) {
+                    if let Some(c) = check_contradiction(node, subj_id, &pred_iri, 0, &lit.value) {
+                        self.contradictions.push(c);
                     }
+                    node.lod[0] = lit.value.as_bytes().to_vec();
                 }
             }
         } else if pred_iri == schema_desc {
-            if let Term::Literal(lit) = &triple.object {
-                if should_use_lang(lit.lang.as_deref(), &self.config.preferred_lang) {
-                    let key = Self::term_key(&triple.subject)?;
-                    if let Some(node) = self.nodes.get_mut(&key) {
-                        if let Some(c) =
-                            check_contradiction(node, subj_id, &pred_iri, 1, &lit.value)
-                        {
-                            self.contradictions.push(c);
-                        }
-                        node.lod[1] = lit.value.as_bytes().to_vec();
+            if let Term::Literal(lit) = &triple.object
+                && should_use_lang(lit.lang.as_deref(), &self.config.preferred_lang)
+            {
+                let key = Self::term_key(&triple.subject)?;
+                if let Some(node) = self.nodes.get_mut(&key) {
+                    if let Some(c) = check_contradiction(node, subj_id, &pred_iri, 1, &lit.value) {
+                        self.contradictions.push(c);
                     }
+                    node.lod[1] = lit.value.as_bytes().to_vec();
                 }
             }
         } else if matches!(triple.object, Term::Iri(_) | Term::BlankNode(_)) {

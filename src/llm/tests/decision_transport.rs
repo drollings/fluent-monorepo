@@ -317,3 +317,29 @@ fn decision_error_retry_taxonomy_pins_control_groups() {
     assert!(!DecisionError::Rejected("HTTP 400".to_string()).is_retryable());
     assert!(!DecisionError::Decode("garbage".to_string()).is_retryable());
 }
+
+#[test]
+fn transport_policy_eq_compares_gates_and_hook_identity() {
+    use fluent_llm::decision::{DecisionTransport, anonymize_hook};
+    let hook = anonymize_hook();
+    let a = DecisionTransport::local_only().with_redact(hook.clone());
+    let same = DecisionTransport::local_only().with_redact(hook.clone());
+    assert!(a.policy_eq(&same), "same hook identity matches");
+    assert!(a.policy_eq(&a.clone()), "clone shares hook identity");
+    let other_hook = DecisionTransport::local_only().with_redact(anonymize_hook());
+    assert!(!a.policy_eq(&other_hook), "distinct hook refuses");
+    assert!(
+        !a.policy_eq(&DecisionTransport::local_only()),
+        "hook vs none refuses"
+    );
+    assert!(
+        !DecisionTransport::local_only()
+            .policy_eq(&DecisionTransport::local_only().with_allow_remote(true)),
+        "remote gate refuses"
+    );
+    assert!(
+        !DecisionTransport::local_only()
+            .policy_eq(&DecisionTransport::local_only().with_audit(std::sync::Arc::new(|_| {}))),
+        "audit sink refuses"
+    );
+}

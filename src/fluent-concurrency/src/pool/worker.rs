@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common_core::capacity::nonzero_capacity;
 use fluent_wvr::WvrRuntime;
@@ -46,6 +47,8 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
     ///
     /// Panics on zero `cap` or zero `queue_capacity`: no workers would
     /// drain submits, and no slots would hold them, hanging submitters.
+    /// Prefer [`try_new`](Self::try_new) when either bound comes from
+    /// configuration or arithmetic rather than a literal.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(
         runtime: Arc<dyn WvrRuntime>,
@@ -57,23 +60,59 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
         F: Fn(T) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send,
     {
-        let cap = nonzero_capacity(cap, "worker pool worker")
+        Self::try_new(runtime, cap, queue_capacity, handler)
             .unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`new`](Self::new): zero `cap` or zero
+    /// `queue_capacity` is a typed [`CapacityError`](super::traits::CapacityError),
+    /// never a hung submitter.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn try_new<F, Fut>(
+        runtime: Arc<dyn WvrRuntime>,
+        cap: usize,
+        queue_capacity: usize,
+        handler: F,
+    ) -> Result<Self, super::traits::CapacityError>
+    where
+        F: Fn(T) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send,
+    {
+        let cap = nonzero_capacity(cap, "worker pool worker")
+            .map_err(|_| super::traits::CapacityError {
+                what: "worker pool worker",
+                got: cap,
+            })?
             .get();
-        let queue =
-            Arc::new(Queue::new(queue_capacity).unwrap_or_else(|refused| panic!("{refused}")));
+        let queue = Arc::new(Queue::new(queue_capacity)?);
         let shutdown = Arc::new(Notify::new());
         let handler = Arc::new(handler);
-        let workers = spawn_queue_workers(runtime, cap, &queue, &shutdown, move |job: T| {
-            let handler = Arc::clone(&handler);
-            async move { handler(job).await }
-        });
+        let live = Arc::new(AtomicUsize::new(cap));
+        let workers = spawn_queue_workers(
+            runtime,
+            cap,
+            &queue,
+            &shutdown,
+            move |job: T| {
+                let handler = Arc::clone(&handler);
+                async move { super::common::run_panic_guarded("WorkerPool", || handler(job)).await }
+            },
+            {
+                let queue = Arc::clone(&queue);
+                let live = Arc::clone(&live);
+                move || {
+                    if live.fetch_sub(1, Ordering::AcqRel) == 1 {
+                        let _ = queue.close_and_drain();
+                    }
+                }
+            },
+        );
 
-        Self {
+        Ok(Self {
             queue,
             workers,
             shutdown,
-        }
+        })
     }
 
     /// Tries to submit a job without waiting. Returns `Err(Full)` if the queue is at capacity.
@@ -92,12 +131,24 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
     }
 
     /// Shuts down the pool: closes the queue, notifies workers, and awaits their completion.
-    pub async fn shutdown(self) {
+    /// Leftovers no worker remained to pick up (retired workers) are ejected.
+    pub async fn shutdown(mut self) {
         self.queue.close();
         self.shutdown.notify_waiters();
-        for w in self.workers {
+        for w in std::mem::take(&mut self.workers) {
             let _ = w.await;
         }
+        let _ = self.queue.close_and_drain();
+    }
+}
+
+impl<T: Send + 'static> Drop for WorkerPool<T> {
+    fn drop(&mut self) {
+        self.queue.close();
+        for w in &self.workers {
+            w.abort();
+        }
+        let _ = self.queue.close_and_drain();
     }
 }
 

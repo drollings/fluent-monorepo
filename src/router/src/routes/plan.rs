@@ -1,19 +1,19 @@
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use fluent_concurrency::pool::Limiter;
 use fluent_llm::client::ChatBackend;
 use http_body_util::BodyExt;
 
-use crate::charts::binding::Entity;
 use crate::charts::binding::ENTITIES_META_KEY;
+use crate::charts::binding::Entity;
 use crate::charts::execute::{ChartExecOptions, ChartExecutionPlan, ChartExecutionSummary};
 use crate::charts::extract::WorkflowExtractor;
 use crate::charts::select::{ChartFit, ChartSelector};
 use crate::charts::store::ChartStore;
 use crate::config::ChartsConfig;
 use crate::ledger::prompt::{LedgerPromptAssembler, LodSpec, PromptBudget, WorkerContext};
-use crate::server::responses::{empty_response, HyperResponse, ServerStats};
+use crate::server::responses::{HyperResponse, ServerStats, empty_response};
 use fluent_knowledge::views::ParallelLedger;
 
 pub struct PlanRoute {

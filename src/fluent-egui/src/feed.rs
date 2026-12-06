@@ -398,7 +398,10 @@ where
             let _ = self.state_tx.send(BindState::Pending);
         }
         let abort = lock(&self.abort).clone();
-        let outcome = self.pool.try_submit_with_abort(job, Some(abort.clone())).await;
+        let outcome = self
+            .pool
+            .try_submit_with_abort(job, Some(abort.clone()))
+            .await;
         if abort.is_cancelled() {
             return;
         }

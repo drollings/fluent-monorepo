@@ -662,10 +662,10 @@ pub(crate) fn warmup_targets(
             continue;
         }
         for profile in entry.effective_pool() {
-            if profile.pinned {
-                if let Some(name) = profile.name.as_deref() {
-                    set.insert((key.clone(), name.to_string()));
-                }
+            if profile.pinned
+                && let Some(name) = profile.name.as_deref()
+            {
+                set.insert((key.clone(), name.to_string()));
             }
         }
     }
@@ -689,10 +689,8 @@ pub(crate) fn warmup_targets(
                 for profile in entry.effective_pool() {
                     let serves = profile.name.as_deref() == Some(group)
                         || profile.group.as_deref() == Some(group);
-                    if serves {
-                        if let Some(name) = profile.name.as_deref() {
-                            set.insert((base.to_string(), name.to_string()));
-                        }
+                    if serves && let Some(name) = profile.name.as_deref() {
+                        set.insert((base.to_string(), name.to_string()));
                     }
                 }
             }
@@ -930,12 +928,10 @@ pub(crate) async fn serve_http(
             if let Err(e) = hyper::server::conn::http1::Builder::new()
                 .serve_connection(io, service)
                 .await
+                && !e.to_string().contains("connection closed")
+                && !e.to_string().contains("shutdown")
             {
-                if !e.to_string().contains("connection closed")
-                    && !e.to_string().contains("shutdown")
-                {
-                    tracing::error!(target: "router.server", error = %e, "hyper connection error");
-                }
+                tracing::error!(target: "router.server", error = %e, "hyper connection error");
             }
         });
     }

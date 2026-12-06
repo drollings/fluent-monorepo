@@ -79,3 +79,53 @@ fn double_close_is_idempotent() {
     assert!(waker.is_closed());
     assert!(waker.generation() > before);
 }
+
+/// Concurrent pushes racing an atomic close-and-drain never orphan items.
+#[test]
+fn queue_push_races_close_and_drain_never_orphans() {
+    use crate::pool::Queue;
+    for _ in 0..50 {
+        let q = std::sync::Arc::new(Queue::<usize>::new(64).expect("capacity"));
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let q = std::sync::Arc::clone(&q);
+                s.spawn(move || {
+                    for i in 0..500 {
+                        let _ = q.push(t * 1000 + i);
+                    }
+                });
+            }
+            s.spawn(|| {
+                let _ = q.close_and_drain();
+            });
+        });
+        let _ = q.close_and_drain();
+        assert_eq!(q.len(), 0, "no item may strand in a closed queue");
+        assert!(q.push(1).is_err(), "closed queue refuses pushes");
+    }
+}
+
+/// Priority twin of the push-vs-teardown race.
+#[test]
+fn priority_queue_push_races_close_and_drain_never_orphans() {
+    use crate::queue::PriorityQueue;
+    for _ in 0..50 {
+        let q = std::sync::Arc::new(PriorityQueue::<usize>::new(64).expect("capacity"));
+        std::thread::scope(|s| {
+            for t in 0..4 {
+                let q = std::sync::Arc::clone(&q);
+                s.spawn(move || {
+                    for i in 0..500 {
+                        let _ = q.push(t * 1000 + i, (i % 3) as i32);
+                    }
+                });
+            }
+            s.spawn(|| {
+                let _ = q.close_and_drain();
+            });
+        });
+        let _ = q.close_and_drain();
+        assert_eq!(q.len(), 0, "no item may strand in a closed priority queue");
+        assert!(q.push(1, 0).is_err(), "closed queue refuses pushes");
+    }
+}

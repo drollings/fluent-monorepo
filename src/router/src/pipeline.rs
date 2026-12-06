@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use common_core::constants::default_true;
 
-use crate::config::{strip_declaration_params, ModelEntry};
+use crate::config::{ModelEntry, strip_declaration_params};
 
 /// Router-local newtype for the `<base>` / `<base>:<qualifier>` model-id grammar.
 /// The wire form is still a

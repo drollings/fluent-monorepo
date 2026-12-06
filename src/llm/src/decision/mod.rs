@@ -51,8 +51,9 @@ pub use bridge::{
 pub use bulk::{
     DecidePool, aggregate_rotations, bulk_filter, bulk_rerank, bulk_route, decide_aggregated,
     decide_all, decide_all_cached, decide_all_cached_with_pool, decide_all_default,
-    decide_all_with_pool, decide_requests_with_pool, filter_noul, rank_score, rotation_agreement,
-    route_choice, route_hierarchical,
+    decide_all_with_pool, decide_all_with_pool_bounded, decide_requests_with_pool,
+    decide_requests_with_pool_wait, filter_noul, rank_score, rotation_agreement, route_choice,
+    route_hierarchical,
 };
 pub use cache::{CacheKeyInput, DecisionCache};
 pub use canary::{CanaryCase, CanaryDrift, canary_signature, canary_suite, verify_canary};
@@ -81,7 +82,7 @@ pub use logic::{
 pub use registry::{
     CalibratedGate, CalibrationRegistry, CalibrationStatus, CaseOrigin, CaseProvenance, Corpus,
     CorpusProvenance, GateParams, GateReport, RegistryEntry, authorize, authorize_advisory,
-    authorize_pinned, gate_for_point_with,
+    authorize_pinned, authorize_unpinned, gate_for_point_with,
 };
 pub use rungs::{LadderInputs, ModelRung, PREFIX_WAVE_SIZE, Rung, Supervision};
 pub use shadow::{ShadowLog, ShadowOutcome, instrumented_shadow, shadow_adapter};

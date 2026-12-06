@@ -7,9 +7,9 @@
 
 use std::path::PathBuf;
 
+use tracing_subscriber::Layer;
 use tracing_subscriber::filter::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
-use tracing_subscriber::Layer;
 
 use crate::config::AuditLogConfig;
 

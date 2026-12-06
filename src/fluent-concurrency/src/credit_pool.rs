@@ -17,8 +17,8 @@
 //! [`CreditFlow`]: crate::flow
 
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use fluent_wvr::WvrRuntime;
 use tokio::sync::{Mutex, Notify};
@@ -92,11 +92,24 @@ impl<J: Send + 'static> Drop for InFlight<'_, J> {
     }
 }
 
+/// Releases its credit token on drop, including panic and cancel paths.
+struct CreditReturn(Arc<flow::CreditReceiver>);
+
+impl Drop for CreditReturn {
+    fn drop(&mut self) {
+        self.0.recv();
+    }
+}
+
 impl<J: Send + Sync + 'static> CreditGatedPool<J> {
     /// Construct the pool. `credit_limit` bounds in-flight jobs (chain
     /// backpressure); `queue_capacity` bounds the pool queue. Tuning comes
     /// from [`CreditGatedConfig::default`] — identical to the historical
     /// values (worker cap `2`, floors `1`, refill divisor `2`).
+    ///
+    /// Panics on zero `queue_capacity`: the inner queue could never hold an
+    /// item, hanging submitters. Prefer [`try_new`](Self::try_new) when the
+    /// bound comes from configuration or arithmetic rather than a literal.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new<F, Fut>(
         runtime: Arc<dyn WvrRuntime>,
@@ -108,7 +121,25 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
         F: Fn(J) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send,
     {
-        Self::new_with_config(
+        Self::try_new(runtime, credit_limit, queue_capacity, handler)
+            .unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`new`](Self::new): zero `queue_capacity` is a typed
+    /// [`PoolError`](crate::pool::PoolError)-shaped [`CapacityError`](crate::pool::CapacityError),
+    /// never a hung submitter.
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn try_new<F, Fut>(
+        runtime: Arc<dyn WvrRuntime>,
+        credit_limit: usize,
+        queue_capacity: usize,
+        handler: F,
+    ) -> Result<Self, crate::pool::CapacityError>
+    where
+        F: Fn(J) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send,
+    {
+        Self::try_new_with_config(
             runtime,
             credit_limit,
             queue_capacity,
@@ -118,6 +149,9 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
     }
 
     /// Construct the pool with explicit tuning (same semantics as [`new`](Self::new)).
+    ///
+    /// Panics on zero `queue_capacity` (see [`new`](Self::new)). Prefer
+    /// [`try_new_with_config`](Self::try_new_with_config) for fallible bounds.
     #[allow(clippy::needless_pass_by_value)]
     pub fn new_with_config<F, Fut>(
         runtime: Arc<dyn WvrRuntime>,
@@ -130,14 +164,39 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
         F: Fn(J) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send,
     {
-        let (credit, credit_receiver) = flow::new(CreditSpec {
-            initial: credit_limit.max(config.min_initial_credit),
-            more_after: (credit_limit / config.refill_divisor.max(1)).max(config.min_refill_batch),
-        });
+        Self::try_new_with_config(runtime, credit_limit, queue_capacity, handler, config)
+            .unwrap_or_else(|refused| panic!("{refused}"))
+    }
+
+    /// Fallible form of [`new_with_config`](Self::new_with_config).
+    #[allow(clippy::needless_pass_by_value)]
+    pub fn try_new_with_config<F, Fut>(
+        runtime: Arc<dyn WvrRuntime>,
+        credit_limit: usize,
+        queue_capacity: usize,
+        handler: F,
+        config: CreditGatedConfig,
+    ) -> Result<Self, crate::pool::CapacityError>
+    where
+        F: Fn(J) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send,
+    {
+        let initial = credit_limit.max(config.min_initial_credit);
+        let more_after = (credit_limit / config.refill_divisor.max(1)).max(config.min_refill_batch);
+        if more_after > initial {
+            return Err(crate::pool::CapacityError {
+                what: "credit refill exceeds initial credit",
+                got: more_after,
+            });
+        }
+        let (credit, credit_receiver) = flow::try_new(CreditSpec {
+            initial,
+            more_after,
+        })?;
         let receiver = Arc::new(credit_receiver);
         let worker_cap = config.worker_cap.max(1);
         let handler = Arc::new(handler);
-        let pool = Arc::new(WorkerPool::new(
+        let pool = Arc::new(WorkerPool::try_new(
             runtime,
             worker_cap,
             queue_capacity,
@@ -145,21 +204,20 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
                 let receiver = Arc::clone(&receiver);
                 let handler = Arc::clone(&handler);
                 async move {
+                    let _return = CreditReturn(Arc::clone(&receiver));
                     handler(job).await;
-                    // Release the credit token so the next submit can proceed.
-                    receiver.recv();
                 }
             },
-        ));
+        )?);
 
-        Self {
+        Ok(Self {
             pool: Mutex::new(Some(pool)),
             closed: AtomicBool::new(false),
             inflight: AtomicUsize::new(0),
             drain_wake: Notify::new(),
             credit,
             worker_count: worker_cap,
-        }
+        })
     }
 
     /// Enqueue a job, bounded by the credit gate (blocks only when credit is
@@ -187,7 +245,19 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
             };
             Arc::clone(pool)
         };
-        self.credit.send(|| pool.submit(job)).await
+        let permit = self
+            .credit
+            .acquire_checked()
+            .await
+            .map_err(|_| PoolError::Closed)?;
+        let outcome = pool.submit(job).await;
+        match outcome {
+            Ok(()) => {
+                permit.commit();
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Fail-fast submit: returns `Pool(Full)` immediately when credit is
@@ -206,10 +276,15 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
             };
             Arc::clone(pool)
         };
-        let Some(outcome) = self.credit.try_send(|| pool.try_submit(job)).await else {
-            return Err(PoolError::Full);
-        };
-        outcome
+        let permit = self.credit.try_acquire().ok_or(PoolError::Full)?;
+        let outcome = pool.try_submit(job).await;
+        match outcome {
+            Ok(()) => {
+                permit.commit();
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Whether the credit gate is currently blocking producers.
@@ -255,12 +330,22 @@ impl<J: Send + Sync + 'static> CreditGatedPool<J> {
                 ),
             }
         }
+        // Collect any returns still sitting in the bump channel: every
+        // worker has joined, so every completion has sent its bump and no
+        // new acquisition can race this fold. The ledger balances exactly.
+        self.credit.reclaim();
     }
 
     /// The number of worker tasks processing jobs.
     #[must_use]
     pub fn worker_count(&self) -> usize {
         self.worker_count
+    }
+
+    /// Test-only peek at the credit ledger balance.
+    #[cfg(test)]
+    pub(crate) fn credit_balance_for_tests(&self) -> isize {
+        self.credit.current_credit()
     }
 }
 

@@ -47,8 +47,8 @@ pub mod lex_attrs;
 pub mod taxonomy_blob;
 pub mod triple;
 pub use triple::{
-    build_plausibility_inputs, extract_triples, semantic_plausibility_via_fetch, PlausibilityFetch,
-    Triple,
+    PlausibilityFetch, Triple, build_plausibility_inputs, extract_triples,
+    semantic_plausibility_via_fetch,
 };
 pub mod cache;
 pub mod lexeme;
@@ -68,22 +68,22 @@ pub mod vocab;
 pub mod yago_resolve;
 
 pub use arc_eager::{
-    infer_pos, ArcEagerAction, ArcEagerAnnotator, ArcEagerMove, ArcEagerRung, ArcEagerState,
-    DepLabels, DeterministicOracle, ParseConfidence,
+    ArcEagerAction, ArcEagerAnnotator, ArcEagerMove, ArcEagerRung, ArcEagerState, DepLabels,
+    DeterministicOracle, ParseConfidence, infer_pos,
 };
 pub use attrs::Attribute;
-pub use cache::{span_key, SpanCacheGet, SpanCacheInvalidate, SpanCachePut, SpanCacheSeam};
+pub use cache::{SpanCacheGet, SpanCacheInvalidate, SpanCachePut, SpanCacheSeam, span_key};
 pub use doc::{
-    dep_in, dep_is, get_token_attr, lemma_of, sentence_roles, sentence_root, sentence_spans,
-    set_children_from_heads, set_token_attr, Doc, SentStart, SentenceRoles, TokenRecord,
+    Doc, SentStart, SentenceRoles, TokenRecord, dep_in, dep_is, get_token_attr, lemma_of,
+    sentence_roles, sentence_root, sentence_spans, set_children_from_heads, set_token_attr,
 };
 pub use error::SpacyError;
 pub use frame::{
-    accept_resolution_for_promotion, extract_frames, frame_coverage, frame_coverage_signal,
-    mint_frame_key, AmbiguityEntry, AmbiguityKind, Frame, FrameAnalysis, FrameExtractor, FrameKey,
-    Modality, Polarity, Resolution, RoleType, TIE_MARGIN_EPSILON,
+    AmbiguityEntry, AmbiguityKind, Frame, FrameAnalysis, FrameExtractor, FrameKey, Modality,
+    Polarity, Resolution, RoleType, TIE_MARGIN_EPSILON, accept_resolution_for_promotion,
+    extract_frames, frame_coverage, frame_coverage_signal, mint_frame_key,
 };
-pub use hash::{hash_utf8, murmur64a, HASH_SEED};
+pub use hash::{HASH_SEED, hash_utf8, murmur64a};
 pub use interlingua::{CollisionNote, InterlinguaResolver};
 pub use labels::{DepLabelSet, DepRel, EntIoB, NerType, Upos};
 pub use lang::genesis::{GenesisEntry, GenesisIndex, InMemoryGenesisIndex};
@@ -95,23 +95,23 @@ pub use llm::{
 };
 pub use morph::Morphology;
 pub use pipeline::{
-    refine_focus, refine_reason, should_refine, AnnotateError, AnnotateStage, AnnotationRefiner,
-    AnnotationRung, AttachStage, ConfidenceReason, EncoderFetchSync, EncoderResidualFetch,
-    EncoderResidualRung, EncoderRung, FrameStage, LlmFetch, LlmFetchSync, LlmRefineFetchSync,
-    LlmRefineRequest, LlmRefineRung, LlmRung, NlpPipeline, NlpPipelineConfig, PipelineError,
-    PipelineStageFailure, PipelineState, RefineMetrics, RefineMetricsSnapshot, RefineMode,
-    RefinePolicy, RefineReason, RefineSeams, ResolveStage, RuleAnnotator, RuleRung,
-    SentencizeStage, StagePipeline, TaskValueReason,
+    AnnotateError, AnnotateStage, AnnotationRefiner, AnnotationRung, AttachStage, ConfidenceReason,
+    EncoderFetchSync, EncoderResidualFetch, EncoderResidualRung, EncoderRung, FrameStage, LlmFetch,
+    LlmFetchSync, LlmRefineFetchSync, LlmRefineRequest, LlmRefineRung, LlmRung, NlpPipeline,
+    NlpPipelineConfig, PipelineError, PipelineStageFailure, PipelineState, RefineMetrics,
+    RefineMetricsSnapshot, RefineMode, RefinePolicy, RefineReason, RefineSeams, ResolveStage,
+    RuleAnnotator, RuleRung, SentencizeStage, StagePipeline, TaskValueReason, refine_focus,
+    refine_reason, should_refine,
 };
 /// Pure lemma-grep helpers only (M4): the fuzzy axis, hit tagging, and the
 /// cross-check combiner live with the router retrieval owner beside
 /// `NodeRetrievalService`.
-pub use retrieval::{lemma_grep, LemmaGrepHit, Span};
+pub use retrieval::{LemmaGrepHit, Span, lemma_grep};
 pub use review::{
-    apply_corrections, apply_edits, review_prompt, Correction, CorrectionField, CorrectionIndex,
-    LinkedEntity, ParseReview, ReviewStatus,
+    Correction, CorrectionField, CorrectionIndex, LinkedEntity, ParseReview, ReviewStatus,
+    apply_corrections, apply_edits, review_prompt,
 };
-pub use routing::{extract_routing_signals, InterlinguaSignal, RoutingSignal};
+pub use routing::{InterlinguaSignal, RoutingSignal, extract_routing_signals};
 pub use sentencizer::Sentencizer;
 pub use strings::StringStore;
 pub use tag_map::TagMap;

@@ -15,8 +15,8 @@
 //! disconnect drops the upstream connection (and may trigger a management-plane
 //! abort) instead of draining the upstream to the end.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use tokio::sync::Notify;
 

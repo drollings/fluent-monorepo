@@ -192,3 +192,299 @@ fn measured_bars_hold_at_point_eight() {
     cases.sort_by(|a, b| a.score.total_cmp(&b.score));
     assert!(cases.windows(2).all(|w| w[0].score <= w[1].score));
 }
+
+/// Must-not-fire control group: 0% false authorization across every
+/// control axis, even at confidence 0.99. Producer peakedness never
+/// stands in for task-value authority.
+#[test]
+fn must_not_fire_control_group_zero_false_authorization() {
+    use fluent_llm::decision::{
+        CalibratedGate, CalibrationRegistry, Corpus, CorpusProvenance, Decision, GateParams,
+        RegistryEntry, ThresholdSet, gate_for_point_with,
+    };
+    let provenance = || CaseProvenance::human("controls", "2026-12-05");
+    let mut cases = vec![
+        ScoredCase {
+            score: 0.95,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.92,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.88,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+    ];
+    cases.extend([0.10, 0.05].iter().map(|score| ScoredCase {
+        score: *score,
+        expected: false,
+        control: false,
+        provenance: provenance(),
+    }));
+    let corpus = Corpus {
+        point: "intent".to_string(),
+        model_fingerprint: "fp".to_string(),
+        question_version: 1,
+        provenance: CorpusProvenance {
+            source: "controls".to_string(),
+            labeller: "controls".to_string(),
+            date: "2026-12-05".to_string(),
+            dataset: "ds-v1".to_string(),
+        },
+        cases,
+    };
+    let entry = RegistryEntry::calibrate_with(
+        "intent",
+        "fp",
+        1,
+        &corpus,
+        0.8,
+        Some(ThresholdSet {
+            act: 0.9,
+            review: 0.7,
+        }),
+    )
+    .expect("calibrate");
+    assert!(entry.gate.passed);
+    let mut registry = CalibrationRegistry::empty();
+    registry.upsert(entry);
+    let gate = CalibratedGate::new("intent".to_string(), "fp".to_string(), 1, registry.clone())
+        .with_dataset("ds-v1".to_string());
+    let peaked = |version: u64, degraded: bool| {
+        let mut decision = Decision::from_distribution(
+            "B",
+            vec![("B".to_string(), 0.99), ("A".to_string(), 0.01)],
+            "stub".to_string(),
+            version,
+            0,
+            degraded,
+        )
+        .expect("canned")
+        .with_question_id("intent");
+        decision.degraded = degraded;
+        decision
+    };
+    let mut fires = 0;
+    // 1. Rubric-mismatched decision at peak confidence.
+    fires += usize::from(gate.authorizes(&peaked(2, false)));
+    // 2. Degraded peak (uncalibrated prior).
+    fires += usize::from(gate.authorizes(&peaked(1, true)));
+    // 3. Empty model fingerprint establishes no identity.
+    let empty_gate = CalibratedGate::new("intent".to_string(), String::new(), 1, registry.clone());
+    fires += usize::from(empty_gate.authorizes(&peaked(1, false)));
+    // 4. Rotated dataset against a pinned entry.
+    let rotated_gate =
+        CalibratedGate::new("intent".to_string(), "fp".to_string(), 1, registry.clone())
+            .with_dataset("ds-v2".to_string());
+    fires += usize::from(rotated_gate.authorizes(&peaked(1, false)));
+    assert_eq!(fires, 0, "control group must never authorize");
+    // 5. Control cases firing at the operating point fail the gate.
+    let mut firing = vec![
+        ScoredCase {
+            score: 0.95,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.92,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+    ];
+    firing.push(ScoredCase {
+        score: 0.95,
+        expected: false,
+        control: true,
+        provenance: provenance(),
+    });
+    assert!(
+        !gate_for_point_with(&firing, 0.8, &GateParams::default()),
+        "firing controls block the gate"
+    );
+    // 6. A looser shipped bar is unrepresentable at construction.
+    let looser = RegistryEntry::calibrate_with(
+        "intent",
+        "fp",
+        1,
+        &corpus,
+        0.8,
+        Some(ThresholdSet {
+            act: 0.7,
+            review: 0.5,
+        }),
+    );
+    assert!(looser.is_err(), "looser act must fail closed");
+    // Sanity: the pinned in-band peak authorizes.
+    assert!(
+        gate.authorizes(&peaked(1, false)),
+        "in-band peak authorizes"
+    );
+}
+
+fn separable_cases(
+    dataset: &str,
+) -> (fluent_llm::decision::Corpus, fluent_llm::decision::Decision) {
+    use fluent_llm::decision::{CaseProvenance, Corpus, CorpusProvenance, Decision, ScoredCase};
+    let provenance = || CaseProvenance::human("verify", "2026-12-06");
+    let mut cases = vec![
+        ScoredCase {
+            score: 0.95,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.92,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+        ScoredCase {
+            score: 0.88,
+            expected: true,
+            control: false,
+            provenance: provenance(),
+        },
+    ];
+    cases.extend([0.10, 0.05].iter().map(|score| ScoredCase {
+        score: *score,
+        expected: false,
+        control: false,
+        provenance: provenance(),
+    }));
+    let corpus = Corpus {
+        point: "intent".to_string(),
+        model_fingerprint: "fp".to_string(),
+        question_version: 1,
+        provenance: CorpusProvenance {
+            source: "verify".to_string(),
+            labeller: "verify".to_string(),
+            date: "2026-12-06".to_string(),
+            dataset: dataset.to_string(),
+        },
+        cases,
+    };
+    let decision = Decision::from_distribution(
+        "B",
+        vec![("B".to_string(), 0.99), ("A".to_string(), 0.01)],
+        "stub".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("canned")
+    .with_question_id("intent");
+    (corpus, decision)
+}
+
+/// A record whose shipped bar is looser than its calibrated point is not
+/// authorizable, even if it reached the registry through public fields or
+/// JSON instead of `calibrate_with`.
+#[test]
+fn looser_act_entry_never_authorizes() {
+    use fluent_llm::decision::{CalibratedGate, CalibrationRegistry, RegistryEntry};
+    let (corpus, _) = separable_cases("");
+    let entry = RegistryEntry::calibrate("intent", "fp", 1, &corpus, 0.8).expect("calibrate");
+    assert!(entry.gate.passed);
+    let mut invalid = entry.clone();
+    invalid.thresholds.act = 0.0;
+    invalid.thresholds.review = 0.0;
+    assert!(
+        invalid.validate_record().is_err(),
+        "looser act is structurally invalid"
+    );
+    let mut registry = CalibrationRegistry::empty();
+    assert!(registry.try_upsert(invalid.clone()).is_err());
+    // Public fields can still inject the record; lookup must filter it.
+    let injected = CalibrationRegistry {
+        entries: vec![invalid],
+    };
+    let gate = CalibratedGate::new("intent".to_string(), "fp".to_string(), 1, injected);
+    let weak = fluent_llm::decision::Decision::from_distribution(
+        "B",
+        vec![("B".to_string(), 0.2), ("A".to_string(), 0.8)],
+        "stub".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("canned")
+    .with_question_id("intent");
+    assert!(
+        !gate.authorizes(&weak),
+        "invalid registry record must not authorize"
+    );
+}
+
+/// Default (unpinned) gate: a dataset-pinned entry is out of band unless
+/// the caller supplies the applicable pin.
+#[test]
+fn unpinned_gate_never_authorizes_pinned_entry() {
+    use fluent_llm::decision::{CalibratedGate, CalibrationRegistry, RegistryEntry};
+    let (corpus, decision) = separable_cases("ds-v1");
+    let entry = RegistryEntry::calibrate("intent", "fp", 1, &corpus, 0.8).expect("calibrate");
+    assert!(entry.gate.passed);
+    let mut registry = CalibrationRegistry::empty();
+    registry.upsert(entry);
+    let unpinned = CalibratedGate::new("intent".to_string(), "fp".to_string(), 1, registry.clone());
+    assert!(
+        !unpinned.authorizes(&decision),
+        "unpinned gate must not authorize a pinned entry"
+    );
+    let pinned = CalibratedGate::new("intent".to_string(), "fp".to_string(), 1, registry)
+        .with_dataset("ds-v1".to_string());
+    assert!(pinned.authorizes(&decision), "matching pin authorizes");
+}
+
+/// The gate binds the decision point, not just the rubric version.
+#[test]
+fn gate_binds_decision_point_identity() {
+    use fluent_llm::decision::{CalibratedGate, CalibrationRegistry, RegistryEntry};
+    let (corpus, decision) = separable_cases("");
+    let entry = RegistryEntry::calibrate("intent", "fp", 1, &corpus, 0.8).expect("calibrate");
+    let mut registry = CalibrationRegistry::empty();
+    registry.upsert(entry);
+    let gate = CalibratedGate::new("intent".to_string(), "fp".to_string(), 1, registry);
+    assert!(gate.authorizes(&decision), "in-band point authorizes");
+    let foreign = decision.clone().with_question_id("other-point");
+    assert!(!gate.authorizes(&foreign), "foreign point never authorizes");
+    let mut empty = decision.clone();
+    empty.question_id = String::new();
+    assert!(
+        !gate.authorizes(&empty),
+        "empty question id never authorizes"
+    );
+}
+
+/// JSON load re-validates records: a hand-edited looser bar is refused
+/// before it can become authorizable.
+#[test]
+fn registry_load_rejects_invalid_record() {
+    use fluent_llm::decision::{CalibrationRegistry, RegistryEntry};
+    let (corpus, _) = separable_cases("");
+    let mut invalid = RegistryEntry::calibrate("intent", "fp", 1, &corpus, 0.8).expect("calibrate");
+    invalid.thresholds.act = 0.0;
+    invalid.thresholds.review = 0.0;
+    let raw = serde_json::to_string(&CalibrationRegistry {
+        entries: vec![invalid],
+    })
+    .expect("encode");
+    let path = std::env::temp_dir().join(format!(
+        "fluent-llm-registry-invalid-{}.json",
+        std::process::id()
+    ));
+    std::fs::write(&path, raw).expect("write");
+    let loaded = CalibrationRegistry::load(&path);
+    let _ = std::fs::remove_file(&path);
+    assert!(loaded.is_err(), "invalid record refused at load");
+}
