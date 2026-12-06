@@ -7,9 +7,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common_core::capacity::nonzero_capacity;
 use fluent_wvr::WvrRuntime;
-use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
+use super::PoolShutdownMode;
 use super::common::spawn_queue_workers;
 use super::queue::Queue;
 use super::traits::{PoolError, SinkPool};
@@ -37,7 +37,6 @@ use super::traits::{PoolError, SinkPool};
 pub struct WorkerPool<T: Send + 'static> {
     queue: Arc<Queue<T>>,
     workers: Vec<JoinHandle<()>>,
-    shutdown: Arc<Notify>,
 }
 
 impl<T: Send + Sync + 'static> WorkerPool<T> {
@@ -85,14 +84,12 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
             })?
             .get();
         let queue = Arc::new(Queue::new(queue_capacity)?);
-        let shutdown = Arc::new(Notify::new());
         let handler = Arc::new(handler);
         let live = Arc::new(AtomicUsize::new(cap));
         let workers = spawn_queue_workers(
             runtime,
             cap,
             &queue,
-            &shutdown,
             move |job: T| {
                 let handler = Arc::clone(&handler);
                 async move { super::common::run_panic_guarded("WorkerPool", || handler(job)).await }
@@ -108,11 +105,7 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
             },
         );
 
-        Ok(Self {
-            queue,
-            workers,
-            shutdown,
-        })
+        Ok(Self { queue, workers })
     }
 
     /// Tries to submit a job without waiting. Returns `Err(Full)` if the queue is at capacity.
@@ -130,11 +123,22 @@ impl<T: Send + Sync + 'static> WorkerPool<T> {
         self.queue.push_wait(job).await
     }
 
-    /// Shuts down the pool: closes the queue, notifies workers, and awaits their completion.
+    /// Shuts the pool down: closes the queue, notifies workers, and awaits their completion.
     /// Leftovers no worker remained to pick up (retired workers) are ejected.
-    pub async fn shutdown(mut self) {
-        self.queue.close();
-        self.shutdown.notify_waiters();
+    pub async fn shutdown(self) {
+        self.shutdown_with(PoolShutdownMode::Drain).await;
+    }
+
+    /// Explicit shutdown contract: `Drain` closes the queue and runs
+    /// buffered items out; `DiscardQueued` ejects buffered items up front
+    /// and exits without running them.
+    pub async fn shutdown_with(mut self, mode: PoolShutdownMode) {
+        match mode {
+            PoolShutdownMode::Drain => self.queue.close(),
+            PoolShutdownMode::DiscardQueued => {
+                let _ = self.queue.close_and_drain();
+            }
+        }
         for w in std::mem::take(&mut self.workers) {
             let _ = w.await;
         }

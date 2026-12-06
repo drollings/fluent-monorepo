@@ -178,7 +178,7 @@ impl LedgerTierWorker {
 
     /// The pending-node feed sender; attach to the store via
     /// `store.set_tier_events(worker.sender())`.
-    pub fn sender(&self) -> tokio::sync::mpsc::Sender<NodeId> {
+    pub fn sender(&self) -> fluent_concurrency::feed_worker::FeedSender<NodeId> {
         self.feed.sender()
     }
 

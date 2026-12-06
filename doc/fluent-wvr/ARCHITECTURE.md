@@ -10,11 +10,11 @@
 | Module | Purpose | Path |
 |--------|---------|------|
 | `traits` | `WvrComponent`, `WvrWorkUnit`, `WvrFieldAccess`, `WvrDescribable`, `FieldError`, downcast helpers (`wvr_component_downcast_ref`/`mut`, `describe_wvr_work_unit`) | `src/fluent-wvr/src/traits.rs` |
-| `work` | `WorkContext` (four channels: `outputs` typed, `structured` JSON, `data` boundary-only, `metadata` dynamic), `WorkError`, `WorkOutput` | `src/fluent-wvr/src/work.rs` |
+| `work` | `WorkContext` (four channels: `outputs` typed, `structured` JSON, `data` boundary-only, `metadata` dynamic; dedicated `cancelled: Arc<AtomicBool>` flag — `set_cancelled`/`is_cancelled`/`cancel`/`cancel_flag`, never string-keyed `"cancel"` storage), `WorkError`, `WorkOutput` | `src/fluent-wvr/src/work.rs` |
 | `wrapper` | `Instrumented`, `ComponentAdapter`, `ComponentCascade` (`execute_first_ok` + typed `execute_typed`, `with_units`/`with_work_units`, `push`/`push_work_unit`), `MiddlewareChain`, `Pipeline`, `SuffixedComponent`, `retry_call` | `src/fluent-wvr/src/wrapper.rs` |
-| `capability` | `WvrCapability`, `CapabilitySet`, `CURRENT_CAPS`, `check_capability`, `FsCapability` | `src/fluent-wvr/src/capability.rs` |
+| `capability` | `WvrCapability`, `CapabilitySet`, `CURRENT_CAPS`, `check_capability`, `FsCapability` (the capability task-local boundary lives here by design — shared with `fluent-db` with no dependency cycle — alongside `capability_aware_fs`) | `src/fluent-wvr/src/capability.rs` |
 | `ladder` | `first_accept_in_order` / `first_accept_in_order_sync` plus the infallible-`Option` specialization `first_some_in_order_sync` (no second walker anywhere) | `src/fluent-wvr/src/ladder.rs` |
-| `runtime` | `WvrRuntime`, `NoopRuntime` | `src/fluent-wvr/src/runtime.rs` |
+| `runtime` | `WvrRuntime`, `NoopRuntime` (shared via the `noop_runtime()` singleton — `WorkContext::default`/`for_unit` reuse one allocation) | `src/fluent-wvr/src/runtime.rs` |
 | `store` | `OutputStore` typed handoff accumulator | `src/fluent-wvr/src/store.rs` |
 | `boundary` | `repair_boundary`, `decode_boundary` tolerant LLM-output codec | `src/fluent-wvr/src/boundary.rs` |
 

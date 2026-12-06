@@ -53,6 +53,6 @@ the rest of the workspace.
   `GgufEmbedding::state` in `fluent-llm`, whose transition guard spans
   context creation and dispose awaits — pinned by test).
 - No per-call runtime bridges; `Limiter::run_sync` composes
-  `block_on_shared` and parks (never for throughput paths).
+  `common_core::runtime::block_on` and parks (never for throughput paths).
 - The per-attempt timeout bounds the await/retry loop, never a blocking
   body (the H5 zombie characterization is pinned, not fixed).

@@ -380,7 +380,10 @@ fn match_arm_reasoned_rejects_unknown_winner() {
         7,
     ));
     assert_eq!(outcome.index, 7);
-    assert!(outcome.decision.is_none(), "unknown winner reports no decision");
+    assert!(
+        outcome.decision.is_none(),
+        "unknown winner reports no decision"
+    );
     assert!(
         matches!(outcome.unasked, Some(UnaskedReason::Invalid(_))),
         "recorded as invalid, got {:?}",
@@ -405,5 +408,55 @@ fn descend_tree_ignores_unknown_winner_without_settling() {
     ));
     assert!(!outcome.settled, "unknown winner never settles");
     assert!(outcome.decision.is_none());
-    assert!(outcome.path.is_empty(), "no phantom path entry: {:?}", outcome.path);
+    assert!(
+        outcome.path.is_empty(),
+        "no phantom path entry: {:?}",
+        outcome.path
+    );
+}
+
+#[test]
+fn match_arm_many_off_ballot_returns_default_without_decision() {
+    // Over-cap tournament whose final winner names no offered arm:
+    // fail closed on (default, None), matching match_arm_reasoned —
+    // never a phantom index paired with the undecided distribution.
+    use fluent_llm::decision::match_arm_many;
+    let ask = FlowAsk::ask(0.5);
+    let arms: Vec<String> = (0..12).map(|i| format!("a{i}")).collect();
+    let script = vec![
+        Ok(choice("a1", 0.9)),
+        Ok(choice("a10", 0.9)),
+        Ok(choice("zzz", 0.9)),
+    ];
+    let (index, decision) = block_on(match_arm_many(&client(script), "st", "q?", &arms, &ask, 4));
+    assert_eq!(index, 4);
+    assert!(decision.is_none(), "off-ballot winner settles nothing");
+}
+
+#[test]
+fn single_question_helpers_need_no_pool_shutdown() {
+    // The single-question fast path calls client.decide_async directly:
+    // no DecidePool is built, so there is nothing to shut down.
+    // This test pins the call shape — it compiles only because the
+    // helpers take &LlmClient with no pool argument.
+    use fluent_llm::decision::match_arm_reasoned;
+    let ask = FlowAsk::ask(0.5);
+    let arms = vec!["a".to_string(), "b".to_string()];
+    let outcome = block_on(match_arm_reasoned(
+        &client(vec![Ok(choice("a", 0.9))]),
+        "st",
+        "q?",
+        &arms,
+        &ask,
+        0,
+    ));
+    assert_eq!(outcome.index, 0);
+    assert!(outcome.decision.is_some());
+    assert!(block_on(semantic_if(
+        &client(vec![Ok(choice("yes", 0.9))]),
+        "st",
+        "q?",
+        &ask,
+        false
+    )));
 }

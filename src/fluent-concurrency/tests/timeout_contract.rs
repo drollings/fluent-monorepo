@@ -262,7 +262,9 @@ async fn dependency_ordered_runs_waves_in_order() {
     );
     // Register out of order: readiness, not registration order, schedules.
     batch
-        .register(Arc::new(mk("b").with_dep("asset-a").with_provides("asset-b")))
+        .register(Arc::new(
+            mk("b").with_dep("asset-a").with_provides("asset-b"),
+        ))
         .unwrap();
     batch
         .register(Arc::new(mk("a").with_provides("asset-a")))
@@ -270,7 +272,10 @@ async fn dependency_ordered_runs_waves_in_order() {
     let summary = batch.await;
     assert_eq!(summary.completed.len(), 2);
     assert_eq!(summary.failed.len(), 0);
-    assert_eq!(*order.lock().expect("order"), vec!["a".to_string(), "b".to_string()]);
+    assert_eq!(
+        *order.lock().expect("order"),
+        vec!["a".to_string(), "b".to_string()]
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -287,18 +292,18 @@ async fn dependency_ordered_cancels_dependents_without_starting() {
             ..crate::batch::SupervisedBatchConfig::default()
         },
     );
-    batch.register(Arc::new(StubComponent::fail("a").with_provides("asset-a"))).unwrap();
     batch
-        .register(
-            Arc::new(
-                StubComponent::ok("b")
-                    .with_dep("asset-a")
-                    .with_handler(move |_| {
-                        c.fetch_add(1, Ordering::SeqCst);
-                        Ok(WorkOutput::ok("ok"))
-                    }),
-            ),
-        )
+        .register(Arc::new(StubComponent::fail("a").with_provides("asset-a")))
+        .unwrap();
+    batch
+        .register(Arc::new(
+            StubComponent::ok("b")
+                .with_dep("asset-a")
+                .with_handler(move |_| {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    Ok(WorkOutput::ok("ok"))
+                }),
+        ))
         .unwrap();
     let summary = batch.await;
     assert_eq!(summary.failed.len(), 1, "prerequisite fails");

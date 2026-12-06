@@ -19,6 +19,9 @@ use tokio::task::JoinSet;
 /// Events emitted by tasks running inside a `SupervisedBatch`.
 #[derive(Debug, Clone)]
 pub enum SupervisedBatchEvent {
+    /// The unit ran to a normal `Ok` return — execution status only, not
+    /// task-value verdict (see `WorkOutput::is_accept`): an
+    /// `Ok(WorkOutput::fail(..))` lands here, never in `Failed`.
     Completed {
         name: ArcIntern<str>,
         output: WorkOutput,
@@ -159,9 +162,7 @@ pub struct SupervisedBatchSummary {
 /// Type-erased async attempt factory: built fresh per try, so a transient
 /// error rebuilds the attempt instead of replaying a consumed future.
 type AsyncFactory = Arc<
-    dyn Fn() -> Pin<Box<dyn Future<Output = Result<WorkOutput, WorkError>> + Send>>
-        + Send
-        + Sync,
+    dyn Fn() -> Pin<Box<dyn Future<Output = Result<WorkOutput, WorkError>> + Send>> + Send + Sync,
 >;
 
 /// A registered unit held back under [`ExecutionOrder::DependencyOrdered`]
@@ -548,14 +549,10 @@ impl SupervisedBatch {
         }
         self.sweep_doomed();
         loop {
-            let ready = self.graph.ready_nodes(&self.satisfied_assets);
-            let mut next: Option<usize> = None;
-            for (index, entry) in self.pending.iter().enumerate() {
-                if ready.iter().any(|name| name == entry.name()) {
-                    next = Some(index);
-                    break;
-                }
-            }
+            let next = self
+                .pending
+                .iter()
+                .position(|entry| self.graph.is_ready(entry.name(), &self.satisfied_assets));
             let Some(index) = next else {
                 break;
             };
@@ -582,6 +579,15 @@ impl SupervisedBatch {
                     name,
                     reason: CancelReason::Aborted,
                 });
+        }
+    }
+
+    /// Report unsatisfied/cyclic pending units whenever no task is running:
+    /// with `active_count == 0` nothing can ever satisfy them, so they are
+    /// stuck, not merely waiting. Called before every terminal exit.
+    fn drain_if_stuck(&mut self) {
+        if self.active_count == 0 && !self.pending.is_empty() {
+            self.drain_stuck_as_aborted();
         }
     }
 
@@ -615,9 +621,7 @@ impl Future for SupervisedBatch {
         // so the initial spawn must happen on first poll (and after every
         // terminal outcome below).
         this.launch_ready();
-        if this.active_count == 0 && !this.pending.is_empty() {
-            this.drain_stuck_as_aborted();
-        }
+        this.drain_if_stuck();
 
         let mut budget = this.config.poll_budget;
         loop {
@@ -690,11 +694,13 @@ impl Future for SupervisedBatch {
                     this.launch_ready();
                 }
                 Poll::Ready(None) => {
+                    this.drain_if_stuck();
                     this.done = true;
                     return Poll::Ready(std::mem::take(&mut this.summary));
                 }
                 Poll::Pending => {
                     if this.active_count == 0 {
+                        this.drain_if_stuck();
                         this.done = true;
                         return Poll::Ready(std::mem::take(&mut this.summary));
                     }
@@ -708,6 +714,7 @@ impl Future for SupervisedBatch {
             }
 
             if this.active_count == 0 {
+                this.drain_if_stuck();
                 this.done = true;
                 return Poll::Ready(std::mem::take(&mut this.summary));
             }
@@ -723,7 +730,63 @@ impl Drop for SupervisedBatch {
     }
 }
 
+/// Shared retry/timeout driver behind both attempt shapes: the timeout
+/// bounds the await/retry loop around the per-attempt future — it does
+/// **not** preempt a synchronous body (see below). One generic core so the
+/// backoff math, the abort-yield discipline, and the deadline race live in
+/// exactly one place; the sync/async wrappers differ only in how they build
+/// one attempt and how they name it on timeout.
+async fn run_attempt_with_timeout_and_retry<F, Fut>(
+    runtime: Arc<dyn WvrRuntime>,
+    unit_name: &str,
+    max_retries: u32,
+    timeout: Duration,
+    is_retryable: fn(&WorkError) -> bool,
+    backoff_base: Duration,
+    backoff_jitter_pct: u64,
+    attempt: F,
+) -> Result<WorkOutput, WorkError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<WorkOutput, WorkError>>,
+{
+    // Yield to allow pending abort signals to be processed before
+    // executing the first attempt.
+    tokio::task::yield_now().await;
+    // `retry_async` schedules in whole milliseconds; sub-ms bases round up
+    // so a zero base still sleeps instead of spinning.
+    let backoff_base_ms = u64::try_from(backoff_base.as_millis().max(1).min(u128::from(u64::MAX)))
+        .unwrap_or(u64::MAX);
+    let fut = async {
+        common_core::retry::retry_async_with_sleep(
+            max_retries.saturating_add(1).max(1),
+            backoff_base_ms,
+            backoff_jitter_pct as u32,
+            is_retryable,
+            |d| runtime.sleep(d),
+            attempt,
+        )
+        .await
+    };
+
+    if timeout.is_zero() {
+        fut.await
+    } else {
+        let deadline = runtime.sleep(timeout);
+        tokio::pin!(deadline);
+        tokio::select! {
+            result = fut => result,
+            () = &mut deadline => Err(WorkError::Timeout {
+                duration: timeout,
+                unit: unit_name.to_string(),
+            }),
+        }
+    }
+}
+
 /// Run one unit with a whole-unit timeout budget and retry-with-backoff.
+/// Drives attempts through the shared retry/timeout core; see that core
+/// for the attempt-shape contract.
 ///
 /// # Timeout guarantee (hard)
 ///
@@ -757,56 +820,36 @@ async fn execute_with_timeout_and_retry(
     backoff_base: Duration,
     backoff_jitter_pct: u64,
 ) -> Result<WorkOutput, WorkError> {
-    // Yield to allow pending abort signals to be processed before
-    // executing the synchronous work unit body.
-    tokio::task::yield_now().await;
-    // `retry_async` schedules in whole milliseconds; sub-ms bases round up
-    // so a zero base still sleeps instead of spinning.
-    let backoff_base_ms = u64::try_from(backoff_base.as_millis().max(1).min(u128::from(u64::MAX)))
-        .unwrap_or(u64::MAX);
-    let fut = async {
-        common_core::retry::retry_async_with_sleep(
-            max_retries.saturating_add(1).max(1),
-            backoff_base_ms,
-            backoff_jitter_pct as u32,
-            is_retryable,
-            |d| runtime.sleep(d),
-            || async {
-                // Allow abort signals to be processed before each attempt.
-                tokio::task::yield_now().await;
-                // Blocking bodies park via `block_in_place` on multi-thread
-                // so the scheduler replaces the worker and N shards run in
-                // parallel; the timeout still cannot preempt the body (H5
-                // pin holds). Panics propagate to the JoinSet as before.
-                // Intentionally NOT wrapped in catch_unwind so that panics
-                // propagate through JoinSet as JoinError::Panic. This ensures
-                // SupervisedBatch::poll intercepts them and triggers the dependency-aware
-                // cancellation graph via cancel_dependents_of.
-                if tokio::runtime::Handle::try_current()
-                    .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
-                {
-                    tokio::task::block_in_place(|| unit.execute(&ctx))
-                } else {
-                    unit.execute(&ctx)
-                }
-            },
-        )
-        .await
-    };
-
-    if timeout.is_zero() {
-        fut.await
-    } else {
-        let deadline = runtime.sleep(timeout);
-        tokio::pin!(deadline);
-        tokio::select! {
-            result = fut => result,
-            () = &mut deadline => Err(WorkError::Timeout {
-                duration: timeout,
-                unit: unit.name().to_string(),
-            }),
-        }
-    }
+    let name = unit.name().to_string();
+    run_attempt_with_timeout_and_retry(
+        runtime,
+        &name,
+        max_retries,
+        timeout,
+        is_retryable,
+        backoff_base,
+        backoff_jitter_pct,
+        || async {
+            // Allow abort signals to be processed before each attempt.
+            tokio::task::yield_now().await;
+            // Blocking bodies park via `block_in_place` on multi-thread
+            // so the scheduler replaces the worker and N shards run in
+            // parallel; the timeout still cannot preempt the body (H5
+            // pin holds). Panics propagate to the JoinSet as before.
+            // Intentionally NOT wrapped in catch_unwind so that panics
+            // propagate through JoinSet as JoinError::Panic. This ensures
+            // SupervisedBatch::poll intercepts them and triggers the dependency-aware
+            // cancellation graph via cancel_dependents_of.
+            if tokio::runtime::Handle::try_current()
+                .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+            {
+                tokio::task::block_in_place(|| unit.execute(&ctx))
+            } else {
+                unit.execute(&ctx)
+            }
+        },
+    )
+    .await
 }
 
 /// Async twin of [`execute_with_timeout_and_retry`]: the attempt future is
@@ -828,42 +871,27 @@ async fn execute_async_with_timeout_and_retry(
     backoff_base: Duration,
     backoff_jitter_pct: u64,
 ) -> Result<WorkOutput, WorkError> {
-    // Yield to allow pending abort signals to be processed before the first
-    // attempt, mirroring the sync path.
-    tokio::task::yield_now().await;
-    let backoff_base_ms = u64::try_from(backoff_base.as_millis().max(1).min(u128::from(u64::MAX)))
-        .unwrap_or(u64::MAX);
-    let fut = async {
-        common_core::retry::retry_async_with_sleep(
-            max_retries.saturating_add(1).max(1),
-            backoff_base_ms,
-            backoff_jitter_pct as u32,
-            is_retryable,
-            |d| runtime.sleep(d),
-            || async {
-                // Allow abort signals to be processed before each attempt.
-                tokio::task::yield_now().await;
-                factory().await
-            },
-        )
-        .await
-    };
-
-    if timeout.is_zero() {
-        fut.await
-    } else {
-        let deadline = runtime.sleep(timeout);
-        tokio::pin!(deadline);
-        tokio::select! {
-            result = fut => result,
-            () = &mut deadline => Err(WorkError::Timeout {
-                duration: timeout,
-                unit: name.to_string(),
-            }),
-        }
-    }
+    run_attempt_with_timeout_and_retry(
+        runtime,
+        &name,
+        max_retries,
+        timeout,
+        is_retryable,
+        backoff_base,
+        backoff_jitter_pct,
+        || async {
+            // Allow abort signals to be processed before each attempt.
+            tokio::task::yield_now().await;
+            factory().await
+        },
+    )
+    .await
 }
 
 #[cfg(test)]
 #[path = "../tests/timeout_contract.rs"]
 mod timeout_contract_tests;
+
+#[cfg(test)]
+#[path = "../tests/batch_ordered_stuck.rs"]
+mod batch_ordered_stuck_tests;

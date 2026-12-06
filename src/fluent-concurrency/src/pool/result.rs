@@ -8,9 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use common_core::capacity::nonzero_capacity;
 use fluent_wvr::WvrRuntime;
 use thiserror::Error;
-use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
+use super::PoolShutdownMode;
 use super::common::{WrappedJob, run_wrapped, spawn_queue_workers};
 use super::queue::Queue;
 use super::traits::{PoolError, RequestPool};
@@ -59,7 +59,6 @@ where
     queue: Arc<Queue<WrappedJob<T, R, E>>>,
     workers: Vec<JoinHandle<()>>,
     worker_count: usize,
-    shutdown: Arc<Notify>,
 }
 
 impl<T, R, E> ResultPool<T, R, E>
@@ -111,14 +110,12 @@ where
             })?
             .get();
         let queue: Arc<Queue<WrappedJob<T, R, E>>> = Arc::new(Queue::new(queue_capacity)?);
-        let shutdown = Arc::new(Notify::new());
         let handler = Arc::new(handler);
         let live = Arc::new(AtomicUsize::new(cap));
         let workers = spawn_queue_workers(
             runtime,
             cap,
             &queue,
-            &shutdown,
             {
                 let handler = Arc::clone(&handler);
                 move |wrapped: WrappedJob<T, R, E>| {
@@ -146,7 +143,6 @@ where
             queue,
             workers,
             worker_count: cap,
-            shutdown,
         })
     }
 
@@ -269,9 +265,20 @@ where
     /// Shuts down the pool: closes the queue, notifies workers, and awaits their completion.
     /// Leftovers no worker remained to pick up (retired workers) are ejected
     /// as `Canceled`.
-    pub async fn shutdown(mut self) {
-        self.queue.close();
-        self.shutdown.notify_waiters();
+    pub async fn shutdown(self) {
+        self.shutdown_with(PoolShutdownMode::Drain).await;
+    }
+
+    /// Explicit shutdown contract: `Drain` closes the queue and runs
+    /// buffered items out (every submit resolves normally); `DiscardQueued`
+    /// ejects buffered items up front so their submits resolve `Canceled`.
+    pub async fn shutdown_with(mut self, mode: PoolShutdownMode) {
+        match mode {
+            PoolShutdownMode::Drain => self.queue.close(),
+            PoolShutdownMode::DiscardQueued => {
+                let _ = self.queue.close_and_drain();
+            }
+        }
         for w in std::mem::take(&mut self.workers) {
             let _ = w.await;
         }

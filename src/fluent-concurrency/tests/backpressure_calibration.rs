@@ -105,9 +105,14 @@ async fn sweep_reports_drop_rate_vs_capacity() {
             "tiny capacities must show loss (capacity={capacity})"
         );
         // Policy identity: the lossy path is `DropCounted`, never `Wait`.
-        assert!(Backpressure::DropCounted.is_lossy());
-        assert!(!Backpressure::Wait.is_lossy());
-        assert!(!Backpressure::FailFast.is_lossy());
+        // (`Backpressure` is deprecated — allowed here to pin that the
+        // deprecated vocabulary still reports its own contract.)
+        #[allow(deprecated)]
+        {
+            assert!(Backpressure::DropCounted.is_lossy());
+            assert!(!Backpressure::Wait.is_lossy());
+            assert!(!Backpressure::FailFast.is_lossy());
+        }
     }
 }
 

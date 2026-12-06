@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex};
 
 use common_core::sync::lock;
 use common_core::time::now_secs;
-use fluent_concurrency::cache::AsyncLoadCache;
+use fluent_concurrency::cache::{Election, Singleflight};
 use serde_json::Value;
 
 /// A cache entry storing an LLM response with a timestamp for TTL checks.
@@ -172,32 +172,16 @@ impl CacheBackend for MemoryBackend {
 ///
 /// Cache key format: `"{model}:{sha256(request_json)}"`.
 ///
-/// The `singleflight` table coalesces concurrent async misses on one key to
-/// a single upstream `loader` fetch (one leader loads, waiters share). It
-/// stores `(entry, is_degraded)` so its admit predicate and the backend
-/// persist path apply the same [`CacheAdmission`]; degraded entries withheld
-/// by [`CacheAdmission::AdmitNonDegraded`] are usable once by the leader but
-/// retained nowhere. Sync `get` cannot use it: a sync `&self` method has no
-/// runtime handle to drive the async loader, so `get` stays fetch-only and
-/// `get_or_load_async` is the singleflight seam. The table sits behind a
-/// swap-on-clear [`Mutex`] of [`Arc`]s so `invalidate_all` can drop every
-/// share without holding a lock across an await (in-flight loads keep their
-/// `Arc` and drain naturally).
+/// The `singleflight` election coalesces concurrent async misses on one key
+/// to a single elected `loader` fetch: waiters re-check the backend after
+/// the leader retires and share its persisted row. The backend stays the
+/// single source of truth for values, TTL, and invalidation — no second
+/// value table that `set` or LRU eviction could desync from.
 pub struct ResponseCache {
     backend: Arc<dyn CacheBackend>,
     ttl: Option<std::time::Duration>,
-    singleflight: Mutex<Arc<SingleflightTable>>,
-    singleflight_capacity: usize,
+    singleflight: Singleflight<String>,
 }
-
-/// Default singleflight bound for [`ResponseCache::over_backend`], whose
-/// backend capacity is caller-owned and unknown. `in_memory` reuses its own
-/// `capacity` for both tables instead.
-const SINGLEFLIGHT_DEFAULT_CAPACITY: usize = 1024;
-
-/// Miss-coalescing table behind [`ResponseCache`]: one upstream fetch per
-/// key, retaining `(entry, is_degraded)` so admission applies uniformly.
-type SingleflightTable = AsyncLoadCache<String, (CachedResponse, bool), String>;
 
 /// Key constructor for `(model, request_json)`: `"{model}:{sha256(request)}"`.
 /// Delegates to the shared [`ModelRequestKey`] identity so the format has
@@ -219,8 +203,7 @@ impl ResponseCache {
         Ok(Self {
             backend: Arc::new(MemoryBackend::new(capacity)?),
             ttl,
-            singleflight: Mutex::new(Arc::new(AsyncLoadCache::try_new(capacity)?)),
-            singleflight_capacity: capacity,
+            singleflight: Singleflight::new(),
         })
     }
 
@@ -230,11 +213,7 @@ impl ResponseCache {
         Self {
             backend,
             ttl,
-            singleflight: Mutex::new(Arc::new(
-                AsyncLoadCache::try_new(SINGLEFLIGHT_DEFAULT_CAPACITY)
-                    .expect("default singleflight capacity is nonzero"),
-            )),
-            singleflight_capacity: SINGLEFLIGHT_DEFAULT_CAPACITY,
+            singleflight: Singleflight::new(),
         }
     }
 
@@ -265,29 +244,23 @@ impl ResponseCache {
         Some(entry)
     }
 
-    /// Whether a singleflight-shared entry is already TTL-expired.
-    fn is_expired(&self, entry: &CachedResponse) -> bool {
-        TtlPolicy::new(self.ttl).is_expired(entry.stored_at_secs)
-    }
-
     /// Async miss-coalescing read: fast-path TTL-aware backend `get`, else
     /// one elected `loader` fetch per key shared by concurrent waiters.
     ///
     /// `loader` resolves to `(response_json, is_degraded)`; `admission`
-    /// gates both the backend persist and the singleflight retain, so
-    /// [`CacheAdmission::AdmitNonDegraded`] withholds degraded answers in
-    /// both tables while still handing the fresh value to this caller once.
-    /// Loader errors (`Err`) are never retained anywhere — each waiter falls
-    /// back to its own `loader` future, matching `AsyncLoadCache`. Callers
+    /// gates the backend persist, so [`CacheAdmission::AdmitNonDegraded`]
+    /// withholds degraded answers while still handing the fresh value to
+    /// this caller once. Loader errors (`Err`) are never retained anywhere —
+    /// each waiter falls back to its own `loader` future. Callers
     /// with richer error types `map_err` to `String` before passing.
     ///
     /// The `loader` future is lazy (an `async` block runs nothing until
-    /// polled): only the elected leader's future is polled, waiters sharing
-    /// the hit drop theirs unpolled. TTL-expired singleflight rows are
-    /// evicted before the election so a stale share cannot survive past its
-    /// backend TTL (a hit that crosses a one-second TTL boundary
-    /// mid-election may still be served once — TTL granularity is seconds,
-    /// the election window microseconds).
+    /// polled): only the elected leader's future is polled; a waiter that
+    /// finds no backend row after the leader retires elects again and runs
+    /// its own. TTL-expired rows are evicted by the backend read before any
+    /// election, so a stale row cannot be shared (a hit that crosses a
+    /// one-second TTL boundary mid-election may still be served once — TTL
+    /// granularity is seconds, the election window microseconds).
     ///
     /// ```rust,no_run
     /// use fluent_llm::cache::{CacheAdmission, ResponseCache};
@@ -315,31 +288,24 @@ impl ResponseCache {
     where
         Fut: Future<Output = Result<(Value, bool), String>> + Send,
     {
-        // Fast path: serve a fresh backend row without touching singleflight.
+        // Fast path: serve a fresh backend row without electing.
         if let Some(hit) = self.get(model, request_json) {
             return Ok(hit);
         }
         let key = Self::cache_key(model, request_json);
-        // Clone the current table under a short lock; the election below
-        // holds only the clone, never the swap mutex, across awaits.
-        let table = lock(&self.singleflight).clone();
-        // Pre-election TTL sweep: a singleflight row outliving its backend
-        // TTL must not be shared — evict it (and the backend row, already
-        // evicted-on-read above when present) before electing.
-        if let Some((stale, _)) = table.get(&key)
-            && self.is_expired(&stale)
-        {
-            table.remove(&key);
-            self.backend.evict_key(&key);
-        }
-        let (entry, _) = table
-            .get_or_compute_with(
-                key.clone(),
-                async {
-                    // Re-check under election: a previous leader may have
-                    // persisted between our fast path and our election win.
+        loop {
+            // Re-check under election: a previous leader may have persisted
+            // between our fast path and our election win. `get` is TTL-aware
+            // (expired rows evict-on-read), so no stale share can survive.
+            match self.singleflight.elect(key.clone()).await {
+                Election::Waited => {
                     if let Some(hit) = self.get(model, request_json) {
-                        return Ok((hit, false));
+                        return Ok(hit);
+                    }
+                }
+                Election::Leader(_guard) => {
+                    if let Some(hit) = self.get(model, request_json) {
+                        return Ok(hit);
                     }
                     let (response_json, is_degraded) = loader.await?;
                     let entry = CachedResponse {
@@ -349,12 +315,10 @@ impl ResponseCache {
                     if admission.admits(is_degraded) {
                         self.backend.persist(&key, &entry);
                     }
-                    Ok((entry, is_degraded))
-                },
-                |(_, is_degraded)| admission.admits(*is_degraded),
-            )
-            .await?;
-        Ok(entry)
+                    return Ok(entry);
+                }
+            }
+        }
     }
 
     /// Store a response in the cache (best-effort; failure is non-fatal).
@@ -395,30 +359,21 @@ impl ResponseCache {
     }
 
     /// Remove a cached entry by model and request JSON.
-    /// Clears the backend row and any singleflight share so a later
-    /// `get_or_load_async` cannot resurrect the row.
     pub fn invalidate_key(&self, model: &str, request_json: &str) {
         let key = Self::cache_key(model, request_json);
         self.backend.evict_key(&key);
-        lock(&self.singleflight).remove(&key);
     }
 
     /// Remove a cached entry by raw cache key.
-    /// Clears the backend row and any singleflight share (see
-    /// [`invalidate_key`](Self::invalidate_key)).
     pub fn invalidate_key_raw(&self, cache_key: &str) {
         self.backend.evict_key(cache_key);
-        lock(&self.singleflight).remove(&String::from(cache_key));
     }
 
-    /// Remove all cached entries.
-    /// Swaps in a fresh singleflight table (same bound) alongside the
-    /// backend clear, so later `get_or_load_async` calls cannot share
-    /// pre-clear rows; in-flight loads keep their table and drain.
+    /// Remove all cached entries. In-flight loads keep running and may
+    /// persist their rows afterwards (persistence races the clear; it does
+    /// not resurrect cleared rows into a second table, because there is
+    /// none).
     pub fn invalidate_all(&self) {
         self.backend.evict_all();
-        let fresh = AsyncLoadCache::try_new(self.singleflight_capacity)
-            .expect("singleflight capacity was valid at construction");
-        *lock(&self.singleflight) = Arc::new(fresh);
     }
 }

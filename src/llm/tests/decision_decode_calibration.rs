@@ -195,8 +195,8 @@ fn promoted_floor_admits_positives_and_refuses_controls() {
     }
     for case in controls() {
         let refs: Vec<&str> = case.options.iter().map(String::as_str).collect();
-        let admitted = decode_choice_with_policy(&case.body, &refs, "m", 1, policy)
-            .is_ok_and(|d| !d.degraded);
+        let admitted =
+            decode_choice_with_policy(&case.body, &refs, "m", 1, policy).is_ok_and(|d| !d.degraded);
         assert!(!admitted, "control {} must never admit", case.name);
     }
 }
@@ -206,11 +206,14 @@ fn residual_check_rejects_unprovable_winners_below_the_floor() {
     // The near-tie control carries 0.40 ballot mass: a floor of 0.30 would
     // admit it on mass alone, but the residual check refuses because the
     // unseen 0.50 could outrank the 0.30 seen winner.
-    let near_tie = controls().into_iter().find(|c| c.name == "control-near-tie").unwrap();
+    let near_tie = controls()
+        .into_iter()
+        .find(|c| c.name == "control-near-tie")
+        .unwrap();
     let refs: Vec<&str> = near_tie.options.iter().map(String::as_str).collect();
     let policy = DecodePolicy::with_allowed_token_mass(0.30);
-    let admitted = decode_choice_with_policy(&near_tie.body, &refs, "m", 1, policy)
-        .is_ok_and(|d| !d.degraded);
+    let admitted =
+        decode_choice_with_policy(&near_tie.body, &refs, "m", 1, policy).is_ok_and(|d| !d.degraded);
     assert!(!admitted, "unprovable winner refused despite mass >= floor");
 }
 

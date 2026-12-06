@@ -252,7 +252,10 @@ fn try_from_ballot_rejects_embedded_commas() {
             descriptions: vec!["x,y".to_string(), "z".to_string()],
         })
         .expect_err("description comma refused");
-    assert!(matches!(err, QuestionError::BadDescription(_)), "got {err:?}");
+    assert!(
+        matches!(err, QuestionError::BadDescription(_)),
+        "got {err:?}"
+    );
     let ok = base()
         .try_from_ballot(Ballot {
             labels: vec!["A".to_string(), "B".to_string()],

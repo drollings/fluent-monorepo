@@ -5,12 +5,17 @@
 //! abort-racing reply path shared by both result pools, and
 //! `spawn_queue_workers` / `spawn_priority_workers` are the two queue
 //! disciplines. No pool shape keeps a private copy.
+//!
+//! Shutdown discipline is uniform: every worker loops solely on
+//! `queue.pop() == None` (which drains buffered items after `close()`).
+//! `PoolShutdownMode::Drain` closes and lets the loop run the buffer out;
+//! `DiscardQueued` ejects the buffer up front with `close_and_drain` and
+//! the same loop exits on the empty closed queue. No `Notify`, no `watch`.
 
 use std::future::Future;
 use std::sync::Arc;
 
 use fluent_wvr::WvrRuntime;
-use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::queue::Queue;
@@ -87,12 +92,11 @@ pub(crate) async fn await_result_with_abort<R, E>(
 ///
 /// Each worker loops: `next_job().await` resolves to `Some(job)` when work is
 /// available or `None` when the pool is shutting down, and `handle(job).await`
-/// processes it. `next_job` encapsulates the pool's queue discipline — the
-/// `Queue`-backed pools `select!` between a shutdown notification and `pop`
-/// (so shutdown can preempt a pending pop); the priority pool drains its queue
-/// and then waits on shutdown/notify (drain-then-wait). `handle` runs the job;
-/// result pools also reply through the job's oneshot channel. This is the one
-/// worker loop every public pool type parameterizes.
+/// processes it. `next_job` encapsulates the pool's queue discipline — both
+/// queue disciplines loop solely on `pop() == None`, which drains buffered
+/// items after `close()` and exits on the empty closed queue. `handle` runs
+/// the job; result pools also reply through the job's oneshot channel. This
+/// is the one worker loop every public pool type parameterizes.
 ///
 /// `handle` returns `false` to retire the worker: a caught handler failure
 /// (never a replayed panic) ends that worker instead of silently continuing
@@ -194,15 +198,13 @@ pub(crate) fn report_worker_panic(pool: &str, payload: &(dyn std::any::Any + Sen
     tracing::error!(pool = %pool, payload = %detail, "pool worker retired after handler panic");
 }
 
-/// Spawn `cap` workers for a `Queue`-backed pool. Each worker
-/// `select!`s between a shutdown notification and `pop`, so shutdown can
-/// preempt a pending pop; `handle` runs each job. Shared by `WorkerPool`
-/// and `ResultPool`.
+/// Spawn `cap` workers for a `Queue`-backed pool. Workers exit when the
+/// queue is closed and drained (`pop() == None`); `PoolShutdownMode`
+/// selects close (drain) vs. `close_and_drain` (discard) at the call site.
 pub(crate) fn spawn_queue_workers<J, H, HFut, E>(
     runtime: Arc<dyn WvrRuntime>,
     cap: usize,
     queue: &Arc<Queue<J>>,
-    shutdown: &Arc<Notify>,
     handle: H,
     on_exit: E,
 ) -> Vec<JoinHandle<()>>
@@ -217,16 +219,9 @@ where
         cap,
         {
             let queue = Arc::clone(queue);
-            let shutdown = Arc::clone(shutdown);
             move || {
                 let queue = Arc::clone(&queue);
-                let shutdown = Arc::clone(&shutdown);
-                async move {
-                    tokio::select! {
-                        () = shutdown.notified() => None,
-                        item = queue.pop() => item,
-                    }
-                }
+                async move { queue.pop().await }
             }
         },
         handle,
@@ -234,22 +229,15 @@ where
     )
 }
 
-/// Spawn `cap` workers for `PriorityResultPool`. Each worker pops one
-/// job from the shared `PriorityQueue` (priority desc, FIFO within
-/// priority) and, when empty, waits for a submit notification or shutdown.
-///
-/// Shutdown is signaled through a `watch` channel rather than a `Notify`
-/// because `Notify::notify_waiters` does **not** store a permit: a worker that
-/// re-registers its shutdown future *after* `notify_waiters` would miss the
-/// wake and park forever. `watch::Receiver::changed()` is sticky — a receiver
-/// that registers after the send sees it immediately. (The same reasoning
-/// means `PriorityQueue::close` cannot be the only shutdown path for a
-/// worker mid-`pop` — the outer sticky watch closes that race.)
+/// Spawn `cap` workers for `PriorityResultPool`. Workers exit when the
+/// queue is closed and drained (`pop() == None`); the close-wake discipline
+/// (`CloseWaker` register-before-lock plus epoch check) closes the
+/// missed-wakeup race the old sticky watch covered, with one mechanism for
+/// both queue shells.
 pub(crate) fn spawn_priority_workers<T, R, E, H, HFut, X>(
     runtime: Arc<dyn WvrRuntime>,
     cap: usize,
     queue: &Arc<crate::queue::PriorityQueue<WrappedJob<T, R, E>>>,
-    shutdown: &tokio::sync::watch::Receiver<bool>,
     handle: H,
     on_exit: X,
 ) -> Vec<JoinHandle<()>>
@@ -266,25 +254,9 @@ where
         cap,
         {
             let queue = Arc::clone(queue);
-            let shutdown = shutdown.clone();
             move || {
                 let queue = Arc::clone(&queue);
-                let mut shutdown = shutdown.clone();
-                async move {
-                    let shutdown = shutdown.changed();
-                    tokio::pin!(shutdown);
-                    // `biased` so a shutdown that is already pending (a leftover
-                    // job-wake permit, or a close that landed while this worker was
-                    // mid-loop) is never shadowed by the job notify. `queue.pop()`
-                    // internally registers its notify before checking the queue
-                    // (the anti-missed-wakeup discipline from `Queue::pop`) and
-                    // parks until an item arrives or the queue is closed.
-                    tokio::select! {
-                        biased;
-                        _ = &mut shutdown => None,
-                        item = queue.pop() => item,
-                    }
-                }
+                async move { queue.pop().await }
             }
         },
         handle,

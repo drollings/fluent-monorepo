@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::task::JoinHandle;
@@ -31,6 +32,15 @@ pub trait WvrRuntime: Send + Sync + 'static {
 /// returns immediately. This runtime is intended for testing or
 /// initialization code that doesn't actually need async execution.
 pub struct NoopRuntime;
+
+/// Share one `NoopRuntime` allocation process-wide.
+///
+/// `WorkContext::default` and `for_unit` build on this so default contexts
+/// never pay a per-call allocation for a zero-sized runtime.
+pub fn noop_runtime() -> Arc<dyn WvrRuntime> {
+    static SINGLETON: std::sync::OnceLock<Arc<dyn WvrRuntime>> = std::sync::OnceLock::new();
+    Arc::clone(SINGLETON.get_or_init(|| Arc::new(NoopRuntime)))
+}
 
 impl WvrRuntime for NoopRuntime {
     fn spawn(&self, future: Pin<Box<dyn Future<Output = ()> + Send>>) -> JoinHandle<()> {

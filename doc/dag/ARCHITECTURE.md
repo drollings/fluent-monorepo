@@ -12,15 +12,17 @@
 |--------|---------|------|
 | `dep_graph` | `DependencyGraph<K>` — register/unregister/dependents_of/direct_dependents, `topo_sort[_from]`, `unresolved_deps`, `ready_nodes`/`is_ready` | `src/dag/src/dep_graph.rs` |
 | `closure` | Transitive-closure DFS shared by the resolver | `src/dag/src/closure.rs` |
-| `resolver` | `DependencyResolver::{new, with_narrowing}`, `ProviderSelection::{All, NarrowOne}`, `ExecutionPlan` (order + names), `ResolverError::{MissingDependency, AmbiguousDependency{name, candidates}, TargetNotFound, CircularDependency}` | `src/dag/src/resolver.rs` |
+| `resolver` | Type-stated core over one implementation: `ResolverAll` / `ResolverNarrow` own `resolve`/`resolve_versioned` (`seed_bits_in`, `resolve_all_core`, `resolve_narrow_one_core`, `plan_from_set_core`); `DependencyResolver::{new, with_narrowing}` delegates outward for the untyped call sites. `ProviderSelection::{All, NarrowOne}`, `ExecutionPlan` (order + names), `ResolverError::{MissingDependency, AmbiguousDependency{name, candidates}, TargetNotFound, CircularDependency}` | `src/dag/src/resolver.rs` |
 | `narrowing` | Four-stage provider narrowing (essential → strict-satisfaction → locality → no-dep) + rejected-set durability guard | `src/dag/src/narrowing.rs` |
 | `target` | `TargetRegistry`, `Target`, abstract vs concrete targets, self-provision model | `src/dag/src/target.rs` |
 | `yamake_loader` | `load_yamake_config` — JSON workflow targets into registry + caps | `src/dag/src/yamake_loader.rs` |
 | `hierarchy` | `HierarchyIndex` — DAG-backed ancestors/is-subclass for taxonomies | `src/dag/src/hierarchy.rs` |
 | `checkpointed` | `CheckpointedStepGraph::{add_step, checkpoint, complete, ready_steps, rewind_to, cancel_dependents}` resumable pipelines | `src/dag/src/checkpointed.rs` |
 | `target_work_unit` | ~~`TargetWorkUnit::from_target` — Target → supervised-unit bridge~~ **pruned** (no production caller) | (`deleted`) |
-| `work_unit` / `adapter` / `middleware` / `wvr` | ~~`CommandUnit` shell wrapper, `TimingMiddleware`~~ **pruned** (no production callers); `ComponentAdapter` re-export stays | (`deleted` as marked) |
+| `work_unit` / `middleware` | ~~`CommandUnit` shell wrapper, `TimingMiddleware`~~ **pruned** (no production callers) | (`deleted` as marked) |
 | `type_inference` / `version` / `error` | Target type inference, versioned imports, `RegistryError`/`ResolverError` taxonomy (`GraphError` lives in `dep_graph`) | `src/dag/src/type_inference.rs`, `version.rs`, `error.rs` |
+
+`fluent-dag` is `fluent-wvr`-free and `tokio`-free: the `wvr`/`adapter` re-export shims are deleted (import those types from `fluent-wvr` directly). New callers prefer the compile-time-checked `ResolverAll` / `ResolverNarrow` API.
 
 ## Load-bearing invariants
 

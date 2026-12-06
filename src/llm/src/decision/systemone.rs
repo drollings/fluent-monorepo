@@ -87,7 +87,10 @@ impl SystemOneBackend {
             transport,
             config: SystemOneConfig::builder().build(),
             limiter: std::sync::Arc::new(fluent_concurrency::pool::Limiter::new(
-                SystemOneConfig::builder().build().max_concurrent_groups.max(1),
+                SystemOneConfig::builder()
+                    .build()
+                    .max_concurrent_groups
+                    .max(1),
             )),
             normalized_endpoint,
         }
@@ -133,17 +136,19 @@ impl SystemOneBackend {
             self.transport.validate_ballot_stability(request)?;
         }
         // Scrub clones so direct backend callers that bypass Decider still
-        // redact; requests the Decider already scrubbed carry the flag and
-        // are not scrubbed twice. Ballot labels are preserved by
+        // redact; requests already scrubbed by the same policy carry its
+        // identity and are not scrubbed twice. A hookless Decider leaves
+        // requests unmarked, so a backend with a configured hook still
+        // scrubs (no silent PII bypass). Ballot labels are preserved by
         // `redact_request` (identity, never scrubbed), so the wire ballot
         // matches the requested one.
+        let policy = self.transport.policy_id();
         let scrubbed: Vec<DecideRequest> = requests
             .iter()
             .cloned()
             .map(|mut request| {
-                if !request.redacted {
+                if policy != 0 && request.redacted_policy != Some(policy) {
                     self.transport.redact_request(&mut request);
-                    request.redacted = true;
                 }
                 request
             })
@@ -165,7 +170,8 @@ impl SystemOneBackend {
             DecisionError::is_retryable,
             || async {
                 if remote {
-                    self.transport.audit_send(&first.model, host.clone(), sent_bytes);
+                    self.transport
+                        .audit_send(&first.model, host.clone(), sent_bytes);
                 }
                 let response = common_core::http::shared_http_client()
                     .post(&url)
@@ -184,7 +190,9 @@ impl SystemOneBackend {
                     ));
                 }
                 if status.is_server_error() {
-                    return Err(DecisionError::Unavailable(format!("systemone HTTP {status}")));
+                    return Err(DecisionError::Unavailable(format!(
+                        "systemone HTTP {status}"
+                    )));
                 }
                 if !status.is_success() {
                     return Err(DecisionError::Rejected(format!("systemone HTTP {status}")));
@@ -246,24 +254,21 @@ impl DecideBackend for SystemOneBackend {
         let backend = self;
         let model = model.to_string();
         Box::pin(async move {
-            let support = backend.probe_native(&model).await;
-            Ok(Some(match support {
-                SystemOneSupport::Supported => DecisionProbe {
+            match backend.probe_native(&model).await {
+                SystemOneSupport::Supported => Ok(Some(DecisionProbe {
                     logprobs: true,
                     top_entries: 10,
                     reasoning_hijack: false,
-                },
-                SystemOneSupport::Unsupported { .. } => DecisionProbe {
+                })),
+                SystemOneSupport::Unsupported { .. } => Ok(Some(DecisionProbe {
                     logprobs: false,
                     top_entries: 0,
                     reasoning_hijack: false,
-                },
-                SystemOneSupport::Unreachable { .. } => DecisionProbe {
-                    logprobs: false,
-                    top_entries: 0,
-                    reasoning_hijack: true,
-                },
-            }))
+                })),
+                // Transport failure is `Unavailable`, never a hijack-positive
+                // probe: callers must not read an outage as reasoning hijack.
+                SystemOneSupport::Unreachable { reason } => Err(DecisionError::Unavailable(reason)),
+            }
         })
     }
 
@@ -351,7 +356,7 @@ impl SystemOneBackend {
     pub async fn probe_native(&self, model: &str) -> SystemOneSupport {
         let request = DecideRequest {
             instructions: String::new(),
-            redacted: false,
+            redacted_policy: None,
             prompt: "probe".to_string(),
             state: "probe".to_string(),
             question: String::new(),
@@ -388,12 +393,7 @@ pub fn batch_body_with_schema(
     let questions: serde_json::Map<String, Value> = requests
         .iter()
         .enumerate()
-        .map(|(index, request)| {
-            (
-                format!("q{}", index + 1),
-                question_body(request, schema),
-            )
-        })
+        .map(|(index, request)| (format!("q{}", index + 1), question_body(request, schema)))
         .collect();
     json!({
         "model": requests.first().map_or("", |request| request.model.as_str()),
@@ -639,14 +639,12 @@ pub fn decision_from_answer(
                             "score probability not finite".to_string(),
                         ));
                     }
-                    let legend_num = legend
-                        .and_then(|legend| legend.get(key))
-                        .and_then(|entry| {
-                            entry
-                                .get("score")
-                                .or_else(|| entry.get("value"))
-                                .and_then(Value::as_f64)
-                        });
+                    let legend_num = legend.and_then(|legend| legend.get(key)).and_then(|entry| {
+                        entry
+                            .get("score")
+                            .or_else(|| entry.get("value"))
+                            .and_then(Value::as_f64)
+                    });
                     let candidate_raw =
                         legend_num.map_or_else(|| key.clone(), |score| score.to_string());
                     let numeric = legend_num.or_else(|| key.parse::<f64>().ok());

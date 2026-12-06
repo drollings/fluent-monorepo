@@ -67,10 +67,10 @@ impl MemoryPluginRegistry {
             )));
         }
         // Deactivate current
-        if let Some(current) = self.active_name {
-            if let Some(entry) = self.plugins.get_mut(current) {
-                entry.active = false;
-            }
+        if let Some(current) = self.active_name
+            && let Some(entry) = self.plugins.get_mut(current)
+        {
+            entry.active = false;
         }
         self.plugins.get_mut(name).unwrap().active = true;
         self.active_name = Some(name);

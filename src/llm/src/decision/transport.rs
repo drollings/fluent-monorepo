@@ -17,9 +17,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use fluent_wvr::ArcIntern;
-use fluent_wvr::WvrWorkUnit;
-
 use crate::decision::DecisionError;
 
 /// `RedactHook`: scrubbed text out for raw text in.
@@ -281,17 +278,22 @@ impl DecisionTransport {
         }
     }
 
-    /// Scrub a full request: prompt, state, question, and every option
-    /// description. Labels are ballot identity and are never scrubbed:
-    /// redacting a label would silently change the ballot the backend
-    /// discriminates. Loopback without a hook stays byte-identical.
+    /// Scrub a full request: prompt, state, question, instructions, and
+    /// every option description. Labels are ballot identity and are never
+    /// scrubbed: redacting a label would silently change the ballot the
+    /// backend discriminates. Records the scrubbing policy so a backend
+    /// sharing this transport skips re-scrubbing exactly once; a hookless
+    /// transport leaves the request unmarked. Loopback without a hook
+    /// stays byte-identical.
     pub fn redact_request(&self, request: &mut crate::decision::DecideRequest) {
         request.prompt = self.redact_text(&request.prompt);
         request.state = self.redact_text(&request.state);
         request.question = self.redact_text(&request.question);
+        request.instructions = self.redact_text(&request.instructions);
         for option in &mut request.options {
             option.description = self.redact_text(&option.description);
         }
+        request.redacted_policy = (self.policy_id != 0).then_some(self.policy_id);
     }
 
     /// Endpoint policy check shared by prompt sends and structured bodies:
@@ -340,6 +342,34 @@ impl DecisionTransport {
         }
     }
 
+    /// Gate one already-scrubbed prompt for `base_url`: refuse remote
+    /// without opt-in (and without a hook), audit remote sends — but skip
+    /// the hook because this policy already scrubbed the text. The cached
+    /// bulk fan-out forwards its wire request (scrubbed once for the key)
+    /// instead of scrubbing twice; the policy stamp proves the same
+    /// transport already ran, so a second pass would double-apply
+    /// non-idempotent hooks.
+    pub(crate) fn prepare_prescrubbed(
+        &self,
+        base_url: &str,
+        model: &str,
+        text: String,
+    ) -> Result<PreparedPrompt, DecisionError> {
+        let (host, remote) = self.check_endpoint(base_url)?;
+        if remote {
+            self.audit_send(model, host, text.len());
+            Ok(PreparedPrompt {
+                text,
+                audited: true,
+            })
+        } else {
+            Ok(PreparedPrompt {
+                text,
+                audited: false,
+            })
+        }
+    }
+
     /// Emit one audit record for a remote send attempt. Callers that retry
     /// a POST audit every attempt (including retries), not just the first
     /// gate: each attempt gets its own `call_id`. Loopback sends never
@@ -357,99 +387,3 @@ impl DecisionTransport {
         }
     }
 }
-
-/// Sanitize rung as a `WvrWorkUnit`: typed `prompt` String in, `redacted` String out.
-///
-/// Runs the transport gate (`prepare`) over the prompt: local-only without a
-/// hook is byte-identical passthrough, while a configured hook redacts before
-/// any send. A refusal (`Rejected`) surfaces as a `WorkError`, never a
-/// sanitized value and never a retryable signal. The redacted text travels
-/// through the context's typed [`OutputStore`](fluent_wvr::OutputStore)
-/// (`ctx.outputs`), never a JSON round-trip.
-///
-/// ```rust
-/// use fluent_llm::decision::{DecisionTransport, SanitizeUnit};
-/// use fluent_wvr::{WorkContext, WvrWorkUnit};
-///
-/// let unit = SanitizeUnit::new(
-///     DecisionTransport::local_only(),
-///     "http://127.0.0.1:8080".to_string(),
-///     "m".to_string(),
-/// );
-/// let mut ctx = WorkContext::default();
-/// ctx.set("prompt".to_string(), "hello".to_string());
-/// let out = unit.execute(&ctx).expect("sanitize");
-/// assert!(out.success);
-/// let text = ctx.get::<String>("redacted").expect("redacted");
-/// assert_eq!(text.as_str(), "hello");
-/// ```
-pub struct SanitizeUnit {
-    transport: DecisionTransport,
-    base_url: String,
-    model: String,
-}
-
-impl SanitizeUnit {
-    #[must_use]
-    pub fn new(transport: DecisionTransport, base_url: String, model: String) -> Self {
-        Self {
-            transport,
-            base_url,
-            model,
-        }
-    }
-}
-
-impl fluent_wvr::WvrWorkUnit for SanitizeUnit {
-    fn name(&self) -> &str {
-        "decision.sanitize"
-    }
-    fn depends(&self) -> &[fluent_wvr::ArcIntern<str>] {
-        &[]
-    }
-    /// The sanitized-text capability: rule/cache/fallback carriers depend
-    /// on it, so a sanitize refusal cancels the supervised wave through
-    /// the shared `DependencyGraph` (genuine graph containment, not a
-    /// manual post-wave check).
-    fn provides(&self) -> &[fluent_wvr::ArcIntern<str>] {
-        static PROVIDES: std::sync::LazyLock<[ArcIntern<str>; 1]> =
-            std::sync::LazyLock::new(|| [ArcIntern::from("ladder.sanitized")]);
-        &*PROVIDES
-    }
-    fn execute(
-        &self,
-        ctx: &fluent_wvr::WorkContext,
-    ) -> Result<fluent_wvr::WorkOutput, fluent_wvr::WorkError> {
-        let prompt = ctx.get::<String>("prompt");
-        let prompt = prompt.as_deref().ok_or_else(|| {
-            fluent_wvr::WorkError::execution_display(
-                "decision.sanitize: missing typed `prompt`".to_string(),
-            )
-        })?;
-        match self
-            .transport
-            .prepare(&self.base_url, &self.model, prompt.clone())
-        {
-            Ok(prepared) => {
-                ctx.outputs.set("redacted", prepared.text);
-                Ok(fluent_wvr::WorkOutput::ok("redacted"))
-            }
-            Err(error) => Err(fluent_wvr::WorkError::execution_display(error.to_string())),
-        }
-    }
-}
-
-fluent_wvr::impl_wvr_fieldless!(SanitizeUnit);
-
-impl fluent_wvr::WvrDescribable for SanitizeUnit {
-    fn describe(&self) -> serde_json::Value {
-        fluent_wvr::describe_wvr_work_unit(
-            self.name(),
-            self.depends(),
-            self.provides(),
-            Some("pure"),
-        )
-    }
-}
-
-fluent_wvr::impl_wvr_component!(SanitizeUnit);

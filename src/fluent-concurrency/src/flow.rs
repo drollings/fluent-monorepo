@@ -51,7 +51,10 @@ impl CreditSpec {
 pub struct CreditSender {
     credit: AtomicIsize,
     bump_rx: Mutex<mpsc::UnboundedReceiver<usize>>,
-    blocked: AtomicBool,
+    /// Live parkers in `acquire_checked` (each holds a `BlockedGuard`).
+    /// `is_blocked` reads this count, so a dropped waiter (task abort)
+    /// clears instead of sticking, and concurrent waiters share it.
+    blocked_waiters: AtomicUsize,
     /// Set by the receiver's drop (and by channel disconnect as a fallback):
     /// a closed flow issues no permit even when unconsumed credit remains.
     closed: Arc<AtomicBool>,
@@ -87,6 +90,19 @@ impl Drop for CreditPermit<'_> {
             self.sender.credit.fetch_add(1, Ordering::AcqRel);
             self.sender.credit_wake.notify_waiters();
         }
+    }
+}
+
+/// Park registration for one `acquire_checked` waiter: counts up on park,
+/// counts down on drop — including task-abort drops — so `is_blocked`
+/// tracks live waiters instead of sticking on cancellation.
+struct BlockedGuard<'a> {
+    sender: &'a CreditSender,
+}
+
+impl Drop for BlockedGuard<'_> {
+    fn drop(&mut self) {
+        self.sender.blocked_waiters.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -148,16 +164,15 @@ impl CreditSender {
                 }
                 continue;
             }
-            self.blocked.store(true, Ordering::Release);
+            self.blocked_waiters.fetch_add(1, Ordering::AcqRel);
+            let _parked = BlockedGuard { sender: self };
             let woken = self.credit_wake.notified();
             tokio::pin!(woken);
             woken.as_mut().enable();
             if self.credit.load(Ordering::Acquire) > 0 {
-                self.blocked.store(false, Ordering::Release);
                 continue;
             }
             if self.closed.load(Ordering::Acquire) {
-                self.blocked.store(false, Ordering::Release);
                 return Err(CreditClosed);
             }
             let mut rx = self.bump_rx.lock().await;
@@ -166,17 +181,13 @@ impl CreditSender {
                     if let Some(amount) = res {
                         self.credit.fetch_add(amount as isize, Ordering::AcqRel);
                         self.credit_wake.notify_waiters();
-                        self.blocked.store(false, Ordering::Release);
                     } else {
                         self.closed.store(true, Ordering::Release);
-                        self.blocked.store(false, Ordering::Release);
                         self.credit_wake.notify_waiters();
                         return Err(CreditClosed);
                     }
                 }
-                () = &mut woken => {
-                    self.blocked.store(false, Ordering::Release);
-                }
+                () = &mut woken => {}
             }
         }
     }
@@ -247,9 +258,9 @@ impl CreditSender {
             .unwrap_or_else(|_| panic!("credit flow closed"))
     }
 
-    /// Returns whether the sender is currently blocked waiting for credit.
+    /// Returns whether any waiter is currently parked waiting for credit.
     pub fn is_blocked(&self) -> bool {
-        self.blocked.load(Ordering::Acquire)
+        self.blocked_waiters.load(Ordering::Acquire) > 0
     }
 
     /// Returns the current credit balance (may be negative if over-drafted).
@@ -330,7 +341,7 @@ pub fn try_new(
         CreditSender {
             credit: AtomicIsize::new(spec.initial as isize),
             bump_rx: Mutex::new(bump_rx),
-            blocked: AtomicBool::new(false),
+            blocked_waiters: AtomicUsize::new(0),
             closed: Arc::clone(&closed),
             credit_wake: Notify::new(),
         },
@@ -356,6 +367,9 @@ pub fn try_new(
 /// (`queue_capacity`, `credit_limit`, `more_after`) tune loss vs latency under
 /// a no-silent-loss floor; they never flip the loss-vs-block decision.
 #[derive(Debug, Clone)]
+#[deprecated(
+    note = "unused backpressure vocabulary; use the explicit pool entry points (`try_submit` fail-fast vs `submit` backpressure) instead"
+)]
 pub enum Backpressure {
     /// Lossy, counted: drop on `Full`, increment the drop counter.
     DropCounted,
@@ -367,6 +381,7 @@ pub enum Backpressure {
     CreditGated(CreditSpec),
 }
 
+#[allow(deprecated)]
 impl Backpressure {
     /// Whether the policy may drop (`DropCounted` only). Task-value callers
     /// assert on this before choosing a path; confidence never selects it.

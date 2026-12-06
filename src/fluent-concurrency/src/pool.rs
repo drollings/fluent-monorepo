@@ -20,6 +20,22 @@
 //! with the same reason. Pick `try_*` whenever a bound comes from
 //! configuration or arithmetic.
 
+/// Explicit shutdown contract shared by every pool.
+///
+/// `shutdown()` means [`PoolShutdownMode::Drain`]: close admission, let
+/// buffered items run, then exit. [`PoolShutdownMode::DiscardQueued`]
+/// ejects buffered items (result pools report them as `Canceled`) and
+/// exits without running them. One mechanism backs both — `close` vs.
+/// `close_and_drain` under the same `pop() == None` worker loop — never a
+/// second notification channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoolShutdownMode {
+    /// Close admission; buffered items still run, then workers exit.
+    Drain,
+    /// Eject buffered items as `Canceled`, then workers exit.
+    DiscardQueued,
+}
+
 mod common;
 pub mod limiter;
 pub mod priority;
@@ -29,6 +45,7 @@ pub mod traits;
 pub mod worker;
 
 pub use self::limiter::Limiter;
+pub use self::limiter::LimiterPermit;
 pub use self::priority::PriorityResultPool;
 pub use self::queue::Queue;
 pub use self::result::{ResultPool, ResultPoolError, map_pool_error};

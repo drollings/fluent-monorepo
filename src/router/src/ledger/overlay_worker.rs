@@ -165,7 +165,7 @@ impl OverlayWorker {
 
     /// The pending-node feed sender; attach to the store via
     /// `store.set_overlay_events(worker.sender())`.
-    pub fn sender(&self) -> tokio::sync::mpsc::Sender<NodeId> {
+    pub fn sender(&self) -> fluent_concurrency::feed_worker::FeedSender<NodeId> {
         self.feed.sender()
     }
 

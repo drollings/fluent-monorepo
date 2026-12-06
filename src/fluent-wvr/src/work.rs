@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,7 @@ use thiserror::Error;
 
 use crate::capability::CapabilitySet;
 use crate::metadata::MetadataValue;
-use crate::runtime::{NoopRuntime, WvrRuntime};
+use crate::runtime::{WvrRuntime, noop_runtime};
 use crate::store::OutputStore;
 use crate::traits::WvrWorkUnit;
 
@@ -213,20 +214,13 @@ impl std::fmt::Display for WorkOutput {
 /// # Examples
 ///
 /// ```no_run
-/// use fluent_wvr::{WorkContext, CapabilitySet, NoopRuntime};
-/// use std::sync::Arc;
+/// use fluent_wvr::{WorkContext, CapabilitySet};
 /// use std::time::Duration;
 ///
-/// let mut ctx = WorkContext {
-///     dry_run: true,
-///     max_retries: 3,
-///     timeout: Duration::from_secs(10),
-///     metadata: Default::default(),
-///     structured: Default::default(),
-///     outputs: Default::default(),
-///     rt: Arc::new(NoopRuntime),
-///     caps: CapabilitySet::new(),
-/// };
+/// let mut ctx = WorkContext::default();
+/// ctx.dry_run = true;
+/// ctx.max_retries = 3;
+/// ctx.timeout = Duration::from_secs(10);
 /// ctx.set("attempt", 2_i32);
 /// assert_eq!(ctx.get::<i32>("attempt").as_deref(), Some(&2));
 /// ```
@@ -254,6 +248,13 @@ pub struct WorkContext {
     pub outputs: OutputStore,
     pub rt: Arc<dyn WvrRuntime>,
     pub caps: CapabilitySet,
+    /// Cooperative cancel signal, shared across clones of this context.
+    ///
+    /// Prefer `cancel` / `is_cancelled` / `cancel_flag` over touching this
+    /// directly. It is public (rather than private) so existing
+    /// `..WorkContext::default()` spreads outside this crate keep
+    /// compiling; the helpers above are the supported API.
+    pub cancelled: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for WorkContext {
@@ -267,6 +268,7 @@ impl std::fmt::Debug for WorkContext {
             .field("outputs", &self.outputs)
             .field("rt", &"<dyn WvrRuntime>")
             .field("caps", &self.caps)
+            .field("cancelled", &self.is_cancelled())
             .finish()
     }
 }
@@ -280,8 +282,9 @@ impl Default for WorkContext {
             metadata: HashMap::new(),
             structured: HashMap::new(),
             outputs: OutputStore::default(),
-            rt: Arc::new(NoopRuntime),
+            rt: noop_runtime(),
             caps: CapabilitySet::new(),
+            cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -297,8 +300,9 @@ impl WorkContext {
             metadata: HashMap::new(),
             structured: HashMap::new(),
             outputs: OutputStore::default(),
-            rt: Arc::new(NoopRuntime),
+            rt: noop_runtime(),
             caps,
+            cancelled: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -310,19 +314,28 @@ impl WorkContext {
         self.outputs.set(key, value);
     }
 
-    /// Cooperative cancel flag backed by the typed store.
+    /// Cooperative cancel flag backed by a dedicated atomic signal.
     /// `register_async` work should poll this; sync `execute` must not block on it.
     pub fn set_cancelled(&mut self) {
-        self.set("cancel", true);
+        self.cancel();
     }
 
-    /// True when `set_cancelled` was called.
+    /// Cancel through a shared reference (same signal as `set_cancelled`).
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    /// Share the cancel signal itself (e.g. hand it to a task that only
+    /// needs cancellation without the whole context).
+    #[must_use]
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.cancelled)
+    }
+
+    /// True when `set_cancelled` (or `cancel`) was called.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.get::<bool>("cancel")
-            .as_deref()
-            .copied()
-            .unwrap_or(false)
+        self.cancelled.load(Ordering::Acquire)
     }
 
     /// Read a typed value previously written with [`WorkContext::set`].

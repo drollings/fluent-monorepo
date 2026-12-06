@@ -309,9 +309,20 @@ fn from_distribution_normalizes_unnormalized_weights() {
     )
     .expect("unnormalized weights normalize");
     let total: f64 = d.distribution.iter().map(|(_, p)| p).sum();
-    assert!((total - 1.0).abs() < 1e-12, "stored weights sum to 1, got {total}");
-    assert!((d.confidence - 0.5).abs() < 1e-12, "confidence={}", d.confidence);
-    assert!((d.certainty - 0.0).abs() < 1e-12, "certainty={}", d.certainty);
+    assert!(
+        (total - 1.0).abs() < 1e-12,
+        "stored weights sum to 1, got {total}"
+    );
+    assert!(
+        (d.confidence - 0.5).abs() < 1e-12,
+        "confidence={}",
+        d.confidence
+    );
+    assert!(
+        (d.certainty - 0.0).abs() < 1e-12,
+        "certainty={}",
+        d.certainty
+    );
     assert!((d.margin - 0.0).abs() < 1e-12, "margin={}", d.margin);
 }
 
@@ -327,8 +338,14 @@ fn decide_verdict_fails_closed_on_invalid_thresholds() {
     )
     .expect("canned");
     // act < review is invalid: escalate instead of acting on 0.99.
-    let bad = ThresholdSet { act: 0.5, review: 0.9 };
+    let bad = ThresholdSet {
+        act: 0.5,
+        review: 0.9,
+    };
     assert_eq!(decide_verdict(&d, &bad), Verdict::Escalate);
-    let nan = ThresholdSet { act: f64::NAN, review: 0.5 };
+    let nan = ThresholdSet {
+        act: f64::NAN,
+        review: 0.5,
+    };
     assert_eq!(decide_verdict(&d, &nan), Verdict::Escalate);
 }

@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 
 /// Crate-name stems forbidden in `use` heads inside llm / common-core.
 /// `vector-search` is allowed: the unified embedding contract lives there.
+/// `fluent-dag` is forbidden in `fluent-llm`: the ladder walks the shared
+/// `first_accept_in_order` directly, never a local graph copy.
 const FORBIDDEN: &[&str] = &[
     "router",
     "coral",
@@ -23,6 +25,7 @@ const FORBIDDEN: &[&str] = &[
     "fluent_concept",
     "fluent_types",
     "fluent_db",
+    "fluent_dag",
     "fluent_router",
     "concept",
     "rdf",

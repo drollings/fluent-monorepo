@@ -11,8 +11,8 @@
 use crate::LlmClient;
 use crate::decision::{
     CalibratedGate, Decision, DecisionError, MAX_DECISION_OPTIONS, Question, QuestionError,
-    QuestionSpec, UnaskedReason, confidence_act, decide_all, match_text_label, rank_score,
-    route_hierarchical, validate_ballot,
+    QuestionSpec, UnaskedReason, confidence_act, match_text_label, route_hierarchical,
+    validate_ballot,
 };
 
 /// Shared ask parameters for the flow helpers: question identity,
@@ -128,16 +128,14 @@ async fn ask_yes_no(
     );
     spec.validate()
         .map_err(|detail| DecisionError::Rejected(detail.to_string()))?;
-    let questions = [Question {
+    let questions = Question {
         spec: &spec,
         state,
         question,
-    }];
-    let mut outcomes = decide_all(client, &questions, 1, 2, None).await;
-    let Some(outcome) = outcomes.pop() else {
-        return Err(DecisionError::Unavailable("empty decide_all".to_string()));
     };
-    match outcome {
+    // Single-question fast path: one judgment through the client's
+    // native async seam, never an ephemeral pool for one question.
+    match client.decide_async(&questions).await {
         Ok(decision)
             if match_text_label(&decision.label, &["yes", "no"]) == Some("yes")
                 && confidence_act(&decision, ask.act) =>
@@ -239,20 +237,13 @@ pub async fn match_arm_reasoned(
             unasked: Some(UnaskedReason::Invalid(detail.to_string())),
         };
     }
-    let questions = [Question {
+    let questions = Question {
         spec: &spec,
         state,
         question,
-    }];
-    let mut outcomes = decide_all(client, &questions, 1, 2, None).await;
-    let Some(outcome) = outcomes.pop() else {
-        return ArmOutcome {
-            index: default,
-            decision: None,
-            unasked: Some(UnaskedReason::Transport),
-        };
     };
-    match outcome {
+    // Single-question fast path (see `ask_yes_no`).
+    match client.decide_async(&questions).await {
         Ok(decision) if confidence_act(&decision, ask.act) => {
             let options: Vec<&str> = arms.iter().map(String::as_str).collect();
             let Some(winner) = match_text_label(&decision.label, &options) else {
@@ -268,10 +259,7 @@ pub async fn match_arm_reasoned(
                     ))),
                 };
             };
-            let index = arms
-                .iter()
-                .position(|arm| arm == winner)
-                .unwrap_or(default);
+            let index = arms.iter().position(|arm| arm == winner).unwrap_or(default);
             ArmOutcome {
                 index,
                 decision: Some(decision),
@@ -343,23 +331,37 @@ pub async fn match_arm_many(
     match route_hierarchical(client, &spec, state, question, None).await {
         Ok(decision) if confidence_act(&decision, ask.act) => {
             let options: Vec<&str> = arms.iter().map(String::as_str).collect();
-            let index = match_text_label(&decision.label, &options)
-                .and_then(|label| arms.iter().position(|arm| arm == label))
-                .unwrap_or(default);
+            // An off-ballot winner settles nothing: fail closed on the
+            // default with no decision, matching `match_arm_reasoned` —
+            // never a phantom index paired with the undecided distribution.
+            let Some(winner) = match_text_label(&decision.label, &options) else {
+                return (default, None);
+            };
+            let index = arms.iter().position(|arm| arm == winner).unwrap_or(default);
             (index, Some(decision))
         }
         _ => (default, None),
     }
 }
 
-/// One item to rank: id plus the text the Score question reads.
+/// One item to rank or filter: stable id plus the text a question reads.
+///
+/// Single identity behind the three historical aliases
+/// ([`RerankItem`], [`SetItem`](crate::decision::SetItem),
+/// [`SortItem`](crate::decision::SortItem)): every item list is an id
+/// plus a text, and the aliases exist only so existing call sites
+/// (`wasm-llm-tools`, external consumers) keep compiling unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RerankItem {
+pub struct TextItem {
     /// Stable id (returned positions index the input slice).
     pub id: String,
-    /// Text the Score question grades.
+    /// Text the question grades.
     pub text: String,
 }
+
+/// One item to rank: id plus the text the Score question reads.
+/// Alias of [`TextItem`] (see its docs for why the names coexist).
+pub type RerankItem = TextItem;
 
 /// One-call rerank: score every item text on a 1–5 rung scale, order
 /// by expected rung descending, return input positions. Ordering only:
@@ -367,39 +369,29 @@ pub struct RerankItem {
 /// inspect per-item decisions separately when a bar matters. Transport
 /// failure fails open to input order (rank preserved, never
 /// reordered on no signal).
+///
+/// Single implementation behind this name and
+/// [`sort_positions`](crate::decision::sort_positions): both route to
+/// the shared `sort_positions_with_prompt` core with the default
+/// relevance wording. Pass the calibrated wording to
+/// `sort_positions_with_prompt` directly when the task has one.
 pub async fn rerank_items(
     client: &LlmClient,
     state: &str,
     items: &[RerankItem],
     ask: &FlowAsk,
 ) -> Vec<usize> {
-    if items.is_empty() {
-        return Vec::new();
-    }
-    let spec = super::prompts::pack_aware_spec(
-        &format!("{}:rerank", ask.id),
-        ask.version,
-        "score",
+    // `RerankItem` is [`TextItem`], as is `SortItem`: the same slice
+    // serves the shared core with no mapping layer.
+    super::logic::sort_positions_with_prompt(
+        client,
+        state,
+        items,
+        ask,
         "Rate relevance from 1 to 5.",
         "1,2,3,4,5",
-        ask.act,
-        ask.timeout_ms,
-        ask.pack.as_ref(),
-    );
-    if spec.validate().is_err() {
-        return (0..items.len()).collect();
-    }
-    let texts: Vec<String> = items.iter().map(|item| item.text.clone()).collect();
-    match rank_score(client, &spec, state, &texts, None).await {
-        Ok(ranked) => {
-            let mut order: Vec<usize> = ranked.into_iter().map(|(index, _)| index).collect();
-            // `rank_score` drops degraded/unscored items; keep every
-            // input exactly once, unscored tail in input order.
-            super::logic::retain_input_order(&mut order, items.len());
-            order
-        }
-        Err(_) => (0..items.len()).collect(),
-    }
+    )
+    .await
 }
 
 /// One tree level: its own question, options, and act gate.
@@ -489,13 +481,14 @@ pub async fn descend_tree(
                 .push((index, SkipReason::InvalidSpec(detail.to_string())));
             continue;
         }
-        let questions = [Question {
+        let questions = Question {
             spec: &spec,
             state: &level.state,
             question: &level.question,
-        }];
-        let mut outcomes = decide_all(client, &questions, 1, 2, None).await;
-        let Some(Ok(decision)) = outcomes.pop() else {
+        };
+        // Single-question fast path (see `ask_yes_no`): a transport
+        // failure stops the walk with the path walked so far.
+        let Ok(decision) = client.decide_async(&questions).await else {
             return outcome;
         };
         let options: Vec<&str> = level.options.iter().map(String::as_str).collect();

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use fluent_llm::client::{LlmClient, block_on};
 use fluent_llm::decision::ScriptedDecideBackend;
 use fluent_llm::decision::{
-    Decision, DecisionError, FilterFallback, FlowAsk, Ranked, SetItem, SortItem, VTable, dispatch,
-    dispatch_component, filter_set, handler_fn, mask_and, mask_not, mask_or, partition_set,
-    semantic_all, semantic_any, sort_positions, switch, switch_stable,
+    Decision, DecisionError, FilterFallback, FlowAsk, Ranked, SetItem, SortItem, SwitchOptions,
+    VTable, dispatch, dispatch_component, filter_set, handler_fn, mask_not, partition_set,
+    semantic_all, semantic_any, sort_positions, switch, switch_with,
 };
 use fluent_wvr::{WorkContext, WorkOutput, WvrComponent, WvrWorkUnit};
 
@@ -264,14 +264,16 @@ fn switch_stable_merges_rotations_before_dispatch() {
             handler_fn(|_: Decision| async move { "B".to_string() }),
         );
     // Two rotations both name blue: merged mass dispatches blue.
-    let (out, decision) = block_on(switch_stable(
+    let (out, decision) = block_on(switch_with(
         &client(vec![Ok(choice("blue", 0.8)), Ok(choice("blue", 0.7))]),
         "st",
         "pick?",
         table,
         &ask,
-        2,
-        7,
+        &SwitchOptions {
+            rotations: Some((2, 7)),
+            ..SwitchOptions::default()
+        },
         "dflt".to_string(),
     ));
     assert_eq!(out, "B");
@@ -466,23 +468,40 @@ fn filter_set_batches_large_inputs_in_order() {
 
 #[test]
 fn mask_algebra_is_set_algebra() {
+    use fluent_llm::decision::{try_mask_and, try_mask_or};
+    let a = [true, true, false, false];
+    let b = [true, false, true, false];
+    assert_eq!(
+        try_mask_and(&a, &b).expect("lengths match"),
+        vec![true, false, false, false]
+    );
+    assert_eq!(
+        try_mask_or(&a, &b).expect("lengths match"),
+        vec![true, true, true, false]
+    );
+    assert_eq!(mask_not(&a), vec![false, false, true, true]);
+    // Checked variants fail instead of truncating.
+    assert!(try_mask_and(&a, &b).is_ok());
+    assert!(try_mask_and(&[true], &[true, false]).is_err());
+    assert!(try_mask_or(&[true], &[true, false]).is_err());
+}
+
+#[test]
+#[allow(deprecated)]
+fn deprecated_mask_shims_truncate_like_before() {
+    // The truncating shims keep their legacy behavior exactly: same
+    // lengths zip element-wise, mismatched lengths truncate to the
+    // shorter input. New code uses `try_mask_and`/`try_mask_or`/`mask_not`.
     use fluent_llm::decision::{
-        mask_and_truncating, mask_or_truncating, try_mask_and, try_mask_not, try_mask_or,
+        mask_and, mask_and_truncating, mask_or, mask_or_truncating, try_mask_not,
     };
     let a = [true, true, false, false];
     let b = [true, false, true, false];
     assert_eq!(mask_and(&a, &b), vec![true, false, false, false]);
     assert_eq!(mask_or(&a, &b), vec![true, true, true, false]);
-    assert_eq!(mask_not(&a), vec![false, false, true, true]);
     assert_eq!(try_mask_not(&a), vec![false, false, true, true]);
-    // Truncating legacy lives on the explicit aliases: `mask_and`/`mask_or`
-    // debug-assert equal lengths, so mismatched-length coverage uses these.
     assert_eq!(mask_and_truncating(&[true], &[true, false]), vec![true]);
     assert_eq!(mask_or_truncating(&[true], &[true, false]), vec![true]);
-    // Checked variants fail instead of truncating.
-    assert!(try_mask_and(&a, &b).is_ok());
-    assert!(try_mask_and(&[true], &[true, false]).is_err());
-    assert!(try_mask_or(&[true], &[true, false]).is_err());
 }
 
 #[test]
@@ -692,7 +711,6 @@ fn confidence_act_rejects_degraded_and_below_bar() {
 /// stays one-call (see `switch_runs_winning_arm`).
 #[test]
 fn switch_many_twelve_labels_costs_three_calls() {
-    use fluent_llm::decision::switch_many;
     let ask = FlowAsk::ask(0.5);
     let mut table = VTable::new();
     for i in 0..12 {
@@ -710,12 +728,16 @@ fn switch_many_twelve_labels_costs_three_calls() {
     ]));
     let mut client = LlmClient::new("http://127.0.0.1:9", "stub");
     client.decider.decide_backend = Some(backend.clone());
-    let (out, decision) = block_on(switch_many(
+    let (out, decision) = block_on(switch_with(
         &client,
         "st",
         "pick?",
         table,
         &ask,
+        &SwitchOptions {
+            hierarchical: true,
+            ..SwitchOptions::default()
+        },
         "dflt".to_string(),
     ));
     assert_eq!(out, "W:A11");
@@ -764,16 +786,26 @@ fn aggregated_rotation_keeps_degraded_sticky() {
 
 #[test]
 fn switch_stable_rotates_options_across_rotations() {
-    use fluent_llm::decision::switch_stable;
     let backend = Arc::new(ScriptedDecideBackend::canned(choice("A", 0.9)));
     let probe = Arc::clone(&backend);
     let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
     let ask = FlowAsk::ask(0.5);
-    let table = VTable::new()
-        .arm(["A", "B", "C", "D"], handler_fn(|d: Decision| async move {
-            d.label.clone()
-        }));
-    let (out, decision) = block_on(switch_stable(&client, "st", "pick?", table, &ask, 3, 7, "dflt".to_string()));
+    let table = VTable::new().arm(
+        ["A", "B", "C", "D"],
+        handler_fn(|d: Decision| async move { d.label.clone() }),
+    );
+    let (out, decision) = block_on(switch_with(
+        &client,
+        "st",
+        "pick?",
+        table,
+        &ask,
+        &SwitchOptions {
+            rotations: Some((3, 7)),
+            ..SwitchOptions::default()
+        },
+        "dflt".to_string(),
+    ));
     assert_eq!(out, "A");
     assert!(decision.is_some());
     let requests = probe.requests();
@@ -790,7 +822,6 @@ fn switch_stable_rotates_options_across_rotations() {
 
 #[test]
 fn switch_many_tournaments_over_cap_label_sets() {
-    use fluent_llm::decision::switch_many;
     // 2 arms x 6 labels = 12 labels: over the single-token cap, so the
     // tournament must run and select the winning arm (not refuse on the
     // arm count of 2). Chunk winners differ so the final round stays a
@@ -803,13 +834,181 @@ fn switch_many_tournaments_over_cap_label_sets() {
     let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
     let ask = FlowAsk::ask(0.5);
     let table = VTable::new()
-        .arm(["L0", "L1", "L2", "L3", "L4", "L5"], handler_fn(|_: Decision| async move {
-            "left".to_string()
-        }))
-        .arm(["M0", "M1", "M2", "M3", "M4", "M5"], handler_fn(|_: Decision| async move {
-            "right".to_string()
-        }));
-    let (out, decision) = block_on(switch_many(&client, "st", "pick?", table, &ask, "dflt".to_string()));
+        .arm(
+            ["L0", "L1", "L2", "L3", "L4", "L5"],
+            handler_fn(|_: Decision| async move { "left".to_string() }),
+        )
+        .arm(
+            ["M0", "M1", "M2", "M3", "M4", "M5"],
+            handler_fn(|_: Decision| async move { "right".to_string() }),
+        );
+    let (out, decision) = block_on(switch_with(
+        &client,
+        "st",
+        "pick?",
+        table,
+        &ask,
+        &SwitchOptions {
+            hierarchical: true,
+            ..SwitchOptions::default()
+        },
+        "dflt".to_string(),
+    ));
     assert_eq!(out, "left");
     assert_eq!(decision.expect("decision").label, "L0");
+}
+
+/// Deprecated shims delegate byte-identically to the canonical entry:
+/// `switch_reasoned`/`switch_gated(_reasoned)` match `switch_with`
+/// outcomes, `switch_stable` matches the rotations axis, `switch_many`
+/// matches the hierarchical axis.
+#[test]
+#[allow(deprecated)]
+fn deprecated_switch_shims_match_switch_with() {
+    use fluent_llm::decision::{switch_many, switch_reasoned, switch_stable};
+    let ask = FlowAsk::ask(0.5);
+    let table = || {
+        VTable::new()
+            .arm(
+                ["red"],
+                handler_fn(|d: Decision| async move { format!("R:{}", d.label) }),
+            )
+            .arm(
+                ["blue"],
+                handler_fn(|_: Decision| async move { "B".to_string() }),
+            )
+    };
+    // Plain shims agree with the canonical entry.
+    let outcome = block_on(switch_reasoned(
+        &client(vec![Ok(choice("blue", 0.9))]),
+        "st",
+        "pick?",
+        table(),
+        &ask,
+        "dflt".to_string(),
+    ));
+    assert_eq!(outcome.output, "B");
+    assert_eq!(outcome.decision.expect("decision").label, "blue");
+    assert!(outcome.unasked.is_none());
+    // Rotations axis.
+    let (out, _) = block_on(switch_stable(
+        &client(vec![Ok(choice("blue", 0.8)), Ok(choice("blue", 0.7))]),
+        "st",
+        "pick?",
+        table(),
+        &ask,
+        2,
+        7,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "B");
+    // Hierarchical axis.
+    let mut big = VTable::new();
+    for i in 0..12 {
+        let label = format!("A{i}");
+        big = big.arm(
+            [label],
+            handler_fn(|d: Decision| async move { format!("W:{}", d.label) }),
+        );
+    }
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(choice("A3", 0.9)),
+        Ok(choice("A11", 0.9)),
+        Ok(choice("A11", 0.9)),
+    ]));
+    let hclient = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+    let (out, decision) = block_on(switch_many(
+        &hclient,
+        "st",
+        "pick?",
+        big,
+        &ask,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "W:A11");
+    assert_eq!(decision.expect("decision").label, "A11");
+}
+
+/// `SwitchOptions` covers every dispatch axis through the single canonical
+/// `switch` entry: plain dispatch, calibrated-gate authorization,
+/// order-debiasing rotations, and the over-cap hierarchical tournament.
+#[test]
+fn switch_options_covers_all_axes_through_single_entry() {
+    use fluent_llm::decision::{SwitchOptions, switch_with};
+    let ask = FlowAsk::ask(0.5);
+    let table = || {
+        VTable::new()
+            .arm(
+                ["red"],
+                handler_fn(|_: Decision| async move { "R".to_string() }),
+            )
+            .arm(
+                ["blue"],
+                handler_fn(|_: Decision| async move { "B".to_string() }),
+            )
+    };
+    // Plain: no gate, no rotations, no hierarchy — dispatches the winner.
+    let (out, decision) = block_on(switch_with(
+        &client(vec![Ok(choice("blue", 0.9))]),
+        "st",
+        "pick?",
+        table(),
+        &ask,
+        &SwitchOptions::default(),
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "B");
+    assert_eq!(decision.expect("decision").label, "blue");
+    // Rotations axis: merged mass dispatches through the same entry.
+    let (out, _) = block_on(switch_with(
+        &client(vec![Ok(choice("blue", 0.8)), Ok(choice("blue", 0.7))]),
+        "st",
+        "pick?",
+        table(),
+        &ask,
+        &SwitchOptions {
+            rotations: Some((2, 7)),
+            ..SwitchOptions::default()
+        },
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "B");
+    // Hierarchical axis: 12 labels tournament through the same entry —
+    // exactly 3 model calls, never a silent extra round.
+    let mut big = VTable::new();
+    for i in 0..12 {
+        let label = format!("A{i}");
+        big = big.arm(
+            [label],
+            handler_fn(|d: Decision| async move { format!("W:{}", d.label) }),
+        );
+    }
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(choice("A3", 0.9)),
+        Ok(choice("A11", 0.9)),
+        Ok(choice("A11", 0.9)),
+    ]));
+    let mut hclient = LlmClient::new("http://127.0.0.1:9", "stub");
+    hclient.decider.decide_backend = Some(backend.clone());
+    let (out, decision) = block_on(switch_with(
+        &hclient,
+        "st",
+        "pick?",
+        big,
+        &ask,
+        &SwitchOptions {
+            hierarchical: true,
+            ..SwitchOptions::default()
+        },
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "W:A11");
+    assert_eq!(decision.expect("decision").label, "A11");
+    assert_eq!(backend.prompts().len(), 3);
+    // Gate axis: the default carries no gate, so plain dispatch is
+    // unaffected by authorization. Gated authorization against a
+    // calibrated gate is pinned in decision_gate_calibration (M6).
+    assert!(SwitchOptions::default().gate.is_none());
+    assert!(SwitchOptions::default().rotations.is_none());
+    assert!(!SwitchOptions::default().hierarchical);
 }

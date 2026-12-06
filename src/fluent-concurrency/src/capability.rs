@@ -4,14 +4,23 @@
 use fluent_wvr::CapabilitySet;
 
 use crate::io::fs::FsCapability;
+#[cfg(feature = "net")]
 use crate::io::net::NetCapability;
 
-/// Returns a `CapabilitySet` pre-populated with Fs and Net capabilities.
-/// DbCapability requires a path to open, so it's not included by default.
+/// Returns a `CapabilitySet` pre-populated with Fs and (with the default
+/// `net` feature) Net capabilities.
+/// DbCapability requires a path to open, so it's never included by default.
 pub fn default_capability_set() -> CapabilitySet {
-    CapabilitySet::new()
-        .with(FsCapability::new())
-        .with(NetCapability::new())
+    #[cfg(feature = "net")]
+    {
+        CapabilitySet::new()
+            .with(FsCapability::new())
+            .with(NetCapability::new())
+    }
+    #[cfg(not(feature = "net"))]
+    {
+        CapabilitySet::new().with(FsCapability::new())
+    }
 }
 
 /// Returns a `CapabilitySet` with Fs, Net, and Db capabilities.

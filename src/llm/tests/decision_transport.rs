@@ -2,7 +2,6 @@
 
 use fluent_llm::client::LlmClient;
 use fluent_llm::decision::{Question, QuestionSpec, ThresholdSet, Verdict};
-use fluent_wvr::{WorkContext, WvrWorkUnit};
 
 fn spec() -> QuestionSpec {
     QuestionSpec::new()
@@ -161,28 +160,23 @@ async fn decide_reasoning_only_never_an_answer() {
 }
 
 #[test]
-fn wvr_units_are_pure_sync() {
-    // No tokio runtime here: every unit below runs `execute` directly,
-    // proving the sync purity contract (no I/O in `execute`).
+fn pure_render_decode_policy_are_sync() {
+    // The render → decode → policy stage stays synchronous and
+    // side-effect free by construction (plain function calls, no
+    // runtime, no I/O): the same coverage the deleted component
+    // carriers once gave, now directly on the pure functions.
+    use fluent_llm::decision::{decide_verdict, decode_choice};
     let s = spec();
-    let render = fluent_llm::decision::RenderQuestionUnit::new(s.clone());
-    let mut ctx = WorkContext::default();
-    ctx.set("state".to_string(), "STATE".to_string());
-    ctx.set("question".to_string(), "Q?".to_string());
-    let out = render.execute(&ctx).expect("render");
-    let text: String = out.data_ref().expect("typed prompt");
+    let text = fluent_llm::decision::Question {
+        spec: &s,
+        state: "STATE",
+        question: "Q?",
+    }
+    .render();
     assert!(text.starts_with("STATE"));
     assert!(text.ends_with("Q?"));
-
-    let decode = fluent_llm::decision::DecodeDecisionUnit::new(
-        vec!["A".to_string(), "B".to_string()],
-        "m".to_string(),
-        1,
-    );
-    let mut ctx = WorkContext::default();
-    ctx.set(
-        "raw_response".to_string(),
-        serde_json::json!({
+    let d = decode_choice(
+        &serde_json::json!({
             "choices": [{
                 "message": {"role": "assistant", "content": "B"},
                 "logprobs": {"content": [{
@@ -194,20 +188,22 @@ fn wvr_units_are_pure_sync() {
                 }]}
             }]
         }),
-    );
-    let out = decode.execute(&ctx).expect("decode");
-    let d: fluent_llm::decision::Decision = out.data_ref().expect("typed decision");
+        &["A", "B"],
+        "m",
+        1,
+    )
+    .expect("decode");
     assert_eq!(d.label, "B");
-
-    let policy = fluent_llm::decision::PolicyVerdictUnit::new(ThresholdSet {
-        act: 0.9,
-        review: 0.7,
-    });
-    let mut ctx = WorkContext::default();
-    ctx.set("decision".to_string(), d);
-    let out = policy.execute(&ctx).expect("policy");
-    let v: Verdict = out.data_ref().expect("typed verdict");
-    assert_eq!(v, Verdict::Act);
+    assert_eq!(
+        decide_verdict(
+            &d,
+            &ThresholdSet {
+                act: 0.9,
+                review: 0.7
+            }
+        ),
+        Verdict::Act
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -350,11 +346,7 @@ fn local_only_refuses_at_sign_spoof() {
     let transport = DecisionTransport::local_only();
     assert!(
         transport
-            .prepare(
-                "http://evil.com/x@127.0.0.1",
-                "m",
-                "hi".to_string()
-            )
+            .prepare("http://evil.com/x@127.0.0.1", "m", "hi".to_string())
             .is_err()
     );
 }
@@ -374,15 +366,20 @@ async fn probe_refuses_remote_without_opt_in() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn probe_refuses_chat_style_when_backend_owns_probing() {
-    use std::sync::Arc;
     use fluent_llm::decision::{DecideBackend, Decision, DecisionKind, ScriptedDecideBackend};
+    use std::sync::Arc;
     struct OpaqueBackend;
     impl DecideBackend for OpaqueBackend {
         fn decide(
             &self,
             _request: fluent_llm::decision::DecideRequest,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<Decision, fluent_llm::decision::DecisionError>> + Send + '_>,
+            Box<
+                dyn std::future::Future<
+                        Output = Result<Decision, fluent_llm::decision::DecisionError>,
+                    > + Send
+                    + '_,
+            >,
         > {
             Box::pin(async move {
                 Err(fluent_llm::decision::DecisionError::Unavailable(
@@ -408,8 +405,15 @@ async fn probe_refuses_chat_style_when_backend_owns_probing() {
     ));
     mock.assert_hits(0);
     let _ = ScriptedDecideBackend::canned(
-        Decision::from_distribution("A", vec![("A".to_string(), 1.0)], "m".to_string(), 1, 0, false)
-            .expect("canned"),
+        Decision::from_distribution(
+            "A",
+            vec![("A".to_string(), 1.0)],
+            "m".to_string(),
+            1,
+            0,
+            false,
+        )
+        .expect("canned"),
     );
     let _ = DecisionKind::Choice;
 }

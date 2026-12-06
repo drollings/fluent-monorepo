@@ -154,13 +154,13 @@ impl TablePlan {
     /// retags the display order — the culled window and the selection below
     /// are untouched, so no rows refetch.
     pub fn set_sort(&mut self, sort: Option<(String, SortDirection)>) -> Result<(), EguiError> {
-        if let Some((column, _)) = &sort {
-            if !self.columns.iter().any(|known| &known.column == column) {
-                return Err(EguiError::InvalidParam {
-                    what: column.clone(),
-                    reason: "unknown column id".to_owned(),
-                });
-            }
+        if let Some((column, _)) = &sort
+            && !self.columns.iter().any(|known| &known.column == column)
+        {
+            return Err(EguiError::InvalidParam {
+                what: column.clone(),
+                reason: "unknown column id".to_owned(),
+            });
         }
         self.sort = sort;
         Ok(())

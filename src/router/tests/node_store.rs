@@ -677,14 +677,30 @@ fn concurrent_embedding_for_installs_once_under_races() {
     );
 }
 
-#[test]
-fn overlay_events_enqueue_nodes_needing_overlays() {
+#[tokio::test]
+async fn overlay_events_enqueue_nodes_needing_overlays() {
+    use fluent_concurrency::feed_worker::{CreditedFeedWorker, FeedConfig};
     let store = temp_store();
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<NodeId>(16);
-    store.set_overlay_events(tx);
+    // The event sender is the worker's opaque `FeedSender` (the envelope
+    // rides the channel); a forwarding handler lets the test observe the
+    // enqueued node without naming the envelope.
+    let (obs_tx, mut obs_rx) = tokio::sync::mpsc::channel::<NodeId>(16);
+    let worker = std::sync::Arc::new(CreditedFeedWorker::new(
+        fluent_concurrency::tokio_runtime(),
+        FeedConfig::default(),
+        move |id: NodeId| {
+            let obs_tx = obs_tx.clone();
+            async move {
+                let _ = obs_tx.send(id).await;
+            }
+        },
+    ));
+    let _handle = worker.start();
+    store.set_overlay_events(worker.sender());
     let id = store.record_request("s", "r1", "text").unwrap();
     // The canonical write path enqueues the node missing every overlay.
-    assert_eq!(rx.try_recv().expect("enqueued"), id);
+    let got = obs_rx.recv().await.expect("enqueued");
+    assert_eq!(got, id);
     assert!(store.needs_overlay(id));
     assert_eq!(store.node_ids_needing_overlays(), vec![id]);
 }

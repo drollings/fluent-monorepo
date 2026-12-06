@@ -345,12 +345,12 @@ impl JsonObjectMachine {
                 // A declared, not-yet-seen field name (as a quoted string key).
                 if is_quoted_string(token) {
                     let name = &token[1..token.len() - 1];
-                    if let Some(field) = self.field_index(name) {
-                        if !seen.iter().any(|s| s == name) {
-                            let mut next = seen.clone();
-                            next.push(name.to_string());
-                            return Some(MachineState::ExpectColon { field, seen: next });
-                        }
+                    if let Some(field) = self.field_index(name)
+                        && !seen.iter().any(|s| s == name)
+                    {
+                        let mut next = seen.clone();
+                        next.push(name.to_string());
+                        return Some(MachineState::ExpectColon { field, seen: next });
                     }
                     return None;
                 }

@@ -288,7 +288,10 @@ fn singleflight_error_reelects_instead_of_thundering() {
     // First attempt fails, second succeeds: with re-election the storm
     // must run exactly 2 loads and every waiter shares the success,
     // instead of N concurrent fallback loads.
-    use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        Arc, Barrier,
+        atomic::{AtomicUsize, Ordering},
+    };
     use std::time::{Duration, Instant};
     let loads = Arc::new(AtomicUsize::new(0));
     let done = Arc::new(AtomicUsize::new(0));
@@ -342,16 +345,26 @@ fn singleflight_error_reelects_instead_of_thundering() {
             }
         }
     }
-    assert_eq!(err, 1, "exactly the first loader observes the first failure");
+    assert_eq!(
+        err, 1,
+        "exactly the first loader observes the first failure"
+    );
     assert_eq!(ok, 7, "every waiter shares the reelected success");
-    assert_eq!(loads.load(Ordering::SeqCst), 2, "one failure plus one shared success");
+    assert_eq!(
+        loads.load(Ordering::SeqCst),
+        2,
+        "one failure plus one shared success"
+    );
 }
 
 #[test]
 fn singleflight_all_fail_terminates_promptly() {
     // Every attempt fails: every waiter must receive an error and finish,
     // with no deadlock and no unbounded spinning.
-    use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        Arc, Barrier,
+        atomic::{AtomicUsize, Ordering},
+    };
     use std::time::{Duration, Instant};
     let loads = Arc::new(AtomicUsize::new(0));
     let done = Arc::new(AtomicUsize::new(0));

@@ -3,8 +3,7 @@
 //! A `SyncJudge` pairs one [`LlmClient`](crate::client::LlmClient) with a
 //! caller-owned [`DecidePool`](super::bulk::DecidePool) and answers owned
 //! [`DecideRequest`](super::backend::DecideRequest)s from synchronous code.
-//! The bridge is always
-//! [`block_on_shared`](common_core::runtime::block_on_shared): the
+//! The bridge is always [`block_on`](common_core::runtime::block_on): the
 //! process-wide multi-thread runtime outlives the call (pooled connections
 //! never lose their driver) and concurrent sync callers make progress
 //! together instead of serializing. No per-call runtime is ever built.
@@ -13,7 +12,7 @@
 //! [`DecideBackend`](super::backend::DecideBackend) takes its
 //! multi-question path (or sequential adapter); otherwise requests fan out
 //! over the pool through the same job mapping as every other pool path
-//! (`decide_requests_with_pool`). Redaction and audit ride the client's
+//! (`decide_bulk_requests`). Redaction and audit ride the client's
 //! [`DecisionTransport`](super::transport::DecisionTransport), so a remote
 //! endpoint still requires the explicit opt-in plus hook.
 //!
@@ -21,7 +20,7 @@
 //! gate what it returns with a calibrated gate before serving or caching.
 
 use crate::client::LlmClient;
-use crate::decision::{DecidePool, DecideRequest, Decision, DecisionError};
+use crate::decision::{BulkAdmission, DecidePool, DecideRequest, Decision, DecisionError};
 
 /// Sync judge over the async decide seam: one client plus an optional
 /// pool, answering owned requests from synchronous code.
@@ -59,7 +58,7 @@ impl SyncJudge {
                 queue_capacity,
             )
         } else {
-            common_core::runtime::block_on_shared(async {
+            common_core::runtime::block_on(async {
                 DecidePool::new(
                     fluent_concurrency::tokio_runtime(),
                     &client,
@@ -100,12 +99,7 @@ impl SyncJudge {
         &self,
         requests: Vec<DecideRequest>,
     ) -> Vec<Result<Decision, DecisionError>> {
-        let fut = self.decide_batch_async(requests);
-        if tokio::runtime::Handle::try_current().is_ok() {
-            common_core::runtime::block_on(fut)
-        } else {
-            common_core::runtime::block_on_shared(fut)
-        }
+        common_core::runtime::block_on(self.decide_batch_async(requests))
     }
 
     /// Fallible bridge for supported sync uses: same dispatch as
@@ -147,7 +141,8 @@ impl SyncJudge {
         if self.client.decider.decide_backend.is_some() {
             self.client.decide_batch_requests(requests, None).await
         } else if let Some(pool) = &self.pool {
-            crate::decision::decide_requests_with_pool(pool, requests, None).await
+            crate::decision::decide_bulk_requests(pool, requests, BulkAdmission::FailFast, None)
+                .await
         } else {
             self.client.decide_batch_requests(requests, None).await
         }
@@ -163,27 +158,157 @@ impl SyncJudge {
 
     /// Blocking [`shutdown`](Self::shutdown) for synchronous owners.
     pub fn shutdown_blocking(self) {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            common_core::runtime::block_on(self.shutdown());
-        } else {
-            common_core::runtime::block_on_shared(self.shutdown());
-        }
+        common_core::runtime::block_on(self.shutdown());
     }
 
     /// Sync batched ladder over the async combinator: per-row rule and
-    /// cache hits resolve without dialing, misses share one backend batch
-    /// under a single breaker trial. The ambiguous current-thread context
-    /// is a typed refusal instead of a `block_on` panic.
+    /// cache hits resolve without dialing, misses dispatch through the
+    /// client's own async seam (backend, pool, and transport honored —
+    /// never an ignored `&self`), and non-degraded judgments populate the
+    /// cache under the row's explicit key. The ambiguous current-thread
+    /// context is a typed refusal instead of a `block_on` panic. `keys`
+    /// align with `requests` (`None` = non-cacheable); `question_id` stays
+    /// the calibration-point name on every outcome.
     pub fn decide_batch_with_ladder(
         &self,
         rules: &[Option<Decision>],
         cache: &crate::decision::DecisionCache,
         breaker: &crate::decision::DecisionBreaker,
-        backend: &dyn crate::decision::DecideBackend,
         requests: Vec<DecideRequest>,
+        keys: &[Option<String>],
     ) -> Result<Vec<crate::decision::BatchRungOutcome>, common_core::runtime::BridgeError> {
-        let fut = crate::decision::decide_batch_with_ladder(rules, cache, breaker, backend, requests);
-        common_core::runtime::block_on_checked(fut)
+        use crate::decision::{BatchRung, BatchRungOutcome, DecisionError};
+        let mut outcomes: Vec<Option<BatchRungOutcome>> =
+            (0..requests.len()).map(|_| None).collect();
+        let mut miss_positions: Vec<usize> = Vec::new();
+        let mut miss_requests: Vec<DecideRequest> = Vec::new();
+        for (index, request) in requests.into_iter().enumerate() {
+            if let Some(rule) = rules.get(index).and_then(Option::clone) {
+                outcomes[index] = Some(BatchRungOutcome {
+                    rung: BatchRung::Rule,
+                    decision: Some(rule),
+                });
+                continue;
+            }
+            let key = keys.get(index).and_then(Option::as_ref);
+            if let Some(key) = key
+                && let Some(hit) = cache.get(key)
+            {
+                outcomes[index] = Some(BatchRungOutcome {
+                    rung: BatchRung::Cache,
+                    decision: Some(hit),
+                });
+                continue;
+            }
+            miss_positions.push(index);
+            miss_requests.push(request);
+        }
+        if miss_requests.is_empty() {
+            return Ok(outcomes
+                .into_iter()
+                .map(|slot| {
+                    slot.unwrap_or(BatchRungOutcome {
+                        rung: BatchRung::Fallback,
+                        decision: None,
+                    })
+                })
+                .collect());
+        }
+        // Breaker-open rows are never dialed: report Fallback without
+        // touching the bridge (an open breaker is backpressure, not a
+        // bridge refusal — the outcomes still resolve `Ok`).
+        let Ok(trial) = breaker.acquire_trial() else {
+            for index in miss_positions {
+                outcomes[index] = Some(BatchRungOutcome {
+                    rung: BatchRung::Fallback,
+                    decision: None,
+                });
+            }
+            return Ok(outcomes
+                .into_iter()
+                .map(|slot| {
+                    slot.unwrap_or(BatchRungOutcome {
+                        rung: BatchRung::Fallback,
+                        decision: None,
+                    })
+                })
+                .collect());
+        };
+        let miss_ids: Vec<String> = miss_requests
+            .iter()
+            .map(|request| request.question_id.clone())
+            .collect();
+        let miss_keys: Vec<Option<String>> = miss_positions
+            .iter()
+            .map(|&index| keys.get(index).and_then(Option::clone))
+            .collect();
+        // Misses run through the client's own async seam — backend path,
+        // pool fan-out, and transport redaction exactly as `decide_batch`.
+        // The checked bridge refuses the ambiguous current-thread context
+        // instead of panicking.
+        let batch = common_core::runtime::block_on_checked(self.decide_batch_async(miss_requests))?;
+        let mut saw_unavailable = false;
+        let mut saw_permanent = false;
+        for (((position, question_id), key), outcome) in miss_positions
+            .into_iter()
+            .zip(miss_ids)
+            .zip(miss_keys)
+            .zip(batch)
+        {
+            match outcome {
+                Ok(mut decision) => {
+                    decision.question_id = question_id;
+                    if !decision.degraded
+                        && let Some(key) = key
+                    {
+                        cache.insert(key, decision.clone());
+                    }
+                    outcomes[position] = Some(BatchRungOutcome {
+                        rung: BatchRung::Judged,
+                        decision: Some(decision),
+                    });
+                }
+                Err(DecisionError::Unavailable(_)) => {
+                    saw_unavailable = true;
+                    outcomes[position] = Some(BatchRungOutcome {
+                        rung: BatchRung::Judged,
+                        decision: None,
+                    });
+                }
+                Err(_) => {
+                    saw_permanent = true;
+                    outcomes[position] = Some(BatchRungOutcome {
+                        rung: BatchRung::Judged,
+                        decision: None,
+                    });
+                }
+            }
+        }
+        for slot in &mut outcomes {
+            if slot.is_none() {
+                *slot = Some(BatchRungOutcome {
+                    rung: BatchRung::Judged,
+                    decision: None,
+                });
+                saw_permanent = true;
+            }
+        }
+        if saw_unavailable {
+            trial.record_transport_failure();
+        } else if saw_permanent {
+            trial.record_permanent();
+        } else {
+            trial.record_success();
+        }
+        Ok(outcomes
+            .into_iter()
+            .map(|slot| {
+                slot.unwrap_or(BatchRungOutcome {
+                    rung: BatchRung::Fallback,
+                    decision: None,
+                })
+            })
+            .collect())
     }
 
     /// Fallible blocking shutdown: same as [`shutdown_blocking`](Self::shutdown_blocking)

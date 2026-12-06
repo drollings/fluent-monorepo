@@ -3,25 +3,28 @@
 //! Existence proofs (each import fails on rename) plus a doc-mention check:
 //! every public item must appear in a `///` line of its own module, so
 //! documentation cannot silently stop naming what it documents.
+//!
+//! Deprecated shims are still public API: the `allow` below keeps the
+//! guard pinning their documentation too.
+#![allow(deprecated)]
 
 #[allow(unused_imports)]
 use fluent_llm::decision::{
     AuditSink, BatchFuture, CacheKeyInput, CalibrationRegistry, CalibrationStatus, CanaryCase,
     CanaryDrift, CaseOrigin, CaseProvenance, Corpus, CorpusProvenance, DecideBackend,
     DecideRequest, Decision, DecisionAudit, DecisionBreaker, DecisionCache, DecisionError,
-    DecisionKind, DecisionOption, DecisionProbe, DecisionTransport, DecodeDecisionUnit,
-    FilterFallback, GateParams, GateReport, LadderInputs, MAX_DECISION_OPTIONS,
-    MAX_DECISION_PROMPT_BYTES, MaskLenError, ModelRung, PolicyVerdictUnit, PreparedPrompt,
-    Question, QuestionSpec, Ranked, RedactHook, RegistryEntry, RenderQuestionUnit, ReplayItem,
-    ReplayOutcome, Rung, ScoreMoment, ScoredCase, ScriptedDecideBackend, SetItem, ShadowBridge,
-    ShadowJob, ShadowLog, ShadowOutcome, ShadowWork, ShutdownOutcome, SortItem, Supervision,
-    SwitchFn, ThresholdSet, VArm, VTable, Verdict, aggregate_rotations, allowed_token_mass,
-    anonymize_hook, authorize, canary_signature, canary_suite, control_fires, decide,
-    decide_aggregated, decide_all, decide_noul_verdict, decide_score_verdict, decide_verdict,
-    decode_choice, decode_noul, decode_score, dispatch, dispatch_component, emit_point_artifact,
-    evaluate_point, filter_noul, filter_set, gate_for_point, gate_for_point_with, handler_fn,
-    instrumented_shadow, mask_and, mask_and_truncating, mask_not, mask_or, mask_or_truncating,
-    noul_p_yes, partition_set, rank_score, render_point_table, render_prompt, replay_shadow_log,
+    DecisionKind, DecisionOption, DecisionProbe, DecisionTransport, FilterFallback, GateParams,
+    GateReport, LadderInputs, MAX_DECISION_OPTIONS, MAX_DECISION_PROMPT_BYTES, MaskLenError,
+    PreparedPrompt, Question, QuestionSpec, Ranked, RedactHook, RegistryEntry, ReplayItem,
+    ReplayOutcome, ScoreMoment, ScoredCase, ScriptedDecideBackend, SetItem, ShadowBridge,
+    ShadowJob, ShadowLog, ShadowOutcome, ShadowWork, ShutdownOutcome, SortItem, SwitchFn,
+    ThresholdSet, VArm, VTable, Verdict, aggregate_rotations, allowed_token_mass, anonymize_hook,
+    authorize, canary_signature, canary_suite, control_fires, decide, decide_aggregated,
+    decide_all, decide_noul_verdict, decide_score_verdict, decide_verdict, decode_choice,
+    decode_noul, decode_score, dispatch, dispatch_component, emit_point_artifact, evaluate_point,
+    filter_noul, filter_set, gate_for_point, gate_for_point_with, handler_fn, instrumented_shadow,
+    mask_and, mask_and_truncating, mask_not, mask_or, mask_or_truncating, noul_p_yes,
+    partition_set, rank_score, render_point_table, render_prompt, replay_shadow_log,
     rotated_options, rotation_agreement, route_choice, route_hierarchical, score_moment,
     semantic_all, semantic_any, semantic_any_with_stats, shadow_adapter, sort_positions,
     sort_positions_with_prompt, switch, switch_ref, switch_stable, try_mask_and, try_mask_not,
@@ -41,11 +44,9 @@ const MODULES: &[&str] = &[
     include_str!("../src/decision/logic.rs"),
     include_str!("../src/decision/question.rs"),
     include_str!("../src/decision/registry.rs"),
-    include_str!("../src/decision/rungs.rs"),
     include_str!("../src/decision/shadow.rs"),
     include_str!("../src/decision/transport.rs"),
     include_str!("../src/decision/types.rs"),
-    include_str!("../src/decision/wvr.rs"),
 ];
 
 fn doc_lines() -> String {
@@ -95,9 +96,6 @@ fn stubs_name_only_documented_public_items() {
         "ScoredCase",
         "decide",
         "LadderInputs",
-        "Supervision",
-        "ModelRung",
-        "Rung",
         "render_prompt",
         "rotated_options",
         "DecisionOptions",
@@ -133,9 +131,6 @@ fn stubs_name_only_documented_public_items() {
         "DecisionError",
         "DecisionKind",
         "DecisionOption",
-        "DecodeDecisionUnit",
-        "PolicyVerdictUnit",
-        "RenderQuestionUnit",
         "ReplayItem",
         "ReplayOutcome",
         "ScoreMoment",

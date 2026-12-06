@@ -44,3 +44,38 @@ async fn sync_judge_shutdown_blocking_completes_on_runtime() {
     let judge = SyncJudge::new(LlmClient::new("http://127.0.0.1:9", "stub"), 1, 2);
     judge.shutdown_blocking();
 }
+
+/// A cancelled pre-trip send never clears a live half-open trial: the
+/// pre-trip guard owns no token, so only the trial owner's cancel
+/// releases the lock — and then exactly one new trial admits.
+#[test]
+fn pretrip_cancel_keeps_half_open_trial_exclusive() {
+    let breaker = DecisionBreaker::new(2, 0).expect("breaker");
+    // Pre-trip send: admitted while closed (tokenless), hangs in flight.
+    let pretrip = breaker.acquire_trial().expect("admitted while closed");
+    // Trip while the pre-trip send is parked. (Cooldown 0 never reads
+    // open on the clock; the trip-level count is what keeps the next
+    // admission exclusive.)
+    breaker.record_transport_failure();
+    breaker.record_transport_failure();
+    // Half-open trial: holding the single-probe lock.
+    let trial = breaker.acquire_trial().expect("half-open probe admits");
+    assert!(breaker.is_open(), "trial in flight reads open");
+    // Cancel the pre-trip send: the live trial must stay exclusive.
+    drop(pretrip);
+    assert!(
+        breaker.is_open(),
+        "pre-trip cancel must not release the trial"
+    );
+    assert!(
+        breaker.check().is_err(),
+        "no concurrent probe while trial lives"
+    );
+    // Cancel the actual trial: exactly one new trial admits.
+    drop(trial);
+    assert!(
+        breaker.check().is_ok(),
+        "released trial admits one successor"
+    );
+    assert!(breaker.check().is_err(), "successor trial is exclusive");
+}

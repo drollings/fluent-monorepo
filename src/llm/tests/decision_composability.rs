@@ -39,7 +39,7 @@ use fluent_llm::decision::{
 fn score_request(qid: &str, state: &str) -> DecideRequest {
     DecideRequest {
         instructions: String::new(),
-        redacted: false,
+        redacted_policy: None,
         prompt: "Rate.".to_string(),
         state: state.to_string(),
         question: "How relevant?".to_string(),
@@ -96,17 +96,13 @@ fn codanna_shape_end_to_end() {
     ));
     // Score probe against the mock before judging.
     let support = fluent_llm::client::block_on(backend.probe_native("m"));
-    assert_eq!(
-        support,
-        fluent_llm::decision::SystemOneSupport::Supported
-    );
+    assert_eq!(support, fluent_llm::decision::SystemOneSupport::Supported);
 
     // Sync caller shape: rule + cache rows resolve without dialing, misses
-    // share one backend batch through the sync twin.
-    let judge = SyncJudge::for_backend(fluent_llm::client::LlmClient::new(
-        "http://127.0.0.1:9",
-        "m",
-    ));
+    // share one backend batch through the sync twin (which honors the
+    // client's own backend, pool, and transport).
+    let client = fluent_llm::client::LlmClient::deciding("http://127.0.0.1:9", "m", backend);
+    let judge = SyncJudge::for_backend(client);
     let cache = DecisionCache::try_new(16).expect("capacity");
     let breaker = DecisionBreaker::new(3, 60_000).expect("breaker");
     let rule = Decision::from_distribution(
@@ -124,8 +120,13 @@ fn codanna_shape_end_to_end() {
         score_request("judged-1", "shared-state"),
         score_request("judged-2", "shared-state"),
     ];
+    let keys = vec![
+        None,
+        Some("judged-1".to_string()),
+        Some("judged-2".to_string()),
+    ];
     let outcomes = judge
-        .decide_batch_with_ladder(&rules, &cache, &breaker, backend.as_ref(), requests)
+        .decide_batch_with_ladder(&rules, &cache, &breaker, requests, &keys)
         .expect("sync batch bridges");
     assert_eq!(outcomes.len(), 3);
     assert!(matches!(outcomes[0].rung, BatchRung::Rule));
@@ -143,7 +144,10 @@ fn codanna_shape_end_to_end() {
     // replacement): ambiguous contexts refuse instead of panicking.
     let cache2 = DecisionCache::try_new(16).expect("capacity");
     let breaker2 = DecisionBreaker::new(3, 60_000).expect("breaker");
-    let backend2 = SystemOneBackend::new(server.base_url(), fluent_llm::decision::DecisionTransport::local_only());
+    let backend2 = SystemOneBackend::new(
+        server.base_url(),
+        fluent_llm::decision::DecisionTransport::local_only(),
+    );
     let out: Vec<fluent_llm::decision::BatchRungOutcome> =
         common_core::block_on_checked(decide_batch_with_ladder(
             &[],
@@ -151,6 +155,7 @@ fn codanna_shape_end_to_end() {
             &breaker2,
             &backend2,
             vec![score_request("q", "st")],
+            &[Some("q".to_string())],
         ))
         .expect("checked bridge drives sync callers");
     assert!(matches!(out[0].rung, BatchRung::Judged));
@@ -158,7 +163,9 @@ fn codanna_shape_end_to_end() {
 
     // Keyless chunked embeddings share the workspace HTTP client: 5 texts
     // over max_batch_size 2 cost exactly 3 POSTs with no Authorization
-    // header and ordered output.
+    // header and ordered output. Each chunk mock returns exactly as many
+    // embeddings as its chunk holds — a short chunk is a wire violation,
+    // never silently absorbed.
     let embeddings = httpmock::MockServer::start();
     let authed = embeddings.mock(|when, then| {
         when.method(httpmock::Method::POST)
@@ -168,13 +175,33 @@ fn codanna_shape_end_to_end() {
             .header("Content-Type", "application/json")
             .body(r#"{"data": [{"embedding": [0.0, 0.0], "index": 0}]}"#);
     });
-    let open = embeddings.mock(|when, then| {
-        when.method(httpmock::Method::POST).path("/v1/embeddings");
+    let chunk_ab = embeddings.mock(|when, then| {
+        when.method(httpmock::Method::POST)
+            .path("/v1/embeddings")
+            .body_contains(r#"["a","b"]"#);
         then.status(200)
             .header("Content-Type", "application/json")
             .body(
                 r#"{"data": [{"embedding": [0.5, 0.5], "index": 0}, {"embedding": [0.6, 0.6], "index": 1}]}"#,
             );
+    });
+    let chunk_cd = embeddings.mock(|when, then| {
+        when.method(httpmock::Method::POST)
+            .path("/v1/embeddings")
+            .body_contains(r#"["c","d"]"#);
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(
+                r#"{"data": [{"embedding": [0.7, 0.7], "index": 0}, {"embedding": [0.8, 0.8], "index": 1}]}"#,
+            );
+    });
+    let chunk_only = embeddings.mock(|when, then| {
+        when.method(httpmock::Method::POST)
+            .path("/v1/embeddings")
+            .body_contains(r#"["only"]"#);
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [0.9, 0.9], "index": 0}]}"#);
     });
     let provider = fluent_llm::OpenAiEmbedding::builder()
         .model("m".to_string())
@@ -185,13 +212,15 @@ fn codanna_shape_end_to_end() {
         .build_provider()
         .expect("keyless chunked build")
         .with_client(common_core::http::test_http_client().clone());
-    // Three chunks of (2, 2, 1) texts against a fixed two-embedding
-    // body: unchunked fan-out would cost 1 POST, chunked costs exactly 3.
+    // Three chunks of (2, 2, 1) texts: unchunked fan-out would cost 1 POST,
+    // chunked costs exactly 3, and every chunk carries its own count.
     let batch = provider
         .embed_batch(&["a", "b", "c", "d", "only"])
         .expect("chunked embed");
-    assert_eq!(batch.count, 6, "three chunks of two embeddings");
+    assert_eq!(batch.count, 5, "chunks of (2, 2, 1) texts");
     assert_eq!(batch.dims, 2);
     assert_eq!(authed.hits(), 0, "no Authorization header");
-    assert_eq!(open.hits(), 3, "chunked fan-out posts per chunk");
+    assert_eq!(chunk_ab.hits(), 1, "two-text chunk posts once");
+    assert_eq!(chunk_cd.hits(), 1, "two-text chunk posts once");
+    assert_eq!(chunk_only.hits(), 1, "one-text chunk posts once");
 }

@@ -2,8 +2,8 @@
 
 use fluent_llm::client::LlmClient;
 use fluent_llm::decision::{
-    DecidePool, Decision, Question, QuestionSpec, bulk_filter, bulk_rerank, bulk_route, decide_all,
-    decide_all_with_pool,
+    BulkAdmission, BulkPool, DecidePool, Decision, Question, QuestionSpec, bulk_filter,
+    bulk_rerank, bulk_route, decide_all, decide_bulk,
 };
 
 fn spec(id: &str, options: &str) -> QuestionSpec {
@@ -149,7 +149,15 @@ async fn borrowed_pool_preserves_order_across_calls() {
                 question: "qq-2?",
             },
         ];
-        let out = decide_all_with_pool(&client, &pool, &questions, None).await;
+        let out = decide_bulk(
+            &client,
+            &questions,
+            BulkPool::Borrowed(&pool),
+            BulkAdmission::FailFast,
+            None,
+            None,
+        )
+        .await;
         assert_eq!(out.len(), 3);
         let labels: Vec<String> = out.into_iter().map(|r| r.expect("decide").label).collect();
         assert_eq!(labels, vec!["B", "D", "F"]);
@@ -176,7 +184,15 @@ async fn borrowed_pool_serves_many_calls_without_rebuild() {
             state: "st",
             question: "q?",
         }];
-        let out = decide_all_with_pool(&client, &pool, &questions, None).await;
+        let out = decide_bulk(
+            &client,
+            &questions,
+            BulkPool::Borrowed(&pool),
+            BulkAdmission::FailFast,
+            None,
+            None,
+        )
+        .await;
         assert_eq!(out.len(), 1);
         assert_eq!(out.into_iter().next().unwrap().expect("decide").label, "B");
         assert_eq!(pool.worker_count(), 2, "worker count stable across calls");
@@ -211,7 +227,14 @@ async fn borrowed_pool_abort_propagates_canceled() {
     });
     let out = tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        decide_all_with_pool(&client, &pool, &questions, Some(abort)),
+        decide_bulk(
+            &client,
+            &questions,
+            BulkPool::Borrowed(&pool),
+            BulkAdmission::FailFast,
+            None,
+            Some(abort),
+        ),
     )
     .await
     .expect("aborted fan-out must resolve");
@@ -248,11 +271,31 @@ async fn saturated_pool_matches_uncontended_verdicts() {
             .collect::<Vec<_>>()
     };
     let roomy = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 8, 16);
-    let calm = labels(decide_all_with_pool(&client, &roomy, &questions, None).await);
+    let calm = labels(
+        decide_bulk(
+            &client,
+            &questions,
+            BulkPool::Borrowed(&roomy),
+            BulkAdmission::FailFast,
+            None,
+            None,
+        )
+        .await,
+    );
     assert_eq!(calm, vec!["B"; 8]);
     roomy.shutdown().await;
     let tight = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 1, 8);
-    let loaded = labels(decide_all_with_pool(&client, &tight, &questions, None).await);
+    let loaded = labels(
+        decide_bulk(
+            &client,
+            &questions,
+            BulkPool::Borrowed(&tight),
+            BulkAdmission::FailFast,
+            None,
+            None,
+        )
+        .await,
+    );
     assert_eq!(loaded, calm, "saturation must not change verdicts");
     tight.shutdown().await;
 }
@@ -286,11 +329,18 @@ async fn ephemeral_decide_all_matches_borrowed_pool() {
         .map(|r| r.expect("decide").label)
         .collect();
     let pool = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 2, 8);
-    let got: Vec<String> = decide_all_with_pool(&client, &pool, &questions, None)
-        .await
-        .into_iter()
-        .map(|r| r.expect("decide").label)
-        .collect();
+    let got: Vec<String> = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Borrowed(&pool),
+        BulkAdmission::FailFast,
+        None,
+        None,
+    )
+    .await
+    .into_iter()
+    .map(|r| r.expect("decide").label)
+    .collect();
     assert_eq!(got, expected);
     pool.shutdown().await;
 }
@@ -832,8 +882,15 @@ async fn pool_client_mismatch_fails_closed_without_sending() {
         state: "st",
         question: "q?",
     }];
-    let out =
-        fluent_llm::decision::decide_all_with_pool(&render_client, &pool, &questions, None).await;
+    let out = fluent_llm::decision::decide_bulk(
+        &render_client,
+        &questions,
+        fluent_llm::decision::BulkPool::Borrowed(&pool),
+        fluent_llm::decision::BulkAdmission::FailFast,
+        None,
+        None,
+    )
+    .await;
     pool.shutdown().await;
     assert_eq!(out.len(), 1);
     assert!(
@@ -858,8 +915,7 @@ async fn pool_client_mismatch_fails_closed_without_sending() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn workload_model_call_budget_is_exact() {
     use fluent_llm::decision::{
-        LadderInputs, ScriptedDecideBackend, Supervision, decide, decide_aggregated,
-        route_hierarchical,
+        LadderInputs, ScriptedDecideBackend, decide, decide_aggregated, route_hierarchical,
     };
     use std::sync::Arc;
     let win = |label: &str| {
@@ -921,7 +977,6 @@ async fn workload_model_call_budget_is_exact() {
             prompt: "hello".to_string(),
             fallback: win("FALLBACK"),
         },
-        Supervision::Unsupervised,
         |_| async { Ok::<_, fluent_llm::decision::DecisionError>(win("MODEL")) },
     )
     .await
@@ -1032,7 +1087,10 @@ async fn choice_rotation_reorders_native_options_score_preserves() {
 /// cross-hit: the key binds the rotated pairing, not the raw columns.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rotated_vs_unrotated_descriptions_never_cross_hit() {
-    use fluent_llm::decision::{DecisionCache, Question, ScriptedDecideBackend, decide_all_cached};
+    use fluent_llm::decision::{
+        BulkAdmission, BulkCache, BulkPool, DecisionCache, Question, ScriptedDecideBackend,
+        decide_bulk,
+    };
     use std::sync::Arc;
     // Sweep a seed that actually rotates a 3-option ballot.
     let seed = (0..64u64)
@@ -1118,11 +1176,33 @@ async fn rotated_vs_unrotated_descriptions_never_cross_hit() {
         state: "st",
         question: "qq?",
     };
-    let first = decide_all_cached(&client, &[rq], &cache, None, 2, 4, None).await;
+    let first = decide_bulk(
+        &client,
+        &[rq],
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert!(first[0].is_ok());
     assert!(!first[0].as_ref().expect("ok").cached);
     // Same labels, shifted descriptions: must miss, never cross-hit.
-    let second = decide_all_cached(&client, &[pq], &cache, None, 2, 4, None).await;
+    let second = decide_bulk(
+        &client,
+        &[pq],
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert!(second[0].is_ok());
     assert!(
         !second[0].as_ref().expect("ok").cached,
@@ -1130,7 +1210,18 @@ async fn rotated_vs_unrotated_descriptions_never_cross_hit() {
     );
     assert_eq!(cache.len(), 2, "distinct pairings hold distinct slots");
     // Repeats hit their own slots.
-    let third = decide_all_cached(&client, &[rq], &cache, None, 2, 4, None).await;
+    let third = decide_bulk(
+        &client,
+        &[rq],
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert!(third[0].as_ref().expect("ok").cached);
 }
 
@@ -1156,23 +1247,33 @@ async fn pool_matches_client_rejects_policy_drift() {
     audited.decider.decision_transport =
         DecisionTransport::local_only().with_audit(std::sync::Arc::new(|_| {}));
     assert!(!pool.matches_client(&audited), "audit drift refuses");
-    // Think flag differs.
-    let mut thinky = LlmClient::new("http://127.0.0.1:9", "m");
-    thinky.decider.config.think = Some(true);
+    // Think flag differs (rebuilt core: the halves share one config).
+    let thinky = LlmClient::with_config(
+        fluent_llm::LlmConfig::new()
+            .api_url("http://127.0.0.1:9".to_string())
+            .model("m".to_string())
+            .think(true)
+            .build(),
+    );
     assert!(!pool.matches_client(&thinky), "think drift refuses");
     // Extra body params differ.
-    let mut extras = LlmClient::new("http://127.0.0.1:9", "m");
-    extras.decider.config.extra_body_params = Some(serde_json::json!({"temperature": 0.1}));
+    let mut extras_cfg = fluent_llm::LlmConfig::new()
+        .api_url("http://127.0.0.1:9".to_string())
+        .model("m".to_string())
+        .build();
+    extras_cfg.extra_body_params = Some(serde_json::json!({"temperature": 0.1}));
+    let extras = LlmClient::with_config(extras_cfg);
     assert!(!pool.matches_client(&extras), "extras drift refuses");
     pool.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn duplicate_questions_share_one_backend_call() {
-    use std::sync::Arc;
     use fluent_llm::decision::{
-        Decision, DecisionCache, Question, ScriptedDecideBackend, decide_all_cached,
+        BulkAdmission, BulkCache, BulkPool, Decision, DecisionCache, Question,
+        ScriptedDecideBackend, decide_bulk,
     };
+    use std::sync::Arc;
     let backend = Arc::new(ScriptedDecideBackend::canned(
         Decision::from_distribution(
             "A",
@@ -1191,10 +1292,29 @@ async fn duplicate_questions_share_one_backend_call() {
     s.cacheable = true;
     let cache = DecisionCache::try_new(16).expect("capacity");
     let questions = [
-        Question { spec: &s, state: "st", question: "q?" },
-        Question { spec: &s, state: "st", question: "q?" },
+        Question {
+            spec: &s,
+            state: "st",
+            question: "q?",
+        },
+        Question {
+            spec: &s,
+            state: "st",
+            question: "q?",
+        },
     ];
-    let out = decide_all_cached(&client, &questions, &cache, None, 2, 4, None).await;
+    let out = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert_eq!(out.len(), 2);
     assert!(out[0].as_ref().is_ok_and(|d| d.label == "A"));
     assert!(out[1].as_ref().is_ok_and(|d| d.label == "A"));
@@ -1202,5 +1322,137 @@ async fn duplicate_questions_share_one_backend_call() {
         probe.requests().len(),
         1,
         "identical misses share one backend call"
+    );
+}
+
+/// A borrowed pool bound to a different client must fail closed even when
+/// the calling client owns a decide backend: the backend owns batching,
+/// but a mismatched borrowed pool still refuses before any send.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cached_with_pool_rejects_mismatched_pool_despite_backend() {
+    use fluent_llm::decision::{
+        BulkAdmission, BulkCache, BulkPool, DecidePool, Decision, DecisionCache, Question,
+        ScriptedDecideBackend, decide_bulk,
+    };
+    use std::sync::Arc;
+    let backend = Arc::new(ScriptedDecideBackend::canned(
+        Decision::from_distribution(
+            "A",
+            vec![("A".to_string(), 0.9), ("B".to_string(), 0.1)],
+            "stub".to_string(),
+            1,
+            5,
+            false,
+        )
+        .expect("canned"),
+    ));
+    let probe = Arc::clone(&backend);
+    let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
+    // Pool bound to a different model: mismatched even though the client
+    // carries its own backend (which would otherwise serve the batch).
+    let other = LlmClient::new("http://127.0.0.1:9", "other-model");
+    let pool = DecidePool::new(fluent_concurrency::tokio_runtime(), &other, 2, 8);
+    let mut s = spec("q", "A,B");
+    s.cacheable = true;
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let questions = [Question {
+        spec: &s,
+        state: "st",
+        question: "q?",
+    }];
+    let out = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Borrowed(&pool),
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
+    assert_eq!(out.len(), 1);
+    let err = out
+        .into_iter()
+        .next()
+        .unwrap()
+        .expect_err("pool mismatch fails closed");
+    assert!(
+        matches!(err, fluent_llm::decision::DecisionError::Rejected(_)),
+        "mismatched pool rejects, got {err:?}"
+    );
+    assert!(
+        probe.requests().is_empty(),
+        "no backend send on pool mismatch"
+    );
+    pool.shutdown().await;
+}
+
+/// A non-idempotent redaction hook runs exactly once per cache miss:
+/// the miss fans out with the already-scrubbed wire request, never a
+/// second scrub of the same text.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cached_miss_applies_non_idempotent_hook_once() {
+    use fluent_llm::decision::{
+        BulkAdmission, BulkCache, BulkPool, Decision, DecisionCache, DecisionTransport, Question,
+        ScriptedDecideBackend, decide_bulk,
+    };
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_hook = Arc::clone(&calls);
+    // Non-idempotent hook: appends a marker only to the exact raw state.
+    // Option labels never contain the marker, so ballot stability holds;
+    // a second application would see the already-marked text and skip,
+    // but the call count below proves the second scrub never runs.
+    let hook: fluent_llm::decision::RedactHook = Arc::new(move |text: &str| {
+        if text == "SECRET" {
+            calls_hook.fetch_add(1, Ordering::SeqCst);
+            format!("{text}[R]")
+        } else {
+            text.to_string()
+        }
+    });
+    let transport = DecisionTransport::local_only().with_redact(hook);
+    let backend = Arc::new(ScriptedDecideBackend::canned(
+        Decision::from_distribution(
+            "A",
+            vec![("A".to_string(), 0.9), ("B".to_string(), 0.1)],
+            "stub".to_string(),
+            1,
+            5,
+            false,
+        )
+        .expect("canned"),
+    ));
+    let probe = Arc::clone(&backend);
+    let client =
+        LlmClient::deciding_with_transport("http://127.0.0.1:9", "stub", transport, backend);
+    let mut s = spec("q", "A,B");
+    s.cacheable = true;
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let questions = [Question {
+        spec: &s,
+        state: "SECRET",
+        question: "q?",
+    }];
+    let out = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
+    assert_eq!(out.len(), 1);
+    assert!(out.into_iter().next().unwrap().is_ok());
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one scrub per miss");
+    let requests = probe.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].state, "SECRET[R]",
+        "wire carries a single application"
     );
 }

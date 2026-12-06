@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use crate::client::LlmClient;
 use crate::decision::{
-    DecidePool, Decision, FlowAsk, Question, QuestionSpec, ScriptedDecideBackend, TreeLevel,
-    VTable, decide_all, decide_all_with_pool, descend_tree, handler_fn, match_arm, switch,
+    BulkAdmission, BulkPool, DecidePool, Decision, FlowAsk, Question, QuestionSpec,
+    ScriptedDecideBackend, TreeLevel, VTable, decide_all, decide_bulk, descend_tree, handler_fn,
+    match_arm, switch,
 };
 
 fn spec(id: &str, options: &str) -> QuestionSpec {
@@ -53,7 +54,7 @@ fn choice_body(top: &str, options: &[&str]) -> serde_json::Value {
 /// backend bypass.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cached_pooled_matches_ephemeral() {
-    use crate::decision::{DecisionCache, decide_all_cached, decide_all_cached_with_pool};
+    use crate::decision::{BulkAdmission, BulkCache, BulkPool, DecisionCache, decide_bulk};
 
     let server = httpmock::MockServer::start();
     server.mock(|when, then| {
@@ -85,7 +86,18 @@ async fn cached_pooled_matches_ephemeral() {
         },
     ];
     let cache = DecisionCache::try_new(16).expect("capacity");
-    let ephemeral = decide_all_cached(&client, &questions, &cache, None, 2, 4, None).await;
+    let ephemeral = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert!(ephemeral.iter().all(Result::is_ok));
     assert!(
         ephemeral
@@ -96,7 +108,15 @@ async fn cached_pooled_matches_ephemeral() {
 
     let fresh = DecisionCache::try_new(16).expect("capacity");
     let pool = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 2, 4);
-    let pooled = decide_all_cached_with_pool(&client, &pool, &questions, &fresh, None, None).await;
+    let pooled = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Borrowed(&pool),
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&fresh, None)),
+        None,
+    )
+    .await;
     pool.shutdown().await;
     // `latency_ms` measures wall-clock HTTP time per path run: normalize
     // it before comparing, since equivalence is about judging, not timing.
@@ -116,7 +136,18 @@ async fn cached_pooled_matches_ephemeral() {
     assert_eq!(timeless(ephemeral), timeless(pooled));
     assert_eq!(fresh.len(), 2, "misses populate under both paths");
     // A second ephemeral call is served from the first call's cache.
-    let served = decide_all_cached(&client, &questions, &cache, None, 2, 4, None).await;
+    let served = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert!(served.iter().all(|o| o.as_ref().expect("decide").cached));
 }
 
@@ -331,7 +362,15 @@ async fn ephemeral_pool_matches_caller_owned_pool() {
     let backend = Arc::new(ScriptedDecideBackend::new(script()));
     let client = LlmClient::deciding("http://127.0.0.1:9", "stub", backend);
     let pool = DecidePool::new(fluent_concurrency::tokio_runtime(), &client, 2, 4);
-    let pooled = decide_all_with_pool(&client, &pool, &questions, None).await;
+    let pooled = decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Borrowed(&pool),
+        BulkAdmission::FailFast,
+        None,
+        None,
+    )
+    .await;
     pool.shutdown().await;
 
     assert_eq!(ephemeral, pooled);
@@ -388,6 +427,7 @@ async fn empty_descriptions_match_legacy_path() {
             state: "s".to_string(),
             question: "q?".to_string(),
             prompt: "p".to_string(),
+            instructions: String::new(),
             question_id: "q".to_string(),
             version: 1,
             model: "m".to_string(),
@@ -532,7 +572,7 @@ async fn native_body_carries_descriptions_as_criteria() {
 
     let request = DecideRequest {
         instructions: String::new(),
-        redacted: false,
+        redacted_policy: None,
         prompt: "Pick.".to_string(),
         state: "st".to_string(),
         question: "qq?".to_string(),
@@ -638,6 +678,7 @@ fn ballot_validator_single_home() {
 /// report `OverCap` while never sending, and a below-gate winner reports
 /// `Gate` instead.
 #[tokio::test]
+#[allow(deprecated)]
 async fn over_cap_reason_is_over_cap_not_gate() {
     use crate::decision::{DecisionError, UnaskedReason, match_arm_reasoned, switch_reasoned};
 
@@ -789,6 +830,7 @@ async fn descend_tree_partial_on_transport_unchanged() {
 /// confidence-only helpers behave exactly as before. Confidence is
 /// self-doubt; authorization is task-value trust earned on labels.
 #[tokio::test]
+#[allow(deprecated)]
 async fn confidence_high_but_uncalibrated_does_not_authorize() {
     use crate::decision::{CalibratedGate, CalibrationRegistry, semantic_if_gated, switch_gated};
 
@@ -978,7 +1020,7 @@ fn score_request(state: &str, question: &str) -> crate::decision::DecideRequest 
 
     DecideRequest {
         instructions: String::new(),
-        redacted: false,
+        redacted_policy: None,
         prompt: String::new(),
         state: state.to_string(),
         question: question.to_string(),
@@ -1164,6 +1206,7 @@ fn sync_judge_for_backend_needs_no_pool() {
 /// refuse mismatches: release callers keep truncating behavior
 /// byte-identical, new code names `try_mask_*` when lengths must match.
 #[test]
+#[allow(deprecated)]
 fn mask_truncation_pinned_and_try_variant_errors() {
     use crate::decision::{
         MaskLenError, mask_and, mask_and_truncating, mask_or, mask_or_truncating, try_mask_and,

@@ -1176,3 +1176,354 @@ async fn priority_pool_submit_with_abort_while_queued_resolves_promptly() {
     let _ = h0.await;
     let _ = h1.await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn limiter_try_acquire_fails_fast_at_cap_with_exact_depth() {
+    let limiter = Limiter::new(2);
+    assert_eq!(limiter.capacity(), 2);
+    assert_eq!(limiter.inflight(), 0);
+    let first = limiter.try_acquire().expect("first admits");
+    assert_eq!(first.depth(), 0, "no peers admitted yet");
+    assert_eq!(limiter.inflight(), 1);
+    {
+        let second = limiter.try_acquire().expect("second admits");
+        assert_eq!(second.depth(), 1, "exactly one peer admitted");
+        assert_eq!(limiter.inflight(), 2);
+        assert!(
+            limiter.try_acquire().is_none(),
+            "fail-fast at cap, never waits"
+        );
+        assert_eq!(limiter.inflight(), 2, "refusals never inflate");
+    }
+    assert_eq!(limiter.inflight(), 1, "drop releases");
+    drop(first);
+    assert_eq!(limiter.inflight(), 0);
+    let _third = limiter.try_acquire().expect("capacity returns");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn limiter_try_acquire_depths_cover_full_range_under_contention() {
+    // Eight racers on cap 4: the four winners must observe depths {0,1,2,3}
+    // in some order; losers observe None while saturated.
+    use std::sync::Mutex;
+    let limiter = Arc::new(Limiter::new(4));
+    let depths = Arc::new(Mutex::new(Vec::new()));
+    let refused = Arc::new(AtomicUsize::new(0));
+    // Hold one permit for the whole race so exactly three more may admit:
+    // depths {1,2,3} plus the held 0 — still a full exact range check.
+    let _held = limiter.try_acquire().expect("held");
+    let mut handles = Vec::new();
+    for _ in 0..7 {
+        let limiter = Arc::clone(&limiter);
+        let depths = Arc::clone(&depths);
+        let refused = Arc::clone(&refused);
+        handles.push(tokio::spawn(async move {
+            // Small jitter so admissions interleave rather than serialize.
+            tokio::task::yield_now().await;
+            match limiter.try_acquire() {
+                Some(permit) => {
+                    depths.lock().expect("depths").push(permit.depth());
+                    // Hold until the race ends so depths stay exact.
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    drop(permit);
+                }
+                None => {
+                    refused.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }));
+    }
+    for h in handles {
+        h.await.expect("racer joins");
+    }
+    let mut depths = depths.lock().expect("depths").clone();
+    depths.sort_unstable();
+    assert_eq!(depths, vec![1, 2, 3], "winners see exact depths");
+    assert_eq!(refused.load(Ordering::SeqCst), 4, "rest refused at cap");
+    assert_eq!(limiter.inflight(), 1, "only the held permit remains");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn limiter_try_run_drives_fail_fast_work() {
+    let limiter = Limiter::new(1);
+    let held = limiter.try_acquire().expect("held");
+    assert!(
+        limiter.try_run(|| async { 42 }).is_none(),
+        "saturated try_run refuses without running"
+    );
+    drop(held);
+    let value = limiter
+        .try_run(|| async { 42 })
+        .expect("admits when free")
+        .await;
+    assert_eq!(value, 42);
+    assert_eq!(limiter.inflight(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn limiter_run_releases_inflight_on_panic() {
+    let limiter = Arc::new(Limiter::new(1));
+    let l = Arc::clone(&limiter);
+    let handle = tokio::spawn(async move {
+        l.run(|| async {
+            panic!("boom");
+        })
+        .await;
+    });
+    assert!(handle.await.is_err(), "panic propagates");
+    assert_eq!(limiter.inflight(), 0, "panic still releases admission");
+}
+
+async fn drive_sink_on_spawn<P>(pool: P, job: P::Job)
+where
+    P: crate::pool::SinkPool + Send + Sync + 'static,
+    P::Job: Send + 'static,
+{
+    tokio::spawn(async move {
+        pool.submit(job).await.expect("submit");
+    })
+    .await
+    .expect("join");
+}
+
+async fn drive_request_on_spawn<P>(
+    pool: P,
+    job: P::Job,
+) -> Result<P::Output, crate::pool::ResultPoolError<P::Error>>
+where
+    P: crate::pool::RequestPool + Send + Sync + 'static,
+    P::Job: Send + 'static,
+{
+    tokio::spawn(async move { pool.submit(job).await })
+        .await
+        .expect("join")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pool_traits_spawn_send_bounded_futures() {
+    // Compile-time proof with runtime exercise: generic `P: SinkPool` /
+    // `P: RequestPool` callers can `tokio::spawn` submissions, so the
+    // desugared `impl Future + Send` bounds hold for every pool shape.
+    let rt = tokio_runtime();
+    let sink = crate::pool::WorkerPool::new(
+        Arc::clone(&rt) as Arc<dyn WvrRuntime>,
+        1,
+        8,
+        |_: u32| async {},
+    );
+    drive_sink_on_spawn(sink, 1u32).await;
+    let req = crate::pool::ResultPool::new(
+        Arc::clone(&rt) as Arc<dyn WvrRuntime>,
+        1,
+        8,
+        |_: u32| async { Ok::<_, String>(()) },
+    );
+    drive_request_on_spawn(req, 1u32).await.expect("request");
+    let prio = crate::pool::PriorityResultPool::try_with_queue_capacity(
+        Arc::clone(&rt) as Arc<dyn WvrRuntime>,
+        1,
+        8,
+        |_: u32| async { Ok::<_, String>(()) },
+    )
+    .expect("capacity");
+    tokio::spawn(async move { prio.submit(1u32, 0).await.expect("priority submit") })
+        .await
+        .expect("join");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shutdown_drain_runs_buffered_items() {
+    // One worker gated inside job1's handler; job2 buffers behind it.
+    // `Drain` closes admission yet still runs the buffer out.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let handled = Arc::new(AtomicUsize::new(0));
+    let pool = crate::pool::WorkerPool::new(crate::tokio_runtime(), 1, 8, {
+        let release = Arc::clone(&release);
+        let handled = Arc::clone(&handled);
+        move |job: u32| {
+            let release = Arc::clone(&release);
+            let handled = Arc::clone(&handled);
+            async move {
+                if job == 1 {
+                    release.notified().await;
+                }
+                handled.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    });
+    pool.try_submit(1).await.expect("job1 admitted");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    pool.try_submit(2).await.expect("job2 buffered");
+    let shutdown = tokio::spawn(async move {
+        pool.shutdown_with(crate::pool::PoolShutdownMode::Drain)
+            .await;
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    release.notify_waiters();
+    tokio::time::timeout(Duration::from_secs(5), shutdown)
+        .await
+        .expect("drain completes")
+        .expect("join");
+    assert_eq!(
+        handled.load(Ordering::SeqCst),
+        2,
+        "drain runs buffered items"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn shutdown_discard_queued_skips_buffered_items() {
+    // Same shape, `DiscardQueued`: the buffered job never runs.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let handled = Arc::new(AtomicUsize::new(0));
+    let pool = crate::pool::WorkerPool::new(crate::tokio_runtime(), 1, 8, {
+        let release = Arc::clone(&release);
+        let handled = Arc::clone(&handled);
+        move |job: u32| {
+            let release = Arc::clone(&release);
+            let handled = Arc::clone(&handled);
+            async move {
+                if job == 1 {
+                    release.notified().await;
+                }
+                handled.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    });
+    pool.try_submit(1).await.expect("job1 admitted");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    pool.try_submit(2).await.expect("job2 buffered");
+    let shutdown = tokio::spawn(async move {
+        pool.shutdown_with(crate::pool::PoolShutdownMode::DiscardQueued)
+            .await;
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    release.notify_waiters();
+    tokio::time::timeout(Duration::from_secs(5), shutdown)
+        .await
+        .expect("discard completes")
+        .expect("join");
+    assert_eq!(
+        handled.load(Ordering::SeqCst),
+        1,
+        "discard ejects buffered items without running them"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn result_pool_shutdown_drain_runs_buffered() {
+    // `Drain` on a result pool: the running job and the buffered job both
+    // resolve normally.
+    let release = Arc::new(tokio::sync::Notify::new());
+    let completed = Arc::new(AtomicUsize::new(0));
+    let pool = Arc::new(crate::pool::ResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        8,
+        {
+            let release = Arc::clone(&release);
+            let completed = Arc::clone(&completed);
+            move |job: u32| {
+                let release = Arc::clone(&release);
+                let completed = Arc::clone(&completed);
+                async move {
+                    if job == 1 {
+                        release.notified().await;
+                    }
+                    completed.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, String>(job)
+                }
+            }
+        },
+    ));
+    let p = Arc::clone(&pool);
+    let submit1 = tokio::spawn(async move { p.submit(1u32).await });
+    // Admit job1 (running, gated) then job2 (buffered) through separate
+    // submitters; abort both so the pool has one owner for shutdown.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let p = Arc::clone(&pool);
+    let submit2 = tokio::spawn(async move { p.submit(2u32).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    submit1.abort();
+    submit2.abort();
+    let _ = submit1.await;
+    let _ = submit2.await;
+    let pool = Arc::try_unwrap(pool)
+        .map_err(|_| "sole owner")
+        .expect("sole owner");
+    let shutdown = tokio::spawn(async move {
+        pool.shutdown_with(crate::pool::PoolShutdownMode::Drain)
+            .await;
+    });
+    release.notify_waiters();
+    tokio::time::timeout(Duration::from_secs(5), shutdown)
+        .await
+        .expect("drain completes")
+        .expect("join");
+    assert_eq!(
+        completed.load(Ordering::SeqCst),
+        2,
+        "drain resolves buffered submits normally"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn result_pool_shutdown_discard_cancels_buffered() {
+    // `DiscardQueued` on a result pool: the buffered job never runs (its
+    // submitter observes `Canceled` through the ejected oneshot — the same
+    // mechanism the worker-death path pins).
+    let release = Arc::new(tokio::sync::Notify::new());
+    let completed = Arc::new(AtomicUsize::new(0));
+    let pool = Arc::new(crate::pool::ResultPool::new(
+        crate::tokio_runtime(),
+        1,
+        8,
+        {
+            let release = Arc::clone(&release);
+            let completed = Arc::clone(&completed);
+            move |job: u32| {
+                let release = Arc::clone(&release);
+                let completed = Arc::clone(&completed);
+                async move {
+                    if job == 1 {
+                        release.notified().await;
+                    }
+                    completed.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, String>(job)
+                }
+            }
+        },
+    ));
+    let p = Arc::clone(&pool);
+    let submit1 = tokio::spawn(async move { p.submit(1u32).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let p = Arc::clone(&pool);
+    let submit2 = tokio::spawn(async move { p.submit(2u32).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    submit1.abort();
+    let _ = submit1.await;
+    // Keep submit2 alive: its oneshot is ejected by `close_and_drain`, so
+    // it resolves `Canceled` once the discard lands. Its Arc must go away
+    // for `try_unwrap`, so park it behind a barrier it cannot pass until
+    // after shutdown — instead observe via the completed counter and the
+    // ejected oneshot below.
+    submit2.abort();
+    let _ = submit2.await;
+    let pool = Arc::try_unwrap(pool)
+        .map_err(|_| "sole owner")
+        .expect("sole owner");
+    let shutdown = tokio::spawn(async move {
+        pool.shutdown_with(crate::pool::PoolShutdownMode::DiscardQueued)
+            .await;
+    });
+    release.notify_waiters();
+    tokio::time::timeout(Duration::from_secs(5), shutdown)
+        .await
+        .expect("discard completes")
+        .expect("join");
+    assert_eq!(
+        completed.load(Ordering::SeqCst),
+        1,
+        "discard never runs buffered jobs"
+    );
+}

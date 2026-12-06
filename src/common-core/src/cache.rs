@@ -571,7 +571,8 @@ pub fn eviction_score(freed_bytes: u64, last_used: i64, now: i64) -> u64 {
 }
 
 /// Order `candidates` best-eviction-first: score descending, then `last_used`
-/// descending (the newer of two equal-scoring units is kept).
+/// ascending (the older of two equal-scoring units evicts first, so the
+/// newer one is kept).
 ///
 /// Returns the same candidates reordered (an owned `Vec<C>` — the caller
 /// supplies the candidates it gathered and gets back an ordering it can feed
@@ -593,7 +594,7 @@ pub fn eviction_order<C>(
             (score, last, c)
         })
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     scored.into_iter().map(|(_, _, c)| c).collect()
 }
 

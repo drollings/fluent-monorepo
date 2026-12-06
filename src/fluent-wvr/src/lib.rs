@@ -44,7 +44,7 @@ pub use dynamic::{DynamicComponent, DynamicExecutor};
 pub use fluent_wvr_macros::{Describable, FieldAccess};
 pub use internment::ArcIntern;
 pub use metadata::MetadataValue;
-pub use runtime::{NoopRuntime, WvrRuntime};
+pub use runtime::{NoopRuntime, WvrRuntime, noop_runtime};
 pub use store::OutputStore;
 pub use traits::{
     FieldError, FieldSchema, WvrComponent, WvrComponentArcExt, WvrDescribable, WvrFieldAccess,

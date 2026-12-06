@@ -46,26 +46,21 @@ fn invalid_input_fails_identically_everywhere() {
 }
 
 #[test]
-fn valid_input_yields_same_plan_order() {
-    use crate::dag_match::{PlaceCandidate, PlaceNeed, plan_matching};
-    use crate::purpose::{MediaKind, PurposeGate};
-    let gate = PurposeGate::exact();
-    let needs = vec![PlaceNeed {
-        slot: "build".to_string(),
-        capability: "fmt".to_string(),
-        kind: MediaKind::Text,
-    }];
-    let candidates = vec![PlaceCandidate {
-        name: "fmt-b".to_string(),
-        capability: "fmt".to_string(),
-        kind: MediaKind::Text,
-        essential: false,
-        depends: vec![],
-    }];
-    let first = plan_matching(&needs, &candidates, &gate, &["build"]).expect("resolves");
-    let second = plan_matching(&needs, &candidates, &gate, &["build"]).expect("resolves");
-    assert_eq!(first.order, second.order);
-    assert_eq!(first.target_names, second.target_names);
+fn deleted_placeholders_leave_no_plan_behind() {
+    // The `dag_match`/`purpose` placeholder modules are deleted: placement
+    // is the caller's composition over the surviving `route_hierarchical`
+    // tournament, never a local graph copy. This pins the deletion.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    for module in ["dag_match.rs", "match_.rs", "purpose.rs", "supervised.rs"] {
+        assert!(!dir.join(module).exists(), "placeholder returned: {module}");
+    }
+    let decision = dir.join("decision");
+    for module in ["dag.rs", "rungs.rs", "wvr.rs", "supervised_ladder.rs"] {
+        assert!(
+            !decision.join(module).exists(),
+            "theatrical layer returned: {module}"
+        );
+    }
 }
 
 #[test]

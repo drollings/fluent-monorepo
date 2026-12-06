@@ -153,6 +153,7 @@ fn version_bump_rotates_cache_keys_identical_template() {
             state: "st".to_string(),
             question: "q?".to_string(),
             prompt: "p".to_string(),
+            instructions: String::new(),
             question_id: spec.id.clone(),
             version: spec.version,
             model: "m".to_string(),

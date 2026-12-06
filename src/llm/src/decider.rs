@@ -12,6 +12,7 @@
 
 use std::sync::Arc;
 
+use crate::client::ClientCore;
 use crate::protocol::{ChatMessage, LlmConfig, LlmError};
 
 use crate::client::transport::{merge_extra_params, post_chat_json_async};
@@ -77,31 +78,58 @@ fn validate_chat_request(
     Ok(())
 }
 
-/// Bounded-judgment seam: redaction transport plus optional decide backend.
+/// Bounded-judgment seam: shared endpoint/model/config core plus a
+/// redaction transport and an optional decide backend.
 ///
-/// `api_base`/`model`/`config` mirror the chat half's resolved values;
+/// The core is the same allocation as the paired [`ChatTransport`](crate::chat_transport::ChatTransport)'s:
 /// post-construction mutation is limited to `decision_transport` and
-/// `decide_backend` (test/scripted-backend injection).
+/// `decide_backend` (test/scripted-backend injection), so the halves
+/// cannot diverge on endpoint, model, or config.
 pub struct Decider {
-    /// Trimmed chat-completions base URL (no trailing `/`).
-    pub api_base: String,
-    /// Model name sent on every request.
-    pub model: String,
-    /// Resolved config; the decide path reads `think`, `timeout`, and
-    /// `extra_body_params` only.
-    pub config: LlmConfig,
+    /// Shared endpoint/model/config (same allocation as the paired chat half).
+    core: Arc<ClientCore>,
     /// Redaction boundary applied before every judgment.
     pub decision_transport: crate::decision::DecisionTransport,
     /// Optional multi-question backend; `None` uses the logprobs adapter.
     pub decide_backend: Option<Arc<dyn crate::decision::DecideBackend>>,
 }
 
+impl Decider {
+    /// Pair a shared core with a transport and backend (used by
+    /// [`LlmClient`](crate::client::LlmClient) so both halves read one allocation).
+    pub(crate) fn from_core(
+        core: Arc<ClientCore>,
+        decision_transport: crate::decision::DecisionTransport,
+        decide_backend: Option<Arc<dyn crate::decision::DecideBackend>>,
+    ) -> Self {
+        Self {
+            core,
+            decision_transport,
+            decide_backend,
+        }
+    }
+
+    /// Trimmed chat-completions base URL (shared with the chat half).
+    pub fn api_base(&self) -> &str {
+        &self.core.api_base
+    }
+
+    /// Model name sent on every request (shared with the chat half).
+    pub fn model(&self) -> &str {
+        &self.core.model
+    }
+
+    /// Resolved config; the decide path reads `think`, `timeout`, and
+    /// `extra_body_params` only (shared with the chat half).
+    pub fn config(&self) -> &LlmConfig {
+        &self.core.config
+    }
+}
+
 impl Clone for Decider {
     fn clone(&self) -> Self {
         Self {
-            api_base: self.api_base.clone(),
-            model: self.model.clone(),
-            config: self.config.clone(),
+            core: Arc::clone(&self.core),
             decision_transport: self.decision_transport.clone(),
             decide_backend: self.decide_backend.clone(),
         }
@@ -165,7 +193,7 @@ impl Decider {
     /// else the logprobs-over-chat adapter. Bypasses an attached
     /// `LlmRequestQueue`: queue handlers return content only and drop the
     /// `logprobs` the decoder needs. Pure render/decode/policy steps stay
-    /// in `decision::wvr`; no I/O ever lives in `WvrWorkUnit::execute`.
+    /// in `decision::{flow, bulk}` composition; no I/O ever lives in `WvrWorkUnit::execute`.
     ///
     /// ```rust,no_run
     /// use fluent_llm::client::{block_on, LlmClient};
@@ -185,7 +213,7 @@ impl Decider {
         question: &crate::decision::Question<'_>,
     ) -> Result<crate::decision::Decision, crate::decision::DecisionError> {
         let request = crate::decision::bulk::build_request_from_spec(
-            &self.model,
+            &self.core.model,
             question.spec,
             question.state,
             question.question,
@@ -245,7 +273,7 @@ impl Decider {
         }
         self.decide_request(DecideRequest {
             instructions: String::new(),
-            redacted: false,
+            redacted_policy: None,
             prompt,
             state: String::new(),
             question: String::new(),
@@ -261,7 +289,7 @@ impl Decider {
             kind,
             version,
             timeout,
-            model: self.model.clone(),
+            model: self.core.model.clone(),
         })
         .await
     }
@@ -277,7 +305,7 @@ impl Decider {
     /// # let client = LlmClient::new("http://127.0.0.1:8080", "model");
     /// let decision = block_on(client.decide_request(DecideRequest {
     ///     instructions: String::new(),
-    ///     redacted: false,
+    ///     redacted_policy: None,
     ///     prompt: "hi".to_string(),
     ///     state: "st".to_string(),
     ///     question: "hi".to_string(),
@@ -301,6 +329,12 @@ impl Decider {
         self.decision_transport
             .validate_ballot_stability(&request)?;
         let question_id = request.question_id.clone();
+        // Single-pass redaction: a request the cached bulk fan-out already
+        // scrubbed with this policy (`redacted_policy` stamp) is sent as
+        // is — a second pass would double-apply non-idempotent hooks.
+        // Fresh requests (or a different policy) scrub here as before.
+        let prescrubbed = self.decision_transport.policy_id() != 0
+            && request.redacted_policy == Some(self.decision_transport.policy_id());
         // Backend path owns its endpoint policy: redact here (defense in
         // depth, stable labels preserved), then delegate. The sender's
         // gate and audit live at its own POST — never a Decider pre-check
@@ -309,8 +343,9 @@ impl Decider {
         // apply at this wire boundary before any send.
         if let Some(backend) = &self.decide_backend {
             check_backend_max_options(backend.as_ref(), &request)?;
-            self.decision_transport.redact_request(&mut request);
-            request.redacted = true;
+            if !prescrubbed {
+                self.decision_transport.redact_request(&mut request);
+            }
             let mut decision = backend.decide(request).await?;
             decision.question_id = question_id;
             return Ok(decision);
@@ -320,19 +355,22 @@ impl Decider {
         // model rides through (pool scheduling never reconstructs it);
         // an empty model falls back to the client's configured model.
         let model = if request.model.is_empty() {
-            self.model.clone()
+            self.core.model.clone()
         } else {
             request.model.clone()
         };
         validate_chat_request(&request)?;
-        let prepared = self.decision_transport.prepare(
-            &self.api_base,
-            &model,
-            std::mem::take(&mut request.prompt),
-        )?;
+        let prompt = std::mem::take(&mut request.prompt);
+        let prepared = if prescrubbed {
+            self.decision_transport
+                .prepare_prescrubbed(&self.core.api_base, &model, prompt)?
+        } else {
+            self.decision_transport
+                .prepare(&self.core.api_base, &model, prompt)?
+        };
         // Capture audit facts before `prepared.text` moves into the message.
         let audit_model = model.clone();
-        let audit_host = crate::url::extract_host(&self.api_base).to_string();
+        let audit_host = crate::url::extract_host(&self.core.api_base).to_string();
         let audit_bytes = prepared.text.len();
         let audit_each_retry = prepared.audited;
         let messages = vec![ChatMessage {
@@ -342,7 +380,7 @@ impl Decider {
         let messages_json =
             serde_json::to_value(&messages).map_err(|e| DecisionError::Rejected(e.to_string()))?;
         let merged = merge_extra_params(
-            self.config.extra_body_params.as_ref(),
+            self.core.config.extra_body_params.as_ref(),
             Some(&decision_extras()),
         );
         let body = crate::openai::build_openai_chat_body(
@@ -350,9 +388,9 @@ impl Decider {
             &messages_json,
             merged.as_ref(),
             false,
-            self.config.think,
+            self.core.config.think,
         );
-        let url = crate::url::chat_completions_url(&self.api_base);
+        let url = crate::url::chat_completions_url(&self.core.api_base);
         let timeout = request.timeout;
         let version = request.version;
         let kind = request.kind;
@@ -463,8 +501,15 @@ impl Decider {
                 outcomes[index] = Some(Err(error));
                 continue;
             }
-            self.decision_transport.redact_request(&mut request);
-            request.redacted = true;
+            // Single-pass redaction (see `decide_request`): the cached
+            // bulk fan-out forwards wire requests this policy already
+            // scrubbed, so re-scrubbing here would double-apply
+            // non-idempotent hooks.
+            let prescrubbed = self.decision_transport.policy_id() != 0
+                && request.redacted_policy == Some(self.decision_transport.policy_id());
+            if !prescrubbed {
+                self.decision_transport.redact_request(&mut request);
+            }
             valid_indices.push(index);
             scrubbed.push(request);
         }
@@ -521,16 +566,14 @@ impl Decider {
         &self,
     ) -> Result<crate::decision::DecisionProbe, crate::decision::DecisionError> {
         use crate::decision::DecisionError;
-        let (host, remote) = self.decision_transport.check_endpoint(&self.api_base)?;
-        if remote {
-            let prompt_len = "Reply with only the letter A.".len();
-            self.decision_transport
-                .audit_send(&self.model, host, prompt_len);
-        }
+        // A non-local backend owns probing: delegate before any endpoint
+        // pre-check or audit, so a remote backend audits exactly its own
+        // POST (no Decider pre-check audit) and an unreachable one surfaces
+        // `Unavailable` without touching `api_base`.
         if let Some(backend) = &self.decide_backend
             && !backend.is_local_trusted()
         {
-            match backend.probe(&self.model).await? {
+            match backend.probe(&self.core.model).await? {
                 Some(native) => return Ok(native),
                 None => {
                     return Err(DecisionError::Rejected(
@@ -539,6 +582,14 @@ impl Decider {
                 }
             }
         }
+        let (host, remote) = self
+            .decision_transport
+            .check_endpoint(&self.core.api_base)?;
+        if remote {
+            let prompt_len = "Reply with only the letter A.".len();
+            self.decision_transport
+                .audit_send(&self.core.model, host, prompt_len);
+        }
         let messages = vec![ChatMessage {
             role: "user".into(),
             content: "Reply with only the letter A.".to_string(),
@@ -546,18 +597,18 @@ impl Decider {
         let messages_json =
             serde_json::to_value(&messages).map_err(|e| DecisionError::Rejected(e.to_string()))?;
         let merged = merge_extra_params(
-            self.config.extra_body_params.as_ref(),
+            self.core.config.extra_body_params.as_ref(),
             Some(&decision_extras()),
         );
         let body = crate::openai::build_openai_chat_body(
-            &self.model,
+            &self.core.model,
             &messages_json,
             merged.as_ref(),
             false,
-            self.config.think,
+            self.core.config.think,
         );
-        let url = crate::url::chat_completions_url(&self.api_base);
-        let value = post_chat_json_async(&url, &body, self.config.timeout, &self.model)
+        let url = crate::url::chat_completions_url(&self.core.api_base);
+        let value = post_chat_json_async(&url, &body, self.core.config.timeout, &self.core.model)
             .await
             .map_err(DecisionError::from)?;
         Ok(crate::decision::DecisionProbe::read(&value))

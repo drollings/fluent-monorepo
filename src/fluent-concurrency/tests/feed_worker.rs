@@ -438,3 +438,109 @@ async fn feed_worker_fallible_accessors_never_panic() {
         handle.abort();
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn drain_unblocks_credit_parked_producer() {
+    // A producer parked in `enqueue_with_credit` must return
+    // `FeedClosed` promptly when `drain()` runs while the worker is alive —
+    // never strand until a bump that will never come.
+    let worker = Arc::new(CreditedFeedWorker::new(
+        runtime(),
+        FeedConfig {
+            credit_limit: 1,
+            credit_more_after: 1,
+            poll_interval_ms: 5,
+            ..config()
+        },
+        move |_: usize| async move {},
+    ));
+    worker.enqueue_with_credit(1).await.expect("first enqueue");
+    let w = Arc::clone(&worker);
+    let parked = tokio::spawn(async move { w.enqueue_with_credit(2).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(worker.is_blocked(), "second enqueue parks on credit");
+    worker.drain();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), parked)
+        .await
+        .expect("parked producer must wake promptly on drain")
+        .expect("join");
+    assert!(
+        matches!(outcome, Err(FeedError::FeedClosed)),
+        "parked producer observes drain, got {outcome:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plain_enqueue_never_inflates_credit() {
+    // 100 items through the non-credit path must not mint credit: only
+    // credit-acquired items earn a `recv` on completion. The probe admits
+    // exactly `credit_limit` gated enqueues afterwards — phantom bumps from
+    // plain completions would admit more.
+    let handled = Arc::new(AtomicUsize::new(0));
+    let h = Arc::clone(&handled);
+    // Gate: open while the plain items drain, closed to freeze the consumer
+    // during the probe so admitted probes cannot release further credit.
+    // A `watch` carries the state so late handlers cannot miss the reopen.
+    let (gate_tx, gate_rx) = tokio::sync::watch::channel(true);
+    let gate_rx_for_handler = gate_rx.clone();
+    let worker = Arc::new(CreditedFeedWorker::new(
+        runtime(),
+        FeedConfig {
+            credit_limit: 8,
+            credit_more_after: 2,
+            batch_size: 8,
+            poll_interval_ms: 5,
+            ..config()
+        },
+        move |_: usize| {
+            let h = Arc::clone(&h);
+            let mut gate_rx = gate_rx_for_handler.clone();
+            async move {
+                let _ = gate_rx.wait_for(|open| *open).await;
+                h.fetch_add(1, AtomicOrdering::SeqCst);
+            }
+        },
+    ));
+    for i in 0..100usize {
+        worker.try_enqueue(i).expect("feed has room");
+    }
+    let handle = worker.start();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while handled.load(AtomicOrdering::SeqCst) < 100 {
+        assert!(std::time::Instant::now() < deadline, "handlers stall");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // Let the final batch release settle, then freeze the consumer.
+    gate_tx.send(false).expect("gate receivers live");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Probe: at most `credit_limit` gated enqueues may be admitted; the
+    // rest must park (no phantom credit from the 100 plain completions).
+    let admitted = Arc::new(AtomicUsize::new(0));
+    let mut probes = Vec::new();
+    for i in 0..20usize {
+        let w = Arc::clone(&worker);
+        let admitted = Arc::clone(&admitted);
+        probes.push(tokio::spawn(async move {
+            w.enqueue_with_credit(i).await.ok()?;
+            admitted.fetch_add(1, AtomicOrdering::SeqCst);
+            Some(())
+        }));
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        admitted.load(AtomicOrdering::SeqCst),
+        8,
+        "only real credit admits gated enqueues"
+    );
+    // Release the consumer: every probe completes, then drain shuts down.
+    gate_tx.send(true).expect("gate receivers live");
+    let _ = tokio::time::timeout(Duration::from_secs(10), async {
+        for probe in probes {
+            let _ = probe.await;
+        }
+    })
+    .await;
+    worker.drain();
+    handle.await.expect("drain loop exits");
+}

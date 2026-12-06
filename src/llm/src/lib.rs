@@ -32,7 +32,6 @@ pub mod client;
 pub mod constants;
 pub mod context_packer;
 pub mod cursor;
-pub mod dag_match;
 pub mod decider;
 pub mod decision;
 pub mod decomposer;
@@ -46,7 +45,6 @@ pub mod gguf;
 pub mod grants;
 pub mod http_class;
 pub mod llm_queue;
-pub mod match_;
 pub mod metadata;
 pub mod neutral;
 /// Local fleet config surface: only with `local-inference`.
@@ -65,13 +63,11 @@ pub mod pii_label;
 pub mod pii_patterns;
 pub mod prompt;
 pub mod protocol;
-pub mod purpose;
 pub mod remote;
 pub mod resolution;
 pub mod roles;
 pub mod runtime;
 pub mod sse;
-pub mod supervised;
 pub mod surface;
 pub mod telemetry;
 pub mod testutil;
@@ -121,10 +117,12 @@ pub use catalog::{
     list_embedding_models,
 };
 pub use chat_transport::ChatTransport;
+#[allow(deprecated)]
+pub use client::block_on_shared;
 pub use client::{
     ChatBackend, LlmClient, block_on, block_on_blocking_thread, block_on_checked,
-    block_on_shared, chat_complete_http, extract_comment_tag, is_blank_or_plausible,
-    is_malformed_response, model_name, strip_preamble,
+    chat_complete_http, extract_comment_tag, is_blank_or_plausible, is_malformed_response,
+    model_name, strip_preamble,
 };
 pub use constants::MAX_EMBEDDING_DIMENSIONS;
 pub use context_packer::ContextPacker;

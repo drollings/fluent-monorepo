@@ -108,9 +108,95 @@ pub enum FeedError {
     FeedClosed,
 }
 
+/// One queued item plus its credit provenance. The flag travels WITH the
+/// item through the channel (never a side counter), so `process_batch` can
+/// return credit exactly for credit-acquired items no matter how the
+/// enqueue paths interleave. Stays crate-private: external producers send
+/// plain `Item`s through [`FeedSender`], which wraps them as non-credit.
+#[derive(Debug)]
+struct FeedItem<Item> {
+    item: Item,
+    credited: bool,
+}
+
+impl<Item> FeedItem<Item> {
+    fn plain(item: Item) -> Self {
+        Self {
+            item,
+            credited: false,
+        }
+    }
+
+    fn credited(item: Item) -> Self {
+        Self {
+            item,
+            credited: true,
+        }
+    }
+}
+
+/// Public producer handle for a [`CreditedFeedWorker`]: sends plain `Item`s
+/// (always non-credit — the credit-gated path is `enqueue_with_credit` on
+/// the worker itself). Keeps the channel envelope opaque so external
+/// producers never name it.
+#[derive(Debug)]
+pub struct FeedSender<Item> {
+    inner: mpsc::Sender<FeedItem<Item>>,
+}
+
+impl<Item> Clone for FeedSender<Item> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+impl<Item> FeedSender<Item> {
+    /// Non-blocking send of a plain (non-credit) item. `Full`/`Closed`
+    /// return the item, matching the channel's contract.
+    pub fn try_send(&self, item: Item) -> Result<(), mpsc::error::TrySendError<Item>> {
+        self.inner
+            .try_send(FeedItem::plain(item))
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(feed) => mpsc::error::TrySendError::Full(feed.item),
+                mpsc::error::TrySendError::Closed(feed) => {
+                    mpsc::error::TrySendError::Closed(feed.item)
+                }
+            })
+    }
+
+    /// Backpressure send of a plain (non-credit) item.
+    pub async fn send(&self, item: Item) -> Result<(), mpsc::error::SendError<Item>> {
+        self.inner
+            .send(FeedItem::plain(item))
+            .await
+            .map_err(|e| mpsc::error::SendError(e.0.item))
+    }
+
+    /// Whether the feed is closed.
+    pub fn is_closed(&self) -> bool {
+        self.inner.is_closed()
+    }
+}
+
 /// Type-erased per-item handler: an owned boxed future per item, never a
 /// borrow of the worker.
 type Handler<Item> = Arc<dyn Fn(Item) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+
+/// Releases one credit token when the handler finishes — normal return
+/// and unwind alike — so a panicking handler never strands the producer.
+/// Constructed only for credit-acquired items; plain items never touch the
+/// ledger.
+struct CreditRelease {
+    receiver: Arc<CreditReceiver>,
+}
+
+impl Drop for CreditRelease {
+    fn drop(&mut self) {
+        self.receiver.recv();
+    }
+}
 
 /// A credit-gated, bounded background feed worker.
 ///
@@ -126,10 +212,10 @@ pub struct CreditedFeedWorker<Item: Send + 'static> {
     runtime: Arc<dyn WvrRuntime>,
     config: FeedConfig,
     handler: Handler<Item>,
-    sender: Mutex<Option<mpsc::Sender<Item>>>,
-    receiver: Mutex<Option<mpsc::Receiver<Item>>>,
+    sender: Mutex<Option<FeedSender<Item>>>,
+    receiver: Mutex<Option<mpsc::Receiver<FeedItem<Item>>>>,
     credit: CreditSender,
-    credit_receiver: CreditReceiver,
+    credit_receiver: Arc<CreditReceiver>,
     draining: AtomicBool,
     /// Items skipped by the lossy `enqueue` path (full or closed). The
     /// credit-gated `enqueue_with_credit` path never increments this;
@@ -179,10 +265,10 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
             runtime,
             config,
             handler,
-            sender: Mutex::new(Some(sender)),
+            sender: Mutex::new(Some(FeedSender { inner: sender })),
             receiver: Mutex::new(Some(receiver)),
             credit,
-            credit_receiver,
+            credit_receiver: Arc::new(credit_receiver),
             draining: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
         })
@@ -190,19 +276,19 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
 
     /// The feed's sender; attach it to a producer (e.g. a store's write path)
     /// with the store's event-setter. Cloned, so the caller owns an
-    /// independent send handle.
+    /// independent send handle. Plain items only (non-credit).
     ///
     /// Panics after [`drain`](Self::drain): the channel is gone and there is
     /// no sender to hand out. Prefer [`try_sender`](Self::try_sender) when
     /// the drain state is data-dependent rather than a programming error.
-    pub fn sender(&self) -> mpsc::Sender<Item> {
+    pub fn sender(&self) -> FeedSender<Item> {
         self.try_sender()
             .expect("CreditedFeedWorker::sender called after drain")
     }
 
     /// Fallible form of [`sender`](Self::sender): `None` after
     /// [`drain`](Self::drain), never a panic.
-    pub fn try_sender(&self) -> Option<mpsc::Sender<Item>> {
+    pub fn try_sender(&self) -> Option<FeedSender<Item>> {
         lock(&self.sender).clone()
     }
 
@@ -280,7 +366,11 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
             .acquire_checked()
             .await
             .map_err(|_| FeedError::FeedClosed)?;
-        let outcome = sender.send(item).await.map_err(|_| FeedError::FeedClosed);
+        let outcome = sender
+            .inner
+            .send(FeedItem::credited(item))
+            .await
+            .map_err(|_| FeedError::FeedClosed);
         if outcome.is_ok() {
             permit.commit();
         }
@@ -293,6 +383,12 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
     #[must_use]
     pub fn is_blocked(&self) -> bool {
         self.credit.is_blocked()
+    }
+
+    /// Current credit balance (observability for tests and tuning).
+    #[must_use]
+    pub fn current_credit(&self) -> isize {
+        self.credit.current_credit()
     }
 
     /// Enqueue every item produced by `source` (e.g. a boot backfill scan),
@@ -337,13 +433,16 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
     /// Graceful shutdown: stop accepting new items and let queued items
     /// complete. After this the background loop processes whatever remains in
     /// the feed and exits; the caller awaits the `JoinHandle` from
-    /// [`Self::start`] for completion.
+    /// [`Self::start`] for completion. Also closes the credit flow so
+    /// producers parked in `enqueue_with_credit` wake promptly with
+    /// `FeedClosed` instead of stranding on a bump that will never come.
     pub fn drain(&self) {
         lock(&self.sender).take();
+        self.credit.close();
         self.draining.store(true, Ordering::SeqCst);
     }
 
-    async fn run(self: Arc<Self>, mut receiver: mpsc::Receiver<Item>) {
+    async fn run(self: Arc<Self>, mut receiver: mpsc::Receiver<FeedItem<Item>>) {
         loop {
             // Draining: process whatever remains in the feed, then exit.
             if self.draining.load(Ordering::SeqCst) {
@@ -379,32 +478,34 @@ impl<Item: Send + Sync + 'static> CreditedFeedWorker<Item> {
         }
     }
 
-    async fn process_batch(&self, batch: Vec<Item>) {
+    async fn process_batch(&self, batch: Vec<FeedItem<Item>>) {
         // JoinSet-windowed concurrency (max_concurrent): the window below
-        // already bounds in-flight handlers, so no second gate. Each
-        // completion releases exactly one credit token; panics also release
-        // via the join driver. Handlers run under the ambient capability set
+        // already bounds in-flight handlers, so no second gate. The release
+        // guard is built only for credit-acquired items, so each of those
+        // completions releases exactly one token (unwind included) while
+        // plain items never touch the ledger — mixed enqueue paths cannot
+        // inflate credit. Handlers run under the ambient capability set
         // captured here, so gated I/O inside a handler sees the caller's caps.
         let caps = fluent_wvr::capability::CURRENT_CAPS
             .try_with(Clone::clone)
             .unwrap_or_default();
         let mut set = tokio::task::JoinSet::new();
-        for item in batch {
+        for feed in batch {
             let handler = Arc::clone(&self.handler);
             let caps = caps.clone();
+            let receiver = Arc::clone(&self.credit_receiver);
+            let FeedItem { item, credited } = feed;
             set.spawn(async move {
+                let _release = credited.then(|| CreditRelease { receiver });
                 fluent_wvr::capability::CURRENT_CAPS
                     .scope(caps, handler(item))
                     .await;
             });
             while set.len() >= self.config.max_concurrent {
                 let _ = set.join_next().await;
-                self.credit_receiver.recv();
             }
         }
-        while set.join_next().await.is_some() {
-            self.credit_receiver.recv();
-        }
+        while set.join_next().await.is_some() {}
     }
 }
 

@@ -9,6 +9,7 @@ use common_core::capacity::nonzero_capacity;
 use fluent_wvr::WvrRuntime;
 use tokio::task::JoinHandle;
 
+use super::PoolShutdownMode;
 use super::common::{WrappedJob, run_wrapped, spawn_priority_workers};
 use super::result::ResultPoolError;
 use super::traits::PriorityRequestPool;
@@ -28,7 +29,6 @@ where
     E: Send + 'static,
 {
     queue: Arc<super::PriorityQueue<WrappedJob<T, R, E>>>,
-    shutdown_tx: tokio::sync::watch::Sender<bool>,
     workers: Vec<JoinHandle<()>>,
 }
 
@@ -125,14 +125,12 @@ where
             .get();
         let queue: Arc<super::PriorityQueue<WrappedJob<T, R, E>>> =
             Arc::new(super::PriorityQueue::new(queue_capacity)?);
-        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let handler = Arc::new(handler);
         let live = Arc::new(AtomicUsize::new(cap));
         let workers = spawn_priority_workers(
             runtime,
             cap,
             &queue,
-            &shutdown_rx,
             {
                 let handler = Arc::clone(&handler);
                 move |wrapped: WrappedJob<T, R, E>| {
@@ -156,11 +154,7 @@ where
             },
         );
 
-        Ok(Self {
-            queue,
-            shutdown_tx,
-            workers,
-        })
+        Ok(Self { queue, workers })
     }
 
     /// Submits a job with the given priority and awaits the handler's result.
@@ -246,14 +240,23 @@ where
 
     /// Shuts down the pool: closes the queue (waking any blocked
     /// `submit`/`submit_with_abort` with `Pool(Closed)` and abandoning
-    /// parked jobs), signals every worker through the sticky watch,
-    /// then awaits their completion. The watch sender keeps the receivers
-    /// alive; workers that outlive an explicit `shutdown` also exit when the
-    /// pool (and thus the sender) is dropped. Leftovers no worker remained
-    /// to pick up are ejected as `Canceled`.
-    pub async fn shutdown(mut self) {
-        self.queue.close();
-        let _ = self.shutdown_tx.send(true);
+    /// parked jobs), drains buffered items in priority order, then awaits
+    /// worker completion. Leftovers no worker remained to pick up are
+    /// ejected as `Canceled`.
+    pub async fn shutdown(self) {
+        self.shutdown_with(PoolShutdownMode::Drain).await;
+    }
+
+    /// Explicit shutdown contract: `Drain` closes admission and runs
+    /// buffered items out in priority order; `DiscardQueued` ejects
+    /// buffered items up front so their submits resolve `Canceled`.
+    pub async fn shutdown_with(mut self, mode: PoolShutdownMode) {
+        match mode {
+            PoolShutdownMode::Drain => self.queue.close(),
+            PoolShutdownMode::DiscardQueued => {
+                let _ = self.queue.close_and_drain();
+            }
+        }
         for w in std::mem::take(&mut self.workers) {
             let _ = w.await;
         }

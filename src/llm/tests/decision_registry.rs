@@ -717,7 +717,10 @@ fn calibrate_with_params_honors_custom_floors() {
         1,
         &corpus,
         0.5,
-        Some(ThresholdSet { act: 0.9, review: 0.5 }),
+        Some(ThresholdSet {
+            act: 0.9,
+            review: 0.5,
+        }),
         &GateParams::default(),
     )
     .expect("calibrate");
@@ -729,7 +732,10 @@ fn calibrate_with_params_honors_custom_floors() {
         1,
         &corpus,
         0.5,
-        Some(ThresholdSet { act: 0.9, review: 0.5 }),
+        Some(ThresholdSet {
+            act: 0.9,
+            review: 0.5,
+        }),
         &GateParams {
             min_true_positives: 2,
             ..GateParams::default()

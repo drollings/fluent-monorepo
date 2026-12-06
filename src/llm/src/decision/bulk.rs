@@ -31,9 +31,11 @@ fn requests_to_jobs(requests: Vec<DecideRequest>) -> Vec<OwnedJob> {
 }
 
 /// Owned-request pool fan-out: one `try_submit_all` round over `pool`,
-/// outputs aligned with inputs, pool errors mapped into `Unavailable`. The seam
-/// behind the sync judge and the cached-miss path — same mapping as every
-/// other pool fan-out, never a second one.
+/// outputs aligned with inputs, pool errors mapped into `Unavailable`.
+///
+/// Deprecated: the canonical pre-rendered fan-out is
+/// [`decide_bulk_requests`]; this shim exists for external callers only.
+#[deprecated(note = "use `decide_bulk_requests(pool, requests, BulkAdmission::FailFast, abort)`")]
 pub async fn decide_requests_with_pool(
     pool: &DecidePool,
     requests: Vec<DecideRequest>,
@@ -43,9 +45,10 @@ pub async fn decide_requests_with_pool(
 }
 
 /// Bounded owned-request pool fan-out: one `submit_all` round over
-/// `pool` (waits for space). Same mapping as
-/// [`decide_requests_with_pool`]; the reusable bounded path for owners
-/// that prefer backpressure to fail-fast.
+/// `pool` (waits for space).
+///
+/// Deprecated: see [`decide_requests_with_pool`].
+#[deprecated(note = "use `decide_bulk_requests(pool, requests, BulkAdmission::Wait, abort)`")]
 pub async fn decide_requests_with_pool_wait(
     pool: &DecidePool,
     requests: Vec<DecideRequest>,
@@ -141,12 +144,12 @@ impl DecidePool {
         });
         Self {
             pool,
-            api_base: client.decider.api_base.clone(),
-            model: client.decider.model.clone(),
+            api_base: client.decider.api_base().to_string(),
+            model: client.decider.model().to_string(),
             has_backend: client.decider.decide_backend.is_some(),
             transport: client.decider.decision_transport.clone(),
-            think: client.decider.config.think,
-            extra_body_params: client.decider.config.extra_body_params.clone(),
+            think: client.decider.config().think,
+            extra_body_params: client.decider.config().extra_body_params.clone(),
         }
     }
 
@@ -155,12 +158,12 @@ impl DecidePool {
     /// A mismatch must fail closed before any send.
     #[must_use]
     pub fn matches_client(&self, client: &LlmClient) -> bool {
-        self.api_base == client.decider.api_base
-            && self.model == client.decider.model
+        self.api_base == client.decider.api_base()
+            && self.model == client.decider.model()
             && self.has_backend == client.decider.decide_backend.is_some()
             && self.transport.policy_eq(&client.decider.decision_transport)
-            && self.think == client.decider.config.think
-            && self.extra_body_params == client.decider.config.extra_body_params
+            && self.think == client.decider.config().think
+            && self.extra_body_params == client.decider.config().extra_body_params
     }
 
     /// The configured number of workers, stable for the pool's lifetime.
@@ -286,7 +289,7 @@ pub(crate) fn build_request_from_spec(
     };
     Ok(DecideRequest {
         instructions,
-        redacted: false,
+        redacted_policy: None,
         prompt,
         state: state.to_string(),
         question: question.to_string(),
@@ -314,7 +317,7 @@ fn render_requests(client: &LlmClient, questions: &[Question<'_>]) -> Rendered {
     let mut order: Vec<usize> = Vec::new();
     let mut requests: Vec<DecideRequest> = Vec::new();
     for (index, q) in questions.iter().enumerate() {
-        match build_request_from_spec(&client.decider.model, q.spec, q.state, q.question) {
+        match build_request_from_spec(client.decider.model(), q.spec, q.state, q.question) {
             Ok(request) => {
                 if let Err(error) = client
                     .decider
@@ -518,11 +521,11 @@ fn reject_pool_mismatch(
 /// Decide every question concurrently over a caller-owned pool,
 /// preserving input order in the outputs.
 ///
-/// The pool outlives the call: build one `DecidePool`, share it across
-/// calls, and shut it down when the owner is done. Either way an
-/// invalid spec is a loud per-index `Rejected`, never a send.
+/// Deprecated: the canonical question fan-out is [`decide_bulk`]; this
+/// shim exists for external callers only.
 ///
 /// ```rust
+/// # #[allow(deprecated)]
 /// use std::sync::Arc;
 /// use fluent_llm::client::{block_on, LlmClient};
 /// use fluent_llm::decision::{
@@ -555,6 +558,9 @@ fn reject_pool_mismatch(
 ///     pool.shutdown().await;
 /// });
 /// ```
+#[deprecated(
+    note = "use `decide_bulk(client, questions, BulkPool::Borrowed(pool), BulkAdmission::FailFast, None, abort)`"
+)]
 pub async fn decide_all_with_pool(
     client: &LlmClient,
     pool: &DecidePool,
@@ -573,9 +579,10 @@ pub async fn decide_all_with_pool(
 }
 
 /// Bounded bulk over a caller-owned pool: waits for queue space instead
-/// of failing fast. Same rendering, ordering, and client validation as
-/// [`decide_all_with_pool`]; only admission differs (wait vs reject).
-/// The reusable bounded path for hot loops that own their backpressure.
+/// of failing fast.
+///
+/// Deprecated: see [`decide_all_with_pool`].
+#[deprecated(note = "use `decide_bulk` with `BulkAdmission::Wait`")]
 pub async fn decide_all_with_pool_bounded(
     client: &LlmClient,
     pool: &DecidePool,
@@ -599,9 +606,10 @@ pub async fn decide_all_with_pool_bounded(
 /// path; otherwise each question fans out over the pool. Either way an
 /// invalid spec is a loud per-index `Rejected`, never a send.
 ///
-/// Hot loops should build one `DecidePool` and use `decide_all_with_pool`
-/// instead: without a backend this entry builds and shuts down a pool per
-/// call, kept for byte-identical single calls.
+/// Hot loops should build one `DecidePool` and use [`decide_bulk`]
+/// with [`BulkPool::Borrowed`] instead: without a backend this entry
+/// builds and shuts down a pool per call, kept for byte-identical
+/// single calls.
 ///
 /// ```rust
 /// use std::sync::Arc;
@@ -652,7 +660,9 @@ pub async fn decide_all(
 }
 
 /// Default-cap `decide_all`: `cap = len`, `queue = 2*len`.
-/// Prefers the simple call; use `decide_all` only to bound the pool.
+///
+/// Deprecated: see [`decide_all_with_pool`].
+#[deprecated(note = "use `decide_all` or `decide_bulk` with default bounds")]
 pub async fn decide_all_default(
     client: &LlmClient,
     questions: &[Question<'_>],
@@ -673,6 +683,10 @@ pub async fn decide_all_default(
 /// `cached=true` without a pool slot; misses fan out through `pool` and
 /// only non-degraded successes populate. The pool outlives the call —
 /// build one, share it across calls, shut it down when done.
+///
+/// Deprecated: the canonical cache-aware fan-out is [`decide_bulk`]
+/// with `Some(BulkCache)`; this shim exists for external callers only.
+#[deprecated(note = "use `decide_bulk` with `Some(BulkCache)`")]
 pub async fn decide_all_cached_with_pool(
     client: &LlmClient,
     pool: &DecidePool,
@@ -692,6 +706,8 @@ pub async fn decide_all_cached_with_pool(
     .await
 }
 
+/// Deprecated: see [`decide_all_cached_with_pool`].
+#[deprecated(note = "use `decide_bulk` with `Some(BulkCache)`")]
 pub async fn decide_all_cached(
     client: &LlmClient,
     questions: &[Question<'_>],
@@ -769,7 +785,7 @@ async fn decide_all_cached_impl(
         .decide_backend
         .as_ref()
         .and_then(|backend| backend.cache_identity())
-        .unwrap_or(&client.decider.api_base)
+        .unwrap_or(client.decider.api_base())
         .to_string();
     let mut outcomes = rendered.outcomes;
     let mut miss_order: Vec<usize> = Vec::new();
@@ -789,23 +805,27 @@ async fn decide_all_cached_impl(
         }
         // Key the wire evidence, not the pre-redaction request: a shared
         // cache across differently configured clients must never cross-hit.
+        // The scrubbed wire doubles as the miss payload, so the send path
+        // (which skips re-scrubbing for this policy) applies a
+        // non-idempotent hook exactly once per miss.
         let mut wire = rendered.requests[pos].clone();
         client.decider.decision_transport.redact_request(&mut wire);
         let key = CacheKeyInput {
-            state: wire.state,
-            question: wire.question,
-            prompt: wire.prompt,
+            state: wire.state.clone(),
+            question: wire.question.clone(),
+            prompt: wire.prompt.clone(),
+            instructions: wire.instructions.clone(),
             question_id: q.spec.id.clone(),
             version: q.spec.version,
-            model: client.decider.model.clone(),
+            model: client.decider.model().to_string(),
             endpoint: endpoint.clone(),
             extras: client
                 .decider
-                .config
+                .config()
                 .extra_body_params
                 .clone()
                 .unwrap_or(serde_json::Value::Null),
-            think: client.decider.config.think,
+            think: client.decider.config().think,
             redaction_policy: client.decider.decision_transport.policy_id(),
             fingerprint: fingerprint.clone(),
             descriptions: if wire.options.iter().all(|o| o.description.is_empty()) {
@@ -821,7 +841,7 @@ async fn decide_all_cached_impl(
             outcomes[slot] = Some(Ok(hit));
         } else {
             miss_order.push(slot);
-            miss_requests.push(rendered.requests[pos].clone());
+            miss_requests.push(wire);
             miss_keys.push((slot, Some(key)));
         }
     }
@@ -847,16 +867,31 @@ async fn decide_all_cached_impl(
         unique_positions.push(unique_requests.len());
         unique_requests.push(miss_requests[position].clone());
     }
-    let unique_results: Vec<Result<Decision, DecisionError>> =
-        if client.decider.decide_backend.is_some() {
-            client.decide_batch_requests(unique_requests, abort).await
-        } else {
-            match pool {
-                BulkPool::Borrowed(pool) => {
-                    if pool.matches_client(client) {
-                        submit_misses(&pool.pool, unique_requests, admission, abort).await
-                    } else {
-                        unique_requests
+    let unique_results: Vec<Result<Decision, DecisionError>> = if matches!(
+        pool,
+        BulkPool::Borrowed(borrowed) if !borrowed.matches_client(client)
+    ) {
+        // A borrowed pool bound to a different client fails closed before
+        // any send — even when the backend owns batching and the pool
+        // would never send (mirrors `decide_bulk_uncached_inner`).
+        unique_requests
+            .into_iter()
+            .map(|_| {
+                Err(DecisionError::Rejected(
+                    "decision pool bound to a different client (endpoint/model/backend mismatch)"
+                        .to_string(),
+                ))
+            })
+            .collect()
+    } else if client.decider.decide_backend.is_some() {
+        client.decide_batch_requests(unique_requests, abort).await
+    } else {
+        match pool {
+            BulkPool::Borrowed(pool) => {
+                if pool.matches_client(client) {
+                    submit_misses(&pool.pool, unique_requests, admission, abort).await
+                } else {
+                    unique_requests
                             .into_iter()
                             .map(|_| {
                                 Err(DecisionError::Rejected(
@@ -865,25 +900,24 @@ async fn decide_all_cached_impl(
                                 ))
                             })
                             .collect()
-                    }
-                }
-                BulkPool::Ephemeral {
-                    cap,
-                    queue_capacity,
-                } => {
-                    let owned = DecidePool::new(
-                        fluent_concurrency::tokio_runtime(),
-                        client,
-                        cap.max(1),
-                        queue_capacity.max(1),
-                    );
-                    let mapped =
-                        submit_misses(&owned.pool, unique_requests, admission, abort).await;
-                    owned.shutdown().await;
-                    mapped
                 }
             }
-        };
+            BulkPool::Ephemeral {
+                cap,
+                queue_capacity,
+            } => {
+                let owned = DecidePool::new(
+                    fluent_concurrency::tokio_runtime(),
+                    client,
+                    cap.max(1),
+                    queue_capacity.max(1),
+                );
+                let mapped = submit_misses(&owned.pool, unique_requests, admission, abort).await;
+                owned.shutdown().await;
+                mapped
+            }
+        }
+    };
     // Scatter unique results back to every matching miss slot; unfilled
     // slots fail closed.
     for (position, (slot, key)) in miss_keys.into_iter().enumerate() {
@@ -1158,7 +1192,10 @@ pub async fn route_hierarchical(
     use crate::decision::{MAX_DECISION_OPTIONS, QuestionError};
     // Hierarchical routing is a Choice tournament: any other kind is a
     // caller error, never a silent reinterpretation.
-    if spec.kind_enum().is_ok_and(|kind| kind != crate::decision::DecisionKind::Choice) {
+    if spec
+        .kind_enum()
+        .is_ok_and(|kind| kind != crate::decision::DecisionKind::Choice)
+    {
         return Err(DecisionError::Rejected(
             "route_hierarchical needs a Choice spec".to_string(),
         ));

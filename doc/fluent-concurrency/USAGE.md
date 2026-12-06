@@ -123,9 +123,15 @@ handler)`, `submit` (blocks only when credit is exhausted),
 
 **`Limiter` — lightweight concurrency cap.** `Limiter::new(cap)` /
 `Limiter::try_new(cap)` (fallible twin for computed bounds);
-`run(f)` (async); `run_sync(f)` (sync↔async bridge — correct only
-for control-plane callers that genuinely cannot `await`; prefer
-async `run` everywhere else, never on throughput-critical paths).
+`run(f)` (async); `run_sync(f)` (sync↔async bridge via
+`common_core::runtime::block_on` — correct only for control-plane
+callers that genuinely cannot `await`; prefer async `run` everywhere
+else, never on throughput-critical paths); `try_acquire()` /
+`try_run(f)` (fail-fast admission gates: `None` at the bound, never
+waiting) with `LimiterPermit::depth()` (exact already-admitted peer
+count) and `inflight()`/`capacity()` telemetry. Cargo: `default =
+["net"]` (networked capability surface on by default); `db`
+(pooled-SQLite) is opt-in via `features = ["db"]`.
 
 **Sync ordering — `queue::PriorityOrder<T>`** — `push(item, priority)`
 (0 → fast `VecDeque`; non-zero → `BTreeMap`); `pop()` (positive first,
@@ -223,7 +229,7 @@ internally).
 |---|---|
 | Fire-and-forget jobs, no result | `WorkerPool` |
 | Fan out N jobs, collect N results | `ResultPool` / `PriorityResultPool` |
-| Just cap concurrency, no queue | `Limiter::run` (async); `run_sync` only where `await` is impossible |
+| Just cap concurrency, no queue | `Limiter::run` (async); `run_sync` only where `await` is impossible; `try_acquire` for fail-fast admission gates |
 | First success across fallbacks | `first_accept_in_order` (never hand-roll) |
 | End-to-end chain backpressure | `CreditFlow::new` (`flow::new`) |
 | Supervised units with retry/timeout/dependency cancel | `SupervisedBatch` |

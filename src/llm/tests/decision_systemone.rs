@@ -8,7 +8,7 @@ use crate::decision::{
 fn choice_request(label_a: &str, label_b: &str) -> DecideRequest {
     DecideRequest {
         instructions: String::new(),
-        redacted: false,
+        redacted_policy: None,
         prompt: "Pick one.".to_string(),
         state: "query context".to_string(),
         question: "Which label?".to_string(),
@@ -528,7 +528,7 @@ async fn interleaved_states_preserve_input_order_with_two_posts() {
     fn req(state: &str, question: &str) -> DecideRequest {
         DecideRequest {
             instructions: String::new(),
-            redacted: false,
+            redacted_policy: None,
             prompt: "p".to_string(),
             state: state.to_string(),
             question: question.to_string(),
@@ -601,7 +601,7 @@ fn float_score_rungs_decode_with_declared_labels() {
     for declared in [vec!["0.0", "0.5", "1.0"], vec!["1.0", "2.0", "3.0"]] {
         let request = DecideRequest {
             instructions: String::new(),
-            redacted: false,
+            redacted_policy: None,
             prompt: "p".to_string(),
             state: "s".to_string(),
             question: "q".to_string(),
@@ -658,7 +658,7 @@ fn float_score_rungs_decode_with_declared_labels() {
     // Off-ballot winner and missing rung still fail closed.
     let request = DecideRequest {
         instructions: String::new(),
-        redacted: false,
+        redacted_policy: None,
         prompt: "p".to_string(),
         state: "s".to_string(),
         question: "q".to_string(),
@@ -750,8 +750,8 @@ fn template_reaches_instructions_without_state_duplication() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn distinct_states_fan_out_bounded() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     async fn read_body(stream: &mut tokio::net::TcpStream) -> String {
         use tokio::io::AsyncReadExt;
         let mut buf = vec![0u8; 65536];
@@ -793,7 +793,9 @@ async fn distinct_states_fan_out_bounded() {
     let current = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
     let hits = Arc::new(AtomicUsize::new(0));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let server_current = Arc::clone(&current);
     let server_peak = Arc::clone(&peak);
@@ -843,7 +845,11 @@ async fn distinct_states_fan_out_bounded() {
     }
     let outcomes = backend.decide_batch(requests).await;
     assert_eq!(outcomes.len(), 6);
-    assert!(outcomes.iter().all(|o| o.as_ref().is_ok_and(|d| d.label == "A")));
+    assert!(
+        outcomes
+            .iter()
+            .all(|o| o.as_ref().is_ok_and(|d| d.label == "A"))
+    );
     let peak = peak.load(Ordering::SeqCst);
     assert!(peak > 1, "groups run concurrently, peak={peak}");
     assert!(peak <= 3, "limiter caps concurrency, peak={peak}");
@@ -852,11 +858,13 @@ async fn distinct_states_fan_out_bounded() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn transient_failures_retry_then_succeed_with_per_attempt_audit() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     // Loopback server speaking a remote identity: `[::ffff:127.0.0.1]` is
     // not loopback under the decision boundary, but dials 127.0.0.1.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let attempts = Arc::new(AtomicUsize::new(0));
     let server_attempts = Arc::clone(&attempts);
@@ -887,9 +895,10 @@ async fn transient_failures_retry_then_succeed_with_per_attempt_audit() {
                 let content_len = String::from_utf8_lossy(&buf[..header_end])
                     .lines()
                     .find_map(|l| {
-                        l.trim().to_lowercase().strip_prefix("content-length:").and_then(
-                            |v| v.trim().parse::<usize>().ok(),
-                        )
+                        l.trim()
+                            .to_lowercase()
+                            .strip_prefix("content-length:")
+                            .and_then(|v| v.trim().parse::<usize>().ok())
                     })
                     .unwrap_or(0);
                 let mut seen = len - header_end;
@@ -902,7 +911,10 @@ async fn transient_failures_retry_then_succeed_with_per_attempt_audit() {
                     seen += r;
                 }
                 let (status, payload) = if n == 1 {
-                    ("503 Service Unavailable", serde_json::json!({"error": "busy"}))
+                    (
+                        "503 Service Unavailable",
+                        serde_json::json!({"error": "busy"}),
+                    )
                 } else {
                     (
                         "200 OK",
@@ -936,16 +948,22 @@ async fn transient_failures_retry_then_succeed_with_per_attempt_audit() {
         .expect("retry succeeds");
     assert_eq!(decision.label, "A");
     assert_eq!(attempts.load(Ordering::SeqCst), 2, "one retry after 503");
-    assert_eq!(audits.load(Ordering::SeqCst), 2, "each attempt audits when remote");
+    assert_eq!(
+        audits.load(Ordering::SeqCst),
+        2,
+        "each attempt audits when remote"
+    );
     assert!(decision.request_bytes.is_some_and(|n| n > 0));
     assert!(decision.response_bytes.is_some_and(|n| n > 0));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hard_reject_never_retries() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let attempts = Arc::new(AtomicUsize::new(0));
     let server_attempts = Arc::clone(&attempts);
@@ -986,7 +1004,9 @@ async fn shared_transport_redacts_state_exactly_once() {
     use std::sync::Mutex;
     // Capturing loopback server: records the raw POST body for layer
     // counting, then answers the single choice question.
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let server_seen = Arc::clone(&seen);
@@ -1017,9 +1037,10 @@ async fn shared_transport_redacts_state_exactly_once() {
                 let content_len = String::from_utf8_lossy(&buf[..header_end])
                     .lines()
                     .find_map(|l| {
-                        l.trim().to_lowercase().strip_prefix("content-length:").and_then(
-                            |v| v.trim().parse::<usize>().ok(),
-                        )
+                        l.trim()
+                            .to_lowercase()
+                            .strip_prefix("content-length:")
+                            .and_then(|v| v.trim().parse::<usize>().ok())
                     })
                     .unwrap_or(0);
                 let mut body = buf[header_end..len].to_vec();
@@ -1031,7 +1052,9 @@ async fn shared_transport_redacts_state_exactly_once() {
                     }
                     body.extend_from_slice(&chunk[..r]);
                 }
-                seen.lock().expect("seen").push(String::from_utf8_lossy(&body).to_string());
+                seen.lock()
+                    .expect("seen")
+                    .push(String::from_utf8_lossy(&body).to_string());
                 let payload = serde_json::json!({
                     "answers": {"q1": {"type": "choice", "choice": "A",
                         "probabilities": {"A": 0.8, "B": 0.2}}},
@@ -1059,12 +1082,8 @@ async fn shared_transport_redacts_state_exactly_once() {
         format!("http://127.0.0.1:{port}"),
         transport.clone(),
     ));
-    let client = crate::client::LlmClient::deciding_with_transport(
-        "unused",
-        "m",
-        transport,
-        backend,
-    );
+    let client =
+        crate::client::LlmClient::deciding_with_transport("unused", "m", transport, backend);
     let spec = crate::decision::QuestionSpec::new()
         .id("q".to_string())
         .version(1)
@@ -1093,4 +1112,158 @@ async fn shared_transport_redacts_state_exactly_once() {
     );
     assert!(decision.request_bytes.is_some_and(|n| n > 0));
     assert!(decision.response_bytes.is_some_and(|n| n > 0));
+}
+
+fn choice_spec() -> crate::decision::QuestionSpec {
+    crate::decision::QuestionSpec::new()
+        .id("recall.relevance".to_string())
+        .version(1)
+        .kind("choice".to_string())
+        .prompt_template("Pick the relevant label.".to_string())
+        .options_csv("Yes,No".to_string())
+        .act_threshold(0.9)
+        .review_threshold(0.7)
+        .timeout_ms(2000)
+        .cacheable(false)
+        .build()
+}
+
+fn choice_answer_yes() -> serde_json::Value {
+    serde_json::json!({
+        "model": "decision",
+        "answers": {
+            "q1": {"type": "choice", "choice": "Yes",
+                   "probabilities": {"Yes": 0.8, "No": 0.2}, "confidence": 0.8}
+        },
+        "usage": {"input_tokens": 3, "output_tokens": 0}
+    })
+}
+
+/// PII carried in `question` reaches the native wire through
+/// `instructions` (template + question): a shared-transport
+/// `LlmClient::deciding_with_transport` flow must scrub it there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deciding_with_transport_redacts_instructions_on_wire() {
+    use crate::client::LlmClient;
+    use crate::decision::{DecisionTransport, Question, anonymize_hook};
+    use std::sync::Arc;
+    let server = httpmock::MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method("POST")
+            .path("/v1/systemone")
+            .body_contains("[IP_ADDRESS]");
+        then.status(200).json_body(choice_answer_yes());
+    });
+    let transport = DecisionTransport::local_only().with_redact(anonymize_hook());
+    let backend = Arc::new(SystemOneBackend::new(server.base_url(), transport.clone()));
+    let client =
+        LlmClient::deciding_with_transport(&server.base_url(), "decision", transport, backend);
+    let spec = choice_spec();
+    let question = Question {
+        spec: &spec,
+        state: "session",
+        question: "is 10.9.8.7 relevant?",
+    };
+    let decision = client.decide_async(&question).await.expect("decide");
+    assert_eq!(decision.label, "Yes");
+    // Unredacted PII would miss the marker mock and fail the POST.
+    mock.assert_hits(1);
+}
+
+/// A hookless `Decider` (`LlmClient::deciding`) wrapping a
+/// `SystemOneBackend` with a configured hook must still run the backend's
+/// redaction: no unconditional flag may disable it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hookless_decider_still_runs_backend_redaction() {
+    use crate::client::LlmClient;
+    use crate::decision::{DecisionTransport, Question, anonymize_hook};
+    use std::sync::Arc;
+    let server = httpmock::MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method("POST")
+            .path("/v1/systemone")
+            .body_contains("[IP_ADDRESS]");
+        then.status(200).json_body(choice_answer_yes());
+    });
+    let transport = DecisionTransport::local_only().with_redact(anonymize_hook());
+    let backend = Arc::new(SystemOneBackend::new(server.base_url(), transport));
+    let client = LlmClient::deciding(&server.base_url(), "decision", backend);
+    let spec = choice_spec();
+    let question = Question {
+        spec: &spec,
+        state: "session",
+        question: "is 10.9.8.7 relevant?",
+    };
+    let decision = client.decide_async(&question).await.expect("decide");
+    assert_eq!(decision.label, "Yes");
+    mock.assert_hits(1);
+}
+
+/// An unreachable endpoint is `Unavailable`, never a hijack-positive
+/// probe: transport failure must not read as reasoning hijack.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probe_unreachable_is_unavailable_never_hijack() {
+    use crate::decision::DecideBackend;
+    let backend = SystemOneBackend::new(
+        "http://127.0.0.1:9",
+        crate::decision::DecisionTransport::local_only(),
+    );
+    let error = DecideBackend::probe(&backend, "decision")
+        .await
+        .expect_err("unreachable endpoint must not probe Ok");
+    assert!(
+        matches!(error, DecisionError::Unavailable(_)),
+        "unreachable maps to Unavailable, got {error:?}"
+    );
+}
+
+/// A remote `SystemOneBackend` behind `Decider::probe_decision_support`
+/// audits exactly once: the Decider delegates to `backend.probe` without a
+/// pre-check audit, and the backend's single successful POST audits once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probe_with_remote_backend_audits_exactly_once() {
+    use crate::client::LlmClient;
+    use crate::decision::DecisionTransport;
+    use std::sync::{Arc, Mutex};
+    let server = httpmock::MockServer::start();
+    let port = server
+        .base_url()
+        .rsplit(':')
+        .next()
+        .expect("port")
+        .to_string();
+    // Remote URL routing to the loopback mock: `localhost.` (trailing dot)
+    // is not exact-loopback under the decision boundary, but resolves to
+    // 127.0.0.1 — so the send is remote-gated yet hermetic.
+    let remote_base = format!("http://localhost.:{port}");
+    let mock = server.mock(|when, then| {
+        when.method("POST").path("/v1/systemone");
+        then.status(501).json_body(serde_json::json!({}));
+    });
+    let audits = Arc::new(Mutex::new(0usize));
+    let audits_sink = Arc::clone(&audits);
+    let transport = DecisionTransport::local_only()
+        .with_allow_remote(true)
+        .with_redact(crate::decision::anonymize_hook())
+        .with_audit(Arc::new(move |_| {
+            *audits_sink.lock().expect("audits") += 1;
+        }));
+    let backend = Arc::new(SystemOneBackend::new(
+        remote_base.clone(),
+        transport.clone(),
+    ));
+    let mut client = LlmClient::new(&remote_base, "decision");
+    client.decider.decision_transport = transport;
+    client.decider.decide_backend = Some(backend);
+    let probe = client
+        .probe_decision_support()
+        .await
+        .expect("501 probes Unsupported, not an error");
+    assert!(!probe.logprobs, "501 carries no logprobs");
+    mock.assert_hits(1);
+    assert_eq!(
+        *audits.lock().expect("audits"),
+        1,
+        "exactly one audit: no pre-check audit plus one backend POST audit"
+    );
 }

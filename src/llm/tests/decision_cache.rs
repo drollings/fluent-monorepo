@@ -22,6 +22,7 @@ fn key(state: &str, version: u64, model: &str) -> String {
         state: state.to_string(),
         question: "q?".to_string(),
         prompt: "p".to_string(),
+        instructions: String::new(),
         question_id: "q".to_string(),
         version,
         model: model.to_string(),
@@ -81,6 +82,7 @@ fn extras_and_think_flag_change_miss() {
             state: "s".to_string(),
             question: "q?".to_string(),
             prompt: "p".to_string(),
+            instructions: String::new(),
             question_id: "q".to_string(),
             version: 1,
             model: "m".to_string(),
@@ -111,6 +113,7 @@ fn key_separates_question_text_framing_and_endpoint() {
             state: state.to_string(),
             question: question.to_string(),
             prompt: "p".to_string(),
+            instructions: String::new(),
             question_id: "qid".to_string(),
             version: 1,
             model: "m".to_string(),
@@ -239,6 +242,7 @@ fn key_struct_scopes_fingerprint() {
         state: "s".to_string(),
         question: "q?".to_string(),
         prompt: "p".to_string(),
+        instructions: String::new(),
         question_id: "qid".to_string(),
         version: 1,
         model: "m".to_string(),
@@ -274,6 +278,7 @@ fn key_struct_scopes_kind() {
         state: "s".to_string(),
         question: "q?".to_string(),
         prompt: "p".to_string(),
+        instructions: String::new(),
         question_id: "qid".to_string(),
         version: 1,
         model: "m".to_string(),
@@ -308,7 +313,10 @@ fn key_struct_scopes_kind() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cacheable_false_opts_out_of_bulk_cache() {
     use fluent_llm::client::{LlmClient, block_on};
-    use fluent_llm::decision::{Question, QuestionSpec, ScriptedDecideBackend, decide_all_cached};
+    use fluent_llm::decision::{
+        BulkAdmission, BulkCache, BulkPool, Question, QuestionSpec, ScriptedDecideBackend,
+        decide_bulk,
+    };
     let spec = QuestionSpec::new()
         .id("q".to_string())
         .version(1)
@@ -330,8 +338,16 @@ async fn cacheable_false_opts_out_of_bulk_cache() {
         question: "qq?",
     }];
     for _ in 0..2 {
-        let out = block_on(decide_all_cached(
-            &client, &questions, &cache, None, 2, 4, None,
+        let out = block_on(decide_bulk(
+            &client,
+            &questions,
+            BulkPool::Ephemeral {
+                cap: 2,
+                queue_capacity: 4,
+            },
+            BulkAdmission::FailFast,
+            Some(BulkCache::new(&cache, None)),
+            None,
         ));
         assert!(!out[0].as_ref().expect("ok").cached, "origin, never cache");
     }
@@ -475,7 +491,10 @@ async fn cache_publish_wakes_waiter() {
 #[test]
 fn decide_all_cached_serves_second_call_without_backend() {
     use fluent_llm::client::{LlmClient, block_on};
-    use fluent_llm::decision::{Question, QuestionSpec, ScriptedDecideBackend, decide_all_cached};
+    use fluent_llm::decision::{
+        BulkAdmission, BulkCache, BulkPool, Question, QuestionSpec, ScriptedDecideBackend,
+        decide_bulk,
+    };
     let spec = QuestionSpec::new()
         .id("q".to_string())
         .version(1)
@@ -505,16 +524,32 @@ fn decide_all_cached_serves_second_call_without_backend() {
         state: "st",
         question: "qq?",
     }];
-    let first = block_on(decide_all_cached(
-        &client, &questions, &cache, None, 2, 4, None,
+    let first = block_on(decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
     ));
     assert_eq!(first.len(), 1);
     assert!(first[0].is_ok());
     assert!(!first[0].as_ref().expect("ok").cached);
     // Backend script is exhausted (canned repeats, but probe counts sends):
     // second call must hit without sending (cached=true).
-    let second = block_on(decide_all_cached(
-        &client, &questions, &cache, None, 2, 4, None,
+    let second = block_on(decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
     ));
     assert!(second[0].as_ref().expect("ok").cached);
 }
@@ -522,7 +557,10 @@ fn decide_all_cached_serves_second_call_without_backend() {
 #[test]
 fn decide_all_cached_never_stores_degraded() {
     use fluent_llm::client::{LlmClient, block_on};
-    use fluent_llm::decision::{Question, QuestionSpec, ScriptedDecideBackend, decide_all_cached};
+    use fluent_llm::decision::{
+        BulkAdmission, BulkCache, BulkPool, Question, QuestionSpec, ScriptedDecideBackend,
+        decide_bulk,
+    };
     let spec = QuestionSpec::new()
         .id("q".to_string())
         .version(1)
@@ -552,8 +590,16 @@ fn decide_all_cached_never_stores_degraded() {
         state: "st",
         question: "qq?",
     }];
-    let first = block_on(decide_all_cached(
-        &client, &questions, &cache, None, 2, 4, None,
+    let first = block_on(decide_bulk(
+        &client,
+        &questions,
+        BulkPool::Ephemeral {
+            cap: 2,
+            queue_capacity: 4,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
     ));
     assert!(!first[0].as_ref().expect("ok").cached);
     assert_eq!(cache.len(), 0);
@@ -568,6 +614,7 @@ fn key_framing_separates_fingerprint_descriptions_and_kind() {
         state: "s".to_string(),
         question: "q?".to_string(),
         prompt: "p".to_string(),
+        instructions: String::new(),
         question_id: "qid".to_string(),
         version: 1,
         model: "m".to_string(),
@@ -614,6 +661,7 @@ fn key_separates_rendered_prompt() {
         state: "s".to_string(),
         question: "q?".to_string(),
         prompt: "s\n\nPick one.".to_string(),
+        instructions: String::new(),
         question_id: "q".to_string(),
         version: 1,
         model: "m".to_string(),
@@ -628,6 +676,7 @@ fn key_separates_rendered_prompt() {
     };
     let changed = CacheKeyInput {
         prompt: "s\n\nPick another.".to_string(),
+        instructions: String::new(),
         ..base.clone()
     };
     assert_ne!(base.key(), changed.key());
@@ -652,17 +701,27 @@ fn cache_spec() -> fluent_llm::decision::QuestionSpec {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bulk_cache_key_binds_extras_and_think() {
     use fluent_llm::client::LlmClient;
-    use fluent_llm::decision::{Question, ScriptedDecideBackend, decide_all_cached};
+    use fluent_llm::decision::{
+        BulkAdmission, BulkCache, BulkPool, Question, ScriptedDecideBackend, decide_bulk,
+    };
     let backend = Arc::new(ScriptedDecideBackend::new(vec![
         Ok(canned("A")),
         Ok(canned("B")),
     ]));
-    let mut first = LlmClient::new("http://127.0.0.1:9", "m");
+    let mut first_cfg = fluent_llm::LlmConfig::new()
+        .api_url("http://127.0.0.1:9".to_string())
+        .model("m".to_string())
+        .build();
+    first_cfg.extra_body_params = Some(serde_json::json!({"seed": 1}));
+    let mut first = LlmClient::with_config(first_cfg);
     first.decider.decide_backend = Some(backend.clone());
-    first.decider.config.extra_body_params = Some(serde_json::json!({"seed": 1}));
-    let mut second = LlmClient::new("http://127.0.0.1:9", "m");
+    let mut second_cfg = fluent_llm::LlmConfig::new()
+        .api_url("http://127.0.0.1:9".to_string())
+        .model("m".to_string())
+        .build();
+    second_cfg.extra_body_params = Some(serde_json::json!({"seed": 2}));
+    let mut second = LlmClient::with_config(second_cfg);
     second.decider.decide_backend = Some(backend.clone());
-    second.decider.config.extra_body_params = Some(serde_json::json!({"seed": 2}));
 
     let spec = cache_spec();
     let q = Question {
@@ -671,8 +730,30 @@ async fn bulk_cache_key_binds_extras_and_think() {
         question: "qq?",
     };
     let cache = DecisionCache::try_new(8).expect("capacity");
-    let a = decide_all_cached(&first, &[q], &cache, None, 1, 2, None).await;
-    let b = decide_all_cached(&second, &[q], &cache, None, 1, 2, None).await;
+    let a = decide_bulk(
+        &first,
+        &[q],
+        BulkPool::Ephemeral {
+            cap: 1,
+            queue_capacity: 2,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
+    let b = decide_bulk(
+        &second,
+        &[q],
+        BulkPool::Ephemeral {
+            cap: 1,
+            queue_capacity: 2,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert_eq!(a[0].as_ref().expect("first").label, "A");
     assert_eq!(b[0].as_ref().expect("second").label, "B");
     assert_eq!(backend.requests().len(), 2, "extras drift must miss");
@@ -684,7 +765,8 @@ async fn bulk_cache_key_binds_extras_and_think() {
 async fn bulk_cache_key_binds_redaction_policy() {
     use fluent_llm::client::LlmClient;
     use fluent_llm::decision::{
-        DecisionTransport, Question, ScriptedDecideBackend, anonymize_hook, decide_all_cached,
+        BulkAdmission, BulkCache, BulkPool, DecisionTransport, Question, ScriptedDecideBackend,
+        anonymize_hook, decide_bulk,
     };
     let backend = Arc::new(ScriptedDecideBackend::new(vec![
         Ok(canned("A")),
@@ -704,8 +786,30 @@ async fn bulk_cache_key_binds_redaction_policy() {
         question: "qq?",
     };
     let cache = DecisionCache::try_new(8).expect("capacity");
-    let a = decide_all_cached(&raw, &[q], &cache, None, 1, 2, None).await;
-    let b = decide_all_cached(&redacted, &[q], &cache, None, 1, 2, None).await;
+    let a = decide_bulk(
+        &raw,
+        &[q],
+        BulkPool::Ephemeral {
+            cap: 1,
+            queue_capacity: 2,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
+    let b = decide_bulk(
+        &redacted,
+        &[q],
+        BulkPool::Ephemeral {
+            cap: 1,
+            queue_capacity: 2,
+        },
+        BulkAdmission::FailFast,
+        Some(BulkCache::new(&cache, None)),
+        None,
+    )
+    .await;
     assert_eq!(a[0].as_ref().expect("raw").label, "A");
     assert_eq!(b[0].as_ref().expect("redacted").label, "B");
     assert_eq!(backend.requests().len(), 2, "redaction drift must miss");
@@ -718,22 +822,18 @@ async fn singleflight_waiter_reports_cached_hit() {
     let g = Arc::clone(&gate);
     let c = Arc::clone(&cache);
     let leader = tokio::spawn(async move {
-        c.get_or_decide(
-            "k".to_string(),
-            async move {
-                g.notified().await;
-                Ok::<_, DecisionError>(canned("B"))
-            },
-        )
+        c.get_or_decide("k".to_string(), async move {
+            g.notified().await;
+            Ok::<_, DecisionError>(canned("B"))
+        })
         .await
     });
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     let c2 = Arc::clone(&cache);
     let waiter = tokio::spawn(async move {
-        c2.get_or_decide(
-            "k".to_string(),
-            async move { Ok::<_, DecisionError>(canned("B")) },
-        )
+        c2.get_or_decide("k".to_string(), async move {
+            Ok::<_, DecisionError>(canned("B"))
+        })
         .await
     });
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -750,4 +850,144 @@ async fn singleflight_waiter_reports_cached_hit() {
         .expect("waiter ok");
     assert!(!leader.cached, "computing leader is not a hit");
     assert!(waiter.cached, "coalesced waiter reports a hit");
+}
+
+/// M6.2 — cache identity separates every axis: pairs sharing one
+/// `question_id` while varying exactly one axis at a time key
+/// differently, so no cross-axis contamination is representable.
+#[test]
+fn batch_cache_keys_separate_every_axis() {
+    use fluent_llm::decision::{CacheKeyInput, DecisionKind};
+    let base = || CacheKeyInput {
+        state: "st".to_string(),
+        question: "q?".to_string(),
+        prompt: "p".to_string(),
+        instructions: "i".to_string(),
+        question_id: "recall.relevance".to_string(),
+        version: 1,
+        model: "m".to_string(),
+        endpoint: "http://127.0.0.1:9".to_string(),
+        extras: serde_json::Value::Null,
+        think: None,
+        redaction_policy: 0,
+        fingerprint: None,
+        descriptions: Vec::new(),
+        kind: DecisionKind::Choice,
+        options: vec!["A".to_string(), "B".to_string()],
+    };
+    let base_key = base().key();
+    // Same question_id throughout: separation must come from content.
+    let mut varied = base();
+    varied.state = "other state".to_string();
+    assert_ne!(varied.key(), base_key, "state separates");
+    let mut varied = base();
+    varied.question = "other?".to_string();
+    assert_ne!(varied.key(), base_key, "question separates");
+    let mut varied = base();
+    varied.instructions = "other instructions".to_string();
+    assert_ne!(varied.key(), base_key, "instructions separate");
+    let mut varied = base();
+    varied.options = vec!["A".to_string(), "C".to_string()];
+    assert_ne!(varied.key(), base_key, "options separate");
+    let mut varied = base();
+    varied.model = "other-model".to_string();
+    assert_ne!(varied.key(), base_key, "model separates");
+    let mut varied = base();
+    varied.version = 2;
+    assert_ne!(varied.key(), base_key, "version separates");
+    let mut varied = base();
+    varied.redaction_policy = 7;
+    assert_ne!(varied.key(), base_key, "redaction policy separates");
+    // Identical inputs key identically (no spurious separation).
+    assert_eq!(base().key(), base_key, "identical inputs collide");
+}
+
+/// M6.2 — the batch ladder never retains degraded or failed rows:
+/// only clean judgments populate, so a repeat batch re-dials exactly
+/// the degraded/error rows while the clean row serves from cache.
+/// 0% cached degraded/error rows, 0% false hits on the clean row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn batch_ladder_never_caches_degraded_or_errors() {
+    use fluent_llm::decision::{
+        BatchRung, DecideRequest, DecisionBreaker, DecisionCache, DecisionKind, DecisionOption,
+        ScriptedDecideBackend, decide_batch_with_ladder,
+    };
+    use std::time::Duration;
+    let req = || DecideRequest {
+        instructions: String::new(),
+        redacted_policy: None,
+        prompt: "p".to_string(),
+        state: "st".to_string(),
+        question: "q?".to_string(),
+        question_id: "recall.relevance".to_string(),
+        options: vec![DecisionOption {
+            label: "A".to_string(),
+            description: String::new(),
+        }],
+        kind: DecisionKind::Choice,
+        version: 1,
+        timeout: Duration::from_secs(2),
+        model: "m".to_string(),
+    };
+    let mut degraded = canned("D");
+    degraded.degraded = true;
+    let mut degraded2 = canned("D2");
+    degraded2.degraded = true;
+    let backend = Arc::new(ScriptedDecideBackend::new(vec![
+        Ok(canned("GOOD")),
+        Ok(degraded),
+        Err(DecisionError::Unavailable("down".to_string())),
+        // Repeat batch dials: the clean row is cached, the other two
+        // re-run in miss order (degraded answers once, the error fails).
+        Ok(degraded2),
+        Err(DecisionError::Unavailable("still down".to_string())),
+    ]));
+    let cache = DecisionCache::try_new(16).expect("capacity");
+    let breaker = DecisionBreaker::new(3, 60_000).expect("breaker");
+    let keys = [
+        Some("good".to_string()),
+        Some("degraded".to_string()),
+        Some("error".to_string()),
+    ];
+    let out = decide_batch_with_ladder(
+        &[None, None, None],
+        &cache,
+        &breaker,
+        backend.as_ref(),
+        vec![req(), req(), req()],
+        &keys,
+    )
+    .await;
+    assert_eq!(out.len(), 3);
+    assert!(out.iter().all(|o| matches!(o.rung, BatchRung::Judged)));
+    assert_eq!(out[0].decision.as_ref().expect("good").label, "GOOD");
+    assert!(out[1].decision.as_ref().expect("degraded").degraded);
+    assert!(out[2].decision.is_none(), "error judges nothing");
+    // Only the clean judgment populated: 0% degraded/error retention.
+    assert!(cache.get("good").is_some());
+    assert!(cache.get("degraded").is_none(), "degraded never retained");
+    assert!(cache.get("error").is_none(), "errors never retained");
+    // Repeat batch: clean row hits cache, degraded/error re-dial.
+    let out = decide_batch_with_ladder(
+        &[None, None, None],
+        &cache,
+        &breaker,
+        backend.as_ref(),
+        vec![req(), req(), req()],
+        &keys,
+    )
+    .await;
+    assert!(matches!(out[0].rung, BatchRung::Cache));
+    assert_eq!(out[0].decision.as_ref().expect("hit").label, "GOOD");
+    assert!(matches!(out[1].rung, BatchRung::Judged));
+    assert_eq!(out[1].decision.as_ref().expect("re-judged").label, "D2");
+    assert!(matches!(out[2].rung, BatchRung::Judged));
+    assert!(out[2].decision.is_none());
+    assert_eq!(
+        backend.requests().len(),
+        5,
+        "clean row dials once, degraded/error re-dial"
+    );
+    assert!(cache.get("degraded").is_none(), "still never retained");
+    assert!(cache.get("error").is_none(), "still never retained");
 }

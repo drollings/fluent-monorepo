@@ -597,14 +597,14 @@ fn paint_schema_fields_sized(
         let Some(first) = run.first() else {
             continue;
         };
-        if let Some(group) = first.group.as_deref() {
-            if headed.as_deref() != Some(group) {
-                if started {
-                    ui.separator();
-                }
-                ui.label(egui::RichText::new(group).strong());
-                headed = Some(group.to_owned());
+        if let Some(group) = first.group.as_deref()
+            && headed.as_deref() != Some(group)
+        {
+            if started {
+                ui.separator();
             }
+            ui.label(egui::RichText::new(group).strong());
+            headed = Some(group.to_owned());
         }
         started = true;
         ui.horizontal(|row| {
@@ -666,10 +666,11 @@ fn bounds_hint(field: &SchemaField) -> String {
     if let Some(maximum) = field.maximum {
         bounds.push(format!("max {maximum}"));
     }
-    if let Some(step) = field.step {
-        if step.is_finite() && step > 0.0 {
-            bounds.push(format!("step {step}"));
-        }
+    if let Some(step) = field.step
+        && step.is_finite()
+        && step > 0.0
+    {
+        bounds.push(format!("step {step}"));
     }
     if let Some(max_len) = field.max_len {
         bounds.push(format!("max length {max_len}"));
@@ -827,10 +828,10 @@ pub fn commit_staged<T: WvrFieldAccess + ?Sized, S: std::hash::BuildHasher>(
     let mut names: Vec<&String> = staged.keys().collect();
     names.sort();
     for name in names {
-        if let Some(value) = staged.get(name) {
-            if let Err(error) = target.set_field(name, value) {
-                refusals.push(format!("{name}: {error}"));
-            }
+        if let Some(value) = staged.get(name)
+            && let Err(error) = target.set_field(name, value)
+        {
+            refusals.push(format!("{name}: {error}"));
         }
     }
     refusals
@@ -1152,10 +1153,10 @@ fn edit_color(
                     ));
                 }
             });
-        if let Some(hex) = picked {
-            if hex != current {
-                return Some(hex);
-            }
+        if let Some(hex) = picked
+            && hex != current
+        {
+            return Some(hex);
         }
     }
     let mut value = current.to_owned();

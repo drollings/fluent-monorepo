@@ -488,3 +488,248 @@ fn registry_load_rejects_invalid_record() {
     let _ = std::fs::remove_file(&path);
     assert!(loaded.is_err(), "invalid record refused at load");
 }
+
+/// M6.1 — `SwitchOptions` two-axis dispatch: producer confidence
+/// (`FlowAsk.act`) never stands in for task-value authorization
+/// (`CalibratedGate`). A human-labeled corpus calibrates the operating
+/// point; a must-not-fire control group (confident-wrong 0.99 peaks,
+/// degraded fallbacks, identity/dataset mismatches) proves the gate —
+/// and only the gate — earns action. The canonical `switch_with` entry
+/// drives every row; the suite asserts 0 control fires, 0 degraded acts,
+/// and exact agreement between the measured report and the gate report.
+#[test]
+fn switch_options_two_axis_calibration_with_control_group() {
+    use common_core::calibration::calibrate_threshold;
+    use fluent_llm::decision::{
+        CalibratedGate, CalibrationRegistry, CaseOrigin, CaseProvenance, Corpus, CorpusProvenance,
+        GateParams, RegistryEntry, SwitchOptions, ThresholdSet, VTable, gate_for_point_with,
+        handler_fn, switch_with,
+    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    // The switch call site owns its calibration point: the spec id is
+    // `{ask.id}:switch`, so the corpus point names it exactly.
+    let point = "intent:switch".to_string();
+    let human = || CaseProvenance {
+        origin: CaseOrigin::Human,
+        labeller: "gate-calibration".to_string(),
+        date: "2026-12-06".to_string(),
+    };
+    let mut cases = vec![
+        ScoredCase {
+            score: 0.95,
+            expected: true,
+            control: false,
+            provenance: human(),
+        },
+        ScoredCase {
+            score: 0.92,
+            expected: true,
+            control: false,
+            provenance: human(),
+        },
+        ScoredCase {
+            score: 0.88,
+            expected: true,
+            control: false,
+            provenance: human(),
+        },
+        ScoredCase {
+            score: 0.10,
+            expected: false,
+            control: false,
+            provenance: human(),
+        },
+        ScoredCase {
+            score: 0.05,
+            expected: false,
+            control: false,
+            provenance: human(),
+        },
+        // Must-not-fire controls: confident-wrong (peak confidence, wrong
+        // answer), degraded fallback, and identity-mismatched rows score
+        // low on task value no matter what the producer claimed.
+        ScoredCase {
+            score: 0.20,
+            expected: false,
+            control: true,
+            provenance: human(),
+        },
+        ScoredCase {
+            score: 0.15,
+            expected: false,
+            control: true,
+            provenance: human(),
+        },
+        ScoredCase {
+            score: 0.30,
+            expected: false,
+            control: true,
+            provenance: human(),
+        },
+    ];
+    cases.sort_by(|a, b| a.score.total_cmp(&b.score));
+    let corpus = Corpus {
+        point: point.clone(),
+        model_fingerprint: "fp".to_string(),
+        question_version: 1,
+        provenance: CorpusProvenance {
+            source: "hand labels".to_string(),
+            labeller: "gate-calibration".to_string(),
+            date: "2026-12-06".to_string(),
+            dataset: "ds-v1".to_string(),
+        },
+        cases,
+    };
+    let params = GateParams::default();
+    assert!((params.min_precision - 0.90).abs() < 1e-12);
+    assert!((params.max_fpr - 0.05).abs() < 1e-12);
+    assert_eq!(params.max_control_fires, 0);
+    let entry = RegistryEntry::calibrate_with_params(
+        &point,
+        "fp",
+        1,
+        &corpus,
+        0.8,
+        Some(ThresholdSet {
+            act: 0.8,
+            review: 0.7,
+        }),
+        &params,
+    )
+    .expect("separable corpus calibrates");
+    assert!(entry.gate.passed, "gate passes: {:?}", entry.gate);
+    // Exact agreement: the gate report IS the measured report at the
+    // operating point, never a copy that could drift. Bitwise equality:
+    // both sides run the same deterministic computation.
+    let measured = calibrate_threshold(&corpus.cases, |c| c.score, |c| c.expected, 0.8);
+    assert_eq!(measured.precision.to_bits(), entry.gate.precision.to_bits());
+    assert_eq!(measured.fpr.to_bits(), entry.gate.fpr.to_bits());
+    assert_eq!(measured.support, entry.gate.support);
+    assert_eq!(measured.precision.to_bits(), 1.0f64.to_bits());
+    assert_eq!(measured.fpr.to_bits(), 0.0f64.to_bits());
+    assert!(gate_for_point_with(&corpus.cases, 0.8, &params));
+
+    let mut registry = CalibrationRegistry::empty();
+    registry.upsert(entry);
+    let gate = CalibratedGate::new(point.clone(), "fp".to_string(), 1, registry.clone())
+        .with_dataset("ds-v1".to_string());
+    // A rotated dataset pin authorizes nothing: the entry records ds-v1.
+    let rotated = CalibratedGate::new(point.clone(), "fp".to_string(), 1, registry)
+        .with_dataset("ds-v2".to_string());
+
+    let fires = Arc::new(AtomicUsize::new(0));
+    let table = || {
+        let fires = Arc::clone(&fires);
+        VTable::new()
+            .arm(
+                ["yes"],
+                handler_fn(move |_: Decision| {
+                    let fires = Arc::clone(&fires);
+                    async move {
+                        fires.fetch_add(1, Ordering::SeqCst);
+                        "ACTED".to_string()
+                    }
+                }),
+            )
+            .arm(
+                ["no"],
+                handler_fn(|_: Decision| async move { "NO".to_string() }),
+            )
+    };
+    let ask = FlowAsk {
+        id: "intent".to_string(),
+        ..FlowAsk::ask(0.5)
+    };
+    let options = SwitchOptions {
+        gate: Some(&gate),
+        ..SwitchOptions::default()
+    };
+    let decide_once =
+        |label: &str, confidence: f64, version: u64, degraded: bool, ask: &FlowAsk| {
+            let mut decision = Decision::from_distribution(
+                label,
+                vec![
+                    (label.to_string(), confidence),
+                    ("other".to_string(), 1.0 - confidence),
+                ],
+                "stub".to_string(),
+                version,
+                0,
+                degraded,
+            )
+            .expect("canned");
+            decision.degraded = degraded;
+            let client = client_for(vec![Ok(decision)]);
+            block_on(switch_with(
+                &client,
+                "st",
+                "q?",
+                table(),
+                ask,
+                &options,
+                "dflt".to_string(),
+            ))
+        };
+
+    // Golden rows act through the gate.
+    for _ in 0..3 {
+        let (out, decision) = decide_once("yes", 0.95, 1, false, &ask);
+        assert_eq!(out, "ACTED");
+        assert_eq!(decision.expect("golden").label, "yes");
+    }
+    // Control group: nothing acts, no arm runs.
+    // 1. Confident-wrong version (0.99 peak, wrong rubric version).
+    let (out, decision) = decide_once("yes", 0.99, 2, false, &ask);
+    assert_eq!(out, "dflt");
+    assert!(decision.is_none());
+    // 2. Confident-wrong point (0.99 peak, foreign calibration point).
+    let foreign_ask = FlowAsk {
+        id: "other".to_string(),
+        ..FlowAsk::ask(0.5)
+    };
+    let (out, decision) = decide_once("yes", 0.99, 1, false, &foreign_ask);
+    assert_eq!(out, "dflt");
+    assert!(decision.is_none());
+    // 3. Degraded fallback (0.99 peak, uncalibrated prior): never acts.
+    let (out, decision) = decide_once("yes", 0.99, 1, true, &ask);
+    assert_eq!(out, "dflt");
+    assert!(decision.is_none());
+    // 4. Off-ballot peak: settles nothing, runs no arm.
+    let (out, _) = decide_once("zzz", 0.99, 1, false, &ask);
+    assert_eq!(out, "dflt");
+    // 5. Below-gate winner: doubtful, not a result.
+    let (out, decision) = decide_once("yes", 0.6, 1, false, &ask);
+    assert_eq!(out, "dflt");
+    assert!(decision.is_none());
+    assert_eq!(fires.load(Ordering::SeqCst), 3, "only goldens act");
+    // 6. Rotated dataset pin authorizes nothing even for a golden.
+    let rotated_options = SwitchOptions {
+        gate: Some(&rotated),
+        ..SwitchOptions::default()
+    };
+    let client = client_for(vec![Ok(Decision::from_distribution(
+        "yes",
+        vec![("yes".to_string(), 0.95), ("other".to_string(), 0.05)],
+        "stub".to_string(),
+        1,
+        0,
+        false,
+    )
+    .expect("canned"))]);
+    let (out, _) = block_on(switch_with(
+        &client,
+        "st",
+        "q?",
+        table(),
+        &ask,
+        &rotated_options,
+        "dflt".to_string(),
+    ));
+    assert_eq!(out, "dflt");
+    assert_eq!(
+        fires.load(Ordering::SeqCst),
+        3,
+        "rotated dataset never acts"
+    );
+}

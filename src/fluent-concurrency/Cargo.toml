@@ -5,10 +5,14 @@ edition.workspace = true
 autotests = false
 
 [features]
-default = ["db"]
-# The `db` feature pulls in the pooled-database surface. It is default-on so
-# existing consumers keep working; `--no-default-features` builds the pool /
-# batch / scope / queue primitives with zero database weight.
+default = ["net"]
+# Networked capability surface (`io::net`, `NetCapability` in the default
+# set). Default-on so existing consumers keep working; pure-compute users
+# opt out with `default-features = false`.
+net = ["dep:reqwest", "common-core/http"]
+# The `db` feature pulls in the pooled-database surface. It is opt-in so
+# non-DB consumers pay nothing for the database layer; `db` tests run via
+# `cargo test -p fluent-concurrency --features db` (see `tests/m5.rs`).
 db = ["dep:fluent-db", "fluent-db/sqlite"]
 
 [dependencies]
@@ -21,8 +25,8 @@ serde_json = { workspace = true }
 bon = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-reqwest = { workspace = true }
-common-core = { path = "../common-core", features = ["http"] }
+reqwest = { workspace = true, optional = true }
+common-core = { path = "../common-core" }
 lru = { workspace = true }
 fastrand = { workspace = true }
 internment = { workspace = true, features = ["arc", "serde"] }

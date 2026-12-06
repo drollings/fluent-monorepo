@@ -19,7 +19,7 @@ use std::sync::{
 use common_core::sync::lock;
 use lru::LruCache;
 
-/// One in-flight load shared by concurrent misses on a key.
+/// One in-flight election shared by concurrent misses on a key.
 struct Inflight {
     notify: tokio::sync::Notify,
     published: AtomicBool,
@@ -34,48 +34,119 @@ impl Inflight {
     }
 }
 
-/// Removes the leader's entry on scope exit — normal return, error, and
-/// loader cancel alike — and wakes waiters so none strands. Removal is
-/// conditional on identity: a successor election that already replaced the
-/// entry is left alone.
-struct Retire<'t, K>
-where
-    K: Eq + Hash,
-{
-    table: &'t Mutex<HashMap<K, Arc<Inflight>>>,
-    key: K,
-    shared: Arc<Inflight>,
+/// Outcome of one miss election: exactly one caller per key becomes the
+/// leader; every other caller waits for the leader's terminal publication
+/// and then re-checks its own store (values are never shared through the
+/// election — an error or a cancelled leader just frees the next waiter to
+/// run its own compute).
+pub enum Election {
+    /// This caller won: compute, then drop the guard (normal return, error,
+    /// or cancel alike) to retire the election and wake waiters.
+    Leader(FlightGuard),
+    /// A leader retired (its guard dropped): re-check the store, then
+    /// `elect` again if still missing.
+    Waited,
 }
 
-impl<K> Drop for Retire<'_, K>
-where
-    K: Eq + Hash,
-{
+/// The leader's side of one election. Dropping retires the entry (normal
+/// return, error, and loader cancel alike) and wakes waiters so none
+/// strands. Removal is conditional on identity: a successor election that
+/// already replaced the entry is left alone. Type-erased over the key so
+/// elections stay spawn-safe without bound leakage.
+pub struct FlightGuard {
+    retire: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl Drop for FlightGuard {
     fn drop(&mut self) {
-        // Terminal publication first: a waiter that clones the slot after
-        // this store observes `published` and re-elects instead of parking
-        // on a notification that already fired. Then remove only the slot
-        // this election installed — a successor's entry is left alone — in
-        // one identity-checked map operation, and only then wake waiters so
-        // every woken waiter observes the removal.
-        self.shared.published.store(true, Ordering::Release);
-        {
-            let mut table = lock(self.table);
-            if table
-                .get(&self.key)
-                .is_some_and(|current| Arc::ptr_eq(current, &self.shared))
-            {
-                table.remove(&self.key);
-            }
+        if let Some(retire) = self.retire.take() {
+            retire();
         }
-        self.shared.notify.notify_waiters();
+    }
+}
+
+/// Value-free miss-coalescing election: concurrent callers for one key
+/// elect exactly one leader; the rest wait. No values live here — each
+/// cache composes this with its own store (the single source of truth for
+/// values, TTL, and invalidation), so election table and value table can
+/// never desync.
+pub struct Singleflight<K> {
+    table: Arc<Mutex<HashMap<K, Arc<Inflight>>>>,
+}
+
+impl<K> Singleflight<K> {
+    /// Empty election table.
+    pub fn new() -> Self {
+        Self {
+            table: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+}
+
+impl<K> Default for Singleflight<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<K> Singleflight<K>
+where
+    K: Clone + Eq + Hash + Send + 'static,
+{
+    /// Elect a leader for `key`, or wait for the current leader to retire.
+    ///
+    /// The winner computes and drops its [`FlightGuard`]; every loser gets
+    /// one [`Election::Waited`] after the leader retires and then re-checks
+    /// its store before electing again. The guard owns its table handle, so
+    /// elections are `'static` and spawn-safe.
+    pub async fn elect(&self, key: K) -> Election {
+        let shared = match lock(&self.table).entry(key.clone()) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let shared = Arc::new(Inflight::new());
+                entry.insert(Arc::clone(&shared));
+                // Retire on guard drop: terminal publication first (a waiter
+                // cloning the slot afterwards observes `published` and
+                // re-elects instead of parking on a fired notification),
+                // then identity-checked removal (a successor's entry is left
+                // alone), then wake — so every woken waiter observes removal.
+                let table = Arc::clone(&self.table);
+                let retire = move || {
+                    shared.published.store(true, Ordering::Release);
+                    {
+                        let mut table = lock(&table);
+                        if table
+                            .get(&key)
+                            .is_some_and(|current| Arc::ptr_eq(current, &shared))
+                        {
+                            table.remove(&key);
+                        }
+                    }
+                    shared.notify.notify_waiters();
+                };
+                return Election::Leader(FlightGuard {
+                    retire: Some(Box::new(retire)),
+                });
+            }
+            std::collections::hash_map::Entry::Occupied(entry) => Arc::clone(entry.get()),
+        };
+        // Loser: arm the wait before checking publication (anti-missed
+        // wakeup), then park until the leader retires. One wait per call —
+        // the caller re-checks its store and re-elects afterwards.
+        let notified = shared.notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if shared.published.load(Ordering::Acquire) {
+            return Election::Waited;
+        }
+        notified.await;
+        Election::Waited
     }
 }
 
 /// Bounded async LRU cache with singleflight miss coalescing.
 pub struct AsyncLoadCache<K, V, E> {
     inner: Mutex<LruCache<K, V>>,
-    inflight: Mutex<HashMap<K, Arc<Inflight>>>,
+    singleflight: Singleflight<K>,
     // `E` is only named in `get_or_compute`; hold it so the type has a
     // single owner for the error without a loader closure.
     _error: std::marker::PhantomData<E>,
@@ -83,7 +154,7 @@ pub struct AsyncLoadCache<K, V, E> {
 
 impl<K, V, E> AsyncLoadCache<K, V, E>
 where
-    K: Clone + Eq + Hash,
+    K: Clone + Eq + Hash + Send + 'static,
     V: Clone,
 {
     /// Create a bounded cache holding up to `capacity` entries.
@@ -94,7 +165,7 @@ where
         })?;
         Ok(Self {
             inner: Mutex::new(LruCache::new(cap)),
-            inflight: Mutex::new(HashMap::new()),
+            singleflight: Singleflight::new(),
             _error: std::marker::PhantomData,
         })
     }
@@ -150,7 +221,8 @@ where
 
     /// Status-reporting singleflight: the flag is `true` when the value came
     /// from the cache or a coalesced singleflight leader, `false` when this
-    /// caller's own `compute` future produced it.
+    /// caller's own `compute` future produced it. Elections run through the
+    /// shared [`Singleflight`] core; the LRU stays the single value store.
     pub async fn get_or_compute_with_status<Fut>(
         &self,
         key: K,
@@ -160,57 +232,29 @@ where
     where
         Fut: std::future::Future<Output = Result<V, E>> + Send,
     {
-        enum Election {
-            Leader(Arc<Inflight>),
-            Waiter(Arc<Inflight>),
-        }
         loop {
             if let Some(hit) = self.get(&key) {
                 return Ok((hit, true));
             }
-            let election = match lock(&self.inflight).entry(key.clone()) {
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    let shared = Arc::new(Inflight::new());
-                    entry.insert(Arc::clone(&shared));
-                    Election::Leader(shared)
-                }
-                std::collections::hash_map::Entry::Occupied(entry) => {
-                    Election::Waiter(Arc::clone(entry.get()))
-                }
-            };
-            let shared = match election {
-                Election::Waiter(shared) => {
-                    let notified = shared.notify.notified();
-                    tokio::pin!(notified);
-                    notified.as_mut().enable();
-                    if shared.published.load(Ordering::Acquire) {
-                        continue;
+            match self.singleflight.elect(key.clone()).await {
+                Election::Waited => {}
+                Election::Leader(_guard) => {
+                    // A staggered arrival may have populated the cache
+                    // between the outer miss and the election win: share it
+                    // instead of recomputing. The guard retires on scope
+                    // exit (value, error, or cancel alike).
+                    if let Some(hit) = self.get(&key) {
+                        return Ok((hit, true));
                     }
-                    notified.await;
-                    continue;
-                }
-                Election::Leader(shared) => shared,
-            };
-            let _retire = Retire {
-                table: &self.inflight,
-                key: key.clone(),
-                shared: Arc::clone(&shared),
-            };
-            if let Some(hit) = self.get(&key) {
-                shared.published.store(true, Ordering::Release);
-                return Ok((hit, true));
-            }
-            match compute.await {
-                Ok(value) => {
-                    if admit(&value) {
-                        self.insert(key, value.clone());
+                    match compute.await {
+                        Ok(value) => {
+                            if admit(&value) {
+                                self.insert(key, value.clone());
+                            }
+                            return Ok((value, false));
+                        }
+                        outcome => return outcome.map(|value| (value, false)),
                     }
-                    shared.published.store(true, Ordering::Release);
-                    return Ok((value, false));
-                }
-                outcome => {
-                    shared.published.store(true, Ordering::Release);
-                    return outcome.map(|value| (value, false));
                 }
             }
         }

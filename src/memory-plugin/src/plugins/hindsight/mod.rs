@@ -160,18 +160,18 @@ impl MemoryOps for HindsightMemory {
     }
 
     fn initialize(&mut self, _ctx: &MemoryInitContext) -> Result<(), MemoryError> {
-        if let Some(path) = &self.config.graph_path {
-            if path.exists() {
-                let data = common_core::io::read_to_string_err(path)
-                    .map_err(|e| MemoryError::InitFailed(e.to_string()))?;
-                let graph: KnowledgeGraph = serde_json::from_str(&data)
-                    .map_err(|e| MemoryError::InitFailed(e.to_string()))?;
-                tracing::info!(
-                    "loaded knowledge graph v{} from {}",
-                    graph.version,
-                    path.display()
-                );
-            }
+        if let Some(path) = &self.config.graph_path
+            && path.exists()
+        {
+            let data = common_core::io::read_to_string_err(path)
+                .map_err(|e| MemoryError::InitFailed(e.to_string()))?;
+            let graph: KnowledgeGraph = serde_json::from_str(&data)
+                .map_err(|e| MemoryError::InitFailed(e.to_string()))?;
+            tracing::info!(
+                "loaded knowledge graph v{} from {}",
+                graph.version,
+                path.display()
+            );
         }
         Ok(())
     }

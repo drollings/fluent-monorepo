@@ -12,6 +12,7 @@ pub use fluent_wvr::capability::{CapabilityError, check_capability};
 #[cfg(feature = "db")]
 pub mod db;
 pub mod fs;
+#[cfg(feature = "net")]
 pub mod net;
 
 #[cfg(test)]

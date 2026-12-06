@@ -7,7 +7,6 @@ autotests = false
 [dependencies]
 common-core = { path = "../common-core" }
 fluent-types = { path = "../types" }
-fluent-wvr = { path = "../fluent-wvr" }
 bitvec = { workspace = true }
 internment = { workspace = true, features = ["arc"] }
 thiserror = { workspace = true }
@@ -15,9 +14,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 bon = { workspace = true }
-
-[dev-dependencies]
-fluent-wvr-testutil = { path = "../fluent-wvr-testutil" }
 
 [lints]
 workspace = true

@@ -273,19 +273,14 @@ async fn parked_submit_rejected_when_drain_starts() {
     let release = Arc::new(tokio::sync::Notify::new());
     let s = Arc::clone(&started);
     let r = Arc::clone(&release);
-    let pool = Arc::new(CreditGatedPool::new(
-        runtime(),
-        1,
-        8,
-        move |_: usize| {
-            let s = Arc::clone(&s);
-            let r = Arc::clone(&r);
-            async move {
-                s.notify_one();
-                r.notified().await;
-            }
-        },
-    ));
+    let pool = Arc::new(CreditGatedPool::new(runtime(), 1, 8, move |_: usize| {
+        let s = Arc::clone(&s);
+        let r = Arc::clone(&r);
+        async move {
+            s.notify_one();
+            r.notified().await;
+        }
+    }));
     pool.submit(0).await.expect("first submit consumes credit");
     started.notified().await; // job running, credit exhausted
     let p = Arc::clone(&pool);

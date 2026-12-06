@@ -33,6 +33,7 @@ use crate::decision::{Decision, DecisionError};
 ///     state: "s".to_string(),
 ///     question: "q?".to_string(),
 ///     prompt: "s q?".to_string(),
+///     instructions: "s q?".to_string(),
 ///     question_id: "id".to_string(),
 ///     version: 1,
 ///     model: "m".to_string(),
@@ -47,13 +48,18 @@ use crate::decision::{Decision, DecisionError};
 /// };
 /// assert_eq!(input.key().len(), 64);
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, bon::Builder)]
 pub struct CacheKeyInput {
     pub state: String,
     pub question: String,
     /// Rendered prompt (for cache use: after the transport's redaction).
     /// Binds the template and the exact model-facing text.
     pub prompt: String,
+    /// Rendered instructions (for cache use: after the transport's
+    /// redaction). Native endpoints discriminate on this, so two requests
+    /// differing only here must never share a slot.
+    #[builder(default)]
+    pub instructions: String,
     pub question_id: String,
     pub version: u64,
     pub model: String,
@@ -98,6 +104,7 @@ impl CacheKeyInput {
             self.state.as_bytes(),
             self.question.as_bytes(),
             self.prompt.as_bytes(),
+            self.instructions.as_bytes(),
             self.question_id.as_bytes(),
             extras_json.as_bytes(),
             self.endpoint.as_bytes(),

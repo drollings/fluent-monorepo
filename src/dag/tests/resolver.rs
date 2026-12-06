@@ -1316,8 +1316,16 @@ fn narrow_one_keeps_loser_for_uncontested_capability() {
         );
     }
     let pos = |name: &str| plan.target_names.iter().position(|n| n == name).unwrap();
-    assert!(pos("p1") < pos("app"), "p1 orders c1: {:?}", plan.target_names);
-    assert!(pos("p2") < pos("mid"), "p2 orders c2: {:?}", plan.target_names);
+    assert!(
+        pos("p1") < pos("app"),
+        "p1 orders c1: {:?}",
+        plan.target_names
+    );
+    assert!(
+        pos("p2") < pos("mid"),
+        "p2 orders c2: {:?}",
+        plan.target_names
+    );
 }
 
 #[test]

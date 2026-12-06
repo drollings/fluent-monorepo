@@ -1,8 +1,9 @@
-//! fluent-dag: DAG executor with resolver, middleware, adapter, and work unit
-//! abstractions. Orchestrates dependency-driven workflow execution.
+//! fluent-dag: pure dependency graphs, topological sorting,
+//! capability-narrowing resolution, hierarchy closure, and checkpointed step
+//! graphs. This crate is intentionally free of async and control-plane
+//! dependencies; workflow middleware lives in `fluent-wvr`.
 #![forbid(unsafe_code)]
 
-pub mod adapter;
 pub mod checkpointed;
 pub(crate) mod closure;
 pub mod dep_graph;
@@ -13,7 +14,6 @@ pub mod resolver;
 pub mod target;
 pub mod type_inference;
 pub mod version;
-pub mod wvr;
 pub mod yamake_loader;
 
 #[cfg(test)]

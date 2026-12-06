@@ -85,7 +85,7 @@ pub struct ContentNodeStore {
     /// before. `Mutex` for interior mutability so it can be attached after the
     /// store is `Arc`-shared. The bounded channel (not an unbounded one) is the
     /// memory bound for a burst of writes faster than the worker can derive.
-    tier_events: Mutex<Option<tokio::sync::mpsc::Sender<NodeId>>>,
+    tier_events: Mutex<Option<fluent_concurrency::feed_worker::FeedSender<NodeId>>>,
     /// Optional spacy pipeline for the spacy overlay (`annotation`). `None`
     /// (the default) is fail-open: `annotation_for` returns `Ok(None)`.
     overlay_pipeline: Mutex<Option<Arc<spacy_rs::NlpPipeline>>>,
@@ -98,7 +98,7 @@ pub struct ContentNodeStore {
     /// Optional overlay-event feed: a sender the background
     /// `OverlayWorker` drains to derive the three overlays in parallel. `None`
     /// (the default) leaves today's behavior.
-    overlay_events: Mutex<Option<tokio::sync::mpsc::Sender<NodeId>>>,
+    overlay_events: Mutex<Option<fluent_concurrency::feed_worker::FeedSender<NodeId>>>,
     /// Nodes still missing at least one overlay — maintained incrementally
     /// (insert on write, remove on successful derive) so boot backfill and
     /// enqueue checks are O(pending) not O(N) (Plan B F1).
@@ -230,7 +230,7 @@ impl ContentNodeStore {
     /// (`insert_node`, `record_result`) enqueue any node whose LOD4/LOD5 is
     /// empty so the background `LedgerTierWorker` can fill them. A store with
     /// no sender keeps today's behavior (opt-in).
-    pub fn set_tier_events(&self, sender: tokio::sync::mpsc::Sender<NodeId>) {
+    pub fn set_tier_events(&self, sender: fluent_concurrency::feed_worker::FeedSender<NodeId>) {
         *lock(&self.tier_events) = Some(sender);
     }
 
@@ -256,7 +256,7 @@ impl ContentNodeStore {
     /// enqueue any node missing an overlay so the background `OverlayWorker`
     /// can derive the three overlays in parallel. A store with no sender keeps
     /// today's behavior (opt-in).
-    pub fn set_overlay_events(&self, sender: tokio::sync::mpsc::Sender<NodeId>) {
+    pub fn set_overlay_events(&self, sender: fluent_concurrency::feed_worker::FeedSender<NodeId>) {
         *lock(&self.overlay_events) = Some(sender);
     }
 

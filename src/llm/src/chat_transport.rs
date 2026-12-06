@@ -8,35 +8,40 @@
 
 use std::sync::Arc;
 
+use crate::client::ClientCore;
 use crate::protocol::{ChatMessage, LlmConfig, LlmError, LlmRequestQueue};
 
 use crate::client::transport::merge_extra_params;
 use crate::client::{ChatBackend, block_on, chat_complete_http_async};
 
-/// Sends chat completions: direct HTTP or through a worker-pool queue.
+/// Sends chat completions: shared endpoint/model/config core plus an
+/// optional worker-pool queue, and the single send-and-parse path
+/// (direct HTTP or queued) with its sync adapters.
 #[derive(Clone)]
 pub struct ChatTransport {
-    /// Trimmed chat-completions base URL (no trailing `/`).
-    pub api_base: String,
-    /// Model name sent on every request.
-    pub model: String,
-    /// Resolved config (think flag, timeout, extra body params, ...).
-    pub config: LlmConfig,
+    /// Shared endpoint/model/config (same allocation as the paired
+    /// [`Decider`](crate::decider::Decider)).
+    core: Arc<ClientCore>,
     /// Optional worker pool; `None` sends directly over HTTP.
     pub queue: Option<Arc<LlmRequestQueue>>,
 }
 
 impl ChatTransport {
+    /// Share an existing core (used by [`LlmClient`](crate::client::LlmClient)
+    /// so both halves read one allocation).
+    pub(crate) fn from_core(core: Arc<ClientCore>, queue: Option<Arc<LlmRequestQueue>>) -> Self {
+        Self { core, queue }
+    }
+
+    /// The shared core (used to pair a [`Decider`](crate::decider::Decider)).
+    pub(crate) fn shared_core(&self) -> Arc<ClientCore> {
+        Arc::clone(&self.core)
+    }
+
     #[must_use]
     pub fn new(api_base: &str, model: &str) -> Self {
-        let config = LlmConfig::new()
-            .api_url(api_base.to_string())
-            .model(model.to_string())
-            .build();
         Self {
-            api_base: api_base.trim_end_matches('/').to_string(),
-            model: model.to_string(),
-            config,
+            core: ClientCore::new(api_base, model),
             queue: None,
         }
     }
@@ -45,34 +50,33 @@ impl ChatTransport {
     /// resolved `LlmConfig` (think flag, debug, show_prompts, timeout).
     #[must_use]
     pub fn with_queue_and_config(queue: Arc<LlmRequestQueue>, config: LlmConfig) -> Self {
-        let api_base = config.api_url.trim_end_matches('/').to_string();
-        let model = config.model.clone();
         Self {
-            api_base,
-            model,
-            config,
+            core: ClientCore::from_config(config),
             queue: Some(queue),
         }
     }
 
     #[must_use]
     pub fn with_config(config: LlmConfig) -> Self {
-        let api_base = config.api_url.trim_end_matches('/').to_string();
-        let model = config.model.clone();
         Self {
-            api_base,
-            model,
-            config,
+            core: ClientCore::from_config(config),
             queue: None,
         }
     }
 
-    pub fn model(&self) -> &str {
-        &self.model
+    /// Trimmed chat-completions base URL (shared with the decide half).
+    pub fn api_base(&self) -> &str {
+        &self.core.api_base
     }
 
+    /// Model name sent on every request (shared with the decide half).
+    pub fn model(&self) -> &str {
+        &self.core.model
+    }
+
+    /// Resolved config (shared with the decide half).
     pub fn config(&self) -> &LlmConfig {
-        &self.config
+        &self.core.config
     }
 
     /// Native async chat completion. Uses the caller's tokio runtime and a
@@ -108,10 +112,10 @@ impl ChatTransport {
         messages: &[ChatMessage],
         extras: Option<&serde_json::Value>,
     ) -> Result<String, LlmError> {
-        let merged = merge_extra_params(self.config.extra_body_params.as_ref(), extras);
+        let merged = merge_extra_params(self.core.config.extra_body_params.as_ref(), extras);
         match &self.queue {
             Some(q) => {
-                let mut config = self.config.clone();
+                let mut config = self.core.config.clone();
                 config.extra_body_params = merged;
                 let task = crate::protocol::LlmTask {
                     messages: messages.to_vec(),
@@ -121,14 +125,14 @@ impl ChatTransport {
             }
             None => {
                 chat_complete_http_async(
-                    &self.api_base,
+                    &self.core.api_base,
                     messages,
-                    &self.model,
-                    self.config.think,
-                    self.config.timeout,
+                    &self.core.model,
+                    self.core.config.think,
+                    self.core.config.timeout,
                     merged.as_ref(),
-                    self.config.debug,
-                    self.config.show_prompts,
+                    self.core.config.debug,
+                    self.core.config.show_prompts,
                 )
                 .await
             }

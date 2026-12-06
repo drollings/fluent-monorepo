@@ -37,10 +37,10 @@ pub use cache::{
 };
 // Deprecated shims (migration pending): re-exported with an explicit
 // allow so the deprecation fires at downstream use sites, not here.
-#[allow(deprecated)]
-pub use cache::{EmbeddingContentKey, ModelRequestKey};
 #[cfg(feature = "async-runtime")]
 pub use cache::evict_until_fit;
+#[allow(deprecated)]
+pub use cache::{EmbeddingContentKey, ModelRequestKey};
 
 #[cfg(feature = "fs")]
 pub mod config;
@@ -108,19 +108,18 @@ pub use path::{
     normalize_std_path, parent_lexical,
 };
 pub use registry::{ConcurrentRegistry, KeyedRegistry};
-pub use retry::{
-    PollResult, Retryable, backoff_ms, capped_backoff_ms, capped_exp_backoff_ms,
-};
 #[cfg(feature = "async-runtime")]
 pub use retry::PollWithBackoff;
+pub use retry::{PollResult, Retryable, backoff_ms, capped_backoff_ms, capped_exp_backoff_ms};
 #[cfg(feature = "async-runtime")]
 pub use retry::{retry_async, retry_async_with_sleep, retry_with_retryable};
 #[cfg(feature = "async-runtime")]
 pub mod runtime;
 #[cfg(feature = "async-runtime")]
-pub use runtime::{
-    BridgeError, block_on, block_on_blocking_thread, block_on_checked, block_on_shared,
-};
+#[allow(deprecated)]
+pub use runtime::block_on_shared;
+#[cfg(feature = "async-runtime")]
+pub use runtime::{BridgeError, block_on, block_on_blocking_thread, block_on_checked};
 pub use shell::{CommandOutput, run_capture, run_command, run_shell_capture, shell_cmd};
 pub use sort::{dedup_sorted, sorted_by_vec, sorted_vec};
 pub use string::{

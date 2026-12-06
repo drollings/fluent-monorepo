@@ -60,13 +60,14 @@ pub mod stream;
 /// Per-thread resource reuse.
 pub mod thread_resource;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-/// Returns a new `Arc<dyn WvrRuntime>` wrapping the production Tokio runtime.
+/// Returns the shared `Arc<dyn WvrRuntime>` wrapping the production Tokio runtime.
 ///
 /// Prefer this seam over `tokio::spawn` so tests can substitute a fake.
 pub fn tokio_runtime() -> Arc<dyn fluent_wvr::WvrRuntime> {
-    Arc::new(runtime::tokio::TokioRuntime)
+    static SINGLETON: OnceLock<Arc<dyn fluent_wvr::WvrRuntime>> = OnceLock::new();
+    Arc::clone(SINGLETON.get_or_init(|| Arc::new(runtime::tokio::TokioRuntime)))
 }
 #[cfg(test)]
 #[path = "../tests/mod.rs"]

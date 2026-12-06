@@ -122,10 +122,6 @@ fn explicit_boundary_without_handle_is_rejected() {
 fn bridge_root_reexports_resolve() {
     let v: usize = common_core::block_on(async { 7 });
     assert_eq!(v, 7);
-    let v: usize = std::thread::spawn(|| common_core::block_on_shared(async { 8 }))
-        .join()
-        .expect("thread");
-    assert_eq!(v, 8);
     let v: Result<usize, common_core::BridgeError> =
         std::thread::spawn(|| common_core::block_on_checked(async { 9 }))
             .join()
@@ -136,5 +132,72 @@ fn bridge_root_reexports_resolve() {
         block_on_checked(async { 10 }).expect("prelude checked")
     };
     assert_eq!(prelude_v, 10);
-    let _ = common_core::block_on_blocking_thread as fn(std::future::Ready<()>) -> Result<(), common_core::BridgeError>;
+    let _ = common_core::block_on_blocking_thread
+        as fn(std::future::Ready<()>) -> Result<(), common_core::BridgeError>;
+}
+
+#[test]
+fn block_on_concurrent_runtime_less_callers_share_multi_thread_runtime() {
+    // Two runtime-less OS threads bridging at once must land on the shared
+    // multi-thread runtime (not a single-threaded fallback): the flavor
+    // observed inside each bridged future proves which runtime drove it.
+    // A barrier starts both bridges together so they coexist in time.
+    use std::sync::Barrier;
+    let barrier = Arc::new(Barrier::new(2));
+    let handles: Vec<_> = (0..2)
+        .map(|_| {
+            let gate = Arc::clone(&barrier);
+            std::thread::spawn(move || {
+                gate.wait();
+                block_on(async {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    tokio::runtime::Handle::try_current()
+                        .expect("bridge must run on a runtime")
+                        .runtime_flavor()
+                })
+            })
+        })
+        .collect();
+    let flavors: Vec<_> = handles
+        .into_iter()
+        .map(|h| h.join().expect("thread must not panic"))
+        .collect();
+    assert!(
+        flavors
+            .iter()
+            .all(|f| *f == tokio::runtime::RuntimeFlavor::MultiThread),
+        "runtime-less bridges must share the multi-thread runtime, got {flavors:?}"
+    );
+}
+
+#[test]
+fn block_on_supports_not_send_futures() {
+    // `Handle::block_on` drives the root future on the calling thread, so
+    // `!Send` futures (e.g. holding `Rc`) run under `block_on`.
+    let value = std::thread::spawn(|| {
+        let cell = std::rc::Rc::new(std::cell::RefCell::new(40));
+        block_on(async move { *cell.borrow() + 2 })
+    })
+    .join()
+    .expect("thread must not panic");
+    assert_eq!(value, 42);
+}
+
+#[test]
+fn deprecated_shared_bridge_delegates_to_block_on() {
+    // The deprecated alias stays a 1-line delegate: runtime-less callers
+    // complete, and multi-thread in-runtime callers drive via
+    // `block_in_place` instead of panicking on the shared handle.
+    #![allow(deprecated)]
+    let value = std::thread::spawn(|| common_core::block_on_shared(async { 40 + 2 }))
+        .join()
+        .expect("thread must not panic");
+    assert_eq!(value, 42);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deprecated_shared_bridge_accepts_multi_thread_worker() {
+    #![allow(deprecated)]
+    let value = common_core::block_on_shared(async { 40 + 2 });
+    assert_eq!(value, 42);
 }

@@ -124,20 +124,10 @@ impl CloseWaker {
         self.space_notify.notify_waiters();
     }
 
-    /// Advance the wake epoch, saturating instead of wrapping so an epoch
-    /// never repeats while a waiter may still hold the old one.
+    /// Advance the wake epoch. Wrapping is unreachable in practice (2^64
+    /// wakes), so a plain increment replaces the old saturating CAS loop.
     fn bump_generation(&self) {
-        let mut epoch = self.generation.load(Ordering::SeqCst);
-        loop {
-            let next = epoch.saturating_add(1);
-            match self
-                .generation
-                .compare_exchange(epoch, next, Ordering::SeqCst, Ordering::SeqCst)
-            {
-                Ok(_) => break,
-                Err(actual) => epoch = actual,
-            }
-        }
+        self.generation.fetch_add(1, Ordering::SeqCst);
     }
 }
 

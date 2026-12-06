@@ -1,29 +1,129 @@
 //! Ladder composition: sanitize → deterministic rule → cache → model → static fallback.
 //!
-//! Single entry point: [`decide`] with a [`Supervision`] policy. The
-//! unsupervised path walks the canonical async
-//! [`first_accept_in_order`](fluent_wvr::ladder::first_accept_in_order)
-//! over [`Rung::walk`](crate::decision::rungs::Rung::walk) (plan-ordered,
-//! never a hard-coded array); the supervised path runs the phased
-//! supervised waves. Both send the model rung through the shared
-//! [`ModelRung::send`](crate::decision::rungs::ModelRung::send), so
-//! breaker/cache/record semantics live in one function.
-//!
+//! Single entry point: [`decide`]. The walk runs the five rungs in fixed
+//! order through [`first_accept_in_order`](fluent_wvr::ladder::first_accept_in_order):
 //! `Ok(Some)` wins, `Ok(None)` skips, `Err` continues unless the stop
 //! predicate says terminal. `Unavailable` is a skip-to-fallback signal,
 //! never a label; `Rejected` and `Decode` are terminal — including a
-//! sanitize refusal, which gates before the rule rung.
+//! sanitize refusal, which gates before the rule rung. Both the single
+//! walk and [`decide_batch_with_ladder`] send the model rung through the
+//! shared [`send_model`] helper, so breaker/cache/record semantics live
+//! in one function.
+//!
+//! The sanitize rung is an inline `transport.prepare` call feeding the
+//! model factory, never a component: the walk stays a direct async walk
+//! over a fixed rung array with no graph plan and no supervised waves.
 
 use std::future::Future;
 
-use crate::decision::dag::ladder_plan;
-use crate::decision::rungs::{LadderInputs, ModelRung, Rung, Supervision, is_terminal_error};
 use crate::decision::{
     DecideBackend, DecideRequest, Decision, DecisionBreaker, DecisionCache, DecisionError,
     DecisionTransport,
 };
 
-/// Run the full chain under `supervision`.
+/// Fixed ladder rungs in walk order (private vocabulary: callers name
+/// outcomes via [`BatchRung`], never rung positions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LadderRung {
+    Sanitize,
+    Rule,
+    Cache,
+    Model,
+    Fallback,
+}
+
+/// Canonical walk order: sanitize → rule → cache → model → fallback.
+const WALK: [LadderRung; 5] = [
+    LadderRung::Sanitize,
+    LadderRung::Rule,
+    LadderRung::Cache,
+    LadderRung::Model,
+    LadderRung::Fallback,
+];
+
+/// Terminal error predicate shared by the walk and the batch path: only
+/// transport failure (`Unavailable`) skips to fallback. Permanent
+/// rejections and undecodable model output are task-value terminal — a
+/// `Decode` that fell through would launder an unmeasured answer as a
+/// confident fallback trigger.
+fn is_terminal_error(error: &DecisionError) -> bool {
+    !matches!(error, DecisionError::Unavailable(_))
+}
+
+/// All owned inputs a ladder walk consumes ([`LadderInputs`] bundles them
+/// so the walk has one signature). Borrowed gates (`cache`, `breaker`,
+/// `transport`) are shared by reference; owned payloads move through the
+/// rungs without per-rung clones.
+pub struct LadderInputs<'a> {
+    /// Deterministic verdict that wins before any other rung.
+    pub rule: Option<Decision>,
+    /// Bounded decision cache for the cache rung + model insert.
+    pub cache: &'a DecisionCache,
+    /// Cache key for lookup/insert.
+    pub key: String,
+    /// Whether the cache rung runs and model wins populate it.
+    pub cacheable: bool,
+    /// Consecutive-failure breaker gating the model send.
+    pub breaker: &'a DecisionBreaker,
+    /// Redaction/remote gate for the sanitize rung.
+    pub transport: &'a DecisionTransport,
+    /// Endpoint base URL for the sanitize gate.
+    pub base_url: &'a str,
+    /// Model name for the sanitize gate.
+    pub model_name: &'a str,
+    /// Raw prompt; the sanitize rung consumes it, the model rung receives
+    /// only the redacted text.
+    pub prompt: String,
+    /// Static decision closing the walk.
+    pub fallback: Decision,
+}
+
+/// Model rung send with shared breaker/cache/record semantics: a tripped
+/// breaker short-circuits without sending; a success records success and
+/// populates the cache unless degraded or non-cacheable; `Unavailable`
+/// records a transport failure and stays a skip-to-fallback signal;
+/// `Rejected`/`Decode` record permanent and stay terminal. A dropped
+/// (canceled) send releases the trial via the guard without counting a
+/// failure.
+async fn send_model<MF, Fut>(
+    breaker: &DecisionBreaker,
+    cache: &DecisionCache,
+    key: &str,
+    cacheable: bool,
+    factory: MF,
+    redacted: String,
+) -> Result<Decision, DecisionError>
+where
+    MF: FnOnce(String) -> Fut + Send,
+    Fut: Future<Output = Result<Decision, DecisionError>> + Send,
+{
+    let trial = breaker.acquire_trial()?;
+    match factory(redacted).await {
+        Ok(decision) => {
+            trial.record_success();
+            // Degraded successes answer once but never populate the
+            // cache (mirrors `DecisionCache::get_or_decide`).
+            if cacheable && !decision.degraded {
+                cache.insert(key.to_string(), decision.clone());
+            }
+            Ok(decision)
+        }
+        Err(DecisionError::Unavailable(detail)) => {
+            trial.record_transport_failure();
+            Err(DecisionError::Unavailable(detail))
+        }
+        Err(DecisionError::Rejected(detail)) => {
+            trial.record_permanent();
+            Err(DecisionError::Rejected(detail))
+        }
+        Err(DecisionError::Decode(detail)) => {
+            trial.record_permanent();
+            Err(DecisionError::Decode(detail))
+        }
+    }
+}
+
+/// Run the full chain: sanitize → rule → cache → model → fallback.
 ///
 /// `model` is a lazy factory so a rule/cache win never constructs the
 /// send future. A model success populates `cache` under `key` when
@@ -31,7 +131,7 @@ use crate::decision::{
 ///
 /// ```rust
 /// use fluent_llm::client::block_on;
-/// use fluent_llm::decision::{decide, LadderInputs, Supervision, Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport};
+/// use fluent_llm::decision::{decide, LadderInputs, Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport};
 ///
 /// let rule = Decision::from_distribution(
 ///     "RULE",
@@ -63,7 +163,6 @@ use crate::decision::{
 ///         )
 ///         .expect("fallback"),
 ///     },
-///     Supervision::Supervised,
 ///     |redacted| async move {
 ///         assert_eq!(redacted, "hello");
 ///         Err::<Decision, _>(DecisionError::Unavailable("down".to_string()))
@@ -72,46 +171,11 @@ use crate::decision::{
 /// .expect("ladder");
 /// assert_eq!(out.label, "RULE");
 /// ```
-pub async fn decide<MF, Fut>(
-    inputs: LadderInputs<'_>,
-    supervision: Supervision,
-    model: MF,
-) -> Result<Decision, DecisionError>
+pub async fn decide<MF, Fut>(inputs: LadderInputs<'_>, model: MF) -> Result<Decision, DecisionError>
 where
     MF: FnOnce(String) -> Fut + Send,
     Fut: Future<Output = Result<Decision, DecisionError>> + Send,
 {
-    match supervision {
-        Supervision::Unsupervised => decide_unsupervised(inputs, model).await,
-        Supervision::Supervised => super::supervised_ladder::decide_supervised(inputs, model).await,
-    }
-}
-
-/// Unsupervised walk: the canonical async `first_accept_in_order` over
-/// [`Rung::walk`] — any rung reorder must go through
-/// `decision::dag::ladder_plan` (single home for the chain topology).
-async fn decide_unsupervised<MF, Fut>(
-    inputs: LadderInputs<'_>,
-    model: MF,
-) -> Result<Decision, DecisionError>
-where
-    MF: FnOnce(String) -> Fut + Send,
-    Fut: Future<Output = Result<Decision, DecisionError>> + Send,
-{
-    // The walk order rides the DAG plan: positions resolve through
-    // `ExecutionPlan::order`, so this asserts the resolved rung walk,
-    // not a parallel hard-coded array.
-    let plan = ladder_plan();
-    debug_assert!(
-        Rung::walk(&plan).eq([
-            Rung::Sanitize,
-            Rung::Rule,
-            Rung::Cache,
-            Rung::Model,
-            Rung::Fallback
-        ]),
-        "ladder walk order drifted from ExecutionPlan",
-    );
     // Owned rung payloads move into the walk (no per-rung clone): the rule
     // fires once on its rung, the fallback once on its rung, the factory
     // once on the model rung, the prompt once on the sanitize rung (whose
@@ -137,26 +201,20 @@ where
     // Hoisted borrow: both the model rung and the cache arm share one
     // `&str` so the walk closures capture `Copy` references, never `key`.
     let cache_key = key.as_str();
-    let model_rung = ModelRung {
-        cache,
-        key: cache_key,
-        cacheable,
-        breaker,
-    };
     let outcome = fluent_wvr::ladder::first_accept_in_order(
-        Rung::walk(&plan),
+        WALK,
         |rung| {
-            let rule = if rung == Rung::Rule {
+            let rule = if rung == LadderRung::Rule {
                 rule.take()
             } else {
                 None
             };
-            let fallback = if rung == Rung::Fallback {
+            let fallback = if rung == LadderRung::Fallback {
                 fallback.take()
             } else {
                 None
             };
-            let factory = if rung == Rung::Model {
+            let factory = if rung == LadderRung::Model {
                 model.take()
             } else {
                 None
@@ -164,7 +222,7 @@ where
             // The sanitize gate is synchronous: redact now, stash the text
             // for the model rung; a refusal becomes this rung's error, and
             // the stop predicate below keeps it terminal.
-            let sanitized: Option<Result<(), DecisionError>> = if rung == Rung::Sanitize {
+            let sanitized: Option<Result<(), DecisionError>> = if rung == LadderRung::Sanitize {
                 if let Some(text) = prompt.take() {
                     match transport.prepare(base_url, model_name, text) {
                         Ok(prepared) => {
@@ -181,14 +239,14 @@ where
                 None
             };
             // The model rung sends the sanitized text, never the raw prompt.
-            let send_text: Option<String> = if rung == Rung::Model {
+            let send_text: Option<String> = if rung == LadderRung::Model {
                 redacted.take()
             } else {
                 None
             };
             async move {
                 match rung {
-                    Rung::Sanitize => {
+                    LadderRung::Sanitize => {
                         if let Some(result) = sanitized {
                             result.map(|()| None)
                         } else {
@@ -196,19 +254,19 @@ where
                             Ok(None)
                         }
                     }
-                    Rung::Rule => Ok(rule.map(|d| {
+                    LadderRung::Rule => Ok(rule.map(|d| {
                         let mut hit = d;
                         hit.cached = false;
                         hit
                     })),
-                    Rung::Cache => {
+                    LadderRung::Cache => {
                         if cacheable {
                             Ok(cache.get(cache_key))
                         } else {
                             Ok(None)
                         }
                     }
-                    Rung::Model => {
+                    LadderRung::Model => {
                         let Some(factory) = factory else {
                             debug_assert!(false, "model rung runs once");
                             return Ok(None);
@@ -217,9 +275,11 @@ where
                             debug_assert!(false, "sanitize rung must run before model");
                             return Ok(None);
                         };
-                        model_rung.send(factory, text).await.map(Some)
+                        send_model(breaker, cache, cache_key, cacheable, factory, text)
+                            .await
+                            .map(Some)
                     }
-                    Rung::Fallback => {
+                    LadderRung::Fallback => {
                         let Some(fallback) = fallback else {
                             debug_assert!(false, "fallback rung runs once");
                             return Ok(None);
@@ -229,7 +289,7 @@ where
                 }
             }
         },
-        |error: &DecisionError| is_terminal_error(error),
+        is_terminal_error,
     )
     .await;
     match outcome {
@@ -239,98 +299,6 @@ where
         Ok(None) => unreachable!("fallback rung always yields a decision"),
         Err(error) => Err(error),
     }
-}
-
-/// Run the full chain with a sanitize rung first (local-only delegate;
-/// canonical path is [`decide`] with [`Supervision::Supervised`]).
-///
-/// Backward-compatible shim: local-only transport over loopback always
-/// passes prompts through byte-identical, so the sanitize rung below is
-/// a no-op skip and the walk matches the pre-sanitize behavior exactly.
-/// New code must call [`decide`] directly; this shim exists for external
-/// callers and doctests only.
-#[deprecated(note = "use `decide()` with `Supervision::Unsupervised`")]
-pub async fn decide_with_ladder<MF, Fut>(
-    rule: Option<Decision>,
-    cache: &DecisionCache,
-    key: String,
-    cacheable: bool,
-    breaker: &DecisionBreaker,
-    model: MF,
-    fallback: Decision,
-) -> Result<Decision, DecisionError>
-where
-    MF: FnOnce() -> Fut + Send,
-    Fut: Future<Output = Result<Decision, DecisionError>> + Send,
-{
-    // Backward-compatible shim: local-only transport over loopback always
-    // passes prompts through byte-identical, so the sanitize rung below is
-    // a no-op skip and the walk matches the pre-sanitize behavior exactly.
-    let transport = DecisionTransport::local_only();
-    decide(
-        LadderInputs {
-            rule,
-            cache,
-            key,
-            cacheable,
-            breaker,
-            transport: &transport,
-            base_url: "http://127.0.0.1",
-            model_name: "",
-            prompt: String::new(),
-            fallback,
-        },
-        Supervision::Unsupervised,
-        |_redacted: String| model(),
-    )
-    .await
-}
-
-/// Run the full chain with a sanitize rung first.
-///
-/// `transport`/`base_url`/`model_name` gate `prompt` before any other rung:
-/// the redacted text feeds the model factory, and a refusal (`Rejected`)
-/// is terminal — the walk never reaches rule, cache, model, or fallback.
-/// On success the sanitize rung skips with the redacted prompt stashed for
-/// the model rung; rule/cache/fallback behave as in [`decide`].
-///
-/// Prefer [`decide`] with [`Supervision::Supervised`]; this shim keeps the
-/// historical signature compiling for external callers.
-#[deprecated(note = "use `decide()` with `Supervision::Supervised`")]
-pub async fn decide_with_ladder_sanitized<MF, Fut>(
-    rule: Option<Decision>,
-    cache: &DecisionCache,
-    key: String,
-    cacheable: bool,
-    breaker: &DecisionBreaker,
-    transport: &DecisionTransport,
-    base_url: &str,
-    model_name: &str,
-    prompt: String,
-    model: MF,
-    fallback: Decision,
-) -> Result<Decision, DecisionError>
-where
-    MF: FnOnce(String) -> Fut + Send,
-    Fut: Future<Output = Result<Decision, DecisionError>> + Send,
-{
-    decide(
-        LadderInputs {
-            rule,
-            cache,
-            key,
-            cacheable,
-            breaker,
-            transport,
-            base_url,
-            model_name,
-            prompt,
-            fallback,
-        },
-        Supervision::Supervised,
-        model,
-    )
-    .await
 }
 
 /// Which rung served one row of [`decide_batch_with_ladder`].
@@ -361,15 +329,23 @@ pub struct BatchRungOutcome {
 /// ONE backend batch under a single RAII trial. Breaker accounting is
 /// exact (one record per batch call): any transport failure records a
 /// transport failure, else any permanent error records permanent, else
-/// success. Non-degraded judgments populate the cache under their
-/// `question_id` (empty ids skip the cache). A panicking backend releases
-/// the trial via drop instead of wedging half-open.
+/// success. Non-degraded judgments populate under the row's explicit cache
+/// key (`None` = non-cacheable). `question_id` is never a cache key — it
+/// stays the calibration-point name on every returned decision. A panicking
+/// backend releases the trial via drop instead of wedging half-open.
+///
+/// Cache identity rides `keys`, aligned with `requests` (`None` rows skip
+/// the cache entirely): rows sharing one `question_id` must still pass
+/// distinct keys, or they collide. Misses dispatch through
+/// `backend.decide_batch` as given — scrub requests through a `Decider`
+/// (or the `SyncJudge` twin) before calling.
 pub async fn decide_batch_with_ladder(
     rules: &[Option<Decision>],
     cache: &DecisionCache,
     breaker: &DecisionBreaker,
     backend: &dyn DecideBackend,
     requests: Vec<DecideRequest>,
+    keys: &[Option<String>],
 ) -> Vec<BatchRungOutcome> {
     let mut outcomes: Vec<Option<BatchRungOutcome>> = (0..requests.len()).map(|_| None).collect();
     let mut miss_positions: Vec<usize> = Vec::new();
@@ -382,8 +358,9 @@ pub async fn decide_batch_with_ladder(
             });
             continue;
         }
-        if !request.question_id.is_empty()
-            && let Some(hit) = cache.get(&request.question_id)
+        let key = keys.get(index).and_then(Option::as_ref);
+        if let Some(key) = key
+            && let Some(hit) = cache.get(key)
         {
             outcomes[index] = Some(BatchRungOutcome {
                 rung: BatchRung::Cache,
@@ -423,21 +400,32 @@ pub async fn decide_batch_with_ladder(
             .collect();
     };
     // Decision-point identity rides the request, not the backend reply:
-    // restore it per row (as `Decider` does) so cache keys and rung
-    // outcomes name the asked point, never an empty string.
+    // restore it per row (as `Decider` does) so rung outcomes name the
+    // asked point, never an empty string.
     let miss_ids: Vec<String> = miss_requests
         .iter()
         .map(|request| request.question_id.clone())
         .collect();
+    let miss_keys: Vec<Option<String>> = miss_positions
+        .iter()
+        .map(|&index| keys.get(index).and_then(Option::clone))
+        .collect();
     let batch = backend.decide_batch(miss_requests).await;
     let mut saw_unavailable = false;
     let mut saw_permanent = false;
-    for ((position, question_id), outcome) in miss_positions.into_iter().zip(miss_ids).zip(batch) {
+    for (((position, question_id), key), outcome) in miss_positions
+        .into_iter()
+        .zip(miss_ids)
+        .zip(miss_keys)
+        .zip(batch)
+    {
         match outcome {
             Ok(mut decision) => {
                 decision.question_id = question_id;
-                if !decision.degraded && !decision.question_id.is_empty() {
-                    cache.insert(decision.question_id.clone(), decision.clone());
+                if !decision.degraded
+                    && let Some(key) = key
+                {
+                    cache.insert(key, decision.clone());
                 }
                 outcomes[position] = Some(BatchRungOutcome {
                     rung: BatchRung::Judged,

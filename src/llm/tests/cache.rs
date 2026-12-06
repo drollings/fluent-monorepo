@@ -272,3 +272,106 @@ fn memory_backend_clear_survives_lru_pressure() {
     cache.set("gpt-4", r#"{"fresh":1}"#, serde_json::json!({"ok": true}));
     assert!(cache.get("gpt-4", r#"{"fresh":1}"#).is_some());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_misses_invoke_loader_exactly_once() {
+    // Ten concurrent misses on one key: the election runs the loader once
+    // and every caller observes the same persisted row.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cache = Arc::new(ResponseCache::in_memory(16, None).expect("capacity"));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..10 {
+        let cache = Arc::clone(&cache);
+        let calls = Arc::clone(&calls);
+        handles.push(tokio::spawn(async move {
+            cache
+                .get_or_load_async("m", r#"{"q":1}"#, CacheAdmission::AdmitAll, async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    Ok::<_, String>((serde_json::json!({"v": 1}), false))
+                })
+                .await
+        }));
+    }
+    let mut values = Vec::new();
+    for handle in handles {
+        values.push(handle.await.expect("join").expect("load"));
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "one elected loader per key"
+    );
+    assert!(
+        values.iter().all(|v| v.response_json["v"] == 1),
+        "every waiter shares the elected row"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn set_after_load_is_never_shadowed_by_stale_share() {
+    // The backend is the single source of truth: a `set` after a load
+    // wins every later read — no second table can resurrect the older row,
+    // even under LRU pressure that evicted nothing here.
+    let cache = ResponseCache::in_memory(2, None).expect("capacity");
+    let first = cache
+        .get_or_load_async("m", r#"{"q":1}"#, CacheAdmission::AdmitAll, async {
+            Ok::<_, String>((serde_json::json!({"v": "loaded"}), false))
+        })
+        .await
+        .expect("load");
+    assert_eq!(first.response_json["v"], "loaded");
+    cache.set("m", r#"{"q":1}"#, serde_json::json!({"v": "explicit"}));
+    // A later miss-coalescing read must serve the explicit row without
+    // running the loader (whose panic would prove a stale share won).
+    let hit = cache
+        .get_or_load_async("m", r#"{"q":1}"#, CacheAdmission::AdmitAll, async {
+            panic!("stale share must not trigger a load");
+            #[allow(unreachable_code)]
+            Ok::<_, String>((serde_json::json!({}), false))
+        })
+        .await
+        .expect("read");
+    assert_eq!(
+        hit.response_json["v"], "explicit",
+        "explicit set shadows the loaded row"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn evicted_row_forces_reload_instead_of_resurrection() {
+    // Capacity pressure evicts the backend row; the next coalescing read
+    // must run the loader (fresh value), never resurrect a share.
+    let cache = ResponseCache::in_memory(2, None).expect("capacity");
+    for (model, req, value) in [("m", r#"{"q":1}"#, "one"), ("m", r#"{"q":2}"#, "two")] {
+        cache
+            .get_or_load_async(model, req, CacheAdmission::AdmitAll, async move {
+                Ok::<_, String>((serde_json::json!({"v": value}), false))
+            })
+            .await
+            .expect("load");
+    }
+    // Pressure the backend past capacity with explicit sets; the loaded
+    // rows may evict. Either way the next read for q1 returns live data:
+    // a backend hit or a loader re-run — never a desynced share.
+    cache.set("m", r#"{"q":3}"#, serde_json::json!({"v": "three"}));
+    cache.set("m", r#"{"q":4}"#, serde_json::json!({"v": "four"}));
+    let reloaded = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reloaded_task = Arc::clone(&reloaded);
+    let hit = cache
+        .get_or_load_async("m", r#"{"q":1}"#, CacheAdmission::AdmitAll, async move {
+            reloaded_task.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok::<_, String>((serde_json::json!({"v": "one-fresh"}), false))
+        })
+        .await
+        .expect("read");
+    // The backend evicted the row under pressure; only a loader re-run
+    // (never a desynced share) can serve it.
+    assert_eq!(
+        hit.response_json["v"], "one-fresh",
+        "evicted row forces reload, got {:?}",
+        hit.response_json
+    );
+    assert_eq!(reloaded.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

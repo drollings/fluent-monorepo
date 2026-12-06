@@ -1,8 +1,6 @@
 //! Bounded close-wakes-waiters queue (`Queue`), owned by the `pool` module
 //! tree and re-exported through the `pool` facade.
 
-use std::sync::Arc;
-
 use super::traits::{CapacityError, PoolError};
 use crate::queue_core::{BoundedCloseQueue, FifoStorage};
 
@@ -34,7 +32,7 @@ use crate::queue_core::{BoundedCloseQueue, FifoStorage};
 /// # }
 /// ```
 pub struct Queue<T> {
-    inner: Arc<BoundedCloseQueue<T, FifoStorage<T>>>,
+    inner: BoundedCloseQueue<T, FifoStorage<T>>,
 }
 
 impl<T: Send + 'static> Queue<T> {
@@ -44,7 +42,7 @@ impl<T: Send + 'static> Queue<T> {
     /// from a blocked `push_wait` to a `pop`, hanging both sides.
     pub fn new(capacity: usize) -> Result<Self, CapacityError> {
         Ok(Self {
-            inner: Arc::new(BoundedCloseQueue::new(capacity, "queue")?),
+            inner: BoundedCloseQueue::new(capacity, "queue")?,
         })
     }
 

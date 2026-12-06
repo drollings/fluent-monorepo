@@ -2,8 +2,8 @@
 
 `forbid(unsafe_code)`. Crate `fluent-llm` (`src/llm/`). Boundary guard:
 `tests/no_domain_imports.rs` forbids imports of router/coral/guidance/types/
-dag/db/concept/rdf/spacy/vector-search/wasm_ipc (plus self-import `fluent_llm`). Live-AI tests are `#[ignore]` +
-`live-ai`-gated (`tests/live.rs`); hermetic suite never dials real endpoints.
+fluent-dag/db/concept/rdf/spacy/vector-search/wasm_ipc (plus self-import `fluent_llm`). Live-AI tests are `#[ignore]` +
+`live-ai`-gated (`tests/live.rs`); hermetic suite never dials real endpoints. `fluent-llm` has zero `fluent-dag` dependency: the ladder walks a fixed rung array directly.
 
 Consumers: `router`, `coral`, `knowledge`, `guidance`, `orator-*`,
 `fluent-onnx`, `spacy-rs` (see workspace `Cargo.toml` dependents).
@@ -28,12 +28,18 @@ This crate owns LLM policy and vocabulary only (`tokens` lives here, not in
   (thin `ResultPool` wrapper: `new/worker_count/submit/submit_with_abort`).
   Re-exported at crate root so `use fluent_llm::LlmConfig` keeps working.
 - `client.rs` — Primary caller entry point. `ChatBackend` trait
-  (`chat_complete/chat_complete_with_extras`); `LlmClient` (holds
-  `api_base/model/config/queue/decision_transport/decide_backend`;
-  constructors `new/with_queue/with_queue_and_config/with_config`;
+  (`chat_complete/chat_complete_with_extras`); `LlmClient` (facade over
+  `chat: ChatTransport` + `decider: Decider`, both halves sharing one
+  `Arc<ClientCore>` endpoint/model/config allocation so chat and decide
+  cannot drift; `LlmClient::model()/config()` read the decide half;
+  constructors `new/deciding/deciding_with_transport/with_config/
+  with_queue_and_config` keep their signatures, `decider.decide_backend`
+  stays directly mutable);
   `chat_complete_async/chat_complete_with_extras_async` + sync twins via
   `block_on`; `decide_async/decide_prompt/decide_request/
-  decide_batch_requests/probe_decision_support`). Free functions:
+  decide_batch_requests/probe_decision_support`). `ChatTransport` and
+  `Decider` expose `api_base()/model()/config()` accessors over the
+  shared core. Free functions:
   `block_on`, `chat_complete_http_async/chat_complete_http`.
   Transport internals live in `client/transport.rs` (`post_chat_json_async`,
   `chat_complete_http_inner_async`, `merge_extra_params` — all `pub(crate)`);
@@ -186,37 +192,48 @@ Facade `decision/mod.rs` re-exports all submodules.
   decide_noul_verdict/noul_p_yes/score_moment/ScoreMoment` (degraded caps
   `Act→Review`).
 - `decision/backend.rs` — `DecisionOption`; `DecideRequest` (owned `'static`,
-  `timeout: Duration`, `question_id` decision-point identity);
+  `timeout: Duration`, `question_id` decision-point identity,
+  `instructions` native wire text, `redacted_policy: Option<u64>` carrying
+  the scrubbing policy id — never a bare `bool`);
   `BatchFuture`; `DecideBackend` trait (`decide/decide_batch`, default batch
-  is sequential fan-out — override for speed); `ScriptedDecideBackend`
-  (hermetic double, errors on exhaustion). A batch whose output length does
+  is sequential fan-out — override for speed, `probe` for capability
+  (`Unreachable` maps to `Err(Unavailable)`, never hijack-positive));
+  `ScriptedDecideBackend` (hermetic double, errors on exhaustion). A batch whose output length does
   not match the request count fails every sent request closed, never panics.
 - `decision/transport.rs` — Safety rails. `RedactHook/AuditSink` (`Arc<dyn
   Fn>`); `anonymize_hook`; `DecisionProbe (logprobs/top_entries/
   reasoning_hijack)` + `read/degrades_to_text`; `DecisionAudit/
   PreparedPrompt` (redacted prompt text + audit flag); `DecisionTransport` (`local_only/
-  with_allow_remote/with_redact/with_audit/redact_text/prepare/policy_id/
+  with_allow_remote/with_redact/with_audit/redact_text/prepare/
+  prepare_prescrubbed/policy_id/
   validate_ballot_stability/check_endpoint`, localhost-only by default
   (`DecisionBoundary`: case-folded `localhost`, exact `127.0.0.1`/`::1`
   plus the documented `127/8` range); labels must be invariant under the
-  configured hook or the request is refused). Host parsing delegates to
+  configured hook or the request is refused). `redact_request` scrubs
+  every wire text field including `instructions` and stamps
+  `redacted_policy`; `Decider` skips re-scrubbing policy-stamped requests
+  (single-pass redaction for non-idempotent hooks). Host parsing delegates to
   `crate::url` (`extract_host`, `HostPolicy`) — no second parser.
 - `decision/cache.rs` — `CacheKeyInput` + `key` (framed `blake3_hex`; binds
-  wire state/question/prompt, options/descriptions/kind, endpoint (backend
+  wire state/question/prompt/instructions, options/descriptions/kind, endpoint (backend
   `cache_identity` when set, else base URL)/model, extras, think, redaction
   policy, and caller fingerprint);
   `DecisionCache
-  (get_or_decide/get/insert/len/is_empty/capacity)` over
-  `fluent_concurrency::cache::AsyncLoadCache` (singleflight election owned
-  by `AsyncLoadCache`; this module owns key framing + degraded-never-stored
-  admission); caches only `Ok && !degraded`.
-- `decision/ladder.rs` — Canonical composition example:
-  `decide_with_ladder(rule/cache/key/cacheable/breaker/model/fallback
-  fallback)` via `fluent_wvr::ladder::first_accept_in_order`
-  (`Unavailable` skips, `Rejected`/`Decode` terminal, degraded never cached);
-  `decide_batch_with_ladder` (batched: per-row rule/cache hits first, one
-  backend batch under one RAII `TrialGuard`, `BatchRungOutcome` per row).
-  Private `Rung` enum drives the walk.
+  (get_or_decide/get/insert/len/is_empty/capacity)` composing
+  `fluent_concurrency::cache::Singleflight<String>` with the `CacheBackend`
+  as the single value store (no second table; `set`/eviction can never
+  desync); caches only `Ok && !degraded`.
+- `decision/ladder.rs` — Single canonical walk: `decide(inputs, model)`
+  over a fixed five-rung array (sanitize → rule → cache → model →
+  fallback) via `fluent_wvr::ladder::first_accept_in_order`
+  (`Unavailable` skips, `Rejected`/`Decode` terminal, degraded never cached;
+  the sanitize rung is an inline `transport.prepare` feeding the model
+  factory, never a component). Private `LadderRung` + `send_model` hold
+  the shared breaker/cache/record semantics.
+  `decide_batch_with_ladder` (batched: explicit per-row keys — `question_id`
+  stays the calibration-point name, never a cache key — per-row rule/cache
+  hits first, one backend batch under one RAII trial, `BatchRungOutcome`
+  per row).
 - `decision/decode.rs` — `decode_choice/decode_score/decode_noul` over
   `content.logprobs.top_logprobs` (variant-sum over space/case; strict
   all-labels-must-appear else text fallback at 0.5/degraded prior, with
@@ -237,15 +254,21 @@ Facade `decision/mod.rs` re-exports all submodules.
   `rotated_options/render_prompt/DecisionOptions::labels`. Own LCG
   Fisher-Yates shuffle; rotation unknown-mode render is fail-open while
   `validate` is fail-closed.
-- `decision/bulk.rs` — Fan-out (~750 lines). `decide_all
-  (client/questions/cap/queue_capacity/abort)` (validate-then-fan-out via
-  `ResultPool`, order-preserving; backend batch path or `OwnedJob` pool);
-  `decide_all_default` (`cap=len`, `queue=2*len`); `finalize` fail-closed per
-  index (`Unavailable` slot, never panic); `aggregate_rotations/rotation_agreement/decide_aggregated`
+- `decision/bulk.rs` — Canonical fan-out: `decide_bulk`
+  (questions × `BulkPool::{Borrowed, Ephemeral}` × `BulkAdmission::{FailFast, Wait}` × `Option<BulkCache>`)
+  and `decide_bulk_requests` (pre-rendered, over a borrowed pool);
+  `decide_all` stays as the one-call canonical; suffixed `decide_all_*` /
+  `decide_requests_*` are deprecated 1-line delegates. Validate-then-fan-out
+  via `ResultPool`, order-preserving; backend batch path or `OwnedJob` pool;
+  `finalize` fail-closed per index (`Unavailable` slot, never panic);
+  `aggregate_rotations/rotation_agreement/decide_aggregated`
   (mass-sum merge, degraded-sticky); `route_hierarchical` (chunked tournament
   over max options); `filter_noul/route_choice/rank_score` (kind-checked
   wrappers); `bulk_filter/bulk_rerank/bulk_route` (pure post-processors over
-  `decide_verdict`). `DecidePool` + `decide_all_with_pool` provide the caller-owned pool variant.
+  `decide_verdict`). `DecidePool` binds endpoint/model/backend/transport/think/extras
+  (`matches_client` fails closed on drift). The cached path forwards the
+  already-scrubbed wire request (single redaction) and checks borrowed-pool
+  identity even when a backend is set.
 - `decision/breaker.rs` — `DecisionBreaker (new/with_runtime/is_open/check/record_*)` +
   `record_transport_failure/record_permanent/record_success`
   (consecutive-`Unavailable` trip, cooldown, single half-open trial;
@@ -264,32 +287,43 @@ Facade `decision/mod.rs` re-exports all submodules.
   binds the decision point and rubric version and treats a dataset-pinned
   entry as out of band unless `.with_dataset` supplies the pin. Composes
   `common_core::calibration::calibrate_threshold` and `io::write_atomic`;
-  `calibrate_with` records `passed` via default gate even with custom
-  `GateParams`.
+  `calibrate_with_params` records `passed` against explicit `GateParams`
+  floors. Two-axis rule: producer confidence (`FlowAsk.act`) never stands
+  in for task-value authorization — see the `decision_gate_calibration`
+  suite (`switch_with` + `SwitchOptions { gate, .. }`, 0 control fires).
 - `decision/eval.rs` — Thinnest wrapper: `ScoredCase`; `evaluate_point/
   control_fires/gate_for_point/render_point_table/emit_point_artifact` all
   delegate to `common_core::calibration`.
 - `decision/flow.rs` — Low-boilerplate logical flow (specs built
   internally via `FlowAsk {id/version/act/timeout_ms}`; transport and
   validation failures resolve to the caller's fail-closed default, never
-  an exception): `semantic_if` (gated yes/no → `bool`), `match_arm`
-  (closed multi-arm dispatch → `(index, Option<Decision>)`),
-  `rerank_items` (one-call Score rank over `RerankItem`s → input order,
-  input order preserved on failure), `descend_tree` (per-node options +
+  an exception): `semantic_if`/`semantic_if_gated` (gated yes/no → `bool`),
+  `match_arm`/`match_arm_reasoned`/`match_arm_many` (closed multi-arm
+  dispatch → `(index, Option<Decision>)`; off-ballot winners settle nothing),
+  `rerank_items` (one-call Score rank over `RerankItem = TextItem` → input
+  order via the shared `sort_positions_with_prompt` core; input order
+  preserved on failure), `descend_tree` (per-node options +
   act gates over `TreeLevel`s → `DescentOutcome {path/decision/settled}`).
-  Composes `decide_all`/`rank_score`/`match_text_label`; pure table tests
-  with `ScriptedDecideBackend`, no call-site specifics.
+  Single-question helpers ask one judgment through `client.decide_async`
+  (no ephemeral pool). Composes `decide_async`/`rank_score`/
+  `match_text_label`; pure table tests with `ScriptedDecideBackend`, no
+  call-site specifics.
 - `decision/logic.rs` — Logic-flow composition over `flow` (same
   fail-closed rules, same `FlowAsk`): `VTable<VArm<H>>` dispatch tables
   (`resolve/resolve_or/arm_index/labels` pure; `dispatch` over a
   `Decision`; `dispatch_component` for `Arc<dyn WvrComponent>` arms;
   `handler_fn`/`SwitchFn` type-erased async arms) + `switch` (one-call
-  table dispatch → `(output, Option<Decision>)`) and `switch_stable`
-  (order-debiasing via `decide_aggregated`); boolean gates
+  table dispatch → `(output, Option<Decision>)`) and `switch_with` with
+  `SwitchOptions { gate, rotations, hierarchical }` (the canonical
+  composed entry; `switch_reasoned/switch_gated(_reasoned)/switch_stable/
+  switch_many` are deprecated delegates); boolean gates
   `semantic_all`/`semantic_any` (one batch each); set ops
   `filter_set`/`partition_set` (`FilterFallback::KeepAll` default —
-  filtering must never lose data on outage) + pure `mask_and/mask_or/
-  mask_not`; `sort_positions` + `Ranked<T>` score-ordered iteration.
+  filtering must never lose data on outage) + pure `try_mask_and/
+  try_mask_or/mask_not` (`mask_and/mask_or` + truncating twins and
+  `try_mask_not` deprecated); `sort_positions`/`sort_positions_with_prompt`
+  + `Ranked<T>` score-ordered iteration over `SortItem`/`SetItem`
+  (`= TextItem` aliases, one `{id, text}` shape).
   Owned monomorphized arms — no vtable in the walk, per the ladder rule.
 - `decision/shadow.rs` — `ShadowOutcome` + `record`; `ShadowLog
   (record/outcomes/len/is_empty)`; `shadow_adapter` (byte-identical
@@ -308,11 +342,6 @@ Facade `decision/mod.rs` re-exports all submodules.
   is the drop signal; per-job/shutdown bounds race `runtime.sleep`
   via `futures::select`); `ReplayItem/ReplayOutcome/replay_shadow_log`
   (offline replay via `LlmClient::decide_async`).
-- `decision/wvr.rs` — Pure `WvrWorkUnit`s over typed `WorkContext` channels:
-  `RenderQuestionUnit` (state/question → prompt), `DecodeDecisionUnit`
-  (raw_response → `Decision`, choice-only), `PolicyVerdictUnit` (decision →
-  `Verdict`). Full `impl_wvr_fieldless/impl_wvr_component/WvrDescribable/
-  describe_wvr_work_unit` stack.
 - `decision/systemone.rs` — Native `/v1/systemone` decision transport:
   `SystemOneBackend` (bounded classifier over shared `state` + named
   `choice`/`score`/`noul` questions) mapped onto the `DecideBackend` seam,
@@ -408,12 +437,14 @@ Facade `decision/mod.rs` re-exports all submodules.
   HMAC-signed JSON doc store (`hmac_sha256`, constant-time compare) with
   per-root lock fan-out.
 - `cache.rs` — `CachedResponse`; `ResponseCache
-  (in_memory/over_backend/get/set/invalidate_key/
+  (in_memory/over_backend/get/set/get_or_load_async/invalidate_key/
   invalidate_key_raw/invalidate_all)` over the `CacheBackend` trait
   (`MemoryBackend` bounded LRU; key is
-  `"{model}:{sha256(request_json)}"`). TTL-lazy reads, `set` best-effort;
-  `invalidate_all` clears the LRU directly; loader is `unreachable`
-  (write-through backend never loads).
+  `"{model}:{sha256(request_json)}"`), composing
+  `fluent_concurrency::cache::Singleflight` for miss coalescing with the
+  backend as the single value store. TTL-lazy reads with eviction-on-read,
+  `set` best-effort; `set_with_admission` withholds degraded rows;
+  `invalidate_all` clears the backend (in-flight loads may still persist).
 
 ## Key flows (where to start reading)
 
@@ -423,14 +454,14 @@ Facade `decision/mod.rs` re-exports all submodules.
   `parse::parse_typed`. Queue variant: `llm_queue::build_default_queue` →
   `protocol::LlmRequestQueue` (`ResultPool`) → `default_handler`.
 - Decision: `LlmClient::decide_async` → `decision/transport::DecisionTransport::
-  prepare` (redact/audit) → `decision/ladder::decide_with_ladder`
-  (rule → `decision/cache::DecisionCache` → model via `DecideBackend` →
+  prepare` (redact/audit, `instructions` scrubbed) → `decision/ladder::decide`
+  (sanitize → rule → `decision/cache::DecisionCache` → model via `DecideBackend` →
   fallback) → `decision/decode` (logprob → `Decision`) →
   `decision/types::decide_verdict` (→ `Verdict`). Batch: `decision/bulk::
-  decide_all` over `ResultPool`. Program flow: `decision/flow`
-  (single-question shapes) composed by `decision/logic` (`switch` vtables,
-  `semantic_all`/`semantic_any`, `filter_set`/`partition_set`,
-  `sort_positions`/`Ranked`). Calibration: `decision/eval` →
+  decide_bulk` over `DecidePool`/`ResultPool`. Program flow: `decision/flow`
+  (single-question shapes via `decide_async`) composed by `decision/logic`
+  (`switch`/`switch_with` vtables, `semantic_all`/`semantic_any`,
+  `filter_set`/`partition_set`, `sort_positions`/`Ranked`). Calibration: `decision/eval` →
   `common-core::calibration`; persistence in `decision/registry`; drift via
   `decision/canary`; observation via `decision/shadow` + `decision/bridge`.
 - Embeddings: `factory::create_embedding_model` (catalog → reference) →
@@ -438,3 +469,75 @@ Facade `decision/mod.rs` re-exports all submodules.
   `CachedEmbeddingProvider` → `BatchEmbedding`. Local weights:
   `artifact::resolve_model_artifacts` (+ `artifact_lock`) → `gguf` or
   `onnx_session` → `backend::InferenceRegistry` → `runtime::LlmResidencyEngine`.
+
+## Downstream upgrade notes
+
+Mechanical upgrades available to in-tree and split consumers of these
+shared crates. Each item names the old shape, the new shape, and the
+payoff; apply in any order.
+
+- **Sync→async bridge**: replace hand-rolled
+  `Handle::try_current()` dispatch (and per-call runtimes) with
+  `common_core::runtime::block_on` (concurrent runtime-less callers make
+  progress together; `!Send` futures run on the calling thread). Where the
+  current-thread context is ambiguous, use `block_on_checked` and handle
+  `BridgeError::AmbiguousCurrentThread` instead of blocking.
+- **Decision redaction**: construct `DecideRequest` with
+  `instructions` populated and `redacted_policy: None`, and implement the
+  redaction hook over `DecisionTransport::anonymize_hook` (or an equivalent
+  single entry). Never set a `redacted = true`-style flag yourself: the
+  `Decider` stamps the scrubbing policy, and a backend sharing the
+  transport skips re-scrubbing exactly once. Backends that post through a
+  different boundary keep their own hook and compare against the stamp.
+- **Cache keys**: build `CacheKeyInput` with the redacted wire text
+  (`state`, `question`, `prompt`, `instructions`), the calibration-point
+  `question_id`, `version`, `kind`, `options`/`descriptions`, `model`,
+  endpoint, `redaction_policy`, and fingerprint. Varying any axis keys
+  differently — sharing `question_id` across rows is safe only with
+  distinct per-row keys.
+- **Batch ladders**: call `decide_batch_with_ladder` with explicit per-row
+  `keys` (`None` = non-cacheable) instead of keying on `question_id`;
+  `question_id` stays the calibration-point name on every returned
+  decision. `SyncJudge::decide_batch_with_ladder` drives the judge's own
+  client seam (backend, pool, transport honored).
+- **Probing**: treat `DecideBackend::probe` `Err(Unavailable)` as
+  unreachable (never as reasoning-hijack-positive), and let
+  `probe_decision_support` delegate to a non-local backend before any
+  endpoint pre-check.
+- **Embeddings**: `OpenAiEmbedding::embed_batch_chunked[_async]` now fails
+  with `InvalidBatchOutput` when a chunk's embedding count mismatches its
+  text count — remove any lenient reassembly on the caller side and treat
+  the error as a wire violation.
+- **Client halves**: read endpoint/model/config through
+  `LlmClient::model()` / `LlmClient::config()` (or
+  `chat.api_base()` / `decider.model()` / `decider.config()`); the two
+  halves share one core and cannot drift. Mutating
+  `client.decider.decide_backend` directly is still supported.
+  Rebuild clients with `LlmClient::with_config` instead of mutating
+  `decider.config` fields.
+- **Bulk fan-out**: prefer `decide_bulk` (questions) /
+  `decide_bulk_requests` (pre-rendered) with `BulkPool` + `BulkAdmission`
+  + `BulkCache`; the suffixed `decide_all_*` / `decide_requests_*` names
+  are deprecated delegates. Single questions go through
+  `client.decide_async` directly.
+- **Dispatch**: prefer `switch` / `switch_with` with `SwitchOptions
+  { gate, rotations, hierarchical }`; `switch_reasoned`,
+  `switch_gated(_reasoned)`, `switch_stable`, `switch_many` are deprecated
+  delegates. Gate task-value actions with `CalibratedGate::authorizes`
+  (earned on a human-labeled corpus + must-not-fire controls), never with
+  producer confidence alone. `SetItem` / `SortItem` / `RerankItem` are one
+  `TextItem` shape; masks use `try_mask_and` / `try_mask_or` / `mask_not`.
+- **`Limiter` admission gates**: replace hand-rolled
+  `available_permits` checks with `Limiter::try_acquire` (fail-fast) +
+  `LimiterPermit::depth()` (exact admission depth for breach prediction).
+  Permits pair capacity with counting; use `acquire_owned` only for the
+  documented manual-capacity escape.
+- **Pool shutdown**: `shutdown()` drains buffered items;
+  `shutdown_with(PoolShutdownMode::DiscardQueued)` ejects them as
+  canceled. Pick explicitly instead of relying on watch/notify behavior.
+- **`fluent-dag` consumers**: import control-plane types from
+  `fluent_wvr` directly (`fluent-dag` no longer re-exports them and is
+  `tokio`-free). New graph callers prefer `ResolverAll` / `ResolverNarrow`.
+- **`fluent-concurrency` Cargo features**: `default = ["net"]` preserves
+  today's `NetCapability` behavior; enable `features = ["db"]` only for
+  the pooled-SQLite surface.

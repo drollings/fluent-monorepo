@@ -217,6 +217,7 @@ fn test_empty_seeds_returns_empty_set() {
         caps: None,
         strict: true,
     };
-    let result = transitive_closure(&ctx, std::iter::empty(), None, &RejectionFilter::none()).unwrap();
+    let result =
+        transitive_closure(&ctx, std::iter::empty(), None, &RejectionFilter::none()).unwrap();
     assert!(result.is_empty(), "expected empty");
 }

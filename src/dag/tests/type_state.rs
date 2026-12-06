@@ -87,3 +87,166 @@ fn resolve_names_skips_stale_indices() {
     let targets = plan.targets(&reg);
     assert_eq!(targets.len(), 3);
 }
+
+fn assert_same_result(
+    a: &Result<ExecutionPlan, ResolverError>,
+    b: &Result<ExecutionPlan, ResolverError>,
+) {
+    match (a, b) {
+        (Ok(a), Ok(b)) => {
+            assert_eq!(a.order, b.order);
+            assert_eq!(a.target_names, b.target_names);
+        }
+        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+        (a, b) => panic!("parity mismatch: legacy={a:?} typed={b:?}"),
+    }
+}
+
+#[test]
+fn all_parity_empty_seeds() {
+    let reg = build_graph();
+    let legacy = DependencyResolver::new(&reg);
+    let typed = ResolverAll::new(&reg);
+    assert_same_result(&legacy.resolve(&[]), &typed.resolve(&[]));
+    let versions = std::collections::HashMap::new();
+    assert_same_result(
+        &legacy.resolve_versioned(&[], &versions),
+        &typed.resolve_versioned(&[], &versions),
+    );
+}
+
+#[test]
+fn all_parity_missing_deps_and_unknown_seeds() {
+    let reg = build_graph();
+    for strict in [true, false] {
+        let legacy = DependencyResolver::new(&reg).with_strict(strict);
+        let typed = ResolverAll::new(&reg).with_strict(strict);
+        assert_same_result(
+            &legacy.resolve(&["does-not-exist"]),
+            &typed.resolve(&["does-not-exist"]),
+        );
+        let versions = std::collections::HashMap::new();
+        assert_same_result(
+            &legacy.resolve_versioned(&["does-not-exist"], &versions),
+            &typed.resolve_versioned(&["does-not-exist"], &versions),
+        );
+    }
+}
+
+#[test]
+fn narrow_parity_empty_missing_and_versioned() {
+    use bitvec::vec::BitVec;
+    let reg = build_graph();
+    let caps = CapabilityInterner::new();
+    let legacy = DependencyResolver::with_narrowing(&reg, &caps);
+    let typed = ResolverNarrow::new(&reg, &caps);
+    assert_same_result(&legacy.resolve(&[]), &typed.resolve(&[]));
+    assert_same_result(
+        &legacy.resolve(&["does-not-exist"]),
+        &typed.resolve(&["does-not-exist"]),
+    );
+    let versions: std::collections::HashMap<String, crate::version::Version> =
+        std::collections::HashMap::new();
+    assert_same_result(
+        &legacy.resolve_versioned(&["build"], &versions),
+        &typed.resolve_versioned(&["build"], &versions),
+    );
+    assert_same_result(
+        &legacy.resolve_versioned(&["does-not-exist"], &versions),
+        &typed.resolve_versioned(&["does-not-exist"], &versions),
+    );
+    // Missing provider surfaces identically through both spellings.
+    let mut missing_reg = TargetRegistry::new();
+    let dep: BitVec = caps.to_bitvec(&["missing-cap"]);
+    missing_reg
+        .register(
+            Target::new()
+                .id(0)
+                .name(ArcIntern::from("consumer"))
+                .target_type(TargetType::File)
+                .executor(ExecutorKind::Native)
+                .depends(dep)
+                .provides(BitVec::new())
+                .build(),
+        )
+        .unwrap();
+    let legacy = DependencyResolver::with_narrowing(&missing_reg, &caps);
+    let typed = ResolverNarrow::new(&missing_reg, &caps);
+    assert_same_result(
+        &legacy.resolve(&["consumer"]),
+        &typed.resolve(&["consumer"]),
+    );
+}
+
+#[test]
+fn narrow_parity_transitive_abstract_contest() {
+    use crate::target::{Target, TargetRegistry};
+    use fluent_types::{ExecutorKind, TargetType};
+    use internment::ArcIntern;
+    let caps = CapabilityInterner::new();
+    let mut reg = TargetRegistry::new();
+    let empty = bitvec::vec::BitVec::new();
+    let mk = |id: i64, name: &str, ttype: TargetType, depends: &[&str], provides: &[&str]| {
+        let d = if depends.is_empty() {
+            empty.clone()
+        } else {
+            caps.to_bitvec(depends)
+        };
+        let p = if provides.is_empty() {
+            empty.clone()
+        } else {
+            caps.to_bitvec(provides)
+        };
+        Target::new()
+            .id(id)
+            .name(ArcIntern::from(name))
+            .target_type(ttype)
+            .executor(ExecutorKind::Native)
+            .depends(d)
+            .provides(p)
+            .build()
+    };
+    // Concrete root depends on an abstract node whose self-named capability
+    // has two competing providers; narrowing must pick deterministically.
+    reg.register(mk(0, "app", TargetType::File, &["mid"], &[]))
+        .unwrap();
+    reg.register(mk(1, "mid", TargetType::File, &["codec"], &["mid"]))
+        .unwrap();
+    reg.register(mk(2, "codec", TargetType::Abstract, &[], &[]))
+        .unwrap();
+    reg.register(mk(3, "codec-a", TargetType::File, &[], &["codec"]))
+        .unwrap();
+    reg.register(mk(4, "codec-b", TargetType::File, &[], &["codec"]))
+        .unwrap();
+    let legacy = DependencyResolver::with_narrowing(&reg, &caps);
+    let typed = ResolverNarrow::new(&reg, &caps);
+    assert_same_result(&legacy.resolve(&["app"]), &typed.resolve(&["app"]));
+    let versions = std::collections::HashMap::new();
+    assert_same_result(
+        &legacy.resolve_versioned(&["app"], &versions),
+        &typed.resolve_versioned(&["app"], &versions),
+    );
+}
+
+#[test]
+fn manifest_has_no_async_control_plane_deps() {
+    let manifest = include_str!("../Cargo.toml");
+    for line in manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        assert!(
+            !trimmed.starts_with("fluent-wvr"),
+            "production manifest must not depend on fluent-wvr: {line}"
+        );
+        assert!(
+            !trimmed.starts_with("fluent-wvr-testutil"),
+            "manifest must not depend on fluent-wvr-testutil: {line}"
+        );
+        assert!(
+            !trimmed.starts_with("tokio"),
+            "production manifest must not depend on tokio: {line}"
+        );
+    }
+}

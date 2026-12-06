@@ -199,7 +199,10 @@ fn from_tops_with_policy(
         if !ballot_mass.is_finite() || ballot_mass < floor {
             return None;
         }
-        let total_top: f64 = tops.iter().filter_map(|entry| entry_prob(entry).map(|(_, p)| p)).sum();
+        let total_top: f64 = tops
+            .iter()
+            .filter_map(|entry| entry_prob(entry).map(|(_, p)| p))
+            .sum();
         if !total_top.is_finite() {
             return None;
         }
@@ -327,7 +330,13 @@ pub fn decode_choice(
     model: &str,
     question_version: u64,
 ) -> Result<Decision, DecisionError> {
-    decode_with_policy(response, candidates, model, question_version, DecodePolicy::strict())
+    decode_with_policy(
+        response,
+        candidates,
+        model,
+        question_version,
+        DecodePolicy::strict(),
+    )
 }
 
 /// Decode a Choice response under an explicit partial-coverage policy.
@@ -376,7 +385,13 @@ pub fn decode_score(
             "score needs at least two rungs".to_string(),
         ));
     }
-    decode_with_policy(response, rungs, model, question_version, DecodePolicy::strict())
+    decode_with_policy(
+        response,
+        rungs,
+        model,
+        question_version,
+        DecodePolicy::strict(),
+    )
 }
 
 /// Decode a Score response under an explicit partial-coverage policy.

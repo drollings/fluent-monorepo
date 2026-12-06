@@ -33,7 +33,8 @@ pub struct DecisionOption {
 /// Owned judgment request (`DecideRequest`): everything a backend needs,
 /// no borrows, so it crosses the `dyn` boundary and the pool without
 /// per-element dispatch. See `ScriptedDecideBackend` for construction.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Prefer [`DecideRequest::builder`] over struct literals for new callers.
+#[derive(Debug, Clone, PartialEq, Eq, bon::Builder)]
 pub struct DecideRequest {
     pub prompt: String,
     pub state: String,
@@ -41,16 +42,21 @@ pub struct DecideRequest {
     /// Rendered template plus question without the state: what a native
     /// endpoint should discriminate on. Empty for legacy raw callers (who
     /// send `question`/`prompt` directly); populated by the spec renderer.
+    #[builder(default)]
     pub instructions: String,
-    /// True once a `DecisionTransport` redacted this request: backends
-    /// trust the flag and skip re-scrubbing, so shared-transport flows
-    /// redact exactly once. Direct backend callers leave it false.
-    pub redacted: bool,
+    /// Identity of the redaction policy that already scrubbed this request
+    /// (`None` = unscrubbed): backends skip re-scrubbing only when this
+    /// matches their own transport's live policy. A hookless sender leaves
+    /// `None` so a backend with a configured hook still scrubs.
+    pub redacted_policy: Option<u64>,
     /// Decision-point identity (the calibration point). Empty is the legacy
     /// raw-prompt path; task-value gates reject empty.
+    #[builder(default)]
     pub question_id: String,
+    #[builder(default)]
     pub options: Vec<DecisionOption>,
     pub kind: DecisionKind,
+    #[builder(default)]
     pub version: u64,
     pub timeout: std::time::Duration,
     pub model: String,
@@ -185,7 +191,7 @@ pub trait DecideBackend: Send + Sync {
 /// );
 /// let request = DecideRequest {
 ///     instructions: String::new(),
-///     redacted: false,
+///     redacted_policy: None,
 ///     prompt: "hi".to_string(),
 ///     state: String::new(),
 ///     question: "hi".to_string(),

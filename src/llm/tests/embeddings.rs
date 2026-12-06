@@ -725,7 +725,9 @@ fn openai_builder_chunks_batches_in_order() {
         .build_provider()
         .expect("chunked build")
         .with_client(mock_client());
-    let batch = p.embed_batch(&["t0", "t1", "t2", "t3", "t4"]).expect("chunked batch");
+    let batch = p
+        .embed_batch(&["t0", "t1", "t2", "t3", "t4"])
+        .expect("chunked batch");
     assert_eq!(batch.count, 5);
     assert_eq!(batch.dims, 2);
     for i in 0..5 {
@@ -749,14 +751,9 @@ async fn openai_probe_reports_width_and_mismatch() {
                 .body(r#"{"data": [{"embedding": [0.1, 0.2, 0.3], "index": 0}]}"#);
         })
         .await;
-    let dims = OpenAiEmbedding::probe_dimensions_async(
-        &server.url(""),
-        "m",
-        None,
-        &mock_client(),
-    )
-    .await
-    .expect("probe measures width");
+    let dims = OpenAiEmbedding::probe_dimensions_async(&server.url(""), "m", None, &mock_client())
+        .await
+        .expect("probe measures width");
     assert_eq!(dims, 3);
     // Inconsistent entry widths are a dimension mismatch, never a silent
     // first-row width.
@@ -772,10 +769,69 @@ async fn openai_probe_reports_width_and_mismatch() {
         .await
         .expect_err("ragged widths mismatch");
     assert!(
-        matches!(
-            err,
-            EmbeddingError::InvalidBatchOutput(_)
-        ),
+        matches!(err, EmbeddingError::InvalidBatchOutput(_)),
         "got {err:?}"
+    );
+}
+
+#[test]
+fn chunked_batch_rejects_short_chunk_output() {
+    // A chunk that returns 2 embeddings for 1 text is a wire violation:
+    // the batch fails with `InvalidBatchOutput` instead of misaligning or
+    // silently absorbing the extra vector.
+    let server = httpmock::MockServer::start();
+    let _mock = server.mock(|when, then| {
+        when.method(httpmock::Method::POST).path("/v1/embeddings");
+        then.status(200)
+            .header("Content-Type", "application/json")
+            .body(r#"{"data": [{"embedding": [0.0, 0.0], "index": 0}, {"embedding": [1.0, 1.0], "index": 1}]}"#);
+    });
+    let p = OpenAiEmbedding::builder()
+        .model("m".to_string())
+        .base_url(server.url(""))
+        .api_key("sk-test".to_string())
+        .dims(2)
+        .max_batch_size(8)
+        .build()
+        .build_provider()
+        .expect("chunked build")
+        .with_client(mock_client());
+    let error = p
+        .embed_batch(&["only"])
+        .expect_err("short chunk must fail loudly");
+    assert!(
+        matches!(error, EmbeddingError::InvalidBatchOutput(_)),
+        "short chunk is InvalidBatchOutput, got {error:?}"
+    );
+}
+
+#[tokio::test]
+async fn chunked_batch_async_rejects_short_chunk_output() {
+    let server = httpmock::MockServer::start_async().await;
+    server
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST).path("/v1/embeddings");
+            then.status(200)
+                .header("Content-Type", "application/json")
+                .body(r#"{"data": [{"embedding": [0.0, 0.0], "index": 0}, {"embedding": [1.0, 1.0], "index": 1}]}"#);
+        })
+        .await;
+    let p = OpenAiEmbedding::builder()
+        .model("m".to_string())
+        .base_url(server.url(""))
+        .api_key("sk-test".to_string())
+        .dims(2)
+        .max_batch_size(8)
+        .build()
+        .build_provider()
+        .expect("chunked build")
+        .with_client(mock_client());
+    let error = p
+        .embed_batch_async(&["only"])
+        .await
+        .expect_err("short chunk must fail loudly");
+    assert!(
+        matches!(error, EmbeddingError::InvalidBatchOutput(_)),
+        "short chunk is InvalidBatchOutput, got {error:?}"
     );
 }

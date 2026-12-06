@@ -19,7 +19,6 @@ sqlite = ["dep:rusqlite"]
 fs = ["dep:ignore", "dep:dirs"]
 
 [dependencies]
-http = { workspace = true }
 bitvec = { workspace = true }
 blake3 = { workspace = true }
 dirs = { workspace = true, optional = true }

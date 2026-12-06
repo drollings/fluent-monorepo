@@ -226,6 +226,7 @@ impl Scope {
 
     /// Never-panicking abandon: abort without drain or report.
     /// Use in `Drop` paths where `close` cannot run.
+    #[deprecated(note = "use `close_sync`")]
     pub fn close_abandon(&mut self) {
         self.close_sync();
     }

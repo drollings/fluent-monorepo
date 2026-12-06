@@ -355,22 +355,13 @@ fn derive_embeddings_url_keeps_custom_prefix_without_invented_v1() {
 #[test]
 fn authority_delimits_before_path_query_fragment() {
     // An `@` outside the authority must never change the host.
-    assert_eq!(
-        extract_host("http://evil.com/path@127.0.0.1"),
-        "evil.com"
-    );
-    assert_eq!(
-        extract_host("http://evil.com/?q=@localhost"),
-        "evil.com"
-    );
+    assert_eq!(extract_host("http://evil.com/path@127.0.0.1"), "evil.com");
+    assert_eq!(extract_host("http://evil.com/?q=@localhost"), "evil.com");
     assert_eq!(
         extract_host("https://169.254.169.254/latest/@example.com"),
         "169.254.169.254"
     );
-    assert_eq!(
-        extract_host("http://[::1]:8080/x@evil.com"),
-        "::1"
-    );
+    assert_eq!(extract_host("http://[::1]:8080/x@evil.com"), "::1");
     assert!(validate_https_or_local_http("http://evil.com/x@127.0.0.1").is_err());
     assert!(validate_https_or_local_http("http://evil.com/?q=@localhost").is_err());
     assert!(validate_https_or_local_http("https://169.254.169.254/latest/@example.com").is_err());

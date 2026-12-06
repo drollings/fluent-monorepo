@@ -10,9 +10,7 @@ common-core = { path = "../common-core", features = ["http"] }
 # No default features: the `db` (pooled-sqlite) surface is unused here and
 # would drag bundled SQLite into every consumer for nothing.
 fluent-concurrency = { path = "../fluent-concurrency", default-features = false }
-fluent-dag = { path = "../dag" }
 vector-search = { path = "../vector-search" }
-bitvec = { workspace = true }
 fluent-wvr = { path = "../fluent-wvr" }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common_core::capacity::nonzero_capacity;
 use tokio::sync::Semaphore;
@@ -24,6 +25,66 @@ use tokio::sync::Semaphore;
 /// ```
 pub struct Limiter {
     sem: Arc<Semaphore>,
+    cap: usize,
+    /// Admissions through the counted entry points (`run`, `try_acquire`,
+    /// `run_sync`, `run_sync_checked`). The semaphore alone cannot report
+    /// exact admission depth — `available_permits` read outside the take is
+    /// racy — so takes pair with this counter. Manual-capacity escapes
+    /// (`acquire_owned`, `run_blocking`) bypass it; do not mix counted and
+    /// uncounted admissions on one limiter when depth telemetry matters.
+    inflight: Arc<AtomicUsize>,
+}
+
+/// One counted admission: releasing capacity on drop (normal return,
+/// cancel, and unwind alike) so `inflight` never drifts.
+struct Counted {
+    inflight: Arc<AtomicUsize>,
+}
+
+impl Counted {
+    /// Record one admission, returning the guard plus the already-admitted
+    /// peer count (the counter value before this admission).
+    fn admit(inflight: &Arc<AtomicUsize>) -> (Self, usize) {
+        let previous = inflight.fetch_add(1, Ordering::AcqRel);
+        (
+            Self {
+                inflight: Arc::clone(inflight),
+            },
+            previous,
+        )
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.inflight.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// A fail-fast admission: the semaphore permit plus the exact count of
+/// already-admitted peers at admission time.
+///
+/// Drop order is load-bearing: `_counted` is declared (and therefore
+/// dropped) first, so `inflight` decrements *before* the semaphore
+/// permit releases. A racing taker can therefore only take the freed
+/// permit after the count already reflects the release, which keeps
+/// [`depth`](LimiterPermit::depth) exact (`< capacity`) under
+/// release/acquire interleaving. (The reverse order would let a taker
+/// observe a stale count equal to `capacity`.)
+pub struct LimiterPermit<'a> {
+    _counted: Counted,
+    _permit: tokio::sync::SemaphorePermit<'a>,
+    depth: usize,
+}
+
+impl LimiterPermit<'_> {
+    /// Exact count of already-admitted peers when this permit was granted.
+    /// Always below `capacity` (the semaphore bounds outstanding takes, and
+    /// every take pairs with exactly one count).
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
 }
 
 impl Limiter {
@@ -52,6 +113,49 @@ impl Limiter {
         })?;
         Ok(Self {
             sem: Arc::new(Semaphore::new(cap.get())),
+            cap: cap.get(),
+            inflight: Arc::new(AtomicUsize::new(0)),
+        })
+    }
+
+    /// The configured concurrency bound.
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.cap
+    }
+
+    /// Admissions currently held through the counted entry points.
+    #[must_use]
+    pub fn inflight(&self) -> usize {
+        self.inflight.load(Ordering::Acquire)
+    }
+
+    /// Fail-fast admission: `Some(permit)` iff capacity is available now,
+    /// else `None` without waiting. The permit's [`depth`](LimiterPermit::depth)
+    /// reports the exact count of already-admitted peers. Pairs with
+    /// [`try_run`](Self::try_run) for closure-shaped work.
+    pub fn try_acquire(&self) -> Option<LimiterPermit<'_>> {
+        let permit = self.sem.try_acquire().ok()?;
+        let (counted, depth) = Counted::admit(&self.inflight);
+        Some(LimiterPermit {
+            _counted: counted,
+            _permit: permit,
+            depth,
+        })
+    }
+
+    /// Fail-fast [`run`](Self::run): drives `f` iff capacity is available
+    /// now, else returns `None` without running `f` and without waiting.
+    pub fn try_run<'s, F, Fut, T>(&'s self, f: F) -> Option<impl Future<Output = T> + 's>
+    where
+        F: FnOnce() -> Fut + 's,
+        Fut: Future<Output = T> + 's,
+        T: 's,
+    {
+        let permit = self.try_acquire()?;
+        Some(async move {
+            let _permit = permit;
+            f().await
         })
     }
 
@@ -70,6 +174,8 @@ impl Limiter {
             .acquire()
             .await
             .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
+        let (counted, _) = Counted::admit(&self.inflight);
+        let _guard = counted;
         f().await
     }
 
@@ -77,6 +183,10 @@ impl Limiter {
     /// blocking thread, so timeout cancellation never releases capacity
     /// while the thread still runs.
     pub async fn acquire_owned(&self) -> tokio::sync::OwnedSemaphorePermit {
+        // Manual-capacity escape (see `try_acquire`): outlives the awaiting
+        // future when moved into a blocking thread. Bypasses `inflight`
+        // telemetry — do not mix with counted admissions on one limiter
+        // when depth matters.
         Arc::clone(&self.sem)
             .acquire_owned()
             .await
@@ -94,17 +204,19 @@ impl Limiter {
             .acquire_owned()
             .await
             .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
+        let (counted, _) = Counted::admit(&self.inflight);
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
+            let _guard = counted;
             f()
         })
         .await
     }
 
     /// Synchronous version of `run` for callers without an async context.
-    /// Composes `common_core::runtime::block_on` for both in-runtime arms
-    /// (multi-thread via `block_in_place`, current-thread direct) and
-    /// `common_core::runtime::block_on_shared` when no runtime is active.
+    /// Composes `common_core::runtime::block_on` for every arm (multi-thread
+    /// via `block_in_place`, current-thread direct, runtime-less via the
+    /// process-wide shared runtime).
     ///
     /// When invoked from *inside* a running multi-threaded tokio runtime (the
     /// router's HTTP handler does this), the future is driven via
@@ -114,7 +226,7 @@ impl Limiter {
     /// with "Cannot start a runtime from within a runtime".
     ///
     /// With **no active runtime** the bridge goes to the workspace's
-    /// process-wide shared runtime (`common_core::runtime::block_on_shared`),
+    /// process-wide shared runtime (`common_core::runtime::block_on`),
     /// deliberately **not** a runtime built for this one call. Two properties
     /// follow, both required for correctness:
     ///
@@ -160,6 +272,8 @@ impl Limiter {
                 .acquire()
                 .await
                 .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
+            let (counted, _) = Counted::admit(&self.inflight);
+            let _guard = counted;
             f().await
         };
         common_core::runtime::block_on_checked(block)
@@ -176,15 +290,17 @@ impl Limiter {
                 .acquire()
                 .await
                 .unwrap_or_else(|_| unreachable!("Limiter semaphore is never closed"));
+            let (counted, _) = Counted::admit(&self.inflight);
+            let _guard = counted;
             f().await
         };
-        // `block_on` owns the in-runtime dispatch (no duplicated flavor
-        // match); the no-runtime arm stays on the shared multi-thread bridge
-        // documented above — never the single-threaded `block_on` fallback.
-        if tokio::runtime::Handle::try_current().is_ok() {
-            common_core::runtime::block_on(block)
-        } else {
-            common_core::runtime::block_on_shared(block)
-        }
+        // `block_on` owns every dispatch arm (in-runtime and the shared
+        // multi-thread bridge for runtime-less callers) — no duplicated
+        // flavor match at this call site.
+        common_core::runtime::block_on(block)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/limiter_calibration.rs"]
+mod limiter_calibration_tests;

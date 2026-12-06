@@ -404,14 +404,14 @@ async fn test_client_ctors_agree_on_base_and_model() {
     let c = LlmClient::with_config(config.clone());
     let d = LlmClient::with_queue_and_config(std::sync::Arc::clone(&queue), config.clone());
     for client in [&a, &c, &d] {
-        assert_eq!(client.chat.api_base, "http://localhost:11434/v1");
+        assert_eq!(client.chat.api_base(), "http://localhost:11434/v1");
         assert_eq!(client.model(), "llama3");
     }
     assert!(a.chat.queue.is_none());
     assert!(d.chat.queue.is_some());
     // `with_queue_and_config` preserves non-default fields.
-    assert_eq!(d.chat.config.think, Some(true));
-    assert_eq!(c.chat.config.think, Some(true));
+    assert_eq!(d.chat.config().think, Some(true));
+    assert_eq!(c.chat.config().think, Some(true));
 }
 
 struct SlowStub {

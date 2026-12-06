@@ -163,12 +163,13 @@ fn eviction_score_overflow_saturates() {
 }
 
 #[test]
-fn eviction_order_sorts_score_desc_then_last_used_desc() {
-    // Three candidates: (freed, last_used). Highest score first; ties
-    // broken by newer last_used. Scores with now=10: (10,5)->50, (100,5)->500, (10,9)->10.
-    let cands = vec![(10, 5), (100, 5), (10, 9)];
+fn eviction_order_sorts_score_desc_then_last_used_asc() {
+    // Two candidates tie on score (freed 10 idle 5s = 50; freed 50 idle 1s
+    // = 50): the older `last_used` evicts first so the newer unit is kept.
+    // Highest score still leads regardless of age.
+    let cands = vec![(10u64, 5i64), (100u64, 5i64), (50u64, 9i64)];
     let ordered = eviction_order(cands, 10, |c| c.0, |c| c.1);
-    assert_eq!(ordered, vec![(100, 5), (10, 5), (10, 9)]);
+    assert_eq!(ordered, vec![(100, 5), (10, 5), (50, 9)]);
 }
 
 #[tokio::test]
@@ -274,19 +275,21 @@ fn arc_load_cache_get_or_load_caches_arc() {
 
 // ─── M10.1 characterization: eviction-order ambiguity + empty store ───
 // Locks the documented "evict largest × coldest" semantics: footprint ×
-// coldness descending, then last_used descending. In particular this
-// disagrees with a pure-LRU ordering on the pair below, pinning the
+// coldness descending, then last_used ascending (oldest first, so the
+// newer of two equal-scoring units is kept). In particular this disagrees
+// with a pure-LRU ordering on the pair below, pinning the
 // footprint-weighted choice.
 
 #[test]
 fn eviction_order_footprint_coldness_disagrees_with_pure_lru() {
     // now=10. big-recent: freed=100, last_used=9 → coldness 1 → score 100.
     // small-old: freed=10, last_used=0 → coldness 10 → score 100.
-    // Scores tie → newer last_used first: big before small.
-    // A pure-LRU-first ordering would evict small (older) first instead.
+    // Scores tie → older last_used first: small before big. A pure-LRU
+    // ordering would also evict small (older) first here; the pin is that
+    // the footprint weight forces the tie instead of recency deciding.
     let cands = vec![(100u64, 9i64), (10u64, 0i64)];
     let ordered = eviction_order(cands, 10, |c| c.0, |c| c.1);
-    assert_eq!(ordered, vec![(100, 9), (10, 0)]);
+    assert_eq!(ordered, vec![(10, 0), (100, 9)]);
 }
 
 #[tokio::test]
@@ -305,9 +308,9 @@ async fn evict_until_fit_empty_candidates_leaves_used_unchanged() {
 fn eviction_order_golden_with_ties_and_stability() {
     // Hand-computed at now=1000. score = freed * clamp(now-last,1,CAP);
     // last_used<0 → maximally cold. Ties on score break by last_used
-    // desc; full ties keep input order (stable sort).
-    // c: maximally cold → first. a=d=10000 (tie → a first, stable).
-    // g=f=1000 (tie → g newer first). Then b=500, e=10.
+    // asc (older evicts first, newer kept); full ties keep input order.
+    // c: maximally cold → first. a=d=10000 (tie → stable: a first).
+    // f=g=1000 (tie → f older first). Then b=500, e=10.
     let cands = vec![
         ("a", 100u64, 900i64),
         ("b", 50u64, 990i64),
@@ -319,7 +322,7 @@ fn eviction_order_golden_with_ties_and_stability() {
     ];
     let ordered = eviction_order(cands, 1000, |c| c.1, |c| c.2);
     let names: Vec<&str> = ordered.iter().map(|c| c.0).collect();
-    assert_eq!(names, vec!["c", "a", "d", "g", "f", "b", "e"]);
+    assert_eq!(names, vec!["c", "a", "d", "f", "g", "b", "e"]);
 }
 
 #[test]
@@ -356,12 +359,12 @@ fn eviction_order_scores_each_candidate_once() {
     // costs one extra `last_used_of` per candidate.
     assert_eq!(freed_calls.get(), 200);
     assert_eq!(used_calls.get(), 400);
-    // Output is still ordered: score desc, then last_used desc.
+    // Output is still ordered: score desc, then last_used asc.
     let keys: Vec<(u64, i64)> = ordered
         .iter()
         .map(|&(f, l)| (eviction_score(f, l, 1000), l))
         .collect();
     let mut sorted = keys.clone();
-    sorted.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    sorted.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     assert_eq!(keys, sorted);
 }

@@ -408,6 +408,13 @@ impl OpenAiEmbedding {
         let mut dims = 0usize;
         for chunk in texts.chunks(bound) {
             let batch = self.embed_batch_checked(chunk)?;
+            if batch.count != chunk.len() {
+                return Err(EmbeddingError::InvalidBatchOutput(format!(
+                    "chunk returned {} embeddings for {} texts",
+                    batch.count,
+                    chunk.len()
+                )));
+            }
             if count == 0 {
                 dims = batch.dims;
             } else if batch.dims != dims {
@@ -436,6 +443,13 @@ impl OpenAiEmbedding {
         let mut dims = 0usize;
         for chunk in texts.chunks(bound) {
             let batch = self.embed_batch_checked_async(chunk).await?;
+            if batch.count != chunk.len() {
+                return Err(EmbeddingError::InvalidBatchOutput(format!(
+                    "chunk returned {} embeddings for {} texts",
+                    batch.count,
+                    chunk.len()
+                )));
+            }
             if count == 0 {
                 dims = batch.dims;
             } else if batch.dims != dims {

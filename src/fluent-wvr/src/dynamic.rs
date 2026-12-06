@@ -36,7 +36,6 @@ pub type DynamicExecutor = Arc<
 /// `field_names` returns the declared schema keys; unknown keys are still
 /// storable (the map is open-ended) but are reported as config entries in
 /// `describe`.
-#[doc(hidden)]
 #[allow(dead_code)]
 pub struct DynamicComponent {
     name: ArcIntern<str>,

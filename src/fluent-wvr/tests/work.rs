@@ -243,3 +243,46 @@ fn data_ref_agrees_with_owned_paths() {
     let owned_err = out.clone().data_take::<Vec<u8>>().unwrap_err().to_string();
     assert_eq!(borrowed_err, owned_err, "identical error text on all paths");
 }
+
+#[test]
+fn cancel_signal_propagates_across_clones_without_touching_outputs() {
+    let mut ctx = WorkContext::default();
+    assert!(!ctx.is_cancelled());
+    let clone = ctx.clone();
+    ctx.set_cancelled();
+    assert!(ctx.is_cancelled());
+    assert!(clone.is_cancelled(), "cancel shares across clones");
+    assert!(
+        ctx.outputs.is_empty(),
+        "cancel leaves the typed store alone"
+    );
+}
+
+#[test]
+fn cancel_key_stays_free_for_user_values() {
+    let mut ctx = WorkContext::default();
+    ctx.set("cancel", "user-value".to_string());
+    assert!(!ctx.is_cancelled(), "user data must not read as cancel");
+    assert_eq!(ctx.outputs.len(), 1);
+    ctx.set_cancelled();
+    assert!(ctx.is_cancelled());
+    assert_eq!(
+        ctx.get::<String>("cancel").unwrap().as_str(),
+        "user-value",
+        "cancel signal must not clobber the user key"
+    );
+}
+
+#[test]
+fn default_contexts_share_singleton_noop_runtime() {
+    let a = WorkContext::default();
+    let b = WorkContext::default();
+    assert!(
+        std::sync::Arc::ptr_eq(&a.rt, &b.rt),
+        "default contexts share one NoopRuntime allocation"
+    );
+    assert!(
+        std::sync::Arc::ptr_eq(&a.rt, &fluent_wvr::noop_runtime()),
+        "default context reuses the noop_runtime singleton"
+    );
+}

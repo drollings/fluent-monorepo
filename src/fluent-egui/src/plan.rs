@@ -322,10 +322,10 @@ impl PaneCache {
     /// series either.
     pub fn publish(&mut self, key: u64, values: Vec<Option<f64>>) -> u64 {
         let hash = series_hash(&values);
-        if let Some(entry) = self.entries.get(&key) {
-            if entry.values_hash == hash {
-                return entry.revision;
-            }
+        if let Some(entry) = self.entries.get(&key)
+            && entry.values_hash == hash
+        {
+            return entry.revision;
         }
         self.revision += 1;
         let revision = self.revision;

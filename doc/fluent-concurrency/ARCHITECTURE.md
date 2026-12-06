@@ -12,7 +12,7 @@
 |--------|---------|------|
 | `scope` | `Scope` (`close` cancel-and-drain / `close_join` join-and-drain / `close_sync` / `close_graceful → ScopeCloseReport`, `#[must_use]`, Drop-panics-if-unclosed), `CURRENT_CAPS` re-export | `src/fluent-concurrency/src/scope.rs` |
 | `batch` | `SupervisedBatch`, `SupervisedBatchSummary`, `SupervisedBatchConfig { poll_budget, is_retryable, backoff_base: Duration, backoff_jitter_pct, execution_order }` (`EagerCancelOnFailure` default; opt-in `DependencyOrdered` queues units until `DependencyGraph::ready_nodes` fires and never starts doomed dependents), dependency cancellation, per-task retry/timeout driven through `WvrRuntime::sleep` | `src/fluent-concurrency/src/batch.rs` |
-| `cache` | `AsyncLoadCache` — async bounded get-or-load LRU + singleflight (`get_or_compute[_with]` + `admit` predicate) | `src/fluent-concurrency/src/cache.rs` |
+| `cache` | `Singleflight<K>` value-free miss-coalescing election (`Election::{Leader, Waited}`); `AsyncLoadCache` — async bounded get-or-load LRU composing it (`get_or_compute[_with]` + `admit` predicate, one upstream fetch per key) | `src/fluent-concurrency/src/cache.rs` |
 | `affinity` | `AffinityScheduler`, `ScheduledTask`, aging config | `src/fluent-concurrency/src/affinity.rs` |
 | `capability` | `default_capability_set` / `capability_set_with_db` constructors | `src/fluent-concurrency/src/capability.rs` |
 | `io` | Capability-gated `fs`/`net` engines + `DbCapability` re-export | `src/fluent-concurrency/src/io.rs` |
@@ -20,8 +20,8 @@
 | `runtime` | `TokioRuntime` / `TestRuntime` runtime seam | `src/fluent-concurrency/src/runtime.rs` |
 | `thread_resource` | `thread_local_resource!` + `with_tlr` per-thread reuse | `src/fluent-concurrency/src/thread_resource.rs` |
 | `close` | Close-wake primitives (`CloseWaker`, intra-crate; cross-crate signal is `stream::StreamAbort`) | `src/fluent-concurrency/src/close.rs` |
-| `pool` | Facade over leaves: `pool/queue.rs` (`Queue`), `PriorityQueue` (async priority shell, defined in `queue`, re-exported here), `pool/worker.rs` (`WorkerPool`), `pool/result.rs` (`ResultPool`: `try_submit`/`try_submit_all` fail-fast, `submit`/`submit_all` wait), `pool/priority.rs` (`PriorityResultPool`), `pool/limiter.rs` (`Limiter`), `pool/traits.rs` (`PoolError`, `CapacityError`, pool traits), `pool/common.rs` (shared loop) | `src/fluent-concurrency/src/pool.rs` |
-| `flow` | `CreditSpec`, `CreditSender` (+`try_send`), `CreditReceiver`, `flow::new`, `Backpressure` vocabulary | `src/fluent-concurrency/src/flow.rs` |
+| `pool` | Facade over leaves: `pool/queue.rs` (`Queue`), `PriorityQueue` (async priority shell, defined in `queue`, re-exported here), `pool/worker.rs` (`WorkerPool`), `pool/result.rs` (`ResultPool`: `try_submit`/`try_submit_all` fail-fast, `submit`/`submit_all` wait), `pool/priority.rs` (`PriorityResultPool`), `pool/limiter.rs` (`Limiter` + `LimiterPermit::depth`), `pool/traits.rs` (`PoolError`, `CapacityError`, `SinkPool`/`RequestPool`/`PriorityRequestPool` with `+ Send` futures), `pool/common.rs` (shared loop), `PoolShutdownMode::{Drain, DiscardQueued}` (`shutdown()` drains, `shutdown_with(DiscardQueued)` ejects) | `src/fluent-concurrency/src/pool.rs` |
+| `flow` | `CreditSpec`, `CreditSender` (+`try_send`), `CreditReceiver`, `flow::new` (`Backpressure` is deprecated) | `src/fluent-concurrency/src/flow.rs` |
 | `feed_worker` | `CreditedFeedWorker`, `FeedConfig` | `src/fluent-concurrency/src/feed_worker.rs` |
 | `credit_pool` | `CreditGatedPool` credit-gated worker pool (`std::sync::Mutex` + `CreditSender::close` wake on drain; post-drain admission fails closed; `CreditSpec` rejects zero initial credit) | `src/fluent-concurrency/src/credit_pool.rs` |
 | `queue` | `PriorityOrder` (sync ordering), `PriorityQueue` (async shell; canonical path `pool::PriorityQueue`) | `src/fluent-concurrency/src/queue.rs` |

@@ -854,7 +854,7 @@ impl LlmResidencyEngine {
         // Order best-eviction-first per the pool's injected policy.
         let order = |cands: Vec<Candidate>| match pool {
             MemoryPool::Vram => {
-                // footprint × coldness desc, then last-used desc (newer kept).
+                // footprint × coldness desc, then last-used asc (oldest first).
                 common_core::cache::eviction_order(
                     cands,
                     now.saturating_div(1000),

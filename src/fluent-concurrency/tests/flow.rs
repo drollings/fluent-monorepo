@@ -343,9 +343,62 @@ fn try_new_rejects_zero_more_after() {
 /// Zero initial credit is a dead flow: rejected at construction.
 #[test]
 fn try_new_rejects_zero_initial() {
-    assert!(crate::flow::try_new(CreditSpec {
-        initial: 0,
-        more_after: 1,
-    })
-    .is_err());
+    assert!(
+        crate::flow::try_new(CreditSpec {
+            initial: 0,
+            more_after: 1,
+        })
+        .is_err()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_parked_acquire_resets_blocked() {
+    // A waiter that is dropped (task abort) while parked must not leave
+    // `blocked` stuck: the waiter count tracks live parkers only.
+    let (sender, _receiver) = new(CreditSpec {
+        initial: 1,
+        more_after: 5,
+    });
+    sender.send(|| async {}).await; // consume the single initial credit
+    let sender = Arc::new(sender);
+    let s = Arc::clone(&sender);
+    let parked = tokio::spawn(async move { s.send_checked(|| async {}).await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(sender.is_blocked(), "waiter parks on exhausted credit");
+    parked.abort();
+    tokio::task::yield_now().await;
+    tokio::task::yield_now().await;
+    assert!(
+        !sender.is_blocked(),
+        "dropping the only parked waiter clears blocked"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn blocked_tracks_live_waiters_not_first_arrival() {
+    // Two parked waiters: dropping one keeps `blocked` true; dropping both
+    // clears it. A sticky bool would fail the first assertion direction.
+    let (sender, _receiver) = new(CreditSpec {
+        initial: 1,
+        more_after: 5,
+    });
+    sender.send(|| async {}).await;
+    let sender = Arc::new(sender);
+    let (s1, s2) = (Arc::clone(&sender), Arc::clone(&sender));
+    let first = tokio::spawn(async move { s1.send_checked(|| async {}).await });
+    let second = tokio::spawn(async move { s2.send_checked(|| async {}).await });
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(sender.is_blocked(), "two waiters park");
+    first.abort();
+    tokio::task::yield_now().await;
+    tokio::task::yield_now().await;
+    assert!(
+        sender.is_blocked(),
+        "one live waiter still parks: blocked stays true"
+    );
+    second.abort();
+    tokio::task::yield_now().await;
+    tokio::task::yield_now().await;
+    assert!(!sender.is_blocked(), "no live waiters: blocked clears");
 }

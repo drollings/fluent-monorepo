@@ -93,27 +93,74 @@ pub trait ChatBackend: Send + Sync {
     }
 }
 
+/// Single source of endpoint/model/config shared by both halves of
+/// an [`LlmClient`]: [`ChatTransport`] and [`Decider`] hold the same
+/// [`Arc`] allocation, so the chat send path and the bounded-judgment
+/// path can never disagree on where they send, what model they name,
+/// or which resolved config they honor. Built once per client (from
+/// explicit endpoint/model pairs or from a resolved [`LlmConfig`]) and
+/// cloned by [`Arc`] into both halves — never copied field-by-field.
+#[derive(Debug, Clone)]
+pub(crate) struct ClientCore {
+    /// Trimmed chat-completions base URL (no trailing `/`).
+    pub api_base: String,
+    /// Model name sent on every request.
+    pub model: String,
+    /// Resolved config (think flag, timeout, extra body params, ...).
+    pub config: LlmConfig,
+}
+
+impl ClientCore {
+    pub(crate) fn new(api_base: &str, model: &str) -> Arc<Self> {
+        let config = LlmConfig::new()
+            .api_url(api_base.to_string())
+            .model(model.to_string())
+            .build();
+        Arc::new(Self {
+            api_base: api_base.trim_end_matches('/').to_string(),
+            model: model.to_string(),
+            config,
+        })
+    }
+
+    pub(crate) fn from_config(config: LlmConfig) -> Arc<Self> {
+        Arc::new(Self {
+            api_base: config.api_url.trim_end_matches('/').to_string(),
+            model: config.model.clone(),
+            config,
+        })
+    }
+}
+
 /// Facade over the split halves: [`ChatTransport`] (chat send-and-parse)
 /// plus [`Decider`] (bounded judgments). Constructors and methods keep
 /// their pre-split signatures and delegate field-for-field.
 #[derive(Clone)]
 pub struct LlmClient {
-    /// Chat send-and-parse half (endpoint, model, config, queue).
+    /// Chat send-and-parse half (shared core plus optional queue).
     pub chat: ChatTransport,
-    /// Bounded-judgment half (redaction transport, decide backend).
+    /// Bounded-judgment half (shared core plus redaction transport and
+    /// optional decide backend).
     pub decider: Decider,
 }
 
 impl LlmClient {
-    /// Builds the decide half from the chat half's resolved values.
+    /// Builds both halves over one shared [`ClientCore`]: a single
+    /// allocation both halves read, so endpoint/model/config cannot drift.
+    fn from_core(core: Arc<ClientCore>, queue: Option<Arc<LlmRequestQueue>>) -> Self {
+        let chat = ChatTransport::from_core(Arc::clone(&core), queue);
+        let decider =
+            Decider::from_core(core, crate::decision::DecisionTransport::local_only(), None);
+        Self { chat, decider }
+    }
+
+    /// Builds the decide half from the chat half's shared core.
     fn from_chat(chat: ChatTransport) -> Self {
-        let decider = Decider {
-            api_base: chat.api_base.clone(),
-            model: chat.model.clone(),
-            config: chat.config.clone(),
-            decision_transport: crate::decision::DecisionTransport::local_only(),
-            decide_backend: None,
-        };
+        let decider = Decider::from_core(
+            chat.shared_core(),
+            crate::decision::DecisionTransport::local_only(),
+            None,
+        );
         Self { chat, decider }
     }
 
@@ -139,8 +186,8 @@ impl LlmClient {
 
     /// Decision-ready client sharing one transport between the Decider
     /// and the backend: both ends redact through the same policy, so the
-    /// request is scrubbed exactly once (the backend trusts the flag the
-    /// Decider sets). Prefer this over hand-pairing when the backend posts
+    /// request is scrubbed exactly once (the backend trusts the policy the
+    /// Decider records). Prefer this over hand-pairing when the backend posts
     /// through the same redaction boundary as the Decider.
     #[must_use]
     pub fn deciding_with_transport(
@@ -157,24 +204,28 @@ impl LlmClient {
 
     /// Attaches a pre-built `LlmRequestQueue` (worker pool) and a fully
     /// resolved `LlmConfig` (think flag, debug, show_prompts, timeout).
+    /// Both halves share the one core derived from `config`, so the
+    /// queue's sends and the decider's judgments name the same model.
     #[must_use]
     pub fn with_queue_and_config(queue: Arc<LlmRequestQueue>, config: LlmConfig) -> Self {
-        Self::from_chat(ChatTransport::with_queue_and_config(queue, config))
+        Self::from_core(ClientCore::from_config(config), Some(queue))
     }
 
     #[must_use]
     pub fn with_config(config: LlmConfig) -> Self {
-        Self::from_chat(ChatTransport::with_config(config))
+        Self::from_core(ClientCore::from_config(config), None)
     }
 
-    /// Model name sent on every request.
+    /// Model name sent on every request. Reads the decide half: the
+    /// backend-pairing authority, so the accessor can never report a
+    /// model the decider would not send.
     pub fn model(&self) -> &str {
-        self.chat.model()
+        self.decider.model()
     }
 
-    /// Resolved client config.
+    /// Resolved client config. Reads the decide half (see [`model`](Self::model)).
     pub fn config(&self) -> &LlmConfig {
-        self.chat.config()
+        self.decider.config()
     }
 
     /// Native async chat completion; see [`ChatTransport::chat_complete_async`].
@@ -323,10 +374,9 @@ impl ChatBackend for LlmClient {
 /// bridging: inside a multi-threaded tokio runtime it drives the future via
 /// `tokio::task::block_in_place` (avoiding worker-thread starvation); inside a
 /// current-thread runtime (where `block_in_place` panics) and with no active
-/// runtime it falls back to plain `block_on` / the process-wide fallback
-/// runtime.
+/// runtime it bridges on the process-wide shared multi-thread runtime.
 ///
-/// The implementation delegates to `common_core::runtime::block_on` — the
+/// The implementation is `common_core::runtime::block_on` — the
 /// workspace's single canonical sync→async bridge.
 ///
 /// I/O boundary: this bridge is for synchronous I/O drivers that run
@@ -335,31 +385,21 @@ impl ChatBackend for LlmClient {
 /// `WvrWorkUnit::execute()` — `execute` is a pure function of `(&self,
 /// &WorkContext)` and blocking there defeats the supervisor's
 /// timeout/retry invariants (see the `WvrWorkUnit` purity contract).
-pub fn block_on<F: std::future::Future>(fut: F) -> F::Output {
-    common_core::runtime::block_on(fut)
-}
+pub use common_core::runtime::block_on;
 
 /// Shared-runtime bridge for concurrent sync callers.
-/// Delegates to `common_core::runtime::block_on_shared`.
-pub fn block_on_shared<F: std::future::Future>(fut: F) -> F::Output {
-    common_core::runtime::block_on_shared(fut)
-}
+/// Re-export of `common_core::runtime::block_on` (now backed by the shared
+/// multi-thread runtime).
+#[allow(deprecated)]
+pub use common_core::runtime::block_on_shared;
 
 /// Checked bridge refusing ambiguous current-thread contexts.
-/// Delegates to `common_core::runtime::block_on_checked`.
-pub fn block_on_checked<F: std::future::Future>(
-    fut: F,
-) -> Result<F::Output, common_core::runtime::BridgeError> {
-    common_core::runtime::block_on_checked(fut)
-}
+/// Re-export of `common_core::runtime::block_on_checked`.
+pub use common_core::runtime::block_on_checked;
 
 /// Explicit blocking-thread boundary.
-/// Delegates to `common_core::runtime::block_on_blocking_thread`.
-pub fn block_on_blocking_thread<F: std::future::Future>(
-    fut: F,
-) -> Result<F::Output, common_core::runtime::BridgeError> {
-    common_core::runtime::block_on_blocking_thread(fut)
-}
+/// Re-export of `common_core::runtime::block_on_blocking_thread`.
+pub use common_core::runtime::block_on_blocking_thread;
 
 /// Async chat completion HTTP call. Honors `LlmConfig::timeout` via
 /// `tokio::time::timeout` on the whole request/response.

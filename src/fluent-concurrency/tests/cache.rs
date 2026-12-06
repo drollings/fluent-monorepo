@@ -248,3 +248,103 @@ async fn status_distinguishes_leader_from_waiter() {
         .expect("leader ok");
     assert_eq!(leader, ("v".to_string(), false));
 }
+
+#[tokio::test]
+async fn singleflight_elects_exactly_one_leader() {
+    // Ten concurrent electors for one key: exactly one observes Leader;
+    // the rest observe Waited after the leader's guard drops.
+    let flight = Arc::new(Singleflight::<String>::new());
+    let leaders = Arc::new(AtomicUsize::new(0));
+    let waited = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::new();
+    for _ in 0..10 {
+        let flight = Arc::clone(&flight);
+        let leaders = Arc::clone(&leaders);
+        let waited = Arc::clone(&waited);
+        handles.push(tokio::spawn(async move {
+            match flight.elect("k".to_string()).await {
+                Election::Leader(guard) => {
+                    leaders.fetch_add(1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    drop(guard);
+                }
+                Election::Waited => {
+                    waited.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        }));
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        for h in handles {
+            let _ = h.await;
+        }
+    })
+    .await
+    .expect("election completes");
+    assert_eq!(leaders.load(Ordering::SeqCst), 1, "exactly one leader");
+    assert_eq!(waited.load(Ordering::SeqCst), 9, "the rest wait");
+}
+
+#[tokio::test]
+async fn singleflight_cancelled_leader_releases_waiters_into_reelection() {
+    // A leader that is aborted while holding its guard must retire the
+    // election: the waiter observes Waited, and a fresh elect wins Leader.
+    let flight = Arc::new(Singleflight::<String>::new());
+    let f = Arc::clone(&flight);
+    let leader = tokio::spawn(async move {
+        match f.elect("k".to_string()).await {
+            Election::Leader(_guard) => {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            }
+            Election::Waited => panic!("first elector must lead"),
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let f = Arc::clone(&flight);
+    let waiter = tokio::spawn(async move { f.elect("k".to_string()).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    leader.abort();
+    let outcome = tokio::time::timeout(Duration::from_secs(5), waiter)
+        .await
+        .expect("waiter must wake on leader abort")
+        .expect("join");
+    assert!(
+        matches!(outcome, Election::Waited),
+        "abort retires the election"
+    );
+    let outcome = tokio::time::timeout(Duration::from_secs(5), flight.elect("k".to_string()))
+        .await
+        .expect("re-election completes");
+    assert!(
+        matches!(outcome, Election::Leader(_)),
+        "fresh election after abort wins Leader"
+    );
+}
+
+#[tokio::test]
+async fn singleflight_panicking_leader_wakes_waiters() {
+    // A leader that panics while holding its guard must still retire: the
+    // waiter observes Waited instead of stranding.
+    let flight = Arc::new(Singleflight::<String>::new());
+    let f = Arc::clone(&flight);
+    let leader = tokio::spawn(async move {
+        let _guard = match f.elect("k".to_string()).await {
+            Election::Leader(guard) => guard,
+            Election::Waited => panic!("first elector must lead"),
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        panic!("leader panic");
+    });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let f = Arc::clone(&flight);
+    let waiter = tokio::spawn(async move { f.elect("k".to_string()).await });
+    let _ = leader.await;
+    let outcome = tokio::time::timeout(Duration::from_secs(5), waiter)
+        .await
+        .expect("waiter must wake on leader panic")
+        .expect("join");
+    assert!(
+        matches!(outcome, Election::Waited),
+        "panic retires the election"
+    );
+}

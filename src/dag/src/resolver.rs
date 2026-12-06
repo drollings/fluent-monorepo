@@ -6,7 +6,7 @@
 //! between them is load-bearing. The two phases are NOT duplicates of each
 //! other:
 //!
-//! 1. **Phase 1 — narrowing (semantic selection).** `resolve_narrow_one`
+//! 1. **Phase 1 — narrowing (semantic selection).** `resolve_narrow_one_core`
 //!    decides *which* targets participate in the plan. Targets are
 //!    duck-typed: an `Abstract` target provides a capability by **name**
 //!    match rather than self-provision, and a capability can have multiple
@@ -19,13 +19,13 @@
 //!
 //! 2. **Phase 2 — pure Kahn's algorithm.** Once narrowing has reduced the
 //!    ambiguous, multi-provider capability graph to a clean selection,
-//!    `plan_from_set` topologically orders that *already-selected* set. It
+//!    `plan_from_set_core` topologically orders that *already-selected* set. It
 //!    shares the Kahn loop with `DependencyGraph::topo_sort_inner` via
 //!    `crate::dep_graph::kahn_sort` — only the edge derivation differs (this
 //!    resolver resolves `depends` capability bits to their providers through
 //!    the registry, then restricts to the selected set).
 //!
-//! `plan_from_set` cannot delegate wholesale to `DependencyGraph::topo_sort`
+//! `plan_from_set_core` cannot delegate wholesale to `DependencyGraph::topo_sort`
 //! because (a) target ids and capability ids are two `usize` index spaces
 //! that `DependencyGraph<K>`'s single key type would alias inside a single
 //! registered graph, and (b) it must order exactly the selected set with no
@@ -97,6 +97,347 @@ pub enum ProviderSelection {
     NarrowOne,
 }
 
+/// Single home for seed→bit conversion (both `resolve` paths share it).
+fn seed_bits_in(
+    registry: &TargetRegistry,
+    target_names: &[&str],
+) -> Result<Vec<usize>, ResolverError> {
+    target_names
+        .iter()
+        .map(|name| {
+            registry
+                .get(name)
+                .map(|t| t.id as usize)
+                .ok_or_else(|| ResolverError::TargetNotFound((*name).to_string()))
+        })
+        .collect()
+}
+
+/// Build-graph core: include every provider. Owned by `ResolverAll`;
+/// `DependencyResolver` reaches it only through `ResolverAll`.
+fn resolve_all_core(
+    registry: &TargetRegistry,
+    strict: bool,
+    seed_bits: Vec<usize>,
+    caps: Option<&CapabilityInterner>,
+    excluded: &HashSet<usize>,
+) -> Result<ExecutionPlan, ResolverError> {
+    let ctx = ClosureCtx {
+        registry,
+        caps,
+        strict,
+    };
+    let filter = RejectionFilter {
+        excluded_targets: Some(excluded),
+        rejected_bindings: None,
+    };
+    let needed = closure::transitive_closure(&ctx, seed_bits, None, &filter)?;
+    plan_from_set_core(registry, &needed, caps, &HashMap::new())
+}
+
+/// Phase 2 core: pure Kahn's topological sort over the already-selected
+/// `needed` set. Shared by both typed resolvers; never re-expands the set.
+fn plan_from_set_core(
+    registry: &TargetRegistry,
+    needed: &HashSet<usize>,
+    caps: Option<&CapabilityInterner>,
+    selected: &HashMap<(usize, usize), usize>,
+) -> Result<ExecutionPlan, ResolverError> {
+    let mut in_degree: HashMap<usize, usize> = needed.iter().map(|&k| (k, 0)).collect();
+    let mut adj: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &bit_idx in needed {
+        let target = registry
+            .get_by_bit_index(bit_idx)
+            .ok_or(ResolverError::TargetNotFound(format!(
+                "bit_index {bit_idx}"
+            )))?;
+        for cap_idx in target.depends.iter_ones() {
+            if let Some(&winner) = selected.get(&(bit_idx, cap_idx)) {
+                if winner != bit_idx && needed.contains(&winner) {
+                    adj.entry(winner).or_default().push(bit_idx);
+                    *in_degree.entry(bit_idx).or_insert(0) += 1;
+                }
+                continue;
+            }
+            let providers = registry.get_providers(cap_idx);
+            let mut any_explicit = false;
+            for provider in providers {
+                let provider_bit_idx = provider.id as usize;
+                if needed.contains(&provider_bit_idx) && provider_bit_idx != bit_idx {
+                    adj.entry(provider_bit_idx).or_default().push(bit_idx);
+                    *in_degree.entry(bit_idx).or_insert(0) += 1;
+                    any_explicit = true;
+                }
+            }
+            if !any_explicit
+                && let Some(c) = caps
+                && let Some(p_bit) = closure::implicit_provider_bit(registry, Some(c), cap_idx)
+                && p_bit != bit_idx
+                && needed.contains(&p_bit)
+            {
+                adj.entry(p_bit).or_default().push(bit_idx);
+                *in_degree.entry(bit_idx).or_insert(0) += 1;
+            }
+        }
+    }
+    let Ok(order) = crate::dep_graph::kahn_sort(&mut in_degree, &adj, needed.len()) else {
+        return Err(ResolverError::CircularDependency);
+    };
+    let target_names = order
+        .iter()
+        .map(|&bit_idx| {
+            registry
+                .get_by_bit_index(bit_idx)
+                .map_or_else(|| format!("bit_{bit_idx}"), |t| t.name.to_string())
+        })
+        .collect();
+    Ok(ExecutionPlan {
+        order,
+        target_names,
+    })
+}
+
+/// Phase 1 core: narrow the duck-typed, multi-provider capability graph
+/// down to the set of targets that will execute. Owned by `ResolverNarrow`;
+/// `DependencyResolver` reaches it only through `ResolverNarrow`.
+///
+/// This is a *selection* pass (a fixpoint over provider contests), not a
+/// graph walk. It records narrowing losers as capability-scoped bindings
+/// so the Phase 2 Kahn sort (`plan_from_set_core`) never re-introduces them
+/// for the capability they lost. Keep it separate from the ordering
+/// phase — the two phases are deliberately distinct and must not be
+/// collapsed into one.
+fn resolve_narrow_one_core(
+    registry: &TargetRegistry,
+    strict: bool,
+    seed_bits: &[usize],
+    target_names: &[&str],
+    caps: &CapabilityInterner,
+    excluded: &HashSet<usize>,
+) -> Result<ExecutionPlan, ResolverError> {
+    // Discovery context: deliberately non-strict. This closure only
+    // finds candidates and detects contested capabilities; a missing
+    // dependency of an *unselected alternative* must not refuse a valid
+    // selection before narrowing has begun. Selected prerequisites are
+    // validated strictly by the fixpoint and final expansion below.
+    let discovery_ctx = ClosureCtx {
+        registry,
+        caps: Some(caps),
+        strict: false,
+    };
+    let ctx = ClosureCtx {
+        registry,
+        caps: Some(caps),
+        strict,
+    };
+
+    let has_abstract_seed = target_names.iter().any(|name| {
+        registry
+            .get(name)
+            .is_some_and(|t| t.target_type == TargetType::Abstract)
+    });
+
+    // Step 2: compute full closure to check for multi-provider caps.
+    // Discovery only (see above): missing deps of unselected
+    // alternatives are collected past, never fatal here.
+    let closure_set = closure::transitive_closure(
+        &discovery_ctx,
+        seed_bits.iter().copied(),
+        None,
+        &RejectionFilter::none(),
+    )?;
+
+    let mut multi_provider_cap = false;
+    for &bit in &closure_set {
+        if excluded.contains(&bit) {
+            continue;
+        }
+        if let Some(target) = registry.get_by_bit_index(bit) {
+            for cap in target.depends.iter_ones() {
+                if live_providers(registry.get_providers(cap), excluded).len() > 1 {
+                    multi_provider_cap = true;
+                    break;
+                }
+            }
+        }
+        if multi_provider_cap {
+            break;
+        }
+    }
+
+    // Transitive abstract guard: a concrete seed may depend through
+    // other targets on an `Abstract` node with competing providers for
+    // its self-named capability. The seed-only check above would miss
+    // it and take the `All` fast path, skipping narrowing entirely.
+    let mut transitive_abstract_contested = false;
+    if !has_abstract_seed {
+        for &bit in &closure_set {
+            if excluded.contains(&bit) {
+                continue;
+            }
+            let Some(target) = registry.get_by_bit_index(bit) else {
+                continue;
+            };
+            if target.target_type != TargetType::Abstract {
+                continue;
+            }
+            let Some(cap_idx) = caps.get_index(&target.name) else {
+                continue;
+            };
+            if live_providers(registry.get_providers(cap_idx), excluded).len() > 1 {
+                transitive_abstract_contested = true;
+                break;
+            }
+        }
+    }
+
+    // Fast path: no ambiguity at all → delegate to All (zero narrowing overhead).
+    // The discovered closure is reused directly when it is provably the
+    // same set the strict recompute would produce: no version exclusions
+    // to apply and a lenient resolver (in strict mode the recompute is
+    // the missing-dependency check, so it must run).
+    if !has_abstract_seed && !transitive_abstract_contested && !multi_provider_cap {
+        if excluded.is_empty() && !strict {
+            return plan_from_set_core(registry, &closure_set, Some(caps), &HashMap::new());
+        }
+        return resolve_all_core(registry, strict, seed_bits.to_vec(), Some(caps), excluded);
+    }
+
+    let mut resolved_set: HashSet<usize> = seed_bits.iter().copied().collect();
+    let mut rejected_bindings: HashSet<(usize, usize)> = HashSet::new();
+    let mut narrowed_winners: HashMap<usize, Option<usize>> = HashMap::new();
+    let mut changed = true;
+
+    // Step 4: NarrowOne fixpoint loop. Visit order is sorted for
+    // determinism: the same registry resolves identically regardless of
+    // HashMap iteration order.
+    while changed {
+        changed = false;
+        let full_provides = compute_full_provides(registry, &resolved_set);
+
+        let mut snapshot: Vec<usize> = resolved_set.iter().copied().collect();
+        snapshot.sort_unstable();
+
+        for &bit_idx in &snapshot {
+            let target = registry
+                .get_by_bit_index(bit_idx)
+                .ok_or_else(|| ResolverError::TargetNotFound(format!("bit_index {bit_idx}")))?;
+
+            let is_abstract = target.target_type == TargetType::Abstract;
+            let deps_satisfied = target.depends.not_any()
+                || target
+                    .depends
+                    .iter_ones()
+                    .all(|c| full_provides.contains(&c));
+
+            if !deps_satisfied {
+                for cap_idx in target.depends.iter_ones() {
+                    if narrowed_winners.contains_key(&cap_idx) {
+                        continue;
+                    }
+                    if full_provides.contains(&cap_idx) {
+                        continue;
+                    }
+                    let providers = live_providers(registry.get_providers(cap_idx), excluded);
+                    if providers.is_empty() {
+                        if let Some(p_bit) =
+                            closure::implicit_provider_bit(registry, Some(caps), cap_idx)
+                        {
+                            if resolved_set.insert(p_bit) {
+                                changed = true;
+                            }
+                            continue;
+                        }
+                        if strict {
+                            return Err(narrowing::missing_provider_error(
+                                Some(caps),
+                                cap_idx,
+                                &target.name,
+                            ));
+                        }
+                        continue;
+                    }
+                    if providers.len() == 1 {
+                        if resolved_set.insert(providers[0].id as usize) {
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    if apply_narrowed(
+                        target,
+                        Some(caps),
+                        cap_idx,
+                        providers,
+                        &full_provides,
+                        EmptyNarrowing::Error,
+                        &mut resolved_set,
+                        &mut rejected_bindings,
+                        &mut narrowed_winners,
+                    )? {
+                        changed = true;
+                    }
+                }
+            }
+
+            // Abstract self-provision branch
+            if is_abstract || target.depends.not_any() {
+                let cap_idx = caps.get_index(&target.name);
+                if let Some(ci) = cap_idx {
+                    if narrowed_winners.contains_key(&ci) {
+                        continue;
+                    }
+                    let providers = live_providers(registry.get_providers(ci), excluded);
+                    if providers.len() > 1
+                        && apply_narrowed(
+                            target,
+                            Some(caps),
+                            ci,
+                            providers,
+                            &full_provides,
+                            EmptyNarrowing::Ignore,
+                            &mut resolved_set,
+                            &mut rejected_bindings,
+                            &mut narrowed_winners,
+                        )?
+                    {
+                        changed = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Step 5: Final expansion with satisfied + rejection guards
+    let full_provides = compute_full_provides(registry, &resolved_set);
+    let rejection = RejectionFilter {
+        excluded_targets: Some(excluded),
+        rejected_bindings: Some(&rejected_bindings),
+    };
+    let final_expansion = closure::transitive_closure(
+        &ctx,
+        resolved_set.iter().copied(),
+        Some(&full_provides),
+        &rejection,
+    )?;
+    let mut combined: HashSet<usize> = resolved_set;
+    combined.extend(final_expansion);
+
+    let final_full_provides = compute_full_provides(registry, &combined);
+    let selected_edges = bind_selected_edges(
+        registry,
+        caps,
+        &combined,
+        excluded,
+        &rejected_bindings,
+        &narrowed_winners,
+        &final_full_provides,
+    );
+    // Step 6: Kahn's topological sort — use the combined set directly
+    // (no re-expansion: narrowing decisions must be preserved), ordering
+    // by the recorded provider→consumer bindings.
+    plan_from_set_core(registry, &combined, Some(caps), &selected_edges)
+}
+
 /// Resolves target dependencies into an execution order using Kahn's algorithm.
 ///
 /// # Examples
@@ -119,19 +460,6 @@ pub struct DependencyResolver<'a> {
 }
 
 impl<'a> DependencyResolver<'a> {
-    /// Single home for seed→bit conversion (both `resolve` paths share it).
-    fn seed_bits(&self, target_names: &[&str]) -> Result<Vec<usize>, ResolverError> {
-        target_names
-            .iter()
-            .map(|name| {
-                self.registry
-                    .get(name)
-                    .map(|t| t.id as usize)
-                    .ok_or_else(|| ResolverError::TargetNotFound((*name).to_string()))
-            })
-            .collect()
-    }
-
     pub fn new(registry: &'a TargetRegistry) -> Self {
         Self {
             registry,
@@ -163,24 +491,19 @@ impl<'a> DependencyResolver<'a> {
     }
 
     pub fn resolve(&self, target_names: &[&str]) -> Result<ExecutionPlan, ResolverError> {
-        if target_names.is_empty() {
-            return Ok(ExecutionPlan {
-                order: Vec::new(),
-                target_names: Vec::new(),
-            });
-        }
-
-        let seed_bits = self.seed_bits(target_names)?;
-
         match self.selection {
-            ProviderSelection::All => self.resolve_all(seed_bits),
+            ProviderSelection::All => ResolverAll::new(self.registry)
+                .with_strict(self.strict)
+                .resolve(target_names),
             ProviderSelection::NarrowOne => {
                 let caps = self.caps.ok_or_else(|| {
                     ResolverError::MissingDependency(
                         "NarrowOne requires a CapabilityInterner".into(),
                     )
                 })?;
-                self.resolve_narrow_one(&seed_bits, target_names, caps)
+                ResolverNarrow::new(self.registry, caps)
+                    .with_strict(self.strict)
+                    .resolve(target_names)
             }
         }
     }
@@ -205,391 +528,33 @@ impl<'a> DependencyResolver<'a> {
         seeds: &[&str],
         versions: &std::collections::HashMap<String, crate::version::Version>,
     ) -> Result<ExecutionPlan, ResolverError> {
-        let (rewritten, excluded) =
-            crate::version::preselect_versioned_seeds(self.registry, self.caps, seeds, versions)?;
-        let refs: Vec<&str> = rewritten.iter().map(String::as_str).collect();
-        let seed_bits = self.seed_bits(&refs)?;
         match self.selection {
-            ProviderSelection::All => self.resolve_all_with(seed_bits, &excluded),
+            ProviderSelection::All => {
+                // Preserve the legacy All+versioned path exactly: the
+                // version-pin pre-selection still sees `self.caps`, while
+                // the closure/ordering core runs caps-free like
+                // `ResolverAll::resolve_versioned` (which passes `None`).
+                let (rewritten, excluded) = crate::version::preselect_versioned_seeds(
+                    self.registry,
+                    self.caps,
+                    seeds,
+                    versions,
+                )?;
+                let refs: Vec<&str> = rewritten.iter().map(String::as_str).collect();
+                let seed_bits = seed_bits_in(self.registry, &refs)?;
+                resolve_all_core(self.registry, self.strict, seed_bits, None, &excluded)
+            }
             ProviderSelection::NarrowOne => {
                 let caps = self.caps.ok_or_else(|| {
                     ResolverError::MissingDependency(
                         "NarrowOne requires a CapabilityInterner".into(),
                     )
                 })?;
-                self.resolve_narrow_one_with(&seed_bits, &refs, caps, &excluded)
+                ResolverNarrow::new(self.registry, caps)
+                    .with_strict(self.strict)
+                    .resolve_versioned(seeds, versions)
             }
         }
-    }
-
-    fn resolve_all(&self, seed_bits: Vec<usize>) -> Result<ExecutionPlan, ResolverError> {
-        self.resolve_all_with(seed_bits, &HashSet::new())
-    }
-
-    /// `resolve_all` with an exclusion set: excluded targets never enter the
-    /// plan through expansion (explicit seeds still resolve — seeds bypass
-    /// the guard, matching `transitive_closure` seed semantics). An empty
-    /// set behaves exactly like [`resolve`](Self::resolve).
-    fn resolve_all_with(
-        &self,
-        seed_bits: Vec<usize>,
-        excluded: &HashSet<usize>,
-    ) -> Result<ExecutionPlan, ResolverError> {
-        self.resolve_all_with_caps(seed_bits, None, excluded)
-    }
-
-    fn resolve_all_with_caps(
-        &self,
-        seed_bits: Vec<usize>,
-        caps: Option<&CapabilityInterner>,
-        excluded: &HashSet<usize>,
-    ) -> Result<ExecutionPlan, ResolverError> {
-        let ctx = ClosureCtx {
-            registry: self.registry,
-            caps,
-            strict: self.strict,
-        };
-        let filter = RejectionFilter {
-            excluded_targets: Some(excluded),
-            rejected_bindings: None,
-        };
-        let needed = closure::transitive_closure(&ctx, seed_bits, None, &filter)?;
-        self.plan_from_set_with_caps(&needed, caps, &HashMap::new())
-    }
-
-    /// Phase 1 of the two-phase design (see the module doc comment): narrow
-    /// the duck-typed, multi-provider capability graph down to the set of
-    /// targets that will execute.
-    ///
-    /// This is a *selection* pass (a fixpoint over provider contests), not a
-    /// graph walk. It records narrowing losers as capability-scoped bindings
-    /// so the Phase 2 Kahn sort (`plan_from_set`) never re-introduces them
-    /// for the capability they lost. Keep it separate from the ordering
-    /// phase — the two phases are deliberately distinct and must not be
-    /// collapsed into one.
-    fn resolve_narrow_one(
-        &self,
-        seed_bits: &[usize],
-        target_names: &[&str],
-        caps: &'a CapabilityInterner,
-    ) -> Result<ExecutionPlan, ResolverError> {
-        self.resolve_narrow_one_with(seed_bits, target_names, caps, &HashSet::new())
-    }
-
-    /// `resolve_narrow_one` with an exclusion set (version pins): excluded
-    /// providers never contest a capability — every provider list is filtered
-    /// before the fast-path check, the fixpoint expansion, and the abstract
-    /// self-provision branch, and the final expansion filters losers through
-    /// capability-scoped bindings so they stay out for the capability they
-    /// lost. An empty set behaves exactly like [`resolve`](Self::resolve).
-    fn resolve_narrow_one_with(
-        &self,
-        seed_bits: &[usize],
-        target_names: &[&str],
-        caps: &'a CapabilityInterner,
-        excluded: &HashSet<usize>,
-    ) -> Result<ExecutionPlan, ResolverError> {
-        // Discovery context: deliberately non-strict. This closure only
-        // finds candidates and detects contested capabilities; a missing
-        // dependency of an *unselected alternative* must not refuse a valid
-        // selection before narrowing has begun. Selected prerequisites are
-        // validated strictly by the fixpoint and final expansion below.
-        let discovery_ctx = ClosureCtx {
-            registry: self.registry,
-            caps: Some(caps),
-            strict: false,
-        };
-        let ctx = ClosureCtx {
-            registry: self.registry,
-            caps: Some(caps),
-            strict: self.strict,
-        };
-
-        let has_abstract_seed = target_names.iter().any(|name| {
-            self.registry
-                .get(name)
-                .is_some_and(|t| t.target_type == TargetType::Abstract)
-        });
-
-        // Step 2: compute full closure to check for multi-provider caps.
-        // Discovery only (see above): missing deps of unselected
-        // alternatives are collected past, never fatal here.
-        let closure_set = closure::transitive_closure(
-            &discovery_ctx,
-            seed_bits.iter().copied(),
-            None,
-            &RejectionFilter::none(),
-        )?;
-
-        let mut multi_provider_cap = false;
-        for &bit in &closure_set {
-            if excluded.contains(&bit) {
-                continue;
-            }
-            if let Some(target) = self.registry.get_by_bit_index(bit) {
-                for cap in target.depends.iter_ones() {
-                    if live_providers(self.registry.get_providers(cap), excluded).len() > 1 {
-                        multi_provider_cap = true;
-                        break;
-                    }
-                }
-            }
-            if multi_provider_cap {
-                break;
-            }
-        }
-
-        // Transitive abstract guard: a concrete seed may depend through
-        // other targets on an `Abstract` node with competing providers for
-        // its self-named capability. The seed-only check above would miss
-        // it and take the `All` fast path, skipping narrowing entirely.
-        let mut transitive_abstract_contested = false;
-        if !has_abstract_seed {
-            for &bit in &closure_set {
-                if excluded.contains(&bit) {
-                    continue;
-                }
-                let Some(target) = self.registry.get_by_bit_index(bit) else {
-                    continue;
-                };
-                if target.target_type != TargetType::Abstract {
-                    continue;
-                }
-                let Some(cap_idx) = caps.get_index(&target.name) else {
-                    continue;
-                };
-                if live_providers(self.registry.get_providers(cap_idx), excluded).len() > 1 {
-                    transitive_abstract_contested = true;
-                    break;
-                }
-            }
-        }
-
-        // Fast path: no ambiguity at all → delegate to All (zero narrowing overhead).
-        // The discovered closure is reused directly when it is provably the
-        // same set the strict recompute would produce: no version exclusions
-        // to apply and a lenient resolver (in strict mode the recompute is
-        // the missing-dependency check, so it must run).
-        if !has_abstract_seed && !transitive_abstract_contested && !multi_provider_cap {
-            if excluded.is_empty() && !self.strict {
-                return self.plan_from_set_with_caps(&closure_set, Some(caps), &HashMap::new());
-            }
-            return self.resolve_all_with_caps(seed_bits.to_vec(), Some(caps), excluded);
-        }
-
-        let mut resolved_set: HashSet<usize> = seed_bits.iter().copied().collect();
-        let mut rejected_bindings: HashSet<(usize, usize)> = HashSet::new();
-        let mut narrowed_winners: HashMap<usize, Option<usize>> = HashMap::new();
-        let mut changed = true;
-
-        // Step 4: NarrowOne fixpoint loop. Visit order is sorted for
-        // determinism: the same registry resolves identically regardless of
-        // HashMap iteration order.
-        while changed {
-            changed = false;
-            let full_provides = compute_full_provides(self.registry, &resolved_set);
-
-            let mut snapshot: Vec<usize> = resolved_set.iter().copied().collect();
-            snapshot.sort_unstable();
-
-            for &bit_idx in &snapshot {
-                let target = self
-                    .registry
-                    .get_by_bit_index(bit_idx)
-                    .ok_or_else(|| ResolverError::TargetNotFound(format!("bit_index {bit_idx}")))?;
-
-                let is_abstract = target.target_type == TargetType::Abstract;
-                let deps_satisfied = target.depends.not_any()
-                    || target
-                        .depends
-                        .iter_ones()
-                        .all(|c| full_provides.contains(&c));
-
-                if !deps_satisfied {
-                    for cap_idx in target.depends.iter_ones() {
-                        if narrowed_winners.contains_key(&cap_idx) {
-                            continue;
-                        }
-                        if full_provides.contains(&cap_idx) {
-                            continue;
-                        }
-                        let providers =
-                            live_providers(self.registry.get_providers(cap_idx), excluded);
-                        if providers.is_empty() {
-                            if let Some(p_bit) =
-                                closure::implicit_provider_bit(self.registry, Some(caps), cap_idx)
-                            {
-                                if resolved_set.insert(p_bit) {
-                                    changed = true;
-                                }
-                                continue;
-                            }
-                            if self.strict {
-                                return Err(narrowing::missing_provider_error(
-                                    Some(caps),
-                                    cap_idx,
-                                    &target.name,
-                                ));
-                            }
-                            continue;
-                        }
-                        if providers.len() == 1 {
-                            if resolved_set.insert(providers[0].id as usize) {
-                                changed = true;
-                            }
-                            continue;
-                        }
-                        if apply_narrowed(
-                            target,
-                            Some(caps),
-                            cap_idx,
-                            providers,
-                            &full_provides,
-                            EmptyNarrowing::Error,
-                            &mut resolved_set,
-                            &mut rejected_bindings,
-                            &mut narrowed_winners,
-                        )? {
-                            changed = true;
-                        }
-                    }
-                }
-
-                // Abstract self-provision branch
-                if is_abstract || target.depends.not_any() {
-                    let cap_idx = caps.get_index(&target.name);
-                    if let Some(ci) = cap_idx {
-                        if narrowed_winners.contains_key(&ci) {
-                            continue;
-                        }
-                        let providers = live_providers(self.registry.get_providers(ci), excluded);
-                        if providers.len() > 1
-                            && apply_narrowed(
-                                target,
-                                Some(caps),
-                                ci,
-                                providers,
-                                &full_provides,
-                                EmptyNarrowing::Ignore,
-                                &mut resolved_set,
-                                &mut rejected_bindings,
-                                &mut narrowed_winners,
-                            )?
-                        {
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Step 5: Final expansion with satisfied + rejection guards
-        let full_provides = compute_full_provides(self.registry, &resolved_set);
-        let rejection = RejectionFilter {
-            excluded_targets: Some(excluded),
-            rejected_bindings: Some(&rejected_bindings),
-        };
-        let final_expansion = closure::transitive_closure(
-            &ctx,
-            resolved_set.iter().copied(),
-            Some(&full_provides),
-            &rejection,
-        )?;
-        let mut combined: HashSet<usize> = resolved_set;
-        combined.extend(final_expansion);
-
-        let final_full_provides = compute_full_provides(self.registry, &combined);
-        let selected_edges = bind_selected_edges(
-            self.registry,
-            caps,
-            &combined,
-            excluded,
-            &rejected_bindings,
-            &narrowed_winners,
-            &final_full_provides,
-        );
-        // Step 6: Kahn's topological sort — use the combined set directly
-        // (no re-expansion: narrowing decisions must be preserved), ordering
-        // by the recorded provider→consumer bindings.
-        self.plan_from_set_with_caps(&combined, Some(caps), &selected_edges)
-    }
-
-    /// Phase 2 of the two-phase design (see the module doc comment): a pure
-    /// Kahn's topological sort over the already-selected `needed` set.
-    ///
-    /// The Kahn loop itself is shared with `DependencyGraph::topo_sort_inner`
-    /// via `crate::dep_graph::kahn_sort`; only the edge derivation differs
-    /// (this method resolves a target's `depends` capability bits to their
-    /// providers through the registry, then restricts to the already-selected
-    /// `needed` set). It must not re-expand the set — narrowing losers in
-    /// `rejected` stay out because `needed` is exactly the selection result,
-    /// and `kahn_sort` only ever orders the nodes passed to it.
-    /// Phase 2 with recorded bindings: edges the narrowing fixpoint selected
-    /// (keyed `(consumer, capability)`) win over re-derivation, so a losing
-    /// provider that remains in the set for independent reasons cannot regain
-    /// its losing edge (which would reorder the plan or manufacture a
-    /// cycle). Capabilities without a recording keep the legacy derivation —
-    /// uncontested, implicit, and version-excluded behavior is unchanged.
-    fn plan_from_set_with_caps(
-        &self,
-        needed: &HashSet<usize>,
-        caps: Option<&CapabilityInterner>,
-        selected: &HashMap<(usize, usize), usize>,
-    ) -> Result<ExecutionPlan, ResolverError> {
-        let mut in_degree: HashMap<usize, usize> = needed.iter().map(|&k| (k, 0)).collect();
-        let mut adj: HashMap<usize, Vec<usize>> = HashMap::new();
-        for &bit_idx in needed {
-            let target =
-                self.registry
-                    .get_by_bit_index(bit_idx)
-                    .ok_or(ResolverError::TargetNotFound(format!(
-                        "bit_index {bit_idx}"
-                    )))?;
-            for cap_idx in target.depends.iter_ones() {
-                if let Some(&winner) = selected.get(&(bit_idx, cap_idx)) {
-                    if winner != bit_idx && needed.contains(&winner) {
-                        adj.entry(winner).or_default().push(bit_idx);
-                        *in_degree.entry(bit_idx).or_insert(0) += 1;
-                    }
-                    continue;
-                }
-                let providers = self.registry.get_providers(cap_idx);
-                let mut any_explicit = false;
-                for provider in providers {
-                    let provider_bit_idx = provider.id as usize;
-                    if needed.contains(&provider_bit_idx) && provider_bit_idx != bit_idx {
-                        adj.entry(provider_bit_idx).or_default().push(bit_idx);
-                        *in_degree.entry(bit_idx).or_insert(0) += 1;
-                        any_explicit = true;
-                    }
-                }
-                if !any_explicit
-                    && let Some(c) = caps
-                    && let Some(p_bit) =
-                        closure::implicit_provider_bit(self.registry, Some(c), cap_idx)
-                    && p_bit != bit_idx
-                    && needed.contains(&p_bit)
-                {
-                    adj.entry(p_bit).or_default().push(bit_idx);
-                    *in_degree.entry(bit_idx).or_insert(0) += 1;
-                }
-            }
-        }
-        let Ok(order) = crate::dep_graph::kahn_sort(&mut in_degree, &adj, needed.len()) else {
-            return Err(ResolverError::CircularDependency);
-        };
-        let target_names = order
-            .iter()
-            .map(|&bit_idx| {
-                self.registry
-                    .get_by_bit_index(bit_idx)
-                    .map_or_else(|| format!("bit_{bit_idx}"), |t| t.name.to_string())
-            })
-            .collect();
-        Ok(ExecutionPlan {
-            order,
-            target_names,
-        })
     }
 }
 
@@ -754,10 +719,19 @@ impl<'a> ResolverAll<'a> {
     }
 
     /// Resolve seeds through the shared `All` core (include every provider).
+    ///
+    /// This is the preferred compile-time-checked API for build-graph
+    /// callers: no interner exists on this type, so the legacy
+    /// runtime-`None` refusal cannot be expressed.
     pub fn resolve(&self, target_names: &[&str]) -> Result<ExecutionPlan, ResolverError> {
-        DependencyResolver::new(self.registry)
-            .with_strict(self.strict)
-            .resolve(target_names)
+        if target_names.is_empty() {
+            return Ok(ExecutionPlan {
+                order: Vec::new(),
+                target_names: Vec::new(),
+            });
+        }
+        let seed_bits = seed_bits_in(self.registry, target_names)?;
+        resolve_all_core(self.registry, self.strict, seed_bits, None, &HashSet::new())
     }
 
     /// Version-constrained resolve through the shared `All` core.
@@ -766,9 +740,11 @@ impl<'a> ResolverAll<'a> {
         seeds: &[&str],
         versions: &std::collections::HashMap<String, crate::version::Version>,
     ) -> Result<ExecutionPlan, ResolverError> {
-        DependencyResolver::new(self.registry)
-            .with_strict(self.strict)
-            .resolve_versioned(seeds, versions)
+        let (rewritten, excluded) =
+            crate::version::preselect_versioned_seeds(self.registry, None, seeds, versions)?;
+        let refs: Vec<&str> = rewritten.iter().map(String::as_str).collect();
+        let seed_bits = seed_bits_in(self.registry, &refs)?;
+        resolve_all_core(self.registry, self.strict, seed_bits, None, &excluded)
     }
 }
 
@@ -800,11 +776,26 @@ impl<'a> ResolverNarrow<'a> {
     }
 
     /// Resolve seeds through the shared `NarrowOne` core.
+    ///
+    /// This is the preferred compile-time-checked API for capability-graph
+    /// callers: the interner is mandatory at construction, so `NarrowOne`
+    /// without capabilities cannot be expressed.
     pub fn resolve(&self, target_names: &[&str]) -> Result<ExecutionPlan, ResolverError> {
-        DependencyResolver::with_narrowing(self.registry, self.caps)
-            .with_strict(self.strict)
-            .with_selection(ProviderSelection::NarrowOne)
-            .resolve(target_names)
+        if target_names.is_empty() {
+            return Ok(ExecutionPlan {
+                order: Vec::new(),
+                target_names: Vec::new(),
+            });
+        }
+        let seed_bits = seed_bits_in(self.registry, target_names)?;
+        resolve_narrow_one_core(
+            self.registry,
+            self.strict,
+            &seed_bits,
+            target_names,
+            self.caps,
+            &HashSet::new(),
+        )
     }
 
     /// Version-constrained resolve through the shared `NarrowOne` core.
@@ -813,10 +804,22 @@ impl<'a> ResolverNarrow<'a> {
         seeds: &[&str],
         versions: &std::collections::HashMap<String, crate::version::Version>,
     ) -> Result<ExecutionPlan, ResolverError> {
-        DependencyResolver::with_narrowing(self.registry, self.caps)
-            .with_strict(self.strict)
-            .with_selection(ProviderSelection::NarrowOne)
-            .resolve_versioned(seeds, versions)
+        let (rewritten, excluded) = crate::version::preselect_versioned_seeds(
+            self.registry,
+            Some(self.caps),
+            seeds,
+            versions,
+        )?;
+        let refs: Vec<&str> = rewritten.iter().map(String::as_str).collect();
+        let seed_bits = seed_bits_in(self.registry, &refs)?;
+        resolve_narrow_one_core(
+            self.registry,
+            self.strict,
+            &seed_bits,
+            &refs,
+            self.caps,
+            &excluded,
+        )
     }
 }
 

@@ -1,17 +1,16 @@
-//! Walker-boundary guard: exactly one dispatcher per ladder path.
+//! Walker-boundary guard: exactly one dispatcher for the ladder path.
 //!
-//! Regression pin for the graph-directed walk: `decision/` must not grow
-//! a second walker beside the canonical async walk
-//! ([`fluent_wvr::ladder::first_accept_in_order`], used by the
-//! unsupervised path) and the phased supervised summary read. In
-//! particular `ComponentCascade` — the old second resolver — must never
-//! reappear in `decision/`, and both drivers must resolve rungs through
-//! [`Rung::walk`](fluent_llm::decision::Rung::walk) (plan-ordered), never
-//! a parallel hard-coded array or raw `target_names` walk.
+//! Regression pin for the collapsed walk: `decision/` must not grow a
+//! second walker beside the canonical async walk
+//! ([`fluent_wvr::ladder::first_accept_in_order`], used directly by
+//! [`decide`](fluent_llm::decision::decide) over its fixed five-rung
+//! array). In particular `ComponentCascade` — the old second resolver —
+//! must never reappear in `decision/`, and the deleted theatrical layers
+//! (graph plan, supervised waves, rung registry, component carriers)
+//! must stay deleted: any rung reorder edits the `WALK` array in
+//! `ladder.rs` and this pin together, never a plan or a second module.
 
 use std::path::{Path, PathBuf};
-
-use fluent_llm::decision::{PREFIX_WAVE_SIZE, Rung, ladder_plan};
 
 fn decision_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src/decision")
@@ -48,9 +47,9 @@ fn code_lines(path: &Path) -> Vec<(usize, String)> {
 
 #[test]
 fn no_second_walker_in_decision() {
-    // `ComponentCascade` re-resolves already-supervised outputs: a second
-    // ordered dispatcher. The supervised path reads the wave summary in
-    // rung order instead — this fails the gate if the cascade comes back.
+    // `ComponentCascade` re-resolves already-decided outputs: a second
+    // ordered dispatcher. The ladder reads one fixed walk instead — this
+    // fails the gate if the cascade comes back.
     let mut files = Vec::new();
     rs_files(&decision_dir(), &mut files);
     let mut hits = Vec::new();
@@ -63,53 +62,201 @@ fn no_second_walker_in_decision() {
     }
     assert!(
         hits.is_empty(),
-        "second walker in decision/: {hits:?} (read the supervised summary in rung order instead)",
+        "second walker in decision/: {hits:?} (extend the fixed walk instead)",
     );
 }
 
 #[test]
-fn both_drivers_resolve_rungs_through_plan_order() {
-    // Ladder topology has one home (`ladder_plan`); both drivers must ride
-    // `ExecutionPlan::order` via `Rung::walk`, never a parallel array or a
-    // raw `target_names` walk. This fails if either driver stops consuming
-    // the plan.
-    for module in ["ladder.rs", "supervised_ladder.rs"] {
-        let path = decision_dir().join(module);
-        let lines: Vec<String> = code_lines(&path).into_iter().map(|(_, l)| l).collect();
-        let uses_walk = lines.iter().any(|line| line.contains("Rung::walk("));
-        assert!(
-            uses_walk,
-            "{module} must resolve rungs through `Rung::walk` (plan-ordered)",
-        );
+fn theatrical_layers_stay_deleted() {
+    // The collapse removed the graph plan, the supervised waves, the rung
+    // registry, and the component carriers: none of these files may return
+    // under a new name with the same role.
+    let mut present = Vec::new();
+    for module in ["dag.rs", "rungs.rs", "wvr.rs", "supervised_ladder.rs"] {
+        if decision_dir().join(module).exists() {
+            present.push(module);
+        }
     }
-    // No driver walks raw `target_names` (order-ignoring).
+    assert!(
+        present.is_empty(),
+        "theatrical layer returned: {present:?} (extend the fixed walk instead)",
+    );
+    // No source may reference the deleted vocabulary either.
     let mut files = Vec::new();
     rs_files(&decision_dir(), &mut files);
     let mut hits = Vec::new();
     for file in &files {
-        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name == "dag.rs" || name == "rungs.rs" {
-            continue; // topology home + walk helper own the raw plan.
-        }
         for (line_number, line) in code_lines(file) {
-            if line.contains("target_names") && !line.contains("debug_assert") {
+            if line.contains("Rung::walk(")
+                || line.contains("ladder_plan(")
+                || line.contains("Supervision")
+                || line.contains("ModelRung")
+                || line.contains("SanitizeUnit")
+            {
                 hits.push(format!("{}:{line_number}: {line}", file.display()));
             }
         }
     }
     assert!(
         hits.is_empty(),
-        "raw `target_names` walk outside the topology home: {hits:?}",
+        "deleted ladder vocabulary referenced: {hits:?}",
     );
 }
 
 #[test]
-fn supervised_prefix_wave_is_bounded_by_construction() {
-    // Exactly four carriers (sanitize + rule + cache + fallback): the wave
-    // cannot grow without updating the constant and this pin together.
-    assert_eq!(PREFIX_WAVE_SIZE, 4);
-    let plan = ladder_plan();
-    assert_eq!(Rung::walk(&plan).count(), PREFIX_WAVE_SIZE + 1);
+fn ladder_walk_order_is_the_five_rung_chain() {
+    // Order golden: the fixed `WALK` array in `ladder.rs` walks sanitize
+    // → rule → cache → model → fallback. Any rung reorder must update the
+    // array and this pin together.
+    let path = decision_dir().join("ladder.rs");
+    let lines: Vec<String> = code_lines(&path).into_iter().map(|(_, l)| l).collect();
+    let walk_start = lines
+        .iter()
+        .position(|line| line.contains("const WALK"))
+        .expect("ladder.rs owns a fixed WALK array");
+    let window = lines[walk_start..lines.len().min(walk_start + 10)].join("\n");
+    for rung in [
+        "LadderRung::Sanitize",
+        "LadderRung::Rule",
+        "LadderRung::Cache",
+        "LadderRung::Model",
+        "LadderRung::Fallback",
+    ] {
+        assert!(window.contains(rung), "WALK must name {rung}: {window}");
+    }
+    let positions: Vec<usize> = [
+        "LadderRung::Sanitize",
+        "LadderRung::Rule",
+        "LadderRung::Cache",
+        "LadderRung::Model",
+        "LadderRung::Fallback",
+    ]
+    .iter()
+    .map(|rung| window.find(rung).expect("rung present"))
+    .collect();
+    let mut ordered = positions.clone();
+    ordered.sort_unstable();
+    assert_eq!(positions, ordered, "WALK order drifted: {window}");
+}
+
+#[test]
+fn walk_order_holds_behaviorally() {
+    // The order is not just text: a rule win never constructs the model
+    // future (rule before model), a cache hit never dials (cache before
+    // model), a sanitize refusal is terminal (sanitize first), and a
+    // transport failure closes on the static fallback (model before
+    // fallback).
+    use fluent_llm::decision::{
+        Decision, DecisionBreaker, DecisionCache, DecisionError, DecisionTransport, LadderInputs,
+        decide,
+    };
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn canned(label: &str) -> Decision {
+        Decision::from_distribution(
+            label,
+            vec![(label.to_string(), 1.0)],
+            "m".to_string(),
+            1,
+            5,
+            false,
+        )
+        .expect("canned")
+    }
+    fn inputs<'a>(
+        rule: Option<Decision>,
+        cache: &'a DecisionCache,
+        breaker: &'a DecisionBreaker,
+        transport: &'a DecisionTransport,
+        base_url: &'a str,
+        prompt: &str,
+        fallback: Decision,
+    ) -> LadderInputs<'a> {
+        LadderInputs {
+            rule,
+            cache,
+            key: "k".to_string(),
+            cacheable: true,
+            breaker,
+            transport,
+            base_url,
+            model_name: "m",
+            prompt: prompt.to_string(),
+            fallback,
+        }
+    }
+    // Rule before model: the factory never runs.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let probe = Arc::clone(&calls);
+    let out = fluent_llm::client::block_on(decide(
+        inputs(
+            Some(canned("RULE")),
+            &DecisionCache::try_new(4).expect("cache"),
+            &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            &DecisionTransport::local_only(),
+            "http://127.0.0.1",
+            "hello",
+            canned("FALLBACK"),
+        ),
+        move |_| {
+            let probe = Arc::clone(&probe);
+            async move {
+                probe.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, DecisionError>(canned("MODEL"))
+            }
+        },
+    ))
+    .expect("ladder");
+    assert_eq!(out.label, "RULE");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    // Cache before model: a seeded hit never dials.
+    let cache = DecisionCache::try_new(4).expect("cache");
+    cache.insert("k".to_string(), canned("CACHED"));
+    let out = fluent_llm::client::block_on(decide(
+        inputs(
+            None,
+            &cache,
+            &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            &DecisionTransport::local_only(),
+            "http://127.0.0.1",
+            "hello",
+            canned("FALLBACK"),
+        ),
+        |_| async { Ok::<_, DecisionError>(canned("MODEL")) },
+    ))
+    .expect("ladder");
+    assert_eq!(out.label, "CACHED");
+    // Sanitize first: a refused remote send is terminal, never a fallback.
+    let err = fluent_llm::client::block_on(decide(
+        inputs(
+            None,
+            &DecisionCache::try_new(4).expect("cache"),
+            &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            &DecisionTransport::local_only(),
+            "https://llm.example.invalid",
+            "hello",
+            canned("FALLBACK"),
+        ),
+        |_| async { Ok::<_, DecisionError>(canned("MODEL")) },
+    ))
+    .expect_err("refusal is terminal");
+    assert!(matches!(err, DecisionError::Rejected(_)));
+    // Model before fallback: a transport failure closes on the static win.
+    let out = fluent_llm::client::block_on(decide(
+        inputs(
+            None,
+            &DecisionCache::try_new(4).expect("cache"),
+            &DecisionBreaker::new(3, 60_000).expect("breaker"),
+            &DecisionTransport::local_only(),
+            "http://127.0.0.1",
+            "hello",
+            canned("FALLBACK"),
+        ),
+        |_| async { Err::<Decision, _>(DecisionError::Unavailable("down".to_string())) },
+    ))
+    .expect("fallback wins");
+    assert_eq!(out.label, "FALLBACK");
 }
 
 #[test]
@@ -132,24 +279,4 @@ fn no_ambient_tokio_spawn_in_production_paths() {
         hits.is_empty(),
         "ambient `tokio::spawn` in production code (use the Runtime seam): {hits:?}",
     );
-}
-
-#[test]
-fn plan_walk_order_is_the_five_rung_chain() {
-    // Topology golden: the resolved plan walks sanitize → rule → cache
-    // → model → fallback. Any rung reorder must update the plan, both
-    // drivers (via `Rung::walk`), and this pin together.
-    let plan = ladder_plan();
-    let walked: Vec<Rung> = Rung::walk(&plan).collect();
-    assert_eq!(
-        walked,
-        vec![
-            Rung::Sanitize,
-            Rung::Rule,
-            Rung::Cache,
-            Rung::Model,
-            Rung::Fallback
-        ]
-    );
-    assert_eq!(plan.order, vec![0, 1, 2, 3, 4]);
 }
